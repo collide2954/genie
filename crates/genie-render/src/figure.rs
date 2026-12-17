@@ -1,0 +1,430 @@
+//! The page of a figure, as an SVG picture. It has a caption, the ruler, the sequence and a lane
+//! for each track. The figures of the app, the web viewer and genie-cli draw the same page.
+
+use genie_core::Viewport;
+
+use crate::palette::{Look, Rgba};
+use crate::scene::{Align, CHIP, CHIP_EDGE, Primitive};
+use crate::svg::{Face, Measure, Part, Svg, draw};
+use crate::{alignments, ruler, translation};
+
+/// The height of the first line of a figure, with its title, its reference and its locus.
+pub const CAPTION_HEIGHT: f32 = 22.0;
+/// The size of the text of the first line.
+pub const CAPTION_SIZE: f32 = 11.0;
+/// The size of the title of a figure.
+pub const TITLE_SIZE: f32 = 12.0;
+/// The space between the end of a scale bar and the end of its row.
+pub const BAR_INSET: f32 = 8.0;
+/// The height of the line over each panel, with the locus of the panel.
+pub const HEADER_HEIGHT: f32 = 20.0;
+pub const RULER_HEIGHT: f32 = 20.0;
+/// The height of the bases of the sequence.
+pub const BASE_HEIGHT: f32 = 16.0;
+/// The height of a lane with no data.
+pub const EMPTY_HEIGHT: f32 = 20.0;
+/// The size of the text of the labels of the lanes.
+pub const LABEL_SIZE: f32 = 10.0;
+/// The width of the line between two panels.
+pub const PANEL_GAP: f32 = 1.0;
+const LINE_HEIGHT: f32 = 1.3;
+const HINT_SIZE: f32 = 11.0;
+const GAP: f32 = 6.0;
+const LOCUS_INSET: f32 = 10.0;
+
+/// What the first line of a figure says.
+pub struct Caption<'a> {
+    pub title: Option<&'a str>,
+    /// The name of the reference.
+    pub reference: &'a str,
+    /// The locus of a figure with one panel. A figure with more panels gives the locus of each
+    /// panel in its header.
+    pub locus: Option<&'a str>,
+    /// The view that the scale bar measures, when the figure has a scale bar.
+    pub scale: Option<Viewport>,
+}
+
+/// The header of a panel, with its locus and the view of its scale bar.
+pub struct Header {
+    pub locus: String,
+    pub scale: Option<Viewport>,
+}
+
+/// The ruler of a panel. For the whole genome, it is the name of the chromosome of the panel, when
+/// the name fits.
+pub enum Ruler {
+    Ticks(Viewport),
+    Name(Option<String>),
+}
+
+/// What a lane shows in a panel.
+pub enum Body {
+    /// A line of text in place of the data, such as "Zoom in to see the reads".
+    Hint(String),
+    Space,
+    Scene(Vec<Primitive>),
+    /// The coverage of reads, and the reads under it.
+    Reads {
+        coverage: Vec<Primitive>,
+        reads: Option<Vec<Primitive>>,
+    },
+}
+
+/// The lane of a track.
+pub struct Lane<'a> {
+    /// The names on the label of the lane, with their colors. A lane with overlays has a name for
+    /// each track.
+    pub names: Vec<(&'a str, Rgba)>,
+    pub height: f32,
+    /// What the lane shows in each panel.
+    pub bodies: Vec<Body>,
+    /// The number of rows that the height of the lane does not show.
+    pub hidden: usize,
+}
+
+pub struct Page {
+    svg: Svg,
+    width: f32,
+    /// The left edge and the width of each panel.
+    panels: Vec<(f32, f32)>,
+    look: Look,
+}
+
+impl Page {
+    /// A page of a width with panels of these widths, side by side.
+    pub fn new(width: f32, widths: &[f32], look: Look, measure: Measure) -> Self {
+        let mut left = 0.0;
+        let panels = widths
+            .iter()
+            .map(|width| {
+                let panel = (left, *width);
+                left += width + PANEL_GAP;
+                panel
+            })
+            .collect();
+        Self {
+            svg: Svg::new(width, measure),
+            width,
+            panels,
+            look,
+        }
+    }
+
+    /// The first line, with the title, the reference, the locus and the scale bar, and the
+    /// hairline under it. Gives the top of the next part, as the other parts do.
+    pub fn caption(&mut self, caption: &Caption) -> f32 {
+        let tokens = self.look.0;
+        let mut parts: Vec<Part> = Vec::new();
+        if let Some(title) = caption.title {
+            parts.push((title, Face::UiStrong, tokens.text, TITLE_SIZE));
+            parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
+        }
+        parts.push((caption.reference, Face::Ui, tokens.text, CAPTION_SIZE));
+        if let Some(locus) = caption.locus {
+            parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
+            parts.push((locus, Face::Mono, tokens.muted, CAPTION_SIZE));
+        }
+        self.svg
+            .spans((8.0, CAPTION_HEIGHT / 2.0), CAPTION_SIZE, &parts, GAP);
+        if let Some(viewport) = caption.scale {
+            let right = self.width - BAR_INSET;
+            let bar = ruler::scale_bar(viewport, right, CAPTION_HEIGHT / 2.0);
+            self.draw(&bar, (0.0, 0.0));
+        }
+        self.hairline(CAPTION_HEIGHT);
+        CAPTION_HEIGHT + 1.0
+    }
+
+    /// The header of each panel, with its locus and its scale bar.
+    pub fn headers(&mut self, y: f32, headers: &[Header]) -> f32 {
+        let text = self.look.0.text;
+        for (panel, header) in headers.iter().enumerate() {
+            let (left, width) = self.panels[panel];
+            let at = (left + LOCUS_INSET, y + HEADER_HEIGHT / 2.0);
+            self.svg.text(
+                at,
+                &header.locus,
+                CAPTION_SIZE,
+                Face::Mono,
+                text,
+                Align::Start,
+            );
+            if let Some(viewport) = header.scale {
+                let bar = ruler::scale_bar(viewport, width - BAR_INSET, HEADER_HEIGHT / 2.0);
+                self.draw_in(panel, (y, HEADER_HEIGHT), &[(&bar, y)]);
+            }
+        }
+        self.gaps(y, HEADER_HEIGHT);
+        self.hairline(y + HEADER_HEIGHT);
+        y + HEADER_HEIGHT + 1.0
+    }
+
+    /// The ruler of each panel.
+    pub fn rulers(&mut self, y: f32, rulers: &[Ruler]) -> f32 {
+        let muted = self.look.0.muted;
+        for (panel, shown) in rulers.iter().enumerate() {
+            match shown {
+                Ruler::Ticks(viewport) => {
+                    let ticks = ruler::scene(*viewport, RULER_HEIGHT);
+                    self.draw_in(panel, (y, RULER_HEIGHT), &[(&ticks, y)]);
+                }
+                Ruler::Name(Some(name)) => {
+                    let (left, width) = self.panels[panel];
+                    let at = (left + width / 2.0, y + RULER_HEIGHT / 2.0);
+                    self.svg
+                        .text(at, name, CAPTION_SIZE, Face::Ui, muted, Align::Center);
+                }
+                Ruler::Name(None) => {}
+            }
+        }
+        self.gaps(y, RULER_HEIGHT);
+        self.hairline(y + RULER_HEIGHT);
+        y + RULER_HEIGHT + 1.0
+    }
+
+    /// The bands of the regions in each panel, in rows of this height in all.
+    pub fn bands(&mut self, y: f32, height: f32, bands: &[Vec<Primitive>]) -> f32 {
+        for (panel, primitives) in bands.iter().enumerate() {
+            self.draw_in(panel, (y, height), &[(primitives, y)]);
+        }
+        self.gaps(y, height);
+        self.hairline(y + height);
+        y + height + 1.0
+    }
+
+    /// The sequence of each panel, with its label. A panel has its bases, and the amino acids of
+    /// the reading frames under them.
+    pub fn sequence(
+        &mut self,
+        y: f32,
+        padding: f32,
+        sequences: &[(Vec<Primitive>, Vec<Primitive>)],
+        frames: usize,
+    ) -> f32 {
+        let block = BASE_HEIGHT + frames as f32 * translation::ROW_HEIGHT;
+        let top = y + padding;
+        for (panel, (bases, codons)) in sequences.iter().enumerate() {
+            let parts = [(&bases[..], top), (&codons[..], top + BASE_HEIGHT)];
+            self.draw_in(panel, (top, block), &parts);
+        }
+        self.gaps(top, block);
+        let muted = self.look.0.muted;
+        self.chip((0.0, y), &[("Sequence", muted)]);
+        let bottom = y + block + 2.0 * padding;
+        self.hairline(bottom);
+        bottom + 1.0
+    }
+
+    /// The lane of a track, with its label.
+    pub fn lane(&mut self, y: f32, padding: f32, lane: &Lane) -> f32 {
+        let muted = self.look.0.muted;
+        let top = y + padding;
+        for (panel, body) in lane.bodies.iter().enumerate() {
+            let (x, column) = self.panels[panel];
+            self.svg.clip((x, y, column, lane.height + 2.0 * padding));
+            match body {
+                Body::Hint(words) => self.svg.text(
+                    (x + column / 2.0, top + EMPTY_HEIGHT / 2.0),
+                    words,
+                    HINT_SIZE,
+                    Face::Ui,
+                    muted,
+                    Align::Center,
+                ),
+                Body::Space => {}
+                Body::Scene(primitives) => self.draw(primitives, (x, top)),
+                Body::Reads { coverage, reads } => {
+                    self.draw(coverage, (x, top));
+                    if let Some(primitives) = reads {
+                        let below = top + alignments::COVERAGE_HEIGHT + 1.0;
+                        self.draw(primitives, (x, below));
+                    }
+                }
+            }
+            self.svg.unclip();
+        }
+        self.gaps(top, lane.height);
+        self.chip((0.0, y), &lane.names);
+        let bottom = y + lane.height + 2.0 * padding;
+        if lane.hidden > 0 {
+            let words = if lane.hidden == 1 {
+                "+1 row".to_owned()
+            } else {
+                format!("+{} rows", lane.hidden)
+            };
+            let width = self.svg.text_width(&words, LABEL_SIZE, Face::Ui) + 8.0;
+            let at = (
+                self.width - CHIP_EDGE - width,
+                bottom - 1.0 - LABEL_SIZE * LINE_HEIGHT,
+            );
+            self.chip(at, &[(&words, muted)]);
+        }
+        self.hairline(bottom);
+        bottom + 1.0
+    }
+
+    /// The SVG text of the page, which ends at this height.
+    pub fn finish(self, height: f32) -> String {
+        self.svg.finish(height, self.look.0.canvas)
+    }
+
+    fn hairline(&mut self, y: f32) {
+        self.svg.rect(0.0, y, self.width, 1.0, self.look.0.line);
+    }
+
+    fn gaps(&mut self, y: f32, height: f32) {
+        for panel in 1..self.panels.len() {
+            let x = self.panels[panel].0 - PANEL_GAP;
+            self.svg.rect(x, y, PANEL_GAP, height, self.look.0.line);
+        }
+    }
+
+    fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Rgba)]) {
+        let widths: Vec<f32> = names
+            .iter()
+            .map(|(name, _)| self.svg.text_width(name, LABEL_SIZE, Face::Ui))
+            .collect();
+        let gaps = GAP * names.len().saturating_sub(1) as f32;
+        let width = widths.iter().sum::<f32>() + gaps + 8.0;
+        let height = LABEL_SIZE * LINE_HEIGHT;
+        let fill = self.look.0.canvas.scale_alpha(CHIP);
+        self.svg.rounded((x, y, width, height), 3.0, fill);
+        let mut at = x + 4.0;
+        for ((name, color), size) in names.iter().zip(widths) {
+            let center = (at, y + height / 2.0);
+            self.svg
+                .text(center, name, LABEL_SIZE, Face::Ui, *color, Align::Start);
+            at += size + GAP;
+        }
+    }
+
+    fn draw(&mut self, primitives: &[Primitive], at: (f32, f32)) {
+        draw(&mut self.svg, primitives, at, self.look);
+    }
+
+    fn draw_in(&mut self, panel: usize, (y, height): (f32, f32), parts: &[(&[Primitive], f32)]) {
+        let (x, width) = self.panels[panel];
+        self.svg.clip((x, y, width, height));
+        for (primitives, top) in parts {
+            self.draw(primitives, (x, *top));
+        }
+        self.svg.unclip();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use genie_core::{Region, Viewport};
+
+    use crate::palette;
+    use crate::scene::{Hue, Paint, Primitive};
+    use crate::svg::Face;
+
+    use super::{Body, Caption, Header, Lane, Page, Ruler};
+
+    fn estimate(content: &str, size: f32, _: Face) -> f32 {
+        content.chars().count() as f32 * size * 0.6
+    }
+
+    fn view() -> Viewport {
+        Viewport::part(Region::new(1_000, 1_100).unwrap(), 200.0)
+    }
+
+    fn block() -> Vec<Primitive> {
+        vec![Primitive::Rect {
+            x: 10.0,
+            y: 2.0,
+            width: 50.0,
+            height: 8.0,
+            paint: Paint::Hue(Hue::Blue),
+        }]
+    }
+
+    #[test]
+    fn a_page_has_a_caption_a_ruler_the_sequence_and_lanes() {
+        let (tokens, _) = palette::look(false);
+        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let mut y = page.caption(&Caption {
+            title: Some("BRCA1"),
+            reference: "GRCh38",
+            locus: Some("chr17:1,001-1,100"),
+            scale: Some(view()),
+        });
+        assert_eq!(y, 23.0);
+        y = page.rulers(y, &[Ruler::Ticks(view())]);
+        assert_eq!(y, 44.0);
+        y = page.sequence(y, 2.0, &[(Vec::new(), Vec::new())], 0);
+        assert_eq!(y, 65.0);
+        let lane = Lane {
+            names: vec![("genes.bed", tokens.muted)],
+            height: 30.0,
+            bodies: vec![Body::Scene(block())],
+            hidden: 2,
+        };
+        y = page.lane(y, 2.0, &lane);
+        assert_eq!(y, 100.0);
+        let svg = page.finish(y);
+        for text in [
+            "height=\"100\"",
+            ">BRCA1</tspan>",
+            ">GRCh38</tspan>",
+            ">chr17:1,001-1,100</tspan>",
+            ">Sequence</text>",
+            ">genes.bed</text>",
+            ">+2 rows</text>",
+            "<rect x=\"10\" y=\"69\" width=\"50\" height=\"8\"",
+            "<rect x=\"0\" y=\"22\" width=\"200\" height=\"1\"",
+            "<rect x=\"0\" y=\"99\" width=\"200\" height=\"1\"",
+        ] {
+            assert!(svg.contains(text), "{text}\n{svg}");
+        }
+    }
+
+    #[test]
+    fn panels_have_headers_and_lines_between_them() {
+        let mut page = Page::new(201.0, &[100.0, 100.0], palette::look(true), estimate);
+        let headers = [
+            Header {
+                locus: "chr1:1-10".to_owned(),
+                scale: None,
+            },
+            Header {
+                locus: "chr2:1-10".to_owned(),
+                scale: None,
+            },
+        ];
+        let y = page.headers(0.0, &headers);
+        assert_eq!(y, 21.0);
+        let y = page.rulers(
+            y,
+            &[Ruler::Name(Some("chr1".to_owned())), Ruler::Name(None)],
+        );
+        let svg = page.finish(y);
+        assert!(
+            svg.contains("<rect x=\"100\" y=\"0\" width=\"1\" height=\"20\""),
+            "{svg}"
+        );
+        assert!(svg.contains("<text x=\"111\""), "{svg}");
+        assert!(svg.contains(">chr2:1-10</text>"), "{svg}");
+        assert!(svg.contains(">chr1</text>"), "{svg}");
+        assert!(svg.contains("fill=\"#181818\""), "{svg}");
+    }
+
+    #[test]
+    fn lanes_show_hints_and_name_each_track_of_an_overlay() {
+        let (_, data) = palette::look(false);
+        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let lane = Lane {
+            names: vec![("a.bw", data.hues[0]), ("b.bw", data.hues[1])],
+            height: 20.0,
+            bodies: vec![Body::Hint("Zoom in to see the signal".to_owned())],
+            hidden: 0,
+        };
+        let y = page.lane(0.0, 2.0, &lane);
+        let svg = page.finish(y);
+        assert!(svg.contains(">Zoom in to see the signal</text>"), "{svg}");
+        assert!(svg.contains(">a.bw</text>"), "{svg}");
+        assert!(svg.contains(">b.bw</text>"), "{svg}");
+        assert!(!svg.contains("rows</text>"), "{svg}");
+    }
+}

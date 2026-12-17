@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use genie_core::Region;
+use genie_render::figure::{BAR_INSET, CAPTION_HEIGHT, CAPTION_SIZE, TITLE_SIZE};
 use genie_render::scene::Primitive;
 use genie_render::{bands, ruler};
 use iced::widget::{
@@ -15,11 +16,6 @@ use crate::{export, font, menu, scene, style, track_dialog};
 use super::view::{HEADER_HEIGHT, RULER_HEIGHT, across, hairline, panel_label, ruler_view};
 use super::{Genie, Message, Popup, Session};
 
-pub(super) const CAPTION_HEIGHT: f32 = 22.0;
-pub(super) const CAPTION_SIZE: f32 = 11.0;
-pub(super) const TITLE_SIZE: f32 = 12.0;
-/// The space between the end of a scale bar and the end of its row.
-pub(super) const BAR_INSET: f32 = 8.0;
 const DIALOG_WIDTH: f32 = 360.0;
 const TITLE_FIELD: &str = "figure-title";
 const DRAW_FAILED: &str = "The view could not be drawn.";

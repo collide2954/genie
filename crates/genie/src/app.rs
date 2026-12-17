@@ -8,6 +8,7 @@ use genie_core::{History, Locus, Marks, Named, Names, Region, Span, Target, View
 use genie_formats::features::Entry;
 use genie_formats::fields::Rule;
 use genie_formats::http::Url;
+use genie_render::figure::PANEL_GAP;
 use iced::theme::Mode;
 use iced::time::Instant;
 use iced::{
@@ -335,7 +336,6 @@ enum Status {
 }
 
 const MAX_PANELS: usize = 4;
-const PANEL_GAP: f32 = 1.0;
 
 #[derive(Debug, Clone)]
 struct Panel {
@@ -9413,8 +9413,7 @@ ORIGIN
 
     #[test]
     fn scale_bars_show_at_the_end_of_the_caption_and_of_each_header() {
-        use super::export::CAPTION_HEIGHT;
-        use super::view::HEADER_HEIGHT;
+        use genie_render::figure::{CAPTION_HEIGHT, HEADER_HEIGHT};
 
         let mut genie = with_track();
         let session = genie.session.as_ref().unwrap();

@@ -1,18 +1,13 @@
-//! The SVG pictures of the app. genie-render writes them, and the fonts of the app measure their
-//! text.
+//! The width of the text of SVG pictures, measured with the fonts of the app. genie-render writes
+//! the pictures.
 
-use genie_render::svg::{Face, Svg};
+use genie_render::svg::Face;
 use iced::advanced::text::{self, Paragraph as _, Text};
 use iced::{Pixels, Renderer, Size, alignment};
 
 use crate::font;
 
-/// An empty picture of a width, which measures its text with the fonts of the app.
-pub fn picture(width: f32) -> Svg {
-    Svg::new(width, self::width)
-}
-
-fn width(content: &str, size: f32, face: Face) -> f32 {
+pub fn width(content: &str, size: f32, face: Face) -> f32 {
     let text = Text {
         content,
         bounds: Size::new(f32::INFINITY, f32::INFINITY),

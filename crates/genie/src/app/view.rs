@@ -43,16 +43,15 @@ use super::{
     Preparing, Renaming, Session, Status, Suggestion, Sweep, whole,
 };
 
+pub(super) use genie_render::figure::{
+    BASE_HEIGHT, EMPTY_HEIGHT, HEADER_HEIGHT, LABEL_SIZE, RULER_HEIGHT,
+};
+
 const OVERVIEW_HEIGHT: f32 = 12.0;
-pub(super) const HEADER_HEIGHT: f32 = 20.0;
 const NAME_WIDTH: f32 = 160.0;
 const TRACK_BUTTON: f32 = 16.0;
 const TRACK_ICON: f32 = 12.0;
-pub(super) const RULER_HEIGHT: f32 = 20.0;
-pub(super) const BASE_HEIGHT: f32 = 16.0;
-pub(super) const EMPTY_HEIGHT: f32 = 20.0;
 const EDGE: f32 = 4.0;
-pub(super) const LABEL_SIZE: f32 = 10.0;
 const READ_HINT: &str = "Zoom in to see the reads";
 pub(super) const VARIANT_HINT: &str = "Zoom in to see the variants";
 pub(super) const SIGNAL_HINT: &str = "Zoom in to see the signal";
