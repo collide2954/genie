@@ -1,5 +1,5 @@
-//! The effect of a variant on a coding transcript in HGVS notation: the change of the coding
-//! sequence (c.) and of the protein (p.).
+//! The effect of a variant on a coding transcript in HGVS notation. It is the change of the
+//! coding sequence (c.) and of the protein (p.).
 
 use std::fmt;
 
@@ -31,12 +31,12 @@ impl Effect {
     }
 }
 
-/// One change of the genome: the deleted bases from `start` become the inserted bases.
+/// One change of the genome. The deleted bases from `start` become the inserted bases.
 struct Edit {
     start: u64,
     deleted: Vec<u8>,
     inserted: Vec<u8>,
-    /// An insertion of the same bases as on its 5′ side, in transcript order: a dup.
+    /// An insertion of the same bases as on its 5′ side, in transcript order, is a dup.
     duplicate: bool,
 }
 
@@ -349,7 +349,7 @@ proof fn lemma_base_prefix(blocks: Seq<Region>, count: int, index: int)
 }
 
 /// After the region `at`, the parts of `slice` still have the bases of the regions from `from`
-/// on: the parts before have bases before the region, and a new last part has the bases of the
+/// on. The parts before have bases before the region, and a new last part has the bases of the
 /// region from the place `low` on.
 proof fn lemma_slice_bases(
     blocks: Seq<Region>,
@@ -599,7 +599,7 @@ fn coding_parts(exons: &[Region], coding: Region) -> (parts: Vec<Region>)
 }
 
 /// The bases of regions one after the other, as a transcript splices its exons or its coding
-/// parts: the regions in genome order, the number of their bases, and the strand.
+/// parts. It keeps the regions in genome order, the number of their bases, and the strand.
 struct Spliced {
     blocks: Vec<Region>,
     length: u64,
@@ -706,7 +706,7 @@ impl Spliced {
         None
     }
 
-    /// The number of a genome position, from 1: the place of its base in the order of the
+    /// The number of a genome position, from 1. It is the place of its base in the order of the
     /// transcript, plus 1. For the coding parts, this is its c. number. Nothing when no region
     /// has the position.
     fn number(&self, position: u64) -> (number: Option<u64>)
@@ -787,16 +787,16 @@ impl Spliced {
 /// The place of an exon base from the coding sequence, in the order of the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Exonic {
-    /// c.-N: N bases before the first coding base.
+    /// The name c.-N, for N bases before the first coding base.
     Before(u64),
-    /// c.N: the coding base N, from 1.
+    /// The name c.N, for the coding base N, from 1.
     Coding(u64),
-    /// c.*N: N bases after the last coding base.
+    /// The name c.*N, for N bases after the last coding base.
     After(u64),
 }
 
-/// The c. name of a position: an exon base, or a position of an intron N bases after an exon
-/// base (c.X+N) or N bases before it (c.X-N), in the order of the transcript.
+/// The c. name of a position. The position is an exon base, or a position of an intron N bases
+/// after an exon base (c.X+N) or N bases before it (c.X-N), in the order of the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Name {
     Exon(Exonic),
@@ -858,9 +858,9 @@ spec fn spec_down(forward: bool, left: int, right: int) -> int {
     }
 }
 
-/// The c. names of the positions of a transcript: a number in the coding sequence, -N before
-/// it and *N after it in the exons, and in an intron the nearest exon base with the distance
-/// from it.
+/// The c. names of the positions of a transcript. A name is a number in the coding sequence,
+/// -N before it and *N after it in the exons, and in an intron the nearest exon base with the
+/// distance from it.
 struct Places {
     /// The exons in genome order, and the strand.
     exons: Spliced,
@@ -871,8 +871,8 @@ struct Places {
 }
 
 impl Places {
-    /// True when a name is a c. name of the exon base at a position: the name of a place of the
-    /// exon bases, in the order of the transcript, whose base is at the position.
+    /// True when a name is a c. name of the exon base at a position. The name is the name of a
+    /// place of the exon bases, in the order of the transcript, whose base is at the position.
     spec fn spec_exonic(self, name: Exonic, position: int) -> bool {
         exists|place: int|
             #![trigger spec_coding_base(self.exons.blocks@, self.exons.forward, place)]
@@ -1129,7 +1129,7 @@ impl fmt::Display for Name {
     }
 }
 
-/// Whether a feature is a transcript with a coding sequence: it has a strand, exons or a
+/// Whether a feature is a transcript with a coding sequence. It must have a strand, exons or a
 /// coding part that is not all of it, and whole codons. The coding part of a plain interval,
 /// for example from a BED file with 6 columns, is all of the interval.
 pub fn readable(transcript: &Feature) -> bool {
@@ -1225,7 +1225,7 @@ fn removed(exons: &[Region], edit: &Edit, (first, last): (u64, u64)) -> Option<E
     })
 }
 
-/// The place of a variant in an intron: a splice site within 2 bases of an exon, else the
+/// The place of a variant in an intron. It is a splice site within 2 bases of an exon, else the
 /// intron. Variants outside the transcript have no place.
 fn intronic(transcript: &Feature, (first, last): (u64, u64)) -> Option<&'static str> {
     let span = transcript.span();
@@ -1434,8 +1434,8 @@ mod tests {
         assert_eq!(coding_length(&plain), None);
     }
 
-    /// Exons that overlap, as a damaged file can give, make no panic: the parts of amino acids
-    /// stay in their exons. A coding part too long for 64-bit numbers has no amino acids.
+    /// Exons that overlap, as a damaged file can give, make no panic, and the parts of amino
+    /// acids stay in their exons. A coding part too long for 64-bit numbers has no amino acids.
     #[test]
     fn overlapping_exons_make_no_panic() {
         let span = Region::between(0, 99);
@@ -1459,7 +1459,7 @@ mod tests {
         assert_eq!(protein_blocks(&huge, (1, 2)), None);
     }
 
-    /// 20 codons: M K R G F P D W N Q R I V T Y K E L S *.
+    /// 20 codons for the amino acids MKRGFPDWNQRIVTYKELS and a stop.
     const CDS: &[u8; 60] = b"ATGAAACGTGGCTTTCCCGATTGGAACCAGCGCATTGTTACCTACAAGGAACTGTCTTAA";
     const EXONS: [(u64, u64); 3] = [(100, 120), (150, 170), (200, 230)];
     const CODING: (u64, u64) = (105, 225);
@@ -1635,7 +1635,7 @@ mod tests {
     fn deletions_of_whole_exons_name_the_exons_or_the_transcript() {
         for strand in [Strand::Forward, Strand::Reverse] {
             let genome = genome_with_a(strand, &[90, 134, 140, 179, 239]);
-            // A deletion as VCF gives it: the base before, then the deleted bases.
+            // A deletion as VCF gives it, with the base before and then the deleted bases.
             let deleted = |start: usize, end: usize| {
                 let reference = String::from_utf8(genome[start - 1..end].to_vec()).unwrap();
                 change_in(

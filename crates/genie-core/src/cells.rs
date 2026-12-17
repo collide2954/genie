@@ -1,5 +1,5 @@
-//! Cell types of single-cell reads: the type of each cell barcode, from a table of the cells
-//! such as the meta.data of Seurat or the obs of Scanpy.
+//! Cell types of single-cell reads. Each cell barcode gets the type that a table of the cells
+//! gives, such as the meta.data of Seurat or the obs of Scanpy.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -162,8 +162,8 @@ impl CellMap {
         }
     }
 
-    /// The type of a barcode: the type of the same barcode in the table, else the type of the
-    /// cells with the same core when they all have one type.
+    /// The type of a barcode. It is the type of the same barcode in the table, else the type of
+    /// the cells with the same core when they all have one type.
     pub fn type_of(&self, barcode: &str) -> Option<usize> {
         if let Some(&kind) = self.exact.get(barcode) {
             return Some(kind);
@@ -171,7 +171,7 @@ impl CellMap {
         self.cores.get(core(barcode)?).copied().flatten()
     }
 
-    /// The lane of a type: the types with the most cells have a lane each, and the other types
+    /// The lane of a type. The types with the most cells have a lane each, and the other types
     /// share the last lane.
     pub fn lane(&self, kind: usize) -> usize {
         kind.min(LANES)

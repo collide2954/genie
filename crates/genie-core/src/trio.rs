@@ -1,5 +1,5 @@
-//! Trios of a family: a child and its two parents among the samples of a file. Their calls tell
-//! if the child can have its alleles from its parents.
+//! Trios of a family, which are a child and its two parents among the samples of a file. Their
+//! calls tell if the child can have its alleles from its parents.
 
 use std::collections::HashMap;
 
@@ -28,7 +28,7 @@ pub struct Trio {
 pub enum Inheritance {
     /// The child can have its alleles from its parents.
     Consistent,
-    /// The child is heterozygous and both parents are homozygous reference: the child can have
+    /// The child is heterozygous and both parents are homozygous reference. So the child can have
     /// a new mutation. It is also a Mendelian error.
     DeNovo,
     /// Other calls that the child cannot have from its parents.
@@ -53,8 +53,8 @@ const MOTHERS: [&str; 4] = ["mother", "maternal id", "maternal_id", "mother_id"]
 /// The names of the columns that give the sex of a sample.
 const SEXES: [&str; 2] = ["sex", "gender"];
 
-/// The sex that a value of a sample table gives: the words, their first letters, or the PLINK
-/// codes 1 and 2.
+/// The sex that a value of a sample table gives, as the words, their first letters, or the
+/// PLINK codes 1 and 2.
 fn sex(value: Option<&str>) -> Sex {
     let Some(value) = value else {
         return Sex::Unknown;

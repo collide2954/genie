@@ -258,8 +258,9 @@ pub struct Scanned {
     pub reached: u64,
 }
 
-/// Reads the bases chunk by chunk from `reach.from` and gives the nearest match: forward, the
-/// first one that starts at `from` or after; backward, the last one that starts before `from`.
+/// Reads the bases chunk by chunk from `reach.from` and gives the nearest match. Forward, it is
+/// the first one that starts at `from` or after. Backward, it is the last one that starts before
+/// `from`.
 pub fn scan<E>(
     pattern: &Pattern,
     mismatches: u8,

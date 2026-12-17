@@ -1,4 +1,4 @@
-//! In-silico PCR: the products of a pair of primers on both strands of a sequence.
+//! In-silico PCR finds the products of a pair of primers on both strands of a sequence.
 
 use std::fmt;
 
@@ -169,9 +169,10 @@ pub fn products(
     }
 }
 
-/// Reads the bases chunk by chunk from `reach.from` and gives the nearest product: forward, the
-/// first one that starts at `from` or after; backward, the last one that starts before `from`.
-/// Each chunk reads up to `LONGEST` bases more, so that a product that starts in it ends in it.
+/// Reads the bases chunk by chunk from `reach.from` and gives the nearest product. Forward, it is
+/// the first one that starts at `from` or after. Backward, it is the last one that starts before
+/// `from`. Each chunk reads up to `LONGEST` bases more, so that a product that starts in it ends
+/// in it.
 pub fn scan<E>(
     primers: &Primers,
     mismatches: u8,

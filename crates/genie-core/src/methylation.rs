@@ -166,9 +166,9 @@ impl<K: Ord + Copy> Methylation<K> {
     }
 }
 
-/// The methylation of two groups at a site: the counts of each group, the difference of their
-/// shares in percentage points (group A minus group B), and the p value of Fisher's exact test
-/// on the counts.
+/// The methylation of two groups at a site. It has the counts of each group, the difference of
+/// their shares in percentage points (group A minus group B), and the p value of Fisher's exact
+/// test on the counts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Difference {
     pub position: u64,
@@ -199,8 +199,9 @@ pub fn difference(a: &[Site], b: &[Site]) -> Vec<Difference> {
         .collect()
 }
 
-/// What makes a DMR: the least sites of a run, the largest p of a site, the least difference of
-/// a site in percentage points, and the farthest distance in bases between two sites of a run.
+/// The rules of a DMR. They give the least sites of a run, the largest p of a site, the least
+/// difference of a site in percentage points, and the farthest distance in bases between two
+/// sites of a run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DmrRule {
     pub sites: usize,
@@ -220,7 +221,7 @@ impl Default for DmrRule {
     }
 }
 
-/// A differentially methylated region: a run of sites that differ in the same direction.
+/// A differentially methylated region, which is a run of sites that differ in the same direction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Dmr {
     /// From the first site of the run to the base after its last site.
@@ -232,10 +233,10 @@ pub struct Dmr {
     pub p: f64,
 }
 
-/// The DMRs of the differences at the sites of a contig, in the order of the sites: runs of at
-/// least `rule.sites` sites, each with p under `rule.p` and a difference of at least
+/// The DMRs of the differences at the sites of a contig, in the order of the sites. A DMR is a
+/// run of at least `rule.sites` sites, each with p under `rule.p` and a difference of at least
 /// `rule.points` in the same direction, with at most `rule.gap` bases between two sites. One
-/// site that does not keep to the rule does not end a run: it is in the span of the DMR, but not
+/// site that does not keep to the rule does not end a run. It is in the span of the DMR, but not
 /// in its sites or its mean. Two such sites in a row end a run.
 pub fn dmrs(differences: &[Difference], rule: DmrRule) -> Vec<Dmr> {
     let mut found = Vec::new();
@@ -278,7 +279,7 @@ pub fn dmrs(differences: &[Difference], rule: DmrRule) -> Vec<Dmr> {
     found
 }
 
-/// The sites of several sets added at each position: the counts of a group of files.
+/// The sites of more than one set added at each position, as the counts of a group of files.
 pub fn pooled(sets: &[Vec<Site>]) -> Vec<Site> {
     let mut found: BTreeMap<u64, (u32, u32)> = BTreeMap::new();
     for site in sets.iter().flatten() {
@@ -296,8 +297,8 @@ pub fn pooled(sets: &[Vec<Site>]) -> Vec<Site> {
         .collect()
 }
 
-/// The two-sided p value of Fisher's exact test for a table of counts: the chance of a table
-/// with the same sums of rows and columns that is as likely as this one or less likely.
+/// The two-sided p value of Fisher's exact test for a table of counts. It is the chance of a
+/// table with the same sums of rows and columns that is as likely as this one or less likely.
 pub fn fisher(table: [[u32; 2]; 2]) -> f64 {
     let [[first, second], [third, fourth]] = table;
     let (row, other, column) = (first + second, third + fourth, first + third);

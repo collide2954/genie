@@ -2,7 +2,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A region of a contig: the positions from its start to its end, without the end.
+/// A region of a contig, with the positions from its start to its end, without the end.
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Region {

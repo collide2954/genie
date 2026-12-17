@@ -1,4 +1,4 @@
-//! Isoforms of long RNA reads: the reads that share a chain of splice junctions.
+//! Isoforms of long RNA reads. An isoform has the reads that share a chain of splice junctions.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -16,8 +16,8 @@ pub struct SplicedRead<G> {
     pub group: G,
 }
 
-/// The reads of one exact chain of splice junctions: the junctions in their order, the reads,
-/// and the strand of the splice sites if a read gives it.
+/// The reads of one exact chain of splice junctions, with the junctions in their order, the
+/// reads, and the strand of the splice sites if a read gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain<G = ()> {
     pub junctions: Vec<Region>,
@@ -122,8 +122,8 @@ impl<G> Chains<G> {
     }
 }
 
-/// An isoform: the junctions of its most common chain, its reads, the part of the contig from
-/// the first base of its reads to the last, and its strand.
+/// An isoform, with the junctions of its most common chain, its reads, the part of the contig
+/// from the first base of its reads to the last, and its strand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Isoform<G = ()> {
     pub junctions: Vec<Region>,
@@ -133,7 +133,7 @@ pub struct Isoform<G = ()> {
 }
 
 impl<G> Isoform<G> {
-    /// The exons of the isoform: the parts of its span between its junctions.
+    /// The exons of the isoform, which are the parts of its span between its junctions.
     pub fn exons(&self) -> Vec<Region> {
         let mut found = Vec::new();
         let mut from = self.span.start();
@@ -215,7 +215,7 @@ fn run(longer: &[Region], shorter: &[Region], slack: u64) -> Option<usize> {
 }
 
 /// True when a read with `count` junctions that agree with the junctions of an isoform from
-/// `at` stays in the exons at the two ends of that run: it does not start in the intron before
+/// `at` stays in the exons at the two ends of that run. It does not start in the intron before
 /// the run, and it does not end in the intron after it.
 fn fits(junctions: &[Region], (at, count): (usize, usize), read: Region, slack: u64) -> bool {
     let starts = at == 0 || read.start() + slack >= junctions[at - 1].end();
@@ -226,7 +226,7 @@ fn fits(junctions: &[Region], (at, count): (usize, usize), read: Region, slack: 
 /// The isoforms of chains, the most reads first. Chains whose junctions agree within `slack`
 /// bases join, and the chain with the most reads gives the junctions. Then a read of a shorter
 /// chain that is a part of a longer isoform, as a read that starts after the first exon, counts
-/// for the longer isoform: the one with the most reads, if more than one fits. A shorter chain
+/// for the longer isoform with the most reads, if more than one fits. A shorter chain
 /// with reads that fit no longer isoform is an isoform of its own, and it keeps a read that fits
 /// both when it has as many such reads as the longer isoform has reads. Isoforms with fewer than
 /// `least` reads leave the list, and the second value counts them and their reads.
@@ -319,7 +319,7 @@ pub fn isoforms<G: Clone>(
 /// structural classes of SQANTI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
-    /// The junctions agree with all the introns of a transcript: a full splice match.
+    /// The junctions agree with all the introns of a transcript, as a full splice match.
     Known,
     /// The junctions agree with a run of introns next to each other of a transcript: an
     /// incomplete splice match.

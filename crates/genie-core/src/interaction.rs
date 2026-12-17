@@ -20,7 +20,7 @@ pub struct Interaction {
 }
 
 impl Interaction {
-    /// A link with its ends in order: the near end is the end more to the left.
+    /// A link with its ends in order. The near end is the end more to the left.
     pub fn new(first: Region, second: Region, elsewhere: Option<String>) -> Self {
         let (near, far) = if elsewhere.is_none() && second.start() < first.start() {
             (second, first)

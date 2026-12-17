@@ -1,4 +1,4 @@
-//! The review of the variants of a file: a mark for each variant that somebody looked at, true,
+//! The review of the variants of a file. Each variant that somebody looked at has a mark, true,
 //! false or not sure, with a note.
 
 use std::collections::BTreeMap;
@@ -46,8 +46,8 @@ impl Verdict {
     }
 }
 
-/// The mark of a variant: the verdict, the ID of the variant when somebody marked it, and a
-/// note.
+/// The mark of a variant, with the verdict, the ID of the variant when somebody marked it, and
+/// a note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     pub verdict: Verdict,
@@ -122,8 +122,8 @@ impl Reviews {
         self.marks.iter()
     }
 
-    /// The marks as tab-separated text: a line of names, then a line for each mark with the
-    /// position from 1.
+    /// The marks as tab-separated text. A line of names comes first, then a line for each mark
+    /// with the position from 1.
     pub fn tsv(&self) -> String {
         let mut text = String::from("chrom\tpos\tid\tref\talt\treview\tnote\n");
         for (key, review) in &self.marks {
@@ -142,8 +142,8 @@ impl Reviews {
         text
     }
 
-    /// The marks as lines of a session: the verdict, the contig, the position from 1, the
-    /// alleles, the ID (. for none) and the note, with spaces between them.
+    /// The marks as lines of a session. A line has the verdict, the contig, the position from 1,
+    /// the alleles, the ID (. for none) and the note, with spaces between them.
     pub fn lines(&self) -> Vec<String> {
         self.marks
             .iter()

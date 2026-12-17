@@ -1,5 +1,5 @@
-//! Dot plots of pairwise alignments: the target sequences across, the query sequences down, and
-//! each alignment as a line from its first base on the target to its last.
+//! Dot plots of pairwise alignments. The target sequences go across and the query sequences
+//! down. Each alignment is a line from its first base on the target to its last.
 
 use std::collections::HashMap;
 
@@ -10,8 +10,8 @@ use crate::Region;
 pub struct Sequence {
     pub name: String,
     pub length: u64,
-    /// The place of the first base of the sequence on its axis: the sum of the lengths of the
-    /// sequences before it.
+    /// The place of the first base of the sequence on its axis, which is the sum of the lengths
+    /// of the sequences before it.
     pub offset: u64,
 }
 
@@ -32,7 +32,8 @@ pub struct Hit {
     pub block: u64,
     /// The mapping quality, if the aligner gives one.
     pub mapq: Option<u8>,
-    /// The type that minimap2 gives: `P` for primary, `S` for secondary, `I` for an inversion.
+    /// The letter of the type that minimap2 gives, for a primary, a secondary or an inversion
+    /// alignment.
     pub kind: Option<char>,
 }
 
@@ -54,7 +55,8 @@ pub struct Window {
     pub down: Region,
 }
 
-/// A dot plot as the history keeps it: the track of the plot and the part of the plot in view.
+/// A dot plot as the history keeps it, with the track of the plot and the part of the plot in
+/// view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Shown {
     pub track: u64,

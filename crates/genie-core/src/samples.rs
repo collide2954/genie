@@ -345,7 +345,7 @@ fn grouped(
     (ordered, groups)
 }
 
-/// The color of each sample by a field: the most common values get colors, and numbers get a
+/// The color of each sample by a field. The most common values get colors, and numbers get a
 /// level between the smallest and the largest number.
 fn tints(samples: &[String], table: &Table, column: usize) -> Vec<Tint> {
     if table.is_number(column) {

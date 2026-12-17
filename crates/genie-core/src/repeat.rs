@@ -115,7 +115,7 @@ pub struct Length {
     pub copies: u32,
 }
 
-/// The copies of a motif in bases: a copy is a run of the length of the motif that differs from
+/// The copies of a motif in bases. A copy is a run of the length of the motif that differs from
 /// a rotation of the motif in at most one base, or in none for a motif of 1 or 2 bases. After a
 /// part that is not a copy, the count goes on one base later.
 pub fn copies(bases: &[u8], motif: &[u8]) -> u32 {
@@ -166,8 +166,8 @@ pub fn measure(read: &Alignment, span: Region, motif: &[u8]) -> Option<Length> {
     })
 }
 
-/// An allele of a repeat in reads: the middle copies of its reads, the fewest and the most, and
-/// its reads.
+/// An allele of a repeat in reads, with the middle copies of its reads, the fewest and the most,
+/// and its reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Allele {
     pub copies: u32,
@@ -190,9 +190,9 @@ fn allele(sorted: &[u32]) -> Allele {
 }
 
 /// The alleles of the copies of a repeat in reads, the shorter first, and the allele of each
-/// read. Two alleles when one split of the sorted copies leaves the least sum of squares, each
-/// side has 2 reads and a tenth of the reads or more, and their middle copies differ by 2 copies
-/// and a twentieth or more; else one.
+/// read. There are two alleles when one split of the sorted copies leaves the least sum of
+/// squares, each side has 2 reads and a tenth of the reads or more, and their middle copies
+/// differ by 2 copies and a twentieth or more. Else there is one.
 pub fn alleles(copies: &[u32]) -> (Vec<Allele>, Vec<usize>) {
     if copies.is_empty() {
         return (Vec::new(), Vec::new());

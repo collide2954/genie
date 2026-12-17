@@ -1,5 +1,5 @@
-//! Motifs of DNA as weight matrices: the score of each window of a sequence, and the exact
-//! p-value of a score, as FIMO finds them.
+//! Motifs of DNA as weight matrices. They give the score of each window of a sequence, and the
+//! exact p-value of a score, as FIMO finds them.
 
 use crate::{Region, Strand};
 

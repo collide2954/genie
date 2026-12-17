@@ -1,5 +1,5 @@
-//! Linkage disequilibrium of the variants of a region: the r² of the allele counts of each pair
-//! of variants over a set of samples, as PLINK computes it from genotypes without phase.
+//! Linkage disequilibrium of the variants of a region. It is the r² of the allele counts of each
+//! pair of variants over a set of samples, as PLINK computes it from genotypes without phase.
 
 use crate::variant::Call;
 

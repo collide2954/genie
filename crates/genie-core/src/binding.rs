@@ -12,7 +12,7 @@ pub const MISMATCHES: usize = 2;
 /// The number of seeds of 8 bases.
 const SEEDS: usize = 1 << (2 * SEED);
 
-/// A place where a primer binds: the primer, its bases on the reference, and whether the
+/// A place where a primer binds, with the primer, its bases on the reference, and whether the
 /// primer reads as the top strand, so that it extends to the right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bind {

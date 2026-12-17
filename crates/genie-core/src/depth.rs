@@ -108,7 +108,7 @@ pub fn segments(bins: &[Bin]) -> Vec<Segment> {
         .collect()
 }
 
-/// The place in a run of bins where it splits, if a split is significant.
+/// The place in a run of bins where it splits, if the p-value of the split is small enough.
 fn split((start, end): (usize, usize), sums: &[f64], squares: &[f64]) -> Option<usize> {
     let length = end.checked_sub(start)?;
     if length < 2 * LEAST_BINS {
@@ -145,7 +145,8 @@ fn welch(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64) {
     (t, freedom.max(1.0))
 }
 
-/// The two-sided p of a t with some degrees of freedom: I(v / (v + t²); v / 2, 1 / 2).
+/// The two-sided p of a t with `freedom` degrees of freedom. It is the regularized incomplete
+/// beta function of freedom / (freedom + t²), with the parameters freedom / 2 and 1 / 2.
 fn two_sided(t: f64, freedom: f64) -> f64 {
     if !t.is_finite() {
         return 0.0;
@@ -153,7 +154,8 @@ fn two_sided(t: f64, freedom: f64) -> f64 {
     incomplete_beta(freedom / 2.0, 0.5, freedom / (freedom + t * t))
 }
 
-/// The regularized incomplete beta function I(x; a, b), by its continued fraction.
+/// The regularized incomplete beta function of `x` with the parameters `a` and `b`, by its
+/// continued fraction.
 fn incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     if x <= 0.0 {
         return 0.0;
@@ -170,7 +172,8 @@ fn incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     }
 }
 
-/// The continued fraction of the incomplete beta function I(x; a, b), by the method of Lentz.
+/// The continued fraction of the incomplete beta function of `x` with the parameters `a` and
+/// `b`, by the method of Lentz.
 fn fraction(a: f64, b: f64, x: f64) -> f64 {
     const TINY: f64 = 1e-300;
     let away = |value: f64| if value.abs() < TINY { TINY } else { value };

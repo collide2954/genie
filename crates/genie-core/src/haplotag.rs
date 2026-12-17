@@ -21,7 +21,7 @@ pub struct Phased {
 }
 
 /// The haplotype of a read, 1 or 2, from the phased SNVs that it covers, in the order of their
-/// places: the haplotype of `phase_of`.
+/// places. It is the haplotype of `phase_of`.
 pub fn haplotype(alignment: &Alignment, sites: &[Phased]) -> Option<i64> {
     phase_of(alignment, sites).map(|(_, haplotype)| haplotype)
 }
@@ -29,7 +29,7 @@ pub fn haplotype(alignment: &Alignment, sites: &[Phased]) -> Option<i64> {
 /// The phase set and the haplotype of a read, 1 or 2, from the phased SNVs that it covers, in
 /// the order of their places. Each base of the read with a quality of `LEAST_QUALITY` or more
 /// votes for the haplotype with that base, in each phase set apart. The set with the most votes
-/// decides: the read gets its haplotype with more votes when it has `LEAST_VOTES` votes or more
+/// decides. The read gets its haplotype with more votes when it has `LEAST_VOTES` votes or more
 /// and twice the votes of the other. Else the read has no haplotype.
 pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
     let mut votes: Vec<(u64, [u32; 2])> = Vec::new();
@@ -83,8 +83,8 @@ pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
 }
 
 /// The reads with an HP tag of 1 or 2 from the file that also get a haplotype from the phased
-/// SNVs, in each phase set: the reads whose tag names the same haplotype, and the reads whose tag
-/// names the other one.
+/// SNVs, in each phase set. They are the reads whose tag names the same haplotype, and the reads
+/// whose tag names the other one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Votes(Vec<(u64, [u32; 2])>);
 

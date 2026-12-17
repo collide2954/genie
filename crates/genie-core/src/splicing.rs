@@ -124,7 +124,7 @@ mod tests {
         (value - known).abs() < 1e-9
     }
 
-    /// A skipped exon: the skip junction shares its start with the first inclusion junction and
+    /// A skipped exon. The skip junction shares its start with the first inclusion junction and
     /// its end with the second one. A junction of one group alone has no difference.
     #[test]
     fn junctions_share_the_reads_of_their_sites() {

@@ -44,8 +44,8 @@ pub struct Reads {
     pub fractions: Vec<Option<f32>>,
 }
 
-/// The B-allele frequency of a sample at a site: the fraction of its reads that carry an allele
-/// that is not the reference allele.
+/// The B-allele frequency of a sample at a site. It is the fraction of its reads that carry an
+/// allele that is not the reference allele.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fraction {
     /// The start of the site, from 0.

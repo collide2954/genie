@@ -76,8 +76,8 @@ pub struct Primer {
     pub penalty: f64,
 }
 
-/// A pair of primers around a target: the left primer, the right primer, the product and the
-/// penalty of the pair.
+/// A pair of primers around a target, with the left primer, the right primer, the product and
+/// the penalty of the pair.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pair {
     pub left: Primer,

@@ -69,9 +69,9 @@ impl Assembly {
         &self.contigs
     }
 
-    /// The contigs of a whole-genome view, in their order: the contigs without `_` in the
-    /// name, so no alt, random, unplaced or patch contigs, or all contigs if each name has
-    /// one. Of more than `GENOME_CONTIGS` contigs, the longest ones.
+    /// The contigs of a whole-genome view, in their order. These are the contigs without `_`
+    /// in the name, so no alt, random, unplaced or patch contigs, or all contigs if each name
+    /// has one. Of more than `GENOME_CONTIGS` contigs, the view has the longest ones.
     pub fn chromosomes(&self) -> Vec<usize> {
         let all = 0..self.contigs.len();
         let mut chosen: Vec<usize> = all

@@ -1,7 +1,8 @@
-//! Epialleles: groups of reads with the same pattern of methylation at the CpGs that they cover.
-//! genie finds them by k-modes on the calls of the reads: the distance of a read to the center of
-//! a group is the share of its calls that differ from the center, at the CpGs that the two share.
-//! The first centers are reads, picked the same way each time, so the groups do not jump.
+//! Epialleles are groups of reads with the same pattern of methylation at the CpGs that they
+//! cover. genie finds them by k-modes on the calls of the reads. The distance of a read to the
+//! center of a group is the share of its calls that differ from the center, at the CpGs that the
+//! two share. The first centers are reads, picked the same way each time, so the groups do not
+//! jump.
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -14,8 +15,8 @@ pub const LEAST_CPGS: usize = 3;
 /// The most rounds of k-modes.
 const ROUNDS: usize = 20;
 
-/// The calls of a modification of a read at CpGs: the place of the C of each CpG, and whether
-/// the read has the modification there. A call of the reverse strand on the G of a CpG moves to
+/// The calls of a modification of a read at CpGs, with the place of the C of each CpG and
+/// whether the read has the modification there. A call of the reverse strand on the G of a CpG moves to
 /// its C. Calls off CpGs do not count.
 pub fn cpg_calls(
     read: &Alignment,
@@ -49,9 +50,9 @@ pub fn cpg_calls(
     calls
 }
 
-/// The epialleles of reads: the epiallele of each read, from 0 for the most methylated, or none
-/// for a read with fewer than `LEAST_CPGS` calls; the reads of each epiallele; and the share of
-/// the methylated calls of each epiallele, from 0 to 1.
+/// The epialleles of reads. It gives the epiallele of each read, from 0 for the most methylated,
+/// or none for a read with fewer than `LEAST_CPGS` calls. It also gives the reads of each
+/// epiallele, and the share of the methylated calls of each epiallele, from 0 to 1.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Epialleles {
     pub of: Vec<Option<usize>>,
@@ -103,9 +104,9 @@ fn apart(first: &[(usize, bool)], second: &[(usize, bool)]) -> f64 {
     }
 }
 
-/// The reads that start the centers: the read with the most calls, then each time the read
-/// farthest from the centers that it shares CpGs with. Ties go to the read with more calls, then
-/// to the first read.
+/// The reads that start the centers. The first is the read with the most calls, then each time
+/// the read farthest from the centers that it shares CpGs with. Ties go to the read with more
+/// calls, then to the first read.
 fn seeds(reads: &[Calls], count: usize) -> Vec<usize> {
     let Some(first) = (0..reads.len()).max_by_key(|&at| (reads[at].len(), Reverse(at))) else {
         return Vec::new();

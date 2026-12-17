@@ -170,8 +170,8 @@ pub fn common() -> Vec<Enzyme> {
         .collect()
 }
 
-/// A cut of an enzyme in a sequence: the place of the enzyme in its list, the site, the strand
-/// of a site that is not the same on the two strands, and the place of the cut in the top
+/// A cut of an enzyme in a sequence. It has the place of the enzyme in its list, the site, the
+/// strand of a site that is not the same on the two strands, and the place of the cut in the top
 /// strand. The enzyme cuts before the base at `at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cut {
