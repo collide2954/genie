@@ -31,7 +31,7 @@ const BUDGET: (u64, u64) = (32 << 20, 8 << 20);
 /// What a ratio track says when its two read tracks are not open.
 pub const NOT_LINKED: &str = "The two read tracks of this ratio are not open.";
 /// What a ratio track says when an index cannot estimate the depth.
-pub const NO_DENSITY: &str = "The index of a read file cannot give its depth: it has no counts of reads (samtools index adds them).";
+pub const NO_DENSITY: &str = "The index of a read file has no counts of reads, so it cannot give the depth. Make the index with samtools index.";
 
 /// The bins and the segments of a region, and the step of the view that loaded them.
 #[derive(Debug, PartialEq)]

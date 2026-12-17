@@ -418,7 +418,7 @@ fn locus_width(value: &str, room: u16) -> f32 {
 }
 
 fn locus_box<'a>(field: LocusField) -> Element<'a, Message> {
-    let input = text_input("chr1:1,000-2,000", &field.value)
+    let input = text_input("Locus", &field.value)
         .id(LOCUS)
         .font(font::MONO)
         .size(LOCUS_SIZE)

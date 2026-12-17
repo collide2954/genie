@@ -23,8 +23,7 @@ const RATIO_NAME: &str = "Depth ratio";
 /// The most width of the dialog, for six enzymes in a row, each with its site beside its name.
 const WIDTH: f32 = 860.0;
 const COLUMNS: usize = 6;
-const ABOUT: &str =
-    "Pick enzymes, or type a site with ^ at the cut. The track shows where they cut the reference.";
+const ABOUT: &str = "Pick enzymes, or type a site with ^ at the cut, as G^AATTC.";
 const NONE_PICKED: &str = "Pick an enzyme or type a site.";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -270,17 +269,14 @@ impl Genie {
         ]
         .align_y(Alignment::Center);
         let common = enzyme::common();
-        let field = text_input(
-            "Type a site with ^ at the cut, for example G^AATTC",
-            &state.typed,
-        )
-        .id(FIELD)
-        .font(font::MONO)
-        .size(12)
-        .padding([3, 8])
-        .style(style::locus)
-        .on_input(|text| Message::Made(Making::Typed(text)))
-        .on_submit(Message::Made(Making::Type));
+        let field = text_input("Site", &state.typed)
+            .id(FIELD)
+            .font(font::MONO)
+            .size(12)
+            .padding([3, 8])
+            .style(style::locus)
+            .on_input(|text| Message::Made(Making::Typed(text)))
+            .on_submit(Message::Made(Making::Type));
         let add = button(text("Add").size(12))
             .padding([4, 10])
             .style(style::ghost)

@@ -718,7 +718,7 @@ fn ld_content(
     span: Region,
 ) -> (String, Region, Vec<String>) {
     let value = r2.map_or_else(
-        || "No r²: a variant has the same calls in all samples".to_owned(),
+        || "No r², because a variant has the same calls in all samples".to_owned(),
         |r2| format!("r² {r2:.2}"),
     );
     (

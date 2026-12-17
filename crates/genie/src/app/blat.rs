@@ -442,7 +442,7 @@ impl Genie {
             close
         ]
         .align_y(Alignment::Center);
-        let field = text_input("Bases or FASTA, 20 to 8,000 bases", &state.text)
+        let field = text_input("Bases or FASTA", &state.text)
             .id(FIELD)
             .font(font::MONO)
             .size(12)
@@ -453,7 +453,7 @@ impl Genie {
         let keyless = state.key.trim().is_empty();
         let key = row![
             text("UCSC API key").size(11).style(style::muted),
-            text_input("Paste your key", &state.key)
+            text_input("Key", &state.key)
                 .id(KEY_FIELD)
                 .secure(true)
                 .size(12)

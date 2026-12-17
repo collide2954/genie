@@ -219,7 +219,7 @@ impl Genie {
             close
         ]
         .align_y(Alignment::Center);
-        let search = text_input("Species, common name or accession", &state.query)
+        let search = text_input("Find an assembly", &state.query)
             .id(SEARCH)
             .size(12)
             .padding([3, 8])

@@ -273,15 +273,12 @@ impl Genie {
             close
         ]
         .align_y(Alignment::Center);
-        let field = text_input(
-            "Find a motif by name or ID, for example CTCF",
-            &dialog.query,
-        )
-        .id(FIELD)
-        .size(12)
-        .padding([3, 8])
-        .style(style::locus)
-        .on_input(|query| Message::Motifs(Motifing::Query(query)));
+        let field = text_input("Find a motif", &dialog.query)
+            .id(FIELD)
+            .size(12)
+            .padding([3, 8])
+            .style(style::locus)
+            .on_input(|query| Message::Motifs(Motifing::Query(query)));
         let (rows, more) = motif_rows(dialog);
         let list = scrollable(rows)
             .direction(Direction::Vertical(
@@ -291,7 +288,7 @@ impl Genie {
             .height(Length::Shrink);
         let count = dialog.set.motifs.len();
         let picked = match dialog.chosen.len() {
-            0 => format!("No pick: all {count} motifs show in views of 5 kb or less."),
+            0 => format!("With no pick, all {count} motifs show in views of 5 kb or less."),
             1 => "1 motif picked".to_owned(),
             picks => format!("{picks} motifs picked"),
         };
@@ -476,7 +473,7 @@ letter-probability matrix: alength= 4 w= 8 nsites= 100
         assert!(shows(&genie, "CEBP"));
         assert!(shows(
             &genie,
-            "No pick: all 2 motifs show in views of 5 kb or less."
+            "With no pick, all 2 motifs show in views of 5 kb or less."
         ));
         let _ = genie.update(Message::Motifs(Motifing::Query("ceb".to_owned())));
         assert!(!shows(&genie, "GATA"));

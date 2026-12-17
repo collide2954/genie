@@ -1533,7 +1533,7 @@ mod tests {
     use iced::{Event, Point, Size, mouse};
 
     use super::tracks::{NO_REFERENCE, REMOTE_SESSION};
-    use super::view::{DROP_HINT, SIGNAL_HINT, VARIANT_HINT, WELCOME, ZOOM_HINT};
+    use super::view::{DROP_HINT, SIGNAL_HINT, VARIANT_HINT, ZOOM_HINT};
     use super::{
         Address, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering, Genie,
         Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
@@ -4018,7 +4018,7 @@ ORIGIN
         let keys = crate::chrome::keys('D');
         assert!(shows(
             &genie,
-            &format!("No regions. Push {keys} to add the view.")
+            &format!("Push {keys} to add the view to the regions.")
         ));
     }
 
@@ -4356,7 +4356,7 @@ ORIGIN
         let mut genie = Genie::default();
         let _ = genie.update(Message::Picked(None));
         let mut ui = simulator(genie.view());
-        assert!(ui.find(WELCOME).is_ok());
+        assert!(ui.find("Open reference").is_ok());
     }
 
     #[test]
@@ -4485,7 +4485,7 @@ ORIGIN
     fn the_start_view_lists_genomes_to_open() {
         let genie = with_recent(&["/data/demo.fa"]);
         let mut ui = simulator(genie.view());
-        assert!(ui.find(WELCOME).is_ok());
+        assert!(ui.find("Open reference").is_ok());
         for text in [
             "Genomes",
             "Human",
@@ -8098,7 +8098,7 @@ ORIGIN
         let _ = genie.update(Message::Range(0, Ranging::Fix));
         assert!(shows(
             &genie,
-            "Type two numbers. The maximum must be larger than the minimum."
+            "Type two numbers, with the maximum larger than the minimum."
         ));
         assert_eq!(scale_of(&genie, 0), Some(fixed));
         let _ = genie.update(Message::Range(0, Ranging::Auto));
@@ -9273,10 +9273,11 @@ ORIGIN
     }
 
     #[test]
-    fn welcome_view_asks_for_a_reference() {
+    fn the_start_view_has_no_welcome_note() {
         let genie = Genie::default();
         let mut ui = simulator(genie.view());
-        assert!(ui.find(WELCOME).is_ok());
+        assert!(ui.find("Open reference").is_ok());
+        assert!(ui.find("Pick a genome or open a reference.").is_err());
     }
 
     #[test]

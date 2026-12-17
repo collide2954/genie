@@ -47,7 +47,7 @@ use super::{
 };
 
 pub(super) const TRACK_NAME: &str = "track-name";
-const BAD_RANGE: &str = "Type two numbers. The maximum must be larger than the minimum.";
+const BAD_RANGE: &str = "Type two numbers, with the maximum larger than the minimum.";
 const BAD_RATIO_RANGE: &str = "Type a number larger than 0.";
 pub(super) const MIN_HEIGHT: f32 = 10.0;
 const GRAB: f32 = 8.0;

@@ -16,7 +16,7 @@ pub struct State {
 }
 
 pub fn view<'a>(query: &str, found: &[&Action], selected: usize) -> Element<'a, Message> {
-    let input = text_input("Type an action, a track or a file", query)
+    let input = text_input("Action, track or file", query)
         .id(INPUT)
         .size(13)
         .padding([6, 8])

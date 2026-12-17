@@ -247,7 +247,7 @@ impl Genie {
         .align_y(Alignment::Center)
         .padding([6, 8]);
         let list: Element<'a, Message> = if session.marks.is_empty() {
-            let hint = format!("No regions. Push {} to add the view.", chrome::keys('D'));
+            let hint = format!("Push {} to add the view to the regions.", chrome::keys('D'));
             container(text(hint).size(11).style(style::muted))
                 .padding([4, 8])
                 .height(Length::Fill)

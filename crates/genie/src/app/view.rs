@@ -62,7 +62,6 @@ pub(super) const ZOOM_HINT: &str = "Zoom in to see the features";
 const CROWDED_HINT: &str = "There is too much to draw here. Zoom in.";
 const FILTER_HINT: &str = "Zoom in to use the filter";
 const DRAW_LIMIT: usize = 200_000;
-pub(super) const WELCOME: &str = "Pick a genome or open a reference.";
 const SPECIES_WIDTH: f32 = 72.0;
 const MENU_ROW: f32 = 24.0;
 const GENOME_WIDTH: f32 = 64.0;
@@ -452,18 +451,22 @@ impl Genie {
             return self.session_body(session);
         }
         let message = match (&self.status, &self.indexing) {
-            (Status::Idle, _) => text(WELCOME).style(style::muted),
+            (Status::Idle, _) => None,
             (Status::Opening(_), Some((name, percent))) => {
-                text(indexing(name, *percent)).style(style::muted)
+                Some(text(indexing(name, *percent)).style(style::muted))
             }
-            (Status::Opening(name), None) => text(format!("Opening {name}…")).style(style::muted),
-            (Status::Failed(error), _) => text(error.as_str()),
+            (Status::Opening(name), None) => {
+                Some(text(format!("Opening {name}…")).style(style::muted))
+            }
+            (Status::Failed(error), _) => Some(text(error.as_str())),
         };
         let open = button(text("Open reference").font(font::UI_STRONG).size(13))
             .padding([8, 16])
             .style(style::primary)
             .on_press(Message::Open);
-        let mut welcome = column![message, open]
+        let mut welcome = column![]
+            .push(message)
+            .push(open)
             .spacing(16)
             .align_x(Alignment::Center);
         if let Some(last) = &self.last {
