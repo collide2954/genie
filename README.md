@@ -801,7 +801,7 @@ powershell -File site/clips/record.ps1
 
 genie runs without a window, and a script in `crates/genie/src/app/clips.rs` moves the pointer and clicks. The clips use real data from the web. A first run of all clips fetches about 35 MB. The work folder `target/clips` keeps the fetched ranges, so a later run fetches only new ranges. The script has these options:
 
-- `-Clips cards, hero` records some of the clips.
+- `-Clips cards, brca1` records some of the clips.
 - `-Cap 60MB` changes the most bytes that all runs can fetch (50 MB).
 - `-SkipRecord` encodes the frames of the last run again.
 

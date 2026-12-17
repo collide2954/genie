@@ -25,7 +25,7 @@ Encodes the frames of an earlier run again, without a new recording.
 param(
     [string[]]$Clips = @(
         'open-genome', 'go-to-gene', 'several-loci', 'add-tracks', 'move-zoom', 'open-url',
-        'cards', 'track-menu', 'find-sequence', 'save-export', 'hero'
+        'cards', 'track-menu', 'find-sequence', 'save-export', 'brca1'
     ),
     [long]$Cap = 50MB,
     [string]$Work = '',
@@ -44,7 +44,7 @@ function Invoke-Program([string]$What, [scriptblock]$Program) {
     }
 }
 
-# With -File, a list such as "cards,hero" comes as one text.
+# With -File, a list such as "cards,brca1" comes as one text.
 $Clips = @($Clips | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $repository = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Work) {
@@ -119,12 +119,12 @@ foreach ($clip in $Clips) {
         if (-not $last) {
             throw "The clip $clip-$look has no frames in $frames."
         }
-        if ($clip -eq 'hero') {
-            $picture = Join-Path $images "hero-$look.webp"
+        if ($clip -eq 'brca1') {
+            $picture = Join-Path $images "brca1-$look.webp"
             Invoke-Program 'ffmpeg' {
                 ffmpeg -hide_banner -loglevel error -y -i $last.FullName -vf 'crop=2048:500:0:0' -c:v libwebp -quality 88 $picture
             }
-            '{0,-20} {1,6:N0} KB picture' -f "hero-$look", ((Get-Item $picture).Length / 1KB)
+            '{0,-20} {1,6:N0} KB picture' -f "brca1-$look", ((Get-Item $picture).Length / 1KB)
             continue
         }
         $pattern = Join-Path $frames ($last.Name -replace '^f\d{5}', 'f%05d')

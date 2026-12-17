@@ -779,12 +779,12 @@ fn save_export() {
     });
 }
 
-/// The picture at the top of the home page: BRCA1 with `ClinVar` and `phyloP`, without the
-/// pointer.
+/// The picture at the top of the home page. It shows BRCA1 with `ClinVar` and `phyloP`, without
+/// the pointer.
 #[test]
 #[ignore = "fetches real data from the web"]
-fn hero() {
-    record("hero", with_tracks, |recorder| {
+fn brca1() {
+    record("brca1", with_tracks, |recorder| {
         recorder.pointer = Point::new(-60.0, -60.0);
         recorder.hold(0.1);
     });

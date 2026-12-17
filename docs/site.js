@@ -1,14 +1,14 @@
 // The scripts of the genie site. Each part works on the elements of its page and does nothing
-// on other pages. The pages work without this script: it only adds to them.
+// on other pages. The pages work without this script.
 (function () {
   "use strict";
 
   var dark = window.matchMedia("(prefers-color-scheme: dark)");
   var still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Clips: the video of the look of the system, loaded when it comes near the screen and playing
-  // only while it is on the screen. People who turn off motion get the controls and the last
-  // frame as the poster.
+  // Clips: the video in the look of the system loads when it comes near the screen, and plays
+  // only while it is on the screen. With reduced motion, the clips get their controls and the
+  // last frame as the poster.
   function clips() {
     var videos = document.querySelectorAll("video[data-clip]");
     if (!videos.length) return;
@@ -60,47 +60,25 @@
     });
   }
 
-  // Download: the package for the system of the visitor, from the latest GitHub release.
-  function downloads() {
-    var box = document.getElementById("download");
-    if (!box || !window.fetch) return;
-    var systems = [
-      { name: "Windows", test: /-windows-x64-setup\.exe$/ },
-      { name: "macOS", test: /-macos-universal\.dmg$/ },
-      { name: "Linux (AppImage)", test: /-linux-x86_64\.AppImage$/ },
-      { name: "Linux (.deb)", test: /_amd64\.deb$/ }
-    ];
-    var agent = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "";
-    var mine = /win/i.test(agent) ? 0 : /mac|iphone|ipad/i.test(agent) ? 1 : /linux|x11|ubuntu|fedora/i.test(agent) ? 2 : -1;
-    function megabytes(bytes) { return Math.round(bytes / 1e6) + " MB"; }
-    function link(system, asset, primary) {
-      var a = document.createElement("a");
-      a.className = "button" + (primary ? " primary" : "");
-      a.href = asset.browser_download_url;
-      a.textContent = (primary ? "Download for " : "") + system.name + " ";
-      var size = document.createElement("span");
-      size.className = "size";
-      size.textContent = megabytes(asset.size);
-      a.appendChild(size);
-      return a;
-    }
+  // Packages: the links of the download table go to the files of the latest GitHub release,
+  // with their names and sizes.
+  function packages() {
+    var links = document.querySelectorAll("a[data-package]");
+    if (!links.length || !window.fetch) return;
     fetch("https://api.github.com/repos/collide2954/genie/releases/latest")
       .then(function (answer) { return answer.ok ? answer.json() : Promise.reject(); })
       .then(function (release) {
         var assets = release.assets || [];
-        var found = systems.map(function (system) {
-          return assets.filter(function (asset) { return system.test.test(asset.name); })[0];
-        });
-        if (!found.some(Boolean)) return;
-        var choices = box.querySelector(".choices");
-        choices.textContent = "";
-        if (mine >= 0 && found[mine]) choices.appendChild(link(systems[mine], found[mine], true));
-        systems.forEach(function (system, index) {
-          if (index !== mine && found[index]) choices.appendChild(link(system, found[index], false));
-        });
-        var version = String(release.tag_name || "").replace(/^v/, "");
-        document.querySelectorAll("[data-version]").forEach(function (element) {
-          element.textContent = "Version " + version + " for Windows, macOS and Linux.";
+        links.forEach(function (link) {
+          var test = new RegExp(link.dataset.package);
+          var asset = assets.filter(function (asset) { return test.test(asset.name); })[0];
+          if (!asset) return;
+          link.href = asset.browser_download_url;
+          link.textContent = asset.name;
+          var size = document.createElement("span");
+          size.className = "muted";
+          size.textContent = " " + Math.round(asset.size / 1e6) + " MB";
+          link.parentNode.appendChild(size);
         });
       })
       .catch(function () {});
@@ -163,6 +141,6 @@
   }
 
   clips();
-  downloads();
+  packages();
   search();
 })();

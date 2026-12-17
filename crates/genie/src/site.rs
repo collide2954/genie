@@ -20,7 +20,7 @@ const MENU: [(&str, &str); 6] = [
     ("Examples", "examples.html"),
     ("Keys", "keys.html"),
     ("Changelog", "changelog.html"),
-    ("FAQ", "faq.html"),
+    ("Help", "faq.html"),
 ];
 
 /// The pages of the manual, each with a file name, a title and the sections of the README in the
@@ -167,9 +167,9 @@ fn layout(page: &Page) -> String {
   <div class="wrap">
     <a class="brand" href="{up}index.html"><img src="{up}images/logo.svg" width="18" height="18" alt="">genie</a>
     <nav aria-label="Site">{menu}
+      <a href="{download}">Download</a>
       <a href="{REPOSITORY}">GitHub</a>
     </nav>
-    <a class="button primary small" href="{download}">Download</a>
   </div>
 </header>
 <main>
@@ -514,7 +514,7 @@ fn manual(readme: &str) -> (Vec<Page>, String) {
         pages.push(Page {
             path: format!("manual/{file}.html"),
             title: page_title.to_owned(),
-            description: format!("The genie manual: {}.", titles.join(", ").to_lowercase()),
+            description: format!("The genie manual on {}.", listed(titles)),
             menu: "Manual".to_owned(),
             body,
         });
@@ -554,12 +554,36 @@ fn manual(readme: &str) -> (Vec<Page>, String) {
         Page {
             path: "manual/index.html".to_owned(),
             title: "Manual".to_owned(),
-            description: "The genie manual: genomes, files, navigation, tracks, sessions, images and automation.".to_owned(),
+            description: "The genie manual on genomes, files, navigation, tracks, sessions, images and automation.".to_owned(),
             menu: "Manual".to_owned(),
             body,
         },
     );
     (pages, format!("[\n{}\n]\n", index.join(",\n")))
+}
+
+/// A title in a sentence. Its first letter goes to lower case when the next letter is in lower
+/// case and its first word has no other capital. The titles `UCSC tracks`, `LD` and
+/// `B-allele frequency` keep their capitals.
+fn in_sentence(title: &str) -> String {
+    let word = title.split(' ').next().unwrap_or_default();
+    let mut rest = word.chars().skip(1).peekable();
+    let plain = rest.peek().is_some_and(|letter| letter.is_lowercase())
+        && rest.all(|letter| !letter.is_uppercase());
+    let mut letters = title.chars();
+    match letters.next() {
+        Some(first) if plain => first.to_lowercase().chain(letters).collect(),
+        _ => title.to_owned(),
+    }
+}
+
+/// Titles in a sentence, with commas between them and "and" before the last.
+fn listed(titles: &[&str]) -> String {
+    let words: Vec<String> = titles.iter().copied().map(in_sentence).collect();
+    match words.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => words.concat(),
+    }
 }
 
 /// The side menu of the manual, with the search box and the sections of the current page.
@@ -808,7 +832,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{Saved, both_keys, build, inline, markdown, plain, root, slug};
+    use super::{Saved, both_keys, build, inline, manual, markdown, plain, root, slug};
 
     #[test]
     fn markdown_gives_headings_lists_tables_and_code() {
@@ -839,6 +863,34 @@ mod tests {
         assert_eq!(
             both_keys("Cmd+[, Cmd+]"),
             ("Alt+Left, Alt+Right".to_owned(), "Cmd+[, Cmd+]".to_owned())
+        );
+    }
+
+    /// The description of each page of the manual names its sections in a sentence.
+    #[test]
+    fn manual_descriptions_name_the_sections_in_a_sentence() {
+        let readme = fs::read_to_string(root().join("README.md")).unwrap();
+        let (pages, _) = manual(&readme);
+        let description = |path: &str| {
+            pages
+                .iter()
+                .find(|page| page.path == path)
+                .map(|page| page.description.clone())
+        };
+        assert_eq!(
+            description("manual/genomes.html").as_deref(),
+            Some("The genie manual on genomes, UCSC tracks and track hubs.")
+        );
+        assert!(
+            description("manual/tracks.html")
+                .unwrap()
+                .contains("variant table, B-allele frequency, depth ratio, variant review, LD, ")
+        );
+        assert_eq!(
+            description("manual/index.html").as_deref(),
+            Some(
+                "The genie manual on genomes, files, navigation, tracks, sessions, images and automation."
+            )
         );
     }
 
