@@ -6,6 +6,8 @@ const NOISE: f64 = 1e-4;
 #[must_use]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
+    /// The first position that the view can show. It is 0, except in a view of a part.
+    first: u64,
     length: u64,
     width: f64,
     start: f64,
@@ -14,13 +16,24 @@ pub struct Viewport {
 
 impl Viewport {
     pub fn new(length: u64, width: f64) -> Self {
+        Self::part(Region::between(0, length), width)
+    }
+
+    /// A view that shows only a part of a contig, with the positions of the contig. An example is
+    /// a web page that has a short piece of a chromosome.
+    pub fn part(part: Region, width: f64) -> Self {
         Self {
-            length,
+            first: part.start(),
+            length: part.end(),
             width: width.max(1.0),
-            start: 0.0,
+            start: part.start() as f64,
             scale: f64::INFINITY,
         }
         .clamped()
+    }
+
+    pub fn first(self) -> u64 {
+        self.first
     }
 
     pub fn length(self) -> u64 {
@@ -77,8 +90,9 @@ impl Viewport {
     }
 
     pub fn visible(self) -> Region {
-        let start = (self.start + NOISE).floor().max(0.0) as u64;
-        let end = (self.end() - NOISE).ceil().max(0.0) as u64;
+        let first = self.first as f64;
+        let start = (self.start + NOISE).floor().max(first) as u64;
+        let end = (self.end() - NOISE).ceil().max(first) as u64;
         Region::between(start.min(self.length), end.min(self.length))
     }
 
@@ -121,7 +135,7 @@ impl Viewport {
 
     pub fn jump(self, span: Span) -> Self {
         match span {
-            Span::Whole => Self::new(self.length, self.width),
+            Span::Whole => Self::part(Region::between(self.first, self.length), self.width),
             Span::Position(position) => self.center_on(position as f64 + 0.5),
             Span::Region(region) => self.show(region),
         }
@@ -129,6 +143,7 @@ impl Viewport {
 
     pub fn retarget(self, length: u64) -> Self {
         Self {
+            first: 0,
             length,
             start: 0.0,
             ..self
@@ -144,19 +159,24 @@ impl Viewport {
         .clamped()
     }
 
+    /// The number of positions that the view can show.
+    fn room(self) -> f64 {
+        self.length.saturating_sub(self.first) as f64
+    }
+
     fn limit(self, scale: f64) -> f64 {
         let min = 1.0 / MAX_PIXELS_PER_BASE;
-        scale.clamp(min, (self.length as f64 / self.width).max(min))
+        scale.clamp(min, (self.room() / self.width).max(min))
     }
 
     fn clamped(self) -> Self {
         let scale = self.limit(self.scale);
         let span = self.width * scale;
-        let length = self.length as f64;
-        let start = if span >= length {
-            (length - span) / 2.0
+        let (first, room) = (self.first as f64, self.room());
+        let start = if span >= room {
+            first + (room - span) / 2.0
         } else {
-            self.start.clamp(0.0, length - span)
+            self.start.clamp(first, first + room - span)
         };
         Self {
             start,
@@ -337,6 +357,27 @@ mod tests {
     fn lerp_moves_the_center_linearly() {
         let to = zoomed_in().pan(-200.0);
         assert_close(zoomed_in().lerp(to, 0.25).center(), 500.0);
+    }
+
+    #[test]
+    fn a_view_of_a_part_stays_in_the_part() {
+        let part = Viewport::part(region(1_000, 2_000), 100.0);
+        assert_eq!(part.visible(), region(1_000, 2_000));
+        assert_eq!(part.first(), 1_000);
+        let zoomed = part.show(region(1_400, 1_500));
+        assert_close(zoomed.start(), 1_400.0);
+        assert_close(zoomed.pan(1e9).start(), 1_000.0);
+        assert_close(zoomed.pan(-1e9).start(), 1_900.0);
+        assert_eq!(zoomed.zoom(1e-9, 50.0).visible(), region(1_000, 2_000));
+        assert_eq!(zoomed.jump(Span::Whole).visible(), region(1_000, 2_000));
+        assert_close(part.show(region(0, 10)).start(), 1_000.0);
+    }
+
+    #[test]
+    fn a_part_smaller_than_the_view_is_centered() {
+        let part = Viewport::part(region(1_000, 1_002), 100.0);
+        assert_close(part.to_px(1_001.0), 50.0);
+        assert_eq!(part.visible(), region(1_000, 1_002));
     }
 
     #[test]
