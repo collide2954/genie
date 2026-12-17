@@ -1,4 +1,4 @@
-//! BEDPE files: links between two regions, as Hi-C and ChIA-PET loop callers write them.
+//! BEDPE files have links between two regions, as Hi-C and ChIA-PET loop callers write them.
 
 use std::io::BufRead;
 
@@ -38,7 +38,7 @@ const STANDARD: Layout = Layout {
 
 impl Layout {
     /// The layout of a header that names its own columns after the ends, as in the loop
-    /// lists of `HiCCUPS`: `chr1 x1 x2 chr2 y1 y2 color o e_bl …`.
+    /// lists of `HiCCUPS`. Such a header is `chr1 x1 x2 chr2 y1 y2 color o e_bl …`.
     fn named(names: &[String]) -> Option<Self> {
         let after: Vec<String> = names
             .iter()
@@ -97,7 +97,7 @@ pub struct Pair {
     pub extra: String,
 }
 
-/// A BEDPE file in memory: each link is on the contig of each of its ends.
+/// A BEDPE file in memory. Each link is on the contig of each of its ends.
 #[derive(Debug, Default)]
 pub struct Bedpe {
     pub table: Table<Interaction>,

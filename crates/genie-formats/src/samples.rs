@@ -1,7 +1,7 @@
-//! Sample tables: a row for each sample, with fields such as population, sex and phenotype.
-//! genie reads tab or comma separated files with a header line (for example the `.panel`
-//! files of the 1000 Genomes Project and IGV sample information files) and PLINK `.fam` and
-//! `.ped` files.
+//! Sample tables have a row for each sample, with fields such as population, sex and
+//! phenotype. The reader takes tab or comma separated files with a header line. Examples are the
+//! `.panel` files of the 1000 Genomes Project and IGV sample information files. It also reads
+//! PLINK `.fam` and `.ped` files.
 
 use std::io::BufRead;
 use std::path::Path;
@@ -62,7 +62,7 @@ enum Section {
     Other,
 }
 
-/// How the fields of a line are apart: tabs, commas or spaces.
+/// How the fields of a line are apart, by tabs, commas or spaces.
 fn delimiter(line: &str) -> Option<char> {
     if line.contains('\t') {
         Some('\t')
@@ -121,8 +121,8 @@ fn is_sample_column(name: &str) -> bool {
     SAMPLES.iter().any(|known| name.eq_ignore_ascii_case(known))
 }
 
-/// The lines of a table with a header line: the names of the columns, the rows, and the names
-/// to show from the first line of a cBioPortal file.
+/// The lines of a table with a header line. They give the names of the columns, the rows, and
+/// the names to show from the first line of a cBioPortal file.
 struct Parsed {
     names: Vec<String>,
     rows: Vec<Vec<String>>,
@@ -143,8 +143,8 @@ fn delimited(reader: impl BufRead) -> Result<Table, Error> {
 const BARCODE_ROWS: usize = 100;
 
 /// Reads a table of the cells of a single-cell data set, as the meta.data of Seurat or the obs
-/// of Scanpy written as CSV or TSV: a header line and a row for each cell. The barcodes of the
-/// cells are in the first column whose values are mostly barcodes, else in the first column.
+/// of Scanpy in CSV or TSV. The table has a header line and a row for each cell. The barcodes of
+/// the cells are in the first column whose values are mostly barcodes, else in the first column.
 pub fn read_cells(reader: impl BufRead) -> Result<Table, Error> {
     let parsed = parse(reader, Reason::CellTable)?;
     let barcodes = |column: usize| {
@@ -193,14 +193,14 @@ fn table(parsed: Parsed, names_column: usize) -> Table {
     Table::new(columns, rows)
 }
 
-/// The lines of a tab or comma separated table, or an error with the reason `invalid` when the
-/// file has no header line or no rows.
+/// The lines of a tab or comma separated table. The error has the reason `invalid` when the file
+/// has no header line or no rows.
 fn parse(reader: impl BufRead, invalid: Reason) -> Result<Parsed, Error> {
     let mut section = Section::Table;
     let mut header: Option<(Vec<String>, char)> = None;
     // Lines that start with # and can be the header, as in "#sample<tab>population". Two or
-    // more of them before the first other line are the lines of a cBioPortal file, and the
-    // first of them gives the names to show.
+    // more of them before the first other line are the lines of a cBioPortal file. The first of
+    // them gives the names to show.
     let mut candidates: Vec<(Vec<String>, char)> = Vec::new();
     let mut shown: Option<Vec<String>> = None;
     let mut rows: Vec<Vec<String>> = Vec::new();
@@ -286,7 +286,7 @@ fn plink(reader: impl BufRead) -> Result<Table, Error> {
     if found.is_empty() {
         return Err(Error::Invalid(Reason::SampleTable));
     }
-    // A phenotype of only 1, 2, 0 and -9 is a case and control phenotype; others are numbers.
+    // A phenotype of only 1, 2, 0 and -9 is a case and control phenotype. Others are numbers.
     let cases = found
         .iter()
         .all(|fields| CASES.contains(&fields[5].as_str()));
@@ -424,8 +424,8 @@ mod tests {
         assert_eq!(fields(&marked, "S1"), pairs(&[("pop", "EUR")]));
     }
 
-    /// cBioPortal clinical files start with four # lines: the names to show, the descriptions,
-    /// the types and the priorities. The line after them is the header.
+    /// cBioPortal clinical files start with four # lines, with the names to show, the
+    /// descriptions, the types and the priorities. The line after them is the header.
     #[test]
     fn cbioportal_files_take_the_header_after_their_four_lines_and_show_their_names() {
         let text = "#Patient Identifier\tSample Identifier\tCancer Type\tTMB (nonsynonymous)\n\

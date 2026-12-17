@@ -1,4 +1,4 @@
-//! CRAI indexes: gzip text with one line per slice and reference.
+//! CRAI indexes are gzip text with one line per slice and reference.
 
 use std::io::Read;
 
@@ -77,7 +77,7 @@ impl Index {
     }
 
     /// An estimate of the depth in each part of a region of a reference, from the index alone,
-    /// as goleft indexcov finds it: the bytes of each slice spread over the bases that it covers.
+    /// as goleft indexcov finds it. The bytes of each slice spread over the bases that it covers.
     /// Nothing for a reference without slices.
     pub fn density(&self, reference: i32, region: Region, step: u64) -> Option<Tally> {
         let mut tally = Tally::new(region, step);

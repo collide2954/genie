@@ -1,5 +1,5 @@
-//! Files of DNA motifs: the MEME format, the JASPAR formats with and without brackets, and
-//! the HOMER format.
+//! Files of DNA motifs in the MEME format, the JASPAR formats with and without brackets, and the
+//! HOMER format.
 
 use genie_core::motif::Motif;
 
@@ -23,8 +23,8 @@ pub fn is_name(name: &str) -> bool {
     })
 }
 
-/// True when the first lines of a text file are the start of a MEME or JASPAR file, as the
-/// files that JASPAR gives with the extension `.txt`.
+/// True when the first lines of a text file are the start of a MEME or JASPAR file. JASPAR gives
+/// such files with the extension `.txt`.
 pub fn sniff(lines: &[String]) -> bool {
     let mut lines = lines
         .iter()
@@ -201,7 +201,7 @@ fn even_out(chances: [f64; 4]) -> [f64; 4] {
     chances.map(|chance| chance / total)
 }
 
-/// True for the header of a HOMER motif: the consensus, the name and the threshold, between
+/// True for the header of a HOMER motif, with the consensus, the name and the threshold between
 /// tabs.
 fn is_homer(header: &str) -> bool {
     let fields: Vec<&str> = header.split('\t').collect();

@@ -320,10 +320,11 @@ fn long_cigar<'a>(
 
 /// The longest text of a tag that a read keeps for its card.
 const TAG_TEXT: usize = 160;
-/// Tags that genie shows in other ways: modifications and the other parts of split reads.
+/// Tags that genie shows in other ways, which are modifications and the other parts of split
+/// reads.
 const SHOWN_ELSEWHERE: [[u8; 2]; 6] = [*b"MM", *b"Mm", *b"ML", *b"Ml", *b"MN", *b"SA"];
 
-/// The value of a small tag as text: a character, a number or a short string.
+/// The value of a small tag as text, from a character, a number or a short string.
 fn small(kind: u8, value: &[u8]) -> Option<String> {
     match kind {
         b'A' => value.first().map(|letter| char::from(*letter).to_string()),

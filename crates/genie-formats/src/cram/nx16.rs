@@ -1,5 +1,5 @@
-//! The rANS Nx16 codec of CRAM 3.1 (block method 5): order 0 or 1, 4 or 32 states, and the
-//! STRIPE, NOSZ, CAT, RLE and PACK transforms.
+//! The rANS Nx16 codec of CRAM 3.1 (block method 5). It has order 0 or 1, 4 or 32 states, and
+//! the STRIPE, NOSZ, CAT, RLE and PACK transforms.
 
 #[cfg(verus_keep_ghost)]
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_bound};
@@ -33,9 +33,9 @@ const NOSZ: u8 = 0x10;
 const CAT: u8 = 0x20;
 const RLE: u8 = 0x40;
 const PACK: u8 = 0x80;
-/// The lowest state after a renormalization: 2 to the power of 15.
+/// The lowest state after a renormalization, which is 2 to the power of 15.
 const LOW: u32 = 0x8000;
-/// The total of the frequencies of an order-0 table: 2 to the power of `SHIFT`.
+/// The total of the frequencies of an order-0 table, which is 2 to the power of `SHIFT`.
 const TOTAL: u32 = 0x1000;
 const SHIFT: u32 = 12;
 /// The most levels of stripes in stripes.
@@ -102,7 +102,7 @@ impl<'a> Input<'a> {
         Some(part)
     }
 
-    /// Seven bits for each byte, the high groups first; a byte with its top bit set has more
+    /// Seven bits for each byte, the high groups first. A byte with its top bit set has more
     /// bytes after it. A value of more than 32 bits gives nothing.
     fn uint7(&mut self) -> (value: Option<usize>)
         requires
@@ -135,7 +135,7 @@ impl<'a> Input<'a> {
         None
     }
 
-    /// A state: 4 bytes, the low byte first.
+    /// A state, in 4 bytes with the low byte first.
     fn word(&mut self) -> (word: Option<u32>)
         requires
             old(self).at <= old(self).data.len(),
@@ -167,8 +167,8 @@ impl<'a> Input<'a> {
     }
 }
 
-/// A frequency table: the frequency and the first place of each symbol, and the symbol of each
-/// of the 2 to the power of `shift` places.
+/// A frequency table, with the frequency and the first place of each symbol. It also has the
+/// symbol of each of the 2 to the power of `shift` places.
 struct Table {
     freq: [u32; 256],
     start: [u32; 256],
@@ -177,9 +177,9 @@ struct Table {
 }
 
 impl Table {
-    /// A table can decode: 2 to the power of `shift` places with a symbol each, frequencies of
-    /// that number or less, and the first place of the symbol of each place at or before the
-    /// place.
+    /// A table can decode when its 2 to the power of `shift` places have a symbol each, and its
+    /// frequencies are that number or less. The first place of the symbol of each place must be at
+    /// or before the place.
     spec fn decodes(&self) -> bool {
         &&& 1 <= self.shift <= 15
         &&& self.lookup.len() == pow2(self.shift as nat)
@@ -190,7 +190,7 @@ impl Table {
                 <= place
     }
 
-    /// The place of a state: its low `shift` bits.
+    /// The place of a state, from its low `shift` bits.
     fn place(&self, state: u32) -> (place: u32)
         requires
             self.decodes(),
@@ -359,7 +359,7 @@ fn normalise(freq: &[u32; 256], total: u32, wanted: u32) -> (scaled: Option<[u32
     Some(scaled)
 }
 
-/// The symbols of a frequency table: a list with runs that a 0 ends. A symbol that follows the
+/// The symbols of a frequency table, as a list with runs that a 0 ends. A symbol that follows the
 /// one before comes with the number of more symbols in its run.
 fn alphabet(input: &mut Input) -> (present: Option<[bool; 256]>)
     requires
@@ -422,7 +422,7 @@ fn states(input: &mut Input, lanes: usize) -> (states: Option<Vec<u32>>)
     Some(states)
 }
 
-/// The bytes of an order-0 stream of `size` bytes: one table, and `lanes` states that take
+/// The bytes of an order-0 stream of `size` bytes, with one table and `lanes` states that take
 /// turns.
 fn order0(input: &mut Input, size: usize, lanes: usize) -> (out: Option<Vec<u8>>)
     requires
@@ -508,7 +508,7 @@ fn order0(input: &mut Input, size: usize, lanes: usize) -> (out: Option<Vec<u8>>
     Some(out)
 }
 
-/// One table for each symbol before: rows of frequencies where a zero comes with the count of
+/// One table for each symbol before, as rows of frequencies where a zero comes with the count of
 /// more zeros after it.
 fn tables(input: &mut Input, shift: u32) -> (tables: Option<Vec<Option<Table>>>)
     requires
@@ -577,8 +577,8 @@ fn tables(input: &mut Input, shift: u32) -> (tables: Option<Vec<Option<Table>>>)
     Some(tables)
 }
 
-/// The tables of an order-1 stream: stored, or in an order-0 stream when the low bit of `head`
-/// is set.
+/// The tables of an order-1 stream. They are stored, or in an order-0 stream when the low bit of
+/// `head` is set.
 fn order1_tables(input: &mut Input, head: u8, shift: u32) -> (tables: Option<
     Vec<Option<Table>>,
 >)
@@ -607,7 +607,7 @@ fn order1_tables(input: &mut Input, head: u8, shift: u32) -> (tables: Option<
     tables(&mut raw_input, shift)
 }
 
-/// A list of `count` zeros: the first context of each state.
+/// A list of `count` zeros, as the first context of each state.
 fn zeros(count: usize) -> (zeros: Vec<usize>)
     ensures
         zeros.len() == count,
@@ -625,8 +625,9 @@ fn zeros(count: usize) -> (zeros: Vec<usize>)
     zeros
 }
 
-/// The bytes of an order-1 stream of `size` bytes: a table for each byte before, and `lanes`
-/// states, each for a part of the bytes. The last state also takes the bytes after the parts.
+/// The bytes of an order-1 stream of `size` bytes, with a table for each byte before. Each of
+/// the `lanes` states is for a part of the bytes. The last state also takes the bytes after the
+/// parts.
 fn order1(input: &mut Input, size: usize, lanes: usize) -> (out: Option<Vec<u8>>)
     requires
         old(input).at <= old(input).data.len(),
@@ -737,8 +738,9 @@ fn order1(input: &mut Input, size: usize, lanes: usize) -> (out: Option<Vec<u8>>
     Some(out)
 }
 
-/// Literals with run symbols: each run symbol takes a run length (one less than its copies)
-/// from the meta data, after the list of run symbols (a count, 0 for all 256, then symbols).
+/// Literals with run symbols. Each run symbol takes a run length (one less than its copies)
+/// from the meta data. The run lengths come after the list of run symbols (a count, 0 for all
+/// 256, then symbols).
 fn unrun(literals: &[u8], meta: &[u8], size: usize) -> (out: Option<Vec<u8>>)
     requires
         size <= LIMIT,
@@ -798,8 +800,8 @@ fn unrun(literals: &[u8], meta: &[u8], size: usize) -> (out: Option<Vec<u8>>)
     Some(out)
 }
 
-/// Bytes that hold 8, 4 or 2 symbol numbers (1, 2 or 4 bits each, low bits first), or no data
-/// when there is one symbol.
+/// Bytes that hold 8, 4 or 2 symbol numbers (1, 2 or 4 bits each, low bits first). There is no
+/// data when there is one symbol.
 fn unpack(data: &[u8], map: &[u8], size: usize) -> (out: Option<Vec<u8>>)
     requires
         size <= LIMIT,
@@ -880,7 +882,7 @@ proof fn lemma_stripe_place(size: int, count: int, part: int, index: int)
     }
 }
 
-/// The bytes of a stream of `count` parts: part `part` has the bytes at `part`, `part` plus
+/// The bytes of a stream of `count` parts. Part `part` has the bytes at `part`, `part` plus
 /// `count`, and so on. Each part is a stream of its own.
 fn stripe(input: &mut Input, size: usize, depth: usize) -> (out: Option<Vec<u8>>)
     requires
@@ -957,8 +959,9 @@ fn stripe(input: &mut Input, size: usize, depth: usize) -> (out: Option<Vec<u8>>
     Some(out)
 }
 
-/// The bytes of a stream: its flags, its size when the flags do not give NOSZ, and the data
-/// of the order 0 or order 1 codec or of CAT, after the PACK, RLE or STRIPE transforms. A
+/// The bytes of a stream. The stream has its flags, and its size when the flags do not give
+/// NOSZ. Then comes the data of the order 0 or order 1 codec or of CAT, after the PACK, RLE or
+/// STRIPE transforms. A
 /// stripe at `DEPTH` levels of stripes gives nothing.
 fn decode_from(input: &mut Input, size: Option<usize>, depth: usize) -> (out: Option<Vec<u8>>)
     requires
@@ -1065,7 +1068,7 @@ mod tests {
 
     #[test]
     fn order_zero_uses_four_or_thirty_two_states() {
-        // One symbol at the whole total: every state gives Q and keeps its value.
+        // One symbol at the whole total. Every state gives Q and keeps its value.
         let mut block = vec![0x00, 9, b'Q', 0, 1];
         block.extend(states(4, 1 << 15));
         assert_eq!(decode(&block, None).unwrap(), b"QQQQQQQQQ");
@@ -1083,17 +1086,17 @@ mod tests {
 
     #[test]
     fn pack_spreads_small_alphabets_over_bits() {
-        // Two symbols A and C, one bit each, low bits first: 0b1010_0101 gives CACAACAC.
+        // Two symbols A and C, one bit each, low bits first. 0b1010_0101 gives CACAACAC.
         let mut block = vec![0xA0, 8, 2, b'A', b'C', 1, 0b1010_0101];
         assert_eq!(decode(&block, None).unwrap(), b"CACAACAC");
-        // One symbol: no data at all.
+        // One symbol, with no data at all.
         block = vec![0xA0, 4, 1, b'T', 0];
         assert_eq!(decode(&block, None).unwrap(), b"TTTT");
     }
 
     #[test]
     fn rle_repeats_marked_symbols() {
-        // Literals "AxB", A is a run symbol with 2 more copies, B with none; meta is stored.
+        // Literals "AxB". A is a run symbol with 2 more copies and B has none. The meta is stored.
         let mut block = vec![0x60, 5];
         let meta = [2, b'A', b'B', 2, 0];
         block.push((meta.len() as u8) * 2 + 1);
@@ -1116,8 +1119,9 @@ mod tests {
 
     #[test]
     fn order_one_uses_the_symbol_before() {
-        // Order 1 with a stored table: shift 12; symbols 0 and C; contexts 0 and C each always
-        // give C. A zero frequency comes with the count of more zeros after it.
+        // Order 1 with a stored table, shift 12, the symbols 0 and C, and the contexts 0 and C.
+        // Each context always gives C. A zero frequency comes with the count of more zeros
+        // after it.
         let mut block = vec![0x01, 9, 0xC0, 0, b'C', 0, 0, 0, 1, 0, 0, 1];
         block.extend(states(4, 1 << 15));
         assert_eq!(decode(&block, None).unwrap(), b"CCCCCCCCC");
@@ -1144,7 +1148,7 @@ mod tests {
     }
 
     /// A stripe holds stripes to 4 levels or fewer. More levels, as a damaged file can give,
-    /// are an error, not an overflow of the stack.
+    /// are an error and do not overflow the stack.
     #[test]
     fn stripes_in_stripes_stop_at_four_levels() {
         fn nested(levels: usize) -> Vec<u8> {
@@ -1167,11 +1171,11 @@ mod tests {
     }
 
     /// Sizes past the limit of 2 to the power of 30 bytes, as a damaged file can give, are
-    /// errors: genie does not make an output of that size.
+    /// errors. The decoder does not make an output of that size.
     #[test]
     fn sizes_past_the_limit_are_errors() {
         let past = (1 << 30) + 1;
-        // PACK and RLE: the size after RLE comes after the symbols of PACK.
+        // PACK and RLE. The size after RLE comes after the symbols of PACK.
         let mut block = vec![0xE0, 4, 1, b'T'];
         block.extend(uint7(past));
         let meta = [1, b'A', 1];

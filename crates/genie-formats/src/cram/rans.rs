@@ -37,7 +37,7 @@ fn stream(order: u8, size: usize, data: &[u8]) -> (out: Option<Vec<u8>>)
 /// The total of the frequencies of a table, 2 to the power of `SHIFT`.
 const TOTAL: u32 = 4096;
 const SHIFT: u32 = 12;
-/// The lowest state after a renormalization: 2 to the power of 23.
+/// The lowest state after a renormalization, which is 2 to the power of 23.
 const LOW: u32 = 0x80_0000;
 
 /// The bytes of a stream and the place of the next byte.
@@ -76,7 +76,7 @@ impl Input<'_> {
         }
     }
 
-    /// A state of the decoder: 4 bytes, the low byte first.
+    /// A state of the decoder, in 4 bytes with the low byte first.
     fn state(&mut self) -> (state: Option<u32>)
         requires
             old(self).at <= old(self).data.len(),
@@ -118,8 +118,8 @@ impl Input<'_> {
     }
 }
 
-/// A frequency table: the frequency and the first place of each symbol, and the symbol of each
-/// of the `TOTAL` places.
+/// A frequency table, with the frequency and the first place of each symbol, and the symbol of
+/// each of the `TOTAL` places.
 struct Table {
     freq: [u32; 256],
     start: [u32; 256],
@@ -127,8 +127,8 @@ struct Table {
 }
 
 impl Table {
-    /// A table can decode: a symbol for each place, frequencies of `TOTAL` or less, and the
-    /// first place of the symbol of each place at or before the place.
+    /// A table can decode when it has a symbol for each place and frequencies of `TOTAL` or less.
+    /// The first place of the symbol of each place must be at or before the place.
     spec fn decodes(&self) -> bool {
         &&& self.lookup.len() == TOTAL
         &&& forall|symbol: int| 0 <= symbol < 256 ==> #[trigger] self.freq[symbol] <= TOTAL
@@ -257,7 +257,7 @@ impl Table {
     }
 }
 
-/// The symbol after `symbol` in a list of symbols with runs, and the more symbols of its run: a
+/// The symbol after `symbol` in a list of symbols with runs, and the more symbols of its run. A
 /// symbol that follows the one before comes with the number of more symbols in its run.
 fn next_symbol(input: &mut Input, symbol: usize, run: u8) -> (next: Option<(usize, u8)>)
     requires
@@ -283,7 +283,7 @@ fn next_symbol(input: &mut Input, symbol: usize, run: u8) -> (next: Option<(usiz
     }
 }
 
-/// The bytes of an order-0 stream of `size` bytes: one table, and 4 states that take turns.
+/// The bytes of an order-0 stream of `size` bytes, with one table and 4 states that take turns.
 fn order0(input: &mut Input, size: usize) -> (out: Option<Vec<u8>>)
     requires
         old(input).at <= old(input).data.len(),
@@ -354,7 +354,7 @@ fn order0(input: &mut Input, size: usize) -> (out: Option<Vec<u8>>)
     Some(out)
 }
 
-/// The tables of an order-1 stream: a list of the bytes before, each with its table.
+/// The tables of an order-1 stream, as a list of the bytes before, each with its table.
 fn contexts(input: &mut Input) -> (tables: Option<Vec<Option<Table>>>)
     requires
         old(input).at <= old(input).data.len(),
@@ -408,8 +408,9 @@ fn contexts(input: &mut Input) -> (tables: Option<Vec<Option<Table>>>)
     Some(tables)
 }
 
-/// The bytes of an order-1 stream of `size` bytes: a table for each byte before, and 4 states,
-/// each for a quarter of the bytes. The last state also takes the bytes after the quarters.
+/// The bytes of an order-1 stream of `size` bytes, with a table for each byte before. Each of
+/// the 4 states is for a quarter of the bytes. The last state also takes the bytes after the
+/// quarters.
 fn order1(input: &mut Input, size: usize) -> (out: Option<Vec<u8>>)
     requires
         old(input).at <= old(input).data.len(),
@@ -543,7 +544,7 @@ mod tests {
 
     #[test]
     fn two_symbols_follow_the_states() {
-        // A and B at half of the total each; B follows A, so it comes with a run length of 0.
+        // A and B at half of the total each. B follows A, so it comes with a run length of 0.
         // A state picks A when its low 12 bits are below 2048, and halves to 2^23.
         let mut body = vec![b'A', 0x88, 0x00, b'B', 0, 0x88, 0x00, 0];
         for state in [0x0100_0000_u32, 0x0100_0800, 0x0100_0000, 0x0100_0800] {
@@ -562,8 +563,9 @@ mod tests {
         assert_eq!(decode(&stream(1, 9, &body)).unwrap(), b"CCCCCCCCC");
     }
 
-    /// A frequency table that gives a symbol two times, as a damaged file can give, is an error,
-    /// not an underflow: the second range of A starts at 2048, and a state of 0 reads the first.
+    /// A frequency table that gives a symbol two times, as a damaged file can give, is an error
+    /// and not an underflow. The second range of A starts at 2048, and a state of 0 reads the
+    /// first.
     #[test]
     fn symbols_that_come_again_are_errors() {
         let mut body = vec![b'A', 0x88, 0x00, b'A', 0x88, 0x00, 0];
@@ -572,8 +574,8 @@ mod tests {
         assert!(decode(&stream(0, 4, &body)).is_err());
     }
 
-    /// A size past the limit, as a damaged file can give, is an error: genie does not make an
-    /// output of that size.
+    /// A size past the limit, as a damaged file can give, is an error. The decoder does not make
+    /// an output of that size.
     #[test]
     fn sizes_past_the_limit_are_errors() {
         let mut body = vec![b'A', 0x90, 0x00, 0];

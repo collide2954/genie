@@ -1,4 +1,4 @@
-//! Tables of tab-separated columns with a tabix index, as the CADD scores: the index gives the
+//! Tables of tab-separated columns with a tabix index, as the CADD scores. The index gives the
 //! columns of the contig, the start and the end, and the last header line names the columns.
 
 use std::io::{BufRead, Read, Seek};
@@ -15,7 +15,7 @@ const SAMPLE: usize = 100;
 /// The columns of a table.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Columns {
-    /// The name of each column: from the last header line, or else "Column 1", "Column 2", ….
+    /// The name of each column, from the last header line, or else "Column 1", "Column 2", ….
     pub names: Vec<String>,
     /// The columns (from 0) whose values are numbers in the first rows, except the columns of
     /// the place of the rows.

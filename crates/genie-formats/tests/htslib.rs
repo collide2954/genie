@@ -216,7 +216,7 @@ fn bam_queries_match_samtools() {
 }
 
 /// The index of a BAM file alone estimates the reads that start in each part of a reference, as
-/// goleft indexcov finds depth: over a whole reference, the estimates add up to its mapped reads.
+/// goleft indexcov finds depth. Over a whole reference, the estimates add up to its mapped reads.
 #[test]
 fn bai_indexes_estimate_the_reads_of_each_part() {
     const UNMAPPED: u16 = 0x4;

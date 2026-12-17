@@ -1,6 +1,6 @@
-//! BCF, the binary form of VCF that bcftools writes: a BGZF file with the text of a VCF header
-//! and records of typed values. A record names its contig, its filters and its fields by their
-//! places in dictionaries that the header gives.
+//! BCF is the binary form of VCF that bcftools writes. It is a BGZF file with the text of a VCF
+//! header and records of typed values. A record names its contig, its filters and its fields by
+//! their places in dictionaries that the header gives.
 
 use std::io::{ErrorKind, Read, Seek};
 
@@ -110,8 +110,8 @@ fn attribute<'a>(body: &'a str, key: &str) -> Option<&'a str> {
     }
 }
 
-/// Puts an ID in a dictionary: at its IDX, or else at the end if the dictionary does not have
-/// it yet.
+/// Puts an ID in a dictionary at its IDX, or else at the end if the dictionary does not have it
+/// yet.
 fn insert(list: &mut Vec<String>, id: &str, place: Option<usize>) {
     match place {
         Some(place) if place < DICTIONARY_LIMIT => {
@@ -258,8 +258,8 @@ fn genotypes(
     Ok(vec![Call::Missing; samples])
 }
 
-/// The call of the GT values of a sample: each allele as (allele + 1) << 1 with the phase in the
-/// low bit, and 0 for a missing allele.
+/// The call of the GT values of a sample. Each allele is (allele + 1) << 1 with the phase in the
+/// low bit, and a missing allele is 0.
 fn call_of(alleles: &[Option<i32>]) -> Call {
     let alleles: Vec<String> = alleles
         .iter()
@@ -271,7 +271,7 @@ fn call_of(alleles: &[Option<i32>]) -> Call {
     Call::parse(&alleles.join("/"))
 }
 
-/// The alleles of a record: the reference allele first.
+/// The alleles of a record, with the reference allele first.
 fn alleles(bytes: &[u8], shared: usize) -> Result<Vec<String>, Error> {
     let mut values = Values {
         data: &bytes[..shared],
@@ -283,8 +283,8 @@ fn alleles(bytes: &[u8], shared: usize) -> Result<Vec<String>, Error> {
     (0..counts >> 16).map(|_| values.text_value()).collect()
 }
 
-/// The phased heterozygous SNV of a sample of a record: the base of each haplotype from a
-/// phased GT, and the phase set from PS. Nothing for a record without the sample, for a call
+/// The phased heterozygous SNV of a sample of a record. It has the base of each haplotype from a
+/// phased GT and the phase set from PS. Nothing for a record without the sample, for a call
 /// that is not phased or not heterozygous, or for alleles that are not one base.
 fn phased(
     bytes: &[u8],
@@ -443,8 +443,8 @@ impl Header {
     }
 }
 
-/// Gives each record of a region, with the CSI index of the file, to `each`: its bytes and the
-/// length of its shared part.
+/// Gives each record of a region to `each`, with the CSI index of the file. A record comes as its
+/// bytes and the length of its shared part.
 fn records<R: Read + Seek>(
     index: &Index,
     reader: &mut Bgzf<R>,
@@ -1100,8 +1100,8 @@ pub(crate) mod tests {
         bytes
     }
 
-    /// A record of two samples with FORMAT fields of a key, a type, a count and the values of
-    /// both samples, and the length of its shared part.
+    /// A record of two samples, and the length of its shared part. Each FORMAT field has a key, a
+    /// type, a count and the values of both samples.
     fn sampled(position: i32, fields: &[(i32, u8, usize, Vec<u8>)]) -> (Vec<u8>, usize) {
         let record = Record {
             contig: 0,

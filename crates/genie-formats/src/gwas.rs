@@ -1,5 +1,5 @@
-//! GWAS summary statistics: tables with the chromosome, the position and the p-value of each
-//! variant, as the GWAS Catalog, PLINK 2, REGENIE, SAIGE and BOLT-LMM write them.
+//! GWAS summary statistics are tables with the chromosome, the position and the p-value of each
+//! variant. The GWAS Catalog, PLINK 2, REGENIE, SAIGE and BOLT-LMM write them.
 
 use std::io::{BufRead, Read, Seek};
 
@@ -50,7 +50,7 @@ pub struct Layout {
     position: usize,
     p: Option<usize>,
     log10: Option<usize>,
-    /// Whether spaces, not tabs, separate the fields, as in REGENIE files.
+    /// Whether spaces separate the fields in place of tabs, as in REGENIE files.
     spaces: bool,
 }
 
@@ -113,7 +113,7 @@ impl Layout {
         Some((contig, position.checked_sub(1)?, value))
     }
 
-    /// The fields of a row for its card: each column with its name, except the chromosome and
+    /// The fields of a row for its card, as each column with its name, except the chromosome and
     /// the position.
     pub fn fields(&self, row: &str) -> Vec<Field> {
         self.split(row)
@@ -142,7 +142,8 @@ fn split(line: &str, spaces: bool) -> Vec<&str> {
     }
 }
 
-/// The header line of a file: its first line that is not empty and does not start with `##`.
+/// The header line of a file, which is its first line that is not empty and does not start with
+/// `##`.
 pub fn header(mut reader: impl BufRead) -> Result<Option<String>, Error> {
     let mut bytes = Vec::new();
     loop {
@@ -158,8 +159,8 @@ pub fn header(mut reader: impl BufRead) -> Result<Option<String>, Error> {
     }
 }
 
-/// Calls `each` with the position (from 0), the -log10 p and the text of each row of a region,
-/// with the tabix index of the file.
+/// Calls `each` with the position (from 0), the -log10 p and the text of each row of a region.
+/// It uses the tabix index of the file.
 pub fn query<R: Read + Seek>(
     index: &Index,
     reader: &mut Bgzf<R>,
@@ -175,7 +176,7 @@ pub fn query<R: Read + Seek>(
     })
 }
 
-/// Reads a whole file: gives its layout, and calls `each` with the contig, the position (from
+/// Reads a whole file and gives its layout. It calls `each` with the contig, the position (from
 /// 0), the -log10 p and the text of each row. Without a header that names a chromosome, a
 /// position and a p-value, it gives nothing.
 pub fn read(

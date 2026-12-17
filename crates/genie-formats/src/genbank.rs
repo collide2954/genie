@@ -1,5 +1,5 @@
-//! GenBank and EMBL flat files: the sequence and the features of each record. Genes join with
-//! their mRNAs and CDSs into gene models, as a track of transcripts shows them.
+//! GenBank and EMBL flat files, with the sequence and the features of each record. Genes join
+//! with their mRNAs and CDSs into gene models, as a track of transcripts shows them.
 
 use std::io::BufRead;
 
@@ -8,7 +8,7 @@ use genie_core::{Feature, Region, Strand};
 use crate::fields::Field;
 use crate::{Error, Reason};
 
-/// A record of a file: its name, its shape, its bases in upper case, its length, and its
+/// A record of a file, with its name, its shape, its bases in upper case, its length and its
 /// features.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
@@ -50,7 +50,7 @@ pub fn sniff(head: &[u8]) -> bool {
     head.starts_with(b"LOCUS") || head.starts_with(b"ID   ")
 }
 
-/// A feature as the file writes it: its key, its location and its qualifiers. A qualifier
+/// A feature as the file writes it, with its key, its location and its qualifiers. A qualifier
 /// without a value has an empty value.
 #[derive(Debug, Default)]
 struct Raw {
@@ -103,8 +103,8 @@ impl Raw {
     }
 }
 
-/// True when a quoted value that started on an earlier line has its closing quote: an odd
-/// number of quotes at its end, as two quotes stand for one quote in the value.
+/// True when a quoted value that started on an earlier line has its closing quote. Then its end
+/// has an odd number of quotes, as two quotes stand for one quote in the value.
 fn closed(value: &str) -> bool {
     value.bytes().rev().take_while(|&byte| byte == b'"').count() % 2 == 1
 }
@@ -133,7 +133,7 @@ impl Draft {
         }
     }
 
-    /// A record from its EMBL ID line, as `ID   X56734; SV 1; linear; mRNA; STD; PLN; 1859 BP.`
+    /// A record from its EMBL ID line, for example the ID line of the EMBL entry X56734.
     fn embl(line: &str) -> Self {
         let parts: Vec<&str> = line[2..].split(';').map(str::trim).collect();
         let accession = parts.first().copied().unwrap_or_default();
@@ -274,8 +274,8 @@ fn step(draft: &mut Draft, part: Part, line: &str) -> Part {
     part
 }
 
-/// A line of the feature table: a new feature with its key at column 6, or more of the last
-/// feature from column 22.
+/// A line of the feature table. It has a new feature with its key at column 6, or more of the
+/// last feature from column 22.
 fn feature_line(draft: &mut Draft, line: &str) {
     let key = line.get(5..21).unwrap_or_default().trim();
     let rest = line.get(21..).unwrap_or_default().trim();
@@ -368,12 +368,12 @@ impl Shaped {
             .unwrap_or(Region::between(0, 0))
     }
 
-    /// The gene of the feature: its locus tag, or its gene name.
+    /// The gene of the feature, by its locus tag or its gene name.
     fn family(&self) -> Option<&str> {
         self.raw.get("locus_tag").or_else(|| self.raw.get("gene"))
     }
 
-    /// The gaps between the parts in order of place: the introns of a transcript.
+    /// The gaps between the parts in order of place, as the introns of a transcript.
     fn introns(&self) -> Vec<Region> {
         let mut parts = self.parts.clone();
         parts.sort_by_key(|part| part.start());
@@ -397,8 +397,8 @@ fn overlaps(one: Region, other: Region) -> bool {
     one.start() < other.end() && other.start() < one.end()
 }
 
-/// True when a CDS fits a transcript: its parts are in the exons, and the introns of the
-/// transcript inside the CDS are the introns of the CDS.
+/// True when a CDS fits a transcript. A CDS fits when its parts are in the exons, and the
+/// introns of the transcript inside the CDS are the introns of the CDS.
 fn fits(cds: &Shaped, rna: &Shaped) -> bool {
     let inside = cds.parts.iter().all(|part| {
         rna.parts
@@ -414,9 +414,9 @@ fn fits(cds: &Shaped, rna: &Shaped) -> bool {
     inside && introns == cds.introns()
 }
 
-/// The features of a record as genie shows them: each transcript with the CDS that fits it,
-/// each CDS without a transcript, each gene without transcripts or CDSs, and the other
-/// features. The source feature does not show.
+/// The features of a record as genie shows them. Each transcript comes with the CDS that fits
+/// it. Then come each CDS without a transcript, each gene without transcripts or CDSs, and the
+/// other features. The source feature does not show.
 fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
     let shaped: Vec<Shaped> = raws
         .into_iter()
@@ -516,8 +516,8 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
     features
 }
 
-/// The parts of a feature, in two pieces when it crosses the origin of a circular record: a
-/// part that starts before the part ahead of it in the text starts a new piece.
+/// The parts of a feature, in two pieces when it crosses the origin of a circular record. A part
+/// that starts before the part ahead of it in the text starts a new piece.
 fn pieces(parts: &[Region], circular: bool) -> Vec<Vec<Region>> {
     let mut pieces: Vec<Vec<Region>> = vec![Vec::new()];
     for (at, part) in parts.iter().enumerate() {
@@ -532,7 +532,7 @@ fn pieces(parts: &[Region], circular: bool) -> Vec<Vec<Region>> {
     pieces
 }
 
-/// The name of a feature: the gene of a gene model, else a label, a product or a note.
+/// The name of a feature. It is the gene of a gene model, else a label, a product or a note.
 fn name(kept: &[&Raw], model: bool) -> String {
     let find = |key: &str| {
         kept.iter()
@@ -560,21 +560,21 @@ fn name(kept: &[&Raw], model: bool) -> String {
         .unwrap_or_else(|| kept[0].key.clone())
 }
 
-/// True for a note that only sets the look of a feature in SnapGene, as
-/// `color: #ffef86; direction: LEFT`.
+/// True for a note qualifier whose only content sets the look of a feature in SnapGene, as a
+/// note with `color: #ffef86` and `direction: LEFT`.
 fn is_style(note: &str) -> bool {
     note.trim_start().starts_with("color:")
 }
 
-/// True for qualifiers that a card does not show: the protein of a CDS, and colors.
+/// True for qualifiers that a card does not show, which are the protein of a CDS and colors.
 fn hidden(key: &str, value: &str) -> bool {
     matches!(key, "translation" | "color" | "colour")
         || key.starts_with("ApEinfo")
         || (key == "note" && is_style(value))
 }
 
-/// The fields of a feature, as `key=value` pairs between tabs: its type, its qualifiers, and
-/// the qualifiers of its CDS and its gene that it does not have.
+/// The fields of a feature, as `key=value` pairs between tabs. They are its type, its
+/// qualifiers, and the qualifiers of its CDS and its gene that it does not have.
 fn extra(key: &str, kept: &[&Raw]) -> String {
     let mut pairs: Vec<(String, String)> = vec![("type".to_owned(), key.to_owned())];
     for (place, raw) in kept.iter().enumerate() {
@@ -601,8 +601,8 @@ fn extra(key: &str, kept: &[&Raw]) -> String {
         .join("\t")
 }
 
-/// The color of a feature from the qualifiers of SnapGene, ApE, Benchling and Artemis: a
-/// color for its strand, a color, or a note of SnapGene with a color.
+/// The color of a feature from the qualifiers of SnapGene, ApE, Benchling and Artemis. A
+/// qualifier can give a color for its strand, a color, or a note of SnapGene with a color.
 fn color(raw: &Raw, strand: Strand) -> Option<[u8; 3]> {
     let side = if strand == Strand::Reverse {
         "ApEinfo_revcolor"
@@ -641,7 +641,7 @@ fn rgb(text: &str) -> Option<[u8; 3]> {
     <[u8; 3]>::try_from(numbers).ok()
 }
 
-/// The fields of a feature for its card: its type and its qualifiers.
+/// The fields of a feature for its card, which are its type and its qualifiers.
 pub fn fields(extra: &str) -> Vec<Field> {
     crate::gff::fields(extra)
 }

@@ -64,7 +64,7 @@ pub enum Reason {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            // The end of a cut file, without words of its own: the standard library says only
+            // The end of a cut file, without words of its own. The standard library says only
             // "failed to fill whole buffer".
             Self::Io(error)
                 if error.kind() == io::ErrorKind::UnexpectedEof && error.get_ref().is_none() =>
@@ -182,7 +182,8 @@ mod tests {
     const CUT: &str =
         "The file stops before the end of its data. Make sure that the file is complete.";
 
-    /// A file that is cut short gives words that say so, not the words of the standard library.
+    /// A file that is cut short gives words that say so, in place of the words of the standard
+    /// library.
     #[test]
     fn files_that_stop_too_soon_say_so() {
         let mut bytes = [0; 8];

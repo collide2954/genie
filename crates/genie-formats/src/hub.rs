@@ -1,6 +1,6 @@
-//! UCSC track hubs: the stanzas of hub.txt, genomes.txt and trackDb.txt.
+//! UCSC track hubs, from the stanzas of hub.txt, genomes.txt and trackDb.txt.
 
-/// One block of "key value" lines; a blank line ends it.
+/// One block of "key value" lines. A blank line ends it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stanza {
     pub fields: Vec<(String, String)>,
@@ -82,7 +82,7 @@ pub struct Genome {
     pub name: String,
     pub track_db: Option<String>,
     pub two_bit: Option<String>,
-    /// The `chromSizes` file: the name and length of each contig.
+    /// The `chromSizes` file, with the name and length of each contig.
     pub sizes: Option<String>,
     pub organism: String,
     pub description: String,
@@ -101,8 +101,8 @@ pub struct Track {
     pub container: bool,
 }
 
-/// A hub.txt file: the hub, and for a hub in one file (`useOneFile on`) its genomes and the
-/// tracks of each genome by genome name.
+/// A hub.txt file, with the hub. For a hub in one file (`useOneFile on`), it also has the genomes
+/// and the tracks of each genome by genome name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HubFile {
     pub hub: Hub,

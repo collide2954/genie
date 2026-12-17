@@ -1,5 +1,6 @@
-//! Splice junction files: the `SJ.out.tab` files of STAR, and the junction BED files of
-//! `TopHat` and regtools, where each junction is a line with a block at each side of its intron.
+//! Splice junction files, as the `SJ.out.tab` files of STAR and the junction BED files of
+//! `TopHat` and regtools. In a BED file, each junction is a line with a block at each side of its
+//! intron.
 
 use std::io::BufRead;
 
@@ -25,10 +26,10 @@ const MOTIFS: [&str; 7] = [
 /// How the lines of a junction file give a junction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
-    /// The `SJ.out.tab` file of STAR: the first and the last base of the intron, counted from 1.
+    /// The `SJ.out.tab` file of STAR, with the first and the last base of the intron from 1.
     Star,
-    /// A BED file: a BED12 line with a block at each side of the intron, or a shorter line that
-    /// is the intron.
+    /// A BED file. Each line is a BED12 line with a block at each side of the intron, or a shorter
+    /// line that is the intron.
     Bed,
 }
 

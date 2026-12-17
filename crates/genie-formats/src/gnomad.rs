@@ -1,5 +1,5 @@
-//! Allele frequencies from the gnomAD API: one question for one variant, with the counts of the
-//! exomes, of the genomes and of each genetic ancestry group.
+//! Allele frequencies from the gnomAD API. Each question is for one variant, and the answer has
+//! the counts of the exomes, of the genomes and of each genetic ancestry group.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
@@ -28,7 +28,7 @@ const GROUPS: [(&str, &str); 11] = [
     ("oth", "Remaining"),
 ];
 
-/// The gnomAD data set of a genome and its name: v4.1 for hg38, v2.1.1 for hg19.
+/// The gnomAD data set of a genome and its name, as v4.1 for hg38 and v2.1.1 for hg19.
 pub fn dataset(genome: &str) -> Option<(&'static str, &'static str)> {
     match genome {
         "hg38" => Some(("gnomad_r4", "gnomAD v4.1")),
@@ -44,10 +44,10 @@ fn bases(allele: &str) -> bool {
             .all(|base| matches!(base.to_ascii_uppercase(), b'A' | b'C' | b'G' | b'T'))
 }
 
-/// The gnomAD name of a variant, as `1-55051215-G-GA`: the chromosome without "chr", the
-/// position of the first base from 1, and the two alleles without the bases at their ends that
-/// they share, as gnomAD writes them. None for a contig that gnomAD does not have, or for an
-/// allele that is not bases.
+/// The gnomAD name of a variant, as `1-55051215-G-GA`. It has the chromosome without "chr" and
+/// the position of the first base from 1. Then come the two alleles without the bases at their
+/// ends that they share, as gnomAD writes them. None for a contig that gnomAD does not have, or
+/// for an allele that is not bases.
 pub fn variant_id(contig: &str, position: u64, reference: &str, alternate: &str) -> Option<String> {
     let chromosome = contig.strip_prefix("chr").unwrap_or(contig);
     let numbered = chromosome
@@ -90,7 +90,7 @@ pub fn question(id: &str, dataset: &str) -> String {
     format!(r#"{{"query":"{query}","variables":{{"id":"{id}","dataset":"{dataset}"}}}}"#)
 }
 
-/// The alleles of a group of samples: the alternate alleles and all alleles.
+/// The alleles of a group of samples, with the alternate alleles and all alleles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Count {
     pub alternate: u64,
@@ -128,8 +128,8 @@ fn number(value: Option<&Json>) -> u64 {
     }
 }
 
-/// The answer of the gnomAD API about a variant: its frequencies, None when gnomAD does not have
-/// the variant, or why the answer is not valid.
+/// The answer of the gnomAD API about a variant. It gives the frequencies, or None when gnomAD
+/// does not have the variant, or why the answer is not valid.
 pub fn answer(text: &str) -> Result<Option<Frequencies>, String> {
     let answer = json::parse(text)?;
     let variant = answer.get("data").and_then(|data| data.get("variant"));

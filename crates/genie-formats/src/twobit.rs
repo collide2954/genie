@@ -45,7 +45,7 @@ struct Layout {
     bases: u64,
 }
 
-/// Where the mask blocks of a sequence are in the file: their number, and the place of their
+/// Where the mask blocks of a sequence are in the file, by their number and the place of their
 /// starts. Their sizes follow the starts. A chromosome can have hundreds of thousands, so a
 /// fetch reads only the blocks near its region.
 #[derive(Debug, Clone, Copy)]
@@ -194,8 +194,8 @@ impl TwoBit {
         Ok(Arc::clone(self.layouts[index].get_or_init(|| layout)))
     }
 
-    /// The mask blocks that touch a region. A search in the starts finds the first block, and
-    /// reads in windows that grow take the blocks from there to the end of the region.
+    /// The mask blocks that touch a region. A search in the starts finds the first block. Reads in
+    /// windows that grow then take the blocks from there to the end of the region.
     fn masked(
         &self,
         reader: &mut (impl Read + Seek),
@@ -230,7 +230,7 @@ impl TwoBit {
     }
 
     /// The number of mask blocks that start before a position. The search starts where the
-    /// position would be if the blocks were spread evenly, widens its steps until it holds
+    /// position would be if the blocks were spread evenly. It widens its steps until it holds
     /// the answer, and then halves them.
     fn starts_before(
         &self,
@@ -352,16 +352,16 @@ verus! {
 /// The bases of the 2-bit codes 0 to 3.
 const CODES: [u8; 4] = *b"TCAG";
 
-/// The 2-bit code of the base at a position, in the packed bytes from the byte of `start`:
-/// four codes in each byte, the first code in the high bits.
+/// The 2-bit code of the base at a position, in the packed bytes from the byte of `start`. Each
+/// byte has four codes, the first code in the high bits.
 pub open spec fn spec_code(packed: Seq<u8>, start: int, position: int) -> int {
     (packed[position / 4 - start / 4] as int / vstd::arithmetic::power2::pow2(
         (6 - 2 * (position % 4)) as nat,
     ) as int) % 4
 }
 
-/// The bases from `start` to `end` of the packed bytes of their 2-bit codes, from the byte of
-/// `start` to the byte of the last base.
+/// The bases from `start` to `end`, from the packed bytes of their 2-bit codes. The bytes go from
+/// the byte of `start` to the byte of the last base.
 fn unpack(packed: &[u8], start: u64, end: u64) -> (bases: Vec<u8>)
     requires
         start < end,
@@ -426,7 +426,7 @@ pub open spec fn spec_covers(parts: Seq<(u64, u64)>, place: int) -> bool {
     exists|at: int| 0 <= at < parts.len() && #[trigger] spec_in(parts[at], place)
 }
 
-/// The parts of a region in blocks, as places from the start of the region: a place of the
+/// The parts of a region in blocks, as places from the start of the region. A place of the
 /// region is in a part when its position is in a block. The blocks can come in any order.
 fn parts(blocks: &[(u64, u64)], region: Region) -> (found: Vec<(u64, u64)>)
     ensures
@@ -700,8 +700,8 @@ mod tests {
         assert_eq!(fetch(&bytes, 0, 3, 6), "NNT");
     }
 
-    /// Blocks out of order, as a damaged file can give, make no panic: genie changes the bases of
-    /// each block in the region that it finds.
+    /// Blocks out of order, as a damaged file can give, make no panic. The reader changes the
+    /// bases of each block in the region that it finds.
     #[test]
     fn blocks_out_of_order_make_no_panic() {
         let mut bases = *b"AAAAAAAAAA";

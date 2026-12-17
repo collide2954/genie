@@ -1,4 +1,4 @@
-//! CRAM reads: containers, slices and records, decoded against a reference.
+//! CRAM reads, from containers, slices and records, decoded against a reference.
 
 mod bits;
 pub mod crai;
@@ -145,8 +145,8 @@ pub(crate) fn block(bytes: &mut Bytes, major: u8) -> Result<Block, Error> {
     if major >= 3 {
         bytes.take(4)?;
     }
-    // A block of no bytes is empty, whatever its method, as htslib reads it: htsjdk writes empty
-    // blocks with a codec and nothing for it to decode.
+    // A block of no bytes is empty, whatever its method, as htslib reads it. The htsjdk library
+    // writes empty blocks with a codec and nothing for it to decode.
     if raw == 0 {
         return Ok(Block {
             content,
@@ -409,7 +409,7 @@ impl Cram {
         Ok(())
     }
 
-    /// A CRAI index for the file: gzip text with a line for each slice, or for each reference
+    /// A CRAI index for the file, as gzip text with a line for each slice, or for each reference
     /// of a slice that holds several.
     pub fn index(&self, reader: &mut (impl Read + Seek)) -> Result<Vec<u8>, Error> {
         let mut text = String::new();
@@ -505,9 +505,9 @@ mod tests {
         reads
     }
 
-    /// A read with its tags in name order and without NM and MD. htslib leaves NM and MD out of
-    /// most CRAM records and makes them again on reading, and it puts RG at the end; genie does
-    /// not make NM and MD.
+    /// A read with its tags in name order and without NM and MD. The htslib library leaves NM
+    /// and MD out of most CRAM records and makes them again on reading. It also puts RG at the
+    /// end, and genie does not make NM and MD.
     fn comparable(read: &Alignment) -> Alignment {
         let mut read = read.clone();
         read.tags
@@ -593,9 +593,9 @@ mod tests {
         Ok(reads)
     }
 
-    /// htsjdk writes an empty block with its method, for example rANS, and no data to decode, as
-    /// in the 1000 Genomes `GRCh38` CRAM files. htslib reads a block of no bytes as empty, whatever
-    /// its method.
+    /// The htsjdk library writes an empty block with its method, for example rANS, and no data
+    /// to decode. The 1000 Genomes `GRCh38` CRAM files have such blocks. The htslib library reads
+    /// a block of no bytes as empty, whatever its method.
     #[test]
     fn empty_blocks_need_no_decoding() {
         let crc = [0; 4];
@@ -655,7 +655,7 @@ mod tests {
 
     #[test]
     fn substitution_matrices_list_the_other_bases_by_code() {
-        // 0x1B = 00 01 10 11: the other bases in ACGTN order get codes 0 to 3.
+        // 0x1B is 00 01 10 11, so the other bases in ACGTN order get codes 0 to 3.
         let table = substitutions(&[0x1B, 0x1B, 0x1B, 0x1B, 0xE4]);
         assert_eq!(table[0], *b"CGTN");
         assert_eq!(table[2], *b"ACTN");

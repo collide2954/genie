@@ -25,15 +25,15 @@ const STORED: u8 = 0;
 
 verus! {
 
-/// The first block offset that a virtual offset cannot hold: 2 to the power of 48.
+/// The first block offset that a virtual offset cannot hold, which is 2 to the power of 48.
 pub const BLOCK_LIMIT: u64 = 0x1_0000_0000_0000;
 
-/// The places in a block that a virtual offset can hold: 2 to the power of 16.
+/// The places in a block that a virtual offset can hold. There are 2 to the power of 16.
 pub const PLACE_LIMIT: u64 = 0x1_0000;
 
-/// The virtual offset of a byte of a BGZF file, from the offset of its block in the file and
-/// its place in the uncompressed block, or nothing when they do not fit: a block at 2 to the
-/// power of 48 or after, or a place of 65,536 or more.
+/// The virtual offset of a byte of a BGZF file. It comes from the offset of its block in the file
+/// and its place in the uncompressed block. Nothing when they do not fit. They do not fit for a
+/// block at 2 to the power of 48 or after, or for a place of 65,536 or more.
 pub fn pack(block: u64, place: u64) -> (offset: Option<u64>)
     ensures
         match offset {

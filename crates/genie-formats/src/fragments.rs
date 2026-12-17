@@ -1,7 +1,7 @@
-//! Fragment files of single-cell ATAC-seq, as 10x Genomics Cell Ranger ATAC writes them: a line
-//! for each fragment with its contig, its start from 0, its end, the barcode of its cell and
-//! the number of read pairs of the fragment. The files are compressed with bgzip and have a
-//! tabix index.
+//! Fragment files of single-cell ATAC-seq, as 10x Genomics Cell Ranger ATAC writes them. Each
+//! fragment has a line with its contig, its start from 0, its end and the barcode of its cell.
+//! The line ends with the number of read pairs of the fragment. The files are compressed with
+//! bgzip and have a tabix index.
 
 use std::io::{BufRead, Read, Seek};
 use std::path::Path;
@@ -42,8 +42,8 @@ pub fn parse(line: &str) -> Result<Option<(&str, Region, &str)>, Reason> {
     Ok(Some((contig, span, barcode.trim())))
 }
 
-/// All the fragments of a file without an index, for a small file: the place and the barcode of
-/// each fragment.
+/// All the fragments of a file without an index, for a small file. It gives the place and the
+/// barcode of each fragment.
 pub fn read_table(reader: impl BufRead) -> Result<Table<(Region, String)>, Error> {
     let mut rows = Vec::new();
     lines(reader, |number, line| {

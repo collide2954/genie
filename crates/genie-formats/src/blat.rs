@@ -1,5 +1,5 @@
-//! The BLAT server of UCSC: it finds where a sequence aligns in a genome of UCSC, and answers in
-//! JSON with the lines of a PSL file.
+//! The BLAT server of UCSC finds where a sequence aligns in a genome of UCSC. It answers in JSON
+//! with the lines of a PSL file.
 
 /// The BLAT page of UCSC.
 pub const SERVER: &str = "https://genome.ucsc.edu/cgi-bin/hgBlat";
@@ -43,8 +43,8 @@ const NAMES: [&str; 21] = [
 const QUERY: usize = 9;
 const NOT_VALID: &str = "The answer of BLAT is not valid.";
 
-/// The bases of a text in upper case: the letters of DNA without a FASTA header, spaces, line
-/// ends and digits. Says why when the text is not a sequence that BLAT can take.
+/// The bases of a text in upper case, which are the letters of DNA without a FASTA header,
+/// spaces, line ends and digits. Says why when the text is not a sequence that BLAT can take.
 pub fn bases(text: &str) -> Result<String, String> {
     let mut found = String::new();
     for line in text.lines().map(str::trim) {
@@ -98,8 +98,8 @@ pub fn page(server: &str, genome: &str, bases: &str) -> String {
     format!("{server}?userSeq={bases}&type=DNA&db={genome}")
 }
 
-/// True when an answer is a web page, not JSON: UCSC answers a program without a valid key with
-/// a page that checks for people.
+/// True when an answer is a web page in place of JSON. UCSC answers a program without a valid
+/// key with a page that checks for people.
 pub fn is_page(answer: &str) -> bool {
     answer.trim_start().starts_with('<')
 }

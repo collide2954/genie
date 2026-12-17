@@ -33,7 +33,7 @@ fn labels(infos: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The label of the field of the INFO key at a place of the header: the short label of its
+/// The label of the field of the INFO key at a place of the header. It is the short label of its
 /// description, or the key when another key has the same label.
 fn label_at(at: usize, key: &str, labels: &[String]) -> String {
     let label = &labels[at];
@@ -215,9 +215,9 @@ pub fn query<R: Read + Seek>(
     Ok(variants)
 }
 
-/// The contig of a record and the B-allele frequency of one of its samples, from the GT of the
-/// sample and its AD, DP, VAF, AF or BAF values. Nothing for a header line, for a record
-/// without the sample, or for a site that gives no fraction.
+/// The contig of a record and the B-allele frequency of one of its samples. The frequency comes
+/// from the GT of the sample and its AD, DP, VAF, AF or BAF values. Nothing for a header line,
+/// for a record without the sample, or for a site that gives no fraction.
 pub fn fraction(line: &str, sample: usize) -> Option<(&str, Fraction)> {
     let mut fields = line.split('\t');
     let contig = fields
@@ -274,10 +274,10 @@ pub fn read_fractions(reader: impl BufRead, sample: usize) -> Result<Table<Fract
     Ok(Table::new(rows))
 }
 
-/// The contig of a record and the phased heterozygous SNV of one of its samples: the base of each
-/// haplotype from a GT with |, and the phase set from PS. Nothing for a record without the
-/// sample, for a call that is not phased or not heterozygous, or for alleles that are not one
-/// base.
+/// The contig of a record and the phased heterozygous SNV of one of its samples. The SNV has the
+/// base of each haplotype from a GT with | and the phase set from PS. Nothing for a record
+/// without the sample, for a call that is not phased or not heterozygous, or for alleles that
+/// are not one base.
 pub fn phased(line: &str, sample: usize) -> Option<(&str, Phased)> {
     let mut fields = line.split('\t');
     let contig = fields
@@ -357,9 +357,9 @@ const REVIEW_LINES: [&str; 2] = [
 ];
 
 /// Writes a copy of a VCF file with the review of its variants. The header gets INFO lines for
-/// `REVIEW` and `REVIEW_NOTE` before the line of the columns, and each marked record gets its
-/// verdict and its note in its INFO, in place of the ones that it had. Gives the number of the
-/// marked records.
+/// `REVIEW` and `REVIEW_NOTE` before the line of the columns. Each marked record gets its verdict
+/// and its note in its INFO, in place of the ones that it had. Gives the number of the marked
+/// records.
 pub fn reviewed(
     reader: impl BufRead,
     mut writer: impl Write,

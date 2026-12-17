@@ -1,5 +1,6 @@
-//! PSL files: the alignments of BLAT, as UCSC writes them. Each line aligns a query with a part of
-//! the target in blocks. genie shows each alignment on its target, which is the reference in view.
+//! PSL files have the alignments of BLAT, as UCSC writes them. Each line aligns a query with a
+//! part of the target in blocks. Each alignment shows on its target, which is the reference in
+//! view.
 
 use genie_core::{Feature, Region, Strand};
 
@@ -30,8 +31,9 @@ fn numbers(field: &str) -> Result<Vec<u64>, Reason> {
         .collect()
 }
 
-/// An alignment as a feature on its target: the name of the query, the span and the strand on the
-/// target, and its blocks. Header lines give nothing. The line stays with the feature for its card.
+/// An alignment as a feature on its target. It has the name of the query, the span and the strand
+/// on the target, and its blocks. Header lines give nothing. The line stays with the feature for
+/// its card.
 pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
     if !line.starts_with(|letter: char| letter.is_ascii_digit()) {
         return Ok(None);
@@ -77,10 +79,10 @@ pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
     Ok(Some((columns[13], feature)))
 }
 
-/// The fields of an alignment for its card and its filters: the place on the query, the identity,
-/// the score, the matches, the mismatches and the gaps. The identity counts the matches of all
-/// aligned bases, and the score is that of the BLAT page of UCSC: the matches, half the repeat
-/// matches, less the mismatches and the gaps.
+/// The fields of an alignment for its card and its filters. They are the place on the query, the
+/// identity, the score, the matches, the mismatches and the gaps. The identity counts the matches
+/// of all aligned bases. The score is that of the BLAT page of UCSC, which is the matches plus
+/// half the repeat matches, less the mismatches and the gaps.
 pub fn fields(line: &str) -> Vec<Field> {
     let columns: Vec<&str> = line.split('\t').collect();
     if columns.len() < COLUMNS {

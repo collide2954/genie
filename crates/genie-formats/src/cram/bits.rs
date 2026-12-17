@@ -10,11 +10,12 @@ pub(crate) fn bad() -> Error {
 
 verus! {
 
-/// The largest size of a block that genie decodes, and of a read: 2 to the power of 30 bytes
-/// or bases. A larger size from a file is an error.
+/// The largest size of a block that genie decodes, and of a read, which is 2 to the power of 30
+/// bytes or bases. A larger size from a file is an error.
 pub(crate) const LIMIT: usize = 0x4000_0000;
 
-/// The bytes of an ITF8 number from its first byte: 1 to 5, by the 1 bits at its high end.
+/// The number of bytes of an ITF8 number, 1 to 5, from the 1 bits at the high end of its first
+/// byte.
 pub open spec fn spec_itf8_length(first: u8) -> int {
     if first < 0x80 {
         1
@@ -29,9 +30,9 @@ pub open spec fn spec_itf8_length(first: u8) -> int {
     }
 }
 
-/// The value of the ITF8 number of bytes that start with its bytes, as CRAM 3.1 gives it: the
-/// low bits of the first byte, then the next bytes, high bits first. A number of 5 bytes takes
-/// only the low 4 bits of its last byte.
+/// The value of the ITF8 number of bytes that start with its bytes, as CRAM 3.1 gives it. The
+/// value has the low bits of the first byte, then the next bytes, high bits first. A number of 5
+/// bytes takes only the low 4 bits of its last byte.
 pub open spec fn spec_itf8(bytes: Seq<u8>) -> int
     recommends
         bytes.len() >= spec_itf8_length(bytes[0]),
@@ -123,7 +124,7 @@ pub fn read_itf8(bytes: &[u8]) -> (found: Option<(u32, usize)>)
     Some((value, 5))
 }
 
-/// The number of bytes in big-endian order: the high byte first.
+/// The number of bytes in big-endian order, with the high byte first.
 pub open spec fn spec_big(bytes: Seq<u8>) -> int
     decreases bytes.len(),
 {
@@ -134,8 +135,8 @@ pub open spec fn spec_big(bytes: Seq<u8>) -> int
     }
 }
 
-/// The bytes of an LTF8 number after its first byte: 0 to 8, by the 1 bits at the high end of
-/// its first byte.
+/// The number of bytes of an LTF8 number after its first byte, from 0 to 8. The 1 bits at the
+/// high end of the first byte give it.
 pub open spec fn spec_ltf8_extra(first: u8) -> int {
     if first < 0x80 {
         0
@@ -158,8 +159,8 @@ pub open spec fn spec_ltf8_extra(first: u8) -> int {
     }
 }
 
-/// The value bits of the first byte of an LTF8 number: the bits after its 1 bits and their 0
-/// bit, none for 7 or 8 more bytes.
+/// The value bits of the first byte of an LTF8 number, which are the bits after its 1 bits and
+/// their 0 bit. There are none for 7 or 8 more bytes.
 pub open spec fn spec_ltf8_low(first: u8) -> int {
     let extra = spec_ltf8_extra(first);
     if extra >= 7 {
@@ -451,8 +452,8 @@ pub fn read_bits(data: &[u8], at: usize, left: u32, count: u32) -> (found: Optio
     Some((value, place_at, place_left))
 }
 
-/// The core bit stream of a slice: its bytes, the byte of the next bit, and the bits of that
-/// byte that are not read yet.
+/// The core bit stream of a slice, with its bytes and the byte of the next bit. It also has the
+/// bits of that byte that are not read yet.
 pub(crate) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
@@ -503,7 +504,7 @@ impl<'a> Bits<'a> {
         Some(bit)
     }
 
-    /// The next `count` bits as a number, the first bit highest: 32 bits or fewer. Nothing
+    /// The next `count` bits as a number, the first bit highest. `count` is 32 or less. Nothing
     /// when the stream stops before them.
     pub fn bits(&mut self, count: u32) -> (value: Option<u32>)
         requires

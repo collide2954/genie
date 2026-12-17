@@ -1,4 +1,5 @@
-//! The encodings of CRAM data series: values from the core bit stream or from external blocks.
+//! The encodings of CRAM data series take values from the core bit stream or from external
+//! blocks.
 
 use std::collections::HashMap;
 
@@ -17,8 +18,8 @@ use crate::Error;
 
 verus! {
 
-/// The canonical Huffman codes of a data series: the bit length, the code and the symbol of
-/// each code, the shorter codes first.
+/// The canonical Huffman codes of a data series, with the bit length, the code and the symbol
+/// of each code, the shorter codes first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[verifier::allow(autoderive_clone_without_spec)]
 pub(crate) struct Huffman {
@@ -132,9 +133,9 @@ impl Huffman {
 }
 
 /// Canonical codes for symbols with their bit lengths, the shorter codes first, as CRAM gives
-/// them: within a length the codes count up, and a longer length starts at the next code of
-/// the length before, with 0 bits after it. Lengths of more than 31 bits, lengths out of
-/// order, or more codes than 32 bits can count, give nothing.
+/// them. Within a length the codes count up. A longer length starts at the next code of the
+/// length before, with 0 bits after it. Lengths of more than 31 bits, lengths out of order, or
+/// more codes than 32 bits can count, give nothing.
 fn canonical(pairs: &[(u32, i32)]) -> (huffman: Option<Huffman>)
     ensures
         match huffman {
@@ -181,9 +182,9 @@ fn canonical(pairs: &[(u32, i32)]) -> (huffman: Option<Huffman>)
     Some(Huffman { codes })
 }
 
-/// The number of a gamma code: `zeros` 0 bits, then a 1 bit and `zeros` more bits, as the
-/// number 2 to the power of `zeros` plus the number of the bits after the 1 bit. More than 31
-/// zeros, or a stream that stops before the bits, give nothing.
+/// The number of a gamma code. The code is `zeros` 0 bits, then a 1 bit and `zeros` more bits.
+/// Its number is 2 to the power of `zeros` plus the number of the bits after the 1 bit. More than
+/// 31 zeros, or a stream that stops before the bits, give nothing.
 fn gamma(bits: &mut Bits) -> (value: Option<u32>)
     requires
         old(bits).valid(),
@@ -242,10 +243,11 @@ fn gamma(bits: &mut Bits) -> (value: Option<u32>)
     Some(high | rest)
 }
 
-/// The number of a subexponential code with parameter `k`: `ones` 1 bits and a 0 bit, then
-/// with no ones the number of the next `k` bits, and with ones the number 2 to the power of
-/// `k + ones - 1` plus the number of the next `k + ones - 1` bits. More than 31 ones, numbers
-/// of more than 32 bits, or a stream that stops before the bits, give nothing.
+/// The number of a subexponential code with parameter `k`. The code starts with `ones` 1 bits
+/// and a 0 bit. With no ones, its number is the number of the next `k` bits. With ones, its
+/// number is 2 to the power of `k + ones - 1` plus the number of the next `k + ones - 1` bits.
+/// More than 31 ones, numbers of more than 32 bits, or a stream that stops before the bits, give
+/// nothing.
 fn subexp(bits: &mut Bits, k: u32) -> (value: Option<u32>)
     requires
         old(bits).valid(),
@@ -327,7 +329,8 @@ fn subexp(bits: &mut Bits, k: u32) -> (value: Option<u32>)
 } // verus!
 
 impl Huffman {
-    /// Canonical codes: sorted by bit length, then by symbol, counting up within each length.
+    /// Canonical codes are in the order of bit length, then of symbol, and count up within each
+    /// length.
     pub fn new(symbols: &[i32], lengths: &[u32]) -> Result<Self, Error> {
         if symbols.len() != lengths.len() || symbols.is_empty() {
             return Err(bad());
@@ -408,8 +411,8 @@ impl Encoding {
         })
     }
 
-    /// The value of the next code: the number of a bit coding minus its offset, with the bits
-    /// of the number as a signed number and wrapping arithmetic, as htslib gives it.
+    /// The value of the next code. It is the number of a bit coding minus its offset. The bits of
+    /// the number are a signed number, with wrapping arithmetic, as htslib gives it.
     pub fn int(&self, streams: &mut Streams) -> Result<i32, Error> {
         let core = &mut streams.core;
         let (value, offset) = match self {
@@ -480,7 +483,7 @@ mod tests {
 
     #[test]
     fn canonical_huffman_codes_count_up_by_length() {
-        // Symbols 7 (1 bit), 3 and 5 (2 bits each): codes 0, 10 and 11.
+        // Symbols 7 (1 bit), 3 and 5 (2 bits each) get the codes 0, 10 and 11.
         let huffman = Huffman::new(&[5, 7, 3], &[2, 1, 2]).unwrap();
         let mut both = streams(&[0b0101_1000], &[]);
         let decode = Encoding::Huffman(huffman);
@@ -523,8 +526,9 @@ mod tests {
 
     #[test]
     fn bit_encodings_subtract_their_offset() {
-        // Beta 4 bits offset 2: 1010 - 2 = 8. Gamma offset 1: 00101 = 5 - 1 = 4.
-        // Subexp k 1: 0 then 1 bit (1) = 1; 110 then 2 bits (01) = 4 | 1 = 5.
+        // With Beta, 4 bits and offset 2, 1010 gives 10 - 2 = 8. With Gamma and offset 1, 00101
+        // gives 5 - 1 = 4. With Subexp and k 1, 0 then 1 bit (1) gives 1, and 110 then 2 bits (01)
+        // give 4 | 1 = 5.
         let mut core = streams(&[0b1010_0010, 0b1011_1001], &[]);
         let beta = Encoding::Beta { offset: 2, bits: 4 };
         let gamma = Encoding::Gamma { offset: 1 };
@@ -535,7 +539,7 @@ mod tests {
         assert_eq!(subexp.int(&mut core).unwrap(), 5);
     }
 
-    /// Codes of 32 bits or more, as a damaged header can give, are errors, not overflows.
+    /// Codes of 32 bits or more, as a damaged header can give, are errors and cause no overflow.
     #[test]
     fn wide_bit_encodings_are_errors() {
         let data = [0b1000_0000, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
@@ -556,16 +560,16 @@ mod tests {
         assert!(beta.int(&mut core).is_err());
     }
 
-    /// Gamma and Subexp codes with 31 zeros or ones are the longest: 32 are errors.
+    /// Gamma and Subexp codes with 31 zeros or ones are the longest, and 32 are errors.
     #[test]
     fn gamma_and_subexp_codes_stop_at_31_bits() {
-        // 31 zeros, the 1 bit, then 31 ones: 2^31 plus 2^31 - 1, which is -1 as a signed number.
+        // 31 zeros, the 1 bit and 31 ones give 2^31 plus 2^31 - 1, or -1 as a signed number.
         let gamma = Encoding::Gamma { offset: 0 };
         let mut core = streams(&[0, 0, 0, 0x01, 0xFF, 0xFF, 0xFF, 0xFE], &[]);
         assert_eq!(gamma.int(&mut core).unwrap(), -1);
         let mut core = streams(&[0, 0, 0, 0, 0x80], &[]);
         assert!(gamma.int(&mut core).is_err());
-        // 31 ones, the 0 bit, then 31 zeros: 2^31 with k = 1, the lowest signed number.
+        // 31 ones, the 0 bit and 31 zeros give 2^31 with k = 1, the lowest signed number.
         let subexp = Encoding::Subexp { offset: 0, k: 1 };
         let mut core = streams(&[0xFF, 0xFF, 0xFF, 0xFE, 0, 0, 0, 0], &[]);
         assert_eq!(subexp.int(&mut core).unwrap(), i32::MIN);

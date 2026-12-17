@@ -1,5 +1,5 @@
-//! Hi-C contact maps in the `.hic` format of Juicer, versions 6 to 9: the contacts between the
-//! bins of a chromosome, at the resolutions and with the normalizations of the file.
+//! Hi-C contact maps in the `.hic` format of Juicer, versions 6 to 9. A map has the contacts
+//! between the bins of a chromosome, at the resolutions and with the normalizations of the file.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -251,7 +251,7 @@ impl Hic {
         self.vector(kind, chromosome, bin).is_some()
     }
 
-    /// The normalization vector of a chromosome at a bin size: one value for each bin.
+    /// The normalization vector of a chromosome at a bin size, with one value for each bin.
     pub fn norm(
         &self,
         reader: &mut (impl Read + Seek),
@@ -286,8 +286,8 @@ impl Hic {
 }
 
 /// Reads the expected values of the footer from where they start. Gives the values of `wanted`
-/// (a normalization, a bin size and a chromosome) divided by the factor of the chromosome, and
-/// the position after the expected values.
+/// (a normalization, a bin size and a chromosome) divided by the factor of the chromosome. Also
+/// gives the position after the expected values.
 fn walk<R: Read + Seek>(
     input: &mut Input<R>,
     wide: bool,
@@ -493,7 +493,7 @@ impl<R: Read + Seek> Input<R> {
             .ok_or_else(invalid)
     }
 
-    /// A count of values: 8 bytes from version 9, else 4.
+    /// A count of values, in 8 bytes from version 9, else in 4.
     fn wide_count(&mut self, wide: bool) -> Result<u64, Error> {
         let count = if wide {
             self.i64()?
@@ -682,8 +682,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A block in one of four styles: a list with float counts and short positions, a list with
-    /// short counts (and wide positions in version 9), and dense blocks of floats or shorts.
+    /// A block in one of four styles. Two styles are lists, one with float counts and short
+    /// positions, and one with short counts (and wide positions in version 9). The other two are
+    /// dense blocks of floats or shorts.
     fn block(version: i32, style: usize, contacts: &[(u32, u32, f32)]) -> Vec<u8> {
         let mut out = Out {
             bytes: Vec::new(),
@@ -827,7 +828,7 @@ pub(crate) mod tests {
         matrix
     }
 
-    /// The footer: the master index, the expected values and the normalization index.
+    /// The footer, with the master index, the expected values and the normalization index.
     fn footer(out: &mut Out, matrix: i64, (kr_at, scale_at): (i64, i64), index_slot: usize) {
         out.count(0);
         out.i32(1);
@@ -873,8 +874,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A Hi-C file of a version with chr1 (10 kb) and chr2 (5 kb), contacts on chr1 at 1 kb and
-    /// 100 bp, a KR vector of chr1 at 100 bp, a SCALE vector of chr1 at 1 kb, and expected values.
+    /// A Hi-C file of a version with chr1 (10 kb) and chr2 (5 kb). It has contacts on chr1 at 1 kb
+    /// and 100 bp, and expected values. It also has a KR vector of chr1 at 100 bp and a SCALE
+    /// vector of chr1 at 1 kb.
     pub(crate) fn file(version: i32) -> Vec<u8> {
         let mut out = Out {
             bytes: b"HIC\0".to_vec(),

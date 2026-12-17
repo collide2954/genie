@@ -62,8 +62,8 @@ impl Layout {
         skip: 0,
     };
 
-    /// A table with the contig, the start and the end in these columns (from 1), with
-    /// positions counted from 1, as `tabix -s -b -e` indexes it.
+    /// A table with the contig, the start and the end in these columns (from 1). Its positions
+    /// count from 1, as `tabix -s -b -e` indexes it.
     pub fn generic(columns: [usize; 3]) -> Self {
         Self {
             format: GENERIC,
@@ -383,8 +383,8 @@ impl Index {
         &self.names
     }
 
-    /// The columns (from 1) of the contig, the start and the end of the records; 0 for no end
-    /// column.
+    /// The columns (from 1) of the contig, the start and the end of the records. An end column
+    /// of 0 means no end column.
     pub fn columns(&self) -> [usize; 3] {
         self.columns
     }
@@ -419,8 +419,9 @@ impl Index {
             .map_or_else(Vec::new, |id| self.references[id].chunks(region))
     }
 
-    /// About how many bytes of the file hold the records of a region: the bytes from the first
-    /// block to the last block of each of its chunks, and a whole block more for the last.
+    /// About how many bytes of the file hold the records of a region. It counts the bytes from
+    /// the first block to the last block of each of its chunks, and a whole block more for the
+    /// last.
     pub fn data_size(&self, name: &str, region: Region) -> u64 {
         self.chunks(name, region)
             .iter()

@@ -22,8 +22,8 @@ const BLOCK_LIMIT: u64 = 1 << 26;
 const AUTO_SQL_LIMIT: u64 = 1 << 16;
 const LABELS: [&str; 2] = ["geneName2", "name2"];
 const SYMBOL_FIELDS: [&str; 3] = ["geneName", "geneName2", "name2"];
-/// The columns of the two ends of a link in a bigInteract file: the names since 2019, and the
-/// older names.
+/// The columns of the two ends of a link in a bigInteract file, with the names since 2019 and
+/// the older names.
 const ENDS: [[&str; 6]; 2] = [
     [
         "sourceChrom",
@@ -173,8 +173,8 @@ fn auto_sql(reader: &mut (impl Read + Seek), offset: u64) -> Result<String, Erro
     Ok(String::from_utf8_lossy(&bytes[..end]).into_owned())
 }
 
-/// The fields that an autoSql declares: the name, the description, and true for a list, which
-/// `double[count] name` declares. A `char` array is a text, not a list.
+/// The fields that an autoSql declares, each with the name, the description, and true for a
+/// list, which `double[count] name` declares. A `char` array is a text and not a list.
 fn declared(auto_sql: &str) -> Vec<(&str, &str, bool)> {
     auto_sql
         .lines()
@@ -801,7 +801,7 @@ impl Index {
         self.fields.iter().position(|(field, _)| field == name)
     }
 
-    /// True for a bigInteract file: a bigBed file of links between two regions.
+    /// True for a bigInteract file, which is a bigBed file of links between two regions.
     pub fn is_interact(&self) -> bool {
         self.bed && self.ends().is_some()
     }
@@ -1163,7 +1163,7 @@ mod tests {
     )
 ";
 
-    /// A char array of an autoSql is a text, not a list.
+    /// A char array of an autoSql gives one text.
     #[test]
     fn auto_sql_lists_are_the_arrays_that_are_not_text() {
         let lists: Vec<&str> = super::declared(DBSNP)

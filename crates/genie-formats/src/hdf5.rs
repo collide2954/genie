@@ -1,6 +1,6 @@
-//! A reader of the parts of HDF5 files that cooler files use: groups, and one-dimensional
-//! datasets of numbers and fixed-length texts, stored whole or in chunks that the deflate and
-//! shuffle filters compress.
+//! A reader of the parts of HDF5 files that cooler files use. It reads groups and one-dimensional
+//! datasets of numbers and fixed-length texts. A dataset is stored whole or in chunks that the
+//! deflate and shuffle filters compress.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
@@ -8,7 +8,7 @@ use std::ops::Range;
 use crate::{Error, Reason};
 
 const SIGNATURE: &[u8; 8] = b"\x89HDF\r\n\x1a\n";
-/// The places where a superblock can start: after a user block of 0, 512, 1024, 2048 … bytes.
+/// The places where a superblock can start, after a user block of 0, 512, 1024, 2048 … bytes.
 const STARTS: [u64; 6] = [0, 512, 1_024, 2_048, 4_096, 8_192];
 /// The most bytes that genie reads at once, so that a broken size cannot fill the memory.
 const MOST: u64 = 1 << 28;
@@ -184,8 +184,8 @@ fn unfilter(
     Ok(data)
 }
 
-/// The bytes of values that the shuffle filter stored: the first byte of each value, then the
-/// second, and so on. Bytes after the last whole value stay at the end.
+/// The bytes of values that the shuffle filter stored. The first byte of each value comes
+/// first, then the second, and so on. Bytes after the last whole value stay at the end.
 fn unshuffle(data: &[u8], size: usize) -> Vec<u8> {
     if size <= 1 {
         return data.to_vec();
@@ -200,7 +200,7 @@ fn unshuffle(data: &[u8], size: usize) -> Vec<u8> {
     out
 }
 
-/// An open HDF5 file: the sizes of its addresses and lengths, and its root group.
+/// An open HDF5 file, with the sizes of its addresses and lengths, and its root group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hdf5 {
     offsets: usize,
@@ -240,8 +240,8 @@ enum Layout {
     },
 }
 
-/// A chunk of a dataset: its first value, its size in the file, the filters that it skips and
-/// its address.
+/// A chunk of a dataset, with its first value, its size in the file, the filters that it skips
+/// and its address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Chunk {
     first: u64,
@@ -269,8 +269,8 @@ pub struct Dataset {
 }
 
 impl Hdf5 {
-    /// Reads the superblock: of version 0 or 1 with the symbol table entry of the root group, or
-    /// of version 2 or 3 with the address of its object header.
+    /// Reads the superblock. A superblock of version 0 or 1 has the symbol table entry of the root
+    /// group. One of version 2 or 3 has the address of the object header of the root group.
     pub fn open(reader: &mut (impl Read + Seek)) -> Result<Self, Error> {
         for start in STARTS {
             reader.seek(SeekFrom::Start(start))?;
@@ -419,7 +419,7 @@ impl Hdf5 {
         Ok(())
     }
 
-    /// The members of the group at an object header: their names and the addresses of their
+    /// The members of the group at an object header, with their names and the addresses of their
     /// object headers.
     fn group(
         &self,
@@ -440,7 +440,8 @@ impl Hdf5 {
             .collect()
     }
 
-    /// A hard link of a group in the new style: its name and the address of its object header.
+    /// A hard link of a group in the new style, with its name and the address of its object
+    /// header.
     fn link(&self, data: &[u8]) -> Result<Option<(String, u64)>, Error> {
         let mut fields = Fields::new(data);
         let _version = fields.u8()?;
@@ -511,8 +512,8 @@ impl Hdf5 {
     }
 
     /// The children of the leaves of a version 1 B-tree, in order, with the key before each of
-    /// them: for a group, the address of each symbol table node; for chunks, the size, the filter
-    /// mask and the first value of each chunk.
+    /// them. For a group, a child is the address of a symbol table node. For chunks, a child has
+    /// the size, the filter mask and the first value of a chunk.
     fn leaves(
         &self,
         reader: &mut (impl Read + Seek),
@@ -819,9 +820,9 @@ pub mod tests {
     const SIGNATURE: &[u8; 8] = b"\x89HDF\r\n\x1a\n";
     const UNDEFINED: u64 = u64::MAX;
 
-    /// A writer of small HDF5 files as the specification describes them: a version 0
-    /// superblock, version 1 object headers, groups with symbol tables, and datasets stored whole
-    /// or in chunks with a version 1 B-tree.
+    /// A writer of small HDF5 files as the specification describes them. The files have a
+    /// version 0 superblock, version 1 object headers and groups with symbol tables. Datasets are
+    /// stored whole or in chunks with a version 1 B-tree.
     pub struct Builder {
         bytes: Vec<u8>,
     }
@@ -1024,7 +1025,7 @@ pub mod tests {
             self.object(&messages)
         }
 
-        /// A group with a symbol table: a local heap of names, a node and a B-tree.
+        /// A group with a symbol table, which has a local heap of names, a node and a B-tree.
         pub fn group(&mut self, members: &[(&str, u64)]) -> u64 {
             let mut names = vec![0_u8; 8];
             let mut offsets = Vec::new();
@@ -1081,8 +1082,8 @@ pub mod tests {
         }
     }
 
-    /// The bytes of values as the shuffle filter stores them: the first byte of each value,
-    /// then the second, and so on.
+    /// The bytes of values as the shuffle filter stores them. The first byte of each value comes
+    /// first, then the second, and so on.
     pub fn shuffle(data: &[u8], size: usize) -> Vec<u8> {
         let count = data.len() / size;
         let mut out = vec![0; data.len()];

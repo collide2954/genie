@@ -1,10 +1,10 @@
-//! Protein domains of the TSV files of InterProScan and of the output of `pfam_scan.pl`: each
+//! Protein domains of the TSV files of InterProScan and of the output of `pfam_scan.pl`. Each
 //! domain is a run of amino acids of a protein, with the database and the signature that found
 //! it.
 
-/// A domain of a protein: the protein, its first and its last amino acid from 1, the length of
-/// the protein when the file gives it, the database, the accession and the name of the
-/// signature, a description, and the InterPro entry when the file gives one.
+/// A domain of a protein, with the protein and its first and its last amino acid from 1. It has
+/// the length of the protein when the file gives it. It also has the database, the accession and
+/// the name of the signature, a description, and the InterPro entry when the file gives one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Domain {
     pub protein: String,
@@ -42,10 +42,10 @@ fn number(text: &str) -> Option<u64> {
     text.trim().parse().ok()
 }
 
-/// The domain of a line of InterProScan: the protein, the MD5 of its sequence, its length, the
-/// database, the accession and the description of the signature, the first and the last amino
-/// acid, the score, the status, the date, and the accession and the description of the
-/// InterPro entry, or `-`.
+/// The domain of a line of InterProScan. The columns are the protein, the MD5 of its sequence,
+/// its length, the database, and the accession and the description of the signature. Then come
+/// the first and the last amino acid, the score, the status and the date. The last columns are
+/// the accession and the description of the InterPro entry, or `-`.
 fn interpro_line(line: &str) -> Option<Domain> {
     let columns: Vec<&str> = line.split('\t').map(str::trim).collect();
     if columns.len() < 11 || columns[0].is_empty() || columns[3].is_empty() {
@@ -89,9 +89,9 @@ fn interpro_line(line: &str) -> Option<Domain> {
     })
 }
 
-/// The domain of a line of `pfam_scan.pl`: the protein, the start and the end of the
-/// alignment and of the envelope, the accession of the model with its version, its name, its
-/// type, and more columns. The domain is the envelope.
+/// The domain of a line of `pfam_scan.pl`. The line has the protein, and the start and the end
+/// of the alignment and of the envelope. Then it has the accession of the model with its
+/// version, its name, its type, and more columns. The domain is the envelope.
 fn pfam_line(line: &str) -> Option<Domain> {
     let columns: Vec<&str> = line.split_whitespace().collect();
     if columns.len() < 8 || !columns[5].starts_with("PF") {
@@ -123,9 +123,9 @@ fn pfam_line(line: &str) -> Option<Domain> {
 }
 
 impl Layout {
-    /// The layout of a file of domains from its first lines, if it is one: lines of InterProScan
-    /// with 11 tab-separated columns or more, or lines of `pfam_scan.pl`, after comments that
-    /// start with `#`.
+    /// The layout of a file of domains from its first lines, if it is one. The lines are lines of
+    /// InterProScan with 11 tab-separated columns or more, or lines of `pfam_scan.pl`. Comments
+    /// that start with `#` can come first.
     pub fn sniff(lines: &[String]) -> Option<Self> {
         let mut data = lines
             .iter()

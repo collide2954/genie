@@ -152,7 +152,7 @@ impl Url {
         &self.host
     }
 
-    /// Where the file is: the bucket of a cloud address, or else the server.
+    /// Where the file is, which is the bucket of a cloud address or else the server.
     pub fn place(&self) -> String {
         match self.bucket() {
             Some((cloud, bucket, _)) => format!("{}{bucket}", cloud.prefix()),
@@ -253,7 +253,7 @@ impl Url {
         (self.secure, self.host.clone(), self.port)
     }
 
-    /// The address for messages and logs: the values of keys, tokens and signatures in its
+    /// The address for messages and logs. The values of keys, tokens and signatures in its
     /// query show as `hidden`.
     pub fn shown(&self) -> String {
         let full = self.to_string();
@@ -556,8 +556,9 @@ pub fn post(url: &Url, kind: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// How long genie waits before it asks a busy server again: the seconds of its Retry-After, or
-/// longer after each try. An error after the last try, or when the server asks for a long wait.
+/// How long genie waits before it asks a busy server again. It waits the seconds of the
+/// Retry-After of the server, or longer after each try. An error comes after the last try, or
+/// when the server asks for a long wait.
 fn busy_wait(url: &Url, answer: &Answer, tries: u32) -> Result<Duration, Error> {
     let wait = answer
         .header("retry-after")
@@ -574,7 +575,7 @@ fn busy_wait(url: &Url, answer: &Answer, tries: u32) -> Result<Duration, Error> 
     Ok(wait)
 }
 
-/// What genie asks a server for: a part of a file, or the answer to a body that it posts.
+/// What genie asks a server for, which is a part of a file or the answer to a body that it posts.
 #[derive(Debug, Clone, Copy)]
 enum Request<'a> {
     Part { start: u64, last: u64 },
@@ -654,7 +655,7 @@ impl Answer {
             .ok()
     }
 
-    /// True when Content-Range ends with `/*`: the server does not know the size of the whole.
+    /// True when Content-Range ends with `/*`, as the server does not know the size of the whole.
     fn sizeless(&self) -> bool {
         self.header("content-range")
             .is_some_and(|range| range.trim_end().ends_with("/*"))
@@ -1206,7 +1207,7 @@ mod tests {
     }
 
     /// A program on a server, as BLAT, sends its whole answer in chunks or until it closes the
-    /// connection, and does not give the length first.
+    /// connection. It does not give the length first.
     #[test]
     fn whole_answers_without_a_length_work() {
         let server = serve(vec![("/a.bin".to_owned(), data())]);
@@ -1289,8 +1290,9 @@ mod tests {
         assert!((2..=4).contains(&peak), "{peak}");
     }
 
-    /// A busy server answers 429 or 503, often with the seconds to wait in Retry-After. genie
-    /// waits and asks again, three times at most, and not when the server asks for a long wait.
+    /// A busy server answers 429 or 503, often with the seconds to wait in Retry-After. Then genie
+    /// waits and asks again, three times at most. It does not ask again when the server asks for a
+    /// long wait.
     #[test]
     fn busy_servers_get_the_same_request_again() {
         let server = serve(vec![("/a.bin".to_owned(), data())]);

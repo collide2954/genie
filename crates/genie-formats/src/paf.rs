@@ -1,5 +1,5 @@
-//! PAF files: the pairwise alignments of minimap2, wfmash and other aligners. A line aligns a
-//! part of a query sequence with a part of a target sequence. genie shows each alignment on its
+//! PAF files have the pairwise alignments of minimap2, wfmash and other aligners. A line aligns
+//! a part of a query sequence with a part of a target sequence. Each alignment shows on its
 //! target, which is the reference in view.
 
 use std::io::BufRead;
@@ -32,9 +32,9 @@ pub fn is_paf(name: &str) -> bool {
         .is_some_and(|(_, extension)| extension == "paf")
 }
 
-/// An alignment as a feature on its target: the name of the query, the span and the strand on
-/// the target, and the blocks between the deletions of `GAP` bases or more in its CIGAR (the
-/// `cg` tag). The line stays with the feature for its card.
+/// An alignment as a feature on its target. It has the name of the query, and the span and the
+/// strand on the target. Its blocks are between the deletions of `GAP` bases or more in its CIGAR
+/// (the `cg` tag). The line stays with the feature for its card.
 pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
     if line.is_empty() || line.starts_with('#') {
         return Ok(None);
@@ -160,7 +160,7 @@ fn blocks(start: u64, cigar: &str) -> Result<Vec<Region>, Reason> {
     Ok(found)
 }
 
-/// The fields of an alignment for its card and its filters: the place on the query, the
+/// The fields of an alignment for its card and its filters. They are the place on the query, the
 /// identity, the matches, the length of the block, MAPQ and the short tags. The numbers have no
 /// commas, so that filters can read them.
 pub fn fields(line: &str) -> Vec<Field> {
@@ -209,8 +209,8 @@ pub fn fields(line: &str) -> Vec<Field> {
     found
 }
 
-/// The fields of an alignment of a dot plot, as [`fields`] gives them for its line: the place on
-/// the query, the identity, the matches, the block length, MAPQ and the type.
+/// The fields of an alignment of a dot plot, as [`fields`] gives them for its line. They are the
+/// place on the query, the identity, the matches, the block length, MAPQ and the type.
 pub fn plot_fields(plot: &Plot, hit: &Hit) -> Vec<Field> {
     let field = |label: &str, value: String| Field {
         label: label.to_owned(),

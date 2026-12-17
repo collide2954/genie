@@ -3,8 +3,8 @@
 use genie_core::Region;
 use genie_core::variant::{Structure, Sv};
 
-/// The structure of a record that is a structural variant: a record with SVTYPE, with a
-/// symbolic allele such as `<DEL>`, or with a breakend such as `G]17:198982]`.
+/// The structure of a record that is a structural variant. Such a record has SVTYPE, a symbolic
+/// allele such as `<DEL>`, or a breakend such as `G]17:198982]`.
 pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> Option<Structure> {
     let value = |key: &str| {
         info.split(';')
@@ -17,8 +17,8 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
         .and_then(kind_of)
         .or_else(|| symbol.and_then(kind_of))
         .or_else(|| alternate.contains(['[', ']']).then_some(Sv::Breakend))?;
-    // The other end of a breakend: POS2 or END2 as callers write them, or END when it is not the
-    // place of the record itself, as in a breakend of one side only.
+    // The other end of a breakend is POS2 or END2 as callers write them. It is END when END is not
+    // the place of the record itself, as in a breakend of one side only.
     let place = |key: &str| value(key)?.parse::<u64>().ok()?.checked_sub(1);
     let own =
         |position: u64| span.start() <= position && position < span.end().max(span.start() + 1);
@@ -53,8 +53,8 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
     })
 }
 
-/// Whether a record is a breakend: one base that joins another place of the genome. Its END, if
-/// any, is a place on the other side, not the end of the record.
+/// Whether a record is a breakend, which is one base that joins another place of the genome. Its
+/// END, if any, is a place on the other side and not the end of the record.
 pub fn is_breakend(alternate: &str, info: &str) -> bool {
     let svtype = info
         .split(';')

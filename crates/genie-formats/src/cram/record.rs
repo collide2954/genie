@@ -1,5 +1,5 @@
-//! CRAM records: the data series of a slice, mate links inside it, and the read rebuilt from
-//! the reference and the read features.
+//! CRAM records, from the data series of a slice, with mate links inside it, and the read
+//! rebuilt from the reference and the read features.
 
 use std::collections::HashMap;
 
@@ -188,7 +188,7 @@ fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<
             external,
         },
     };
-    // Do not reserve memory for the count of the slice header: a damaged header can give 2^31
+    // Do not reserve memory for the count of the slice header. A damaged header can give 2^31
     // records.
     let mut records = Vec::new();
     let mut last = slice.start;
@@ -257,7 +257,7 @@ fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<
 }
 
 /// The tags of a record, then its read features, mapping quality and qualities when it is
-/// mapped, or its bases and qualities when it is not.
+/// mapped. When it is not mapped, its bases and qualities come after the tags.
 fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
     let header = series.header;
     let line = size(series.int(*b"TL")?)?;
@@ -297,7 +297,7 @@ fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
 }
 
 /// Mate positions and template lengths for reads whose mate comes later in the slice, as
-/// htslib makes them: the leftmost read of a pair on one reference gets +TLEN, the others -TLEN.
+/// htslib makes them. The leftmost read of a pair on one reference gets +TLEN, the others -TLEN.
 fn link_mates(records: &mut [Raw]) -> Result<(), Error> {
     let count = records.len();
     for index in 0..count {
@@ -397,7 +397,7 @@ fn push(cigar: &mut Vec<(Op, u32)>, op: Op, count: u32) {
     }
 }
 
-/// Bases of one contig from `start` on, upper case; positions outside give N.
+/// Bases of one contig from `start` on, in upper case. Positions outside give N.
 struct Bases {
     start: i64,
     bases: Vec<u8>,
@@ -554,7 +554,7 @@ fn references(
     Ok(found)
 }
 
-/// For a slice with several references: each run of reads of one reference, as (reference,
+/// For a slice with several references, each run of reads of one reference, as (reference,
 /// 1-based start, span), and (-1, 0, 1) for unmapped reads.
 pub(crate) fn spans(
     header: &Compression,
@@ -589,8 +589,8 @@ pub(crate) fn spans(
         .collect())
 }
 
-/// The reads of a slice with the numbers of their references; with `only`, just the reads of
-/// that reference are built, so only its bases are needed.
+/// The reads of a slice with the numbers of their references. With `only`, genie builds just the
+/// reads of that reference, so it needs only the bases of that reference.
 pub(crate) fn decode(
     cram: &Cram,
     header: &Compression,
@@ -729,7 +729,7 @@ mod tests {
     }
 
     /// A slice header that gives more records than the slice holds, as a damaged file can give,
-    /// is an error, not a request for the memory of all of them.
+    /// is an error. The reader does not ask for the memory of all of them.
     #[test]
     fn record_counts_past_the_data_are_errors() {
         let count = usize::try_from(i32::MAX).unwrap();
@@ -737,7 +737,7 @@ mod tests {
     }
 
     /// Reads longer than the limit, and features after the end of their read, as a damaged file
-    /// can give, are errors: genie does not fill such reads with bases of the reference.
+    /// can give, are errors. The reader does not fill such reads with bases of the reference.
     #[test]
     fn reads_past_the_limit_are_errors() {
         let past = i32::try_from(LIMIT + 1).unwrap();

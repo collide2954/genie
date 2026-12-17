@@ -1,5 +1,5 @@
-//! UCSC `GenArk`: the assembly hubs that UCSC makes for the assemblies of NCBI. Each hub has
-//! the `GenBank` (GCA) or `RefSeq` (GCF) accession of its assembly in its address.
+//! UCSC `GenArk` is the set of assembly hubs that UCSC makes for the assemblies of NCBI. Each hub
+//! has the `GenBank` (GCA) or `RefSeq` (GCF) accession of its assembly in its address.
 
 /// The list of all `GenArk` assemblies, a tab-separated text file.
 pub const LIST: &str = "https://hgdownload.soe.ucsc.edu/hubs/UCSC_GI.assemblyHubList.txt";
@@ -32,8 +32,8 @@ const COLUMNS: [&str; 5] = [
     "genark clade",
 ];
 
-/// The accession of an NCBI assembly in a text, in upper case: GCA or GCF, an underscore, nine
-/// digits, a dot and the version, as `GCF_000001405.40`.
+/// The accession of an NCBI assembly in a text, in upper case. It is GCA or GCF, the character _,
+/// nine digits, a dot and the version, as `GCF_000001405.40`.
 pub fn accession(text: &str) -> Option<String> {
     let text = text.trim().to_ascii_uppercase();
     let rest = text
@@ -54,9 +54,10 @@ pub fn hub(accession: &str) -> Option<String> {
     ))
 }
 
-/// The assemblies of the `GenArk` list. A header line that starts with `#` names the columns, and
-/// genie uses the accession, the assembly, the scientific name, the common name and the clade.
-/// Without a header, these are the columns 1 to 4 and 6. Lines without an accession do not count.
+/// The assemblies of the `GenArk` list. A header line that starts with `#` names the columns. The
+/// columns that genie uses are the accession, the assembly, the scientific name, the common name
+/// and the clade. Without a header, these are the columns 1 to 4 and 6. Lines without an
+/// accession do not count.
 pub fn list(text: &str) -> Vec<Assembly> {
     let mut places: [Option<usize>; 5] = [Some(0), Some(1), Some(2), Some(3), Some(5)];
     let mut found = Vec::new();
@@ -99,9 +100,9 @@ pub fn list(text: &str) -> Vec<Assembly> {
 }
 
 /// The assemblies whose accession, name, species or common name hold all words of a query, at
-/// most `most` of them. The accessions that start with the query come first, then the species
-/// and the common names that start with it, then the others in the order of the list. In each
-/// of these groups, the outdated assemblies come last.
+/// most `most` of them. The accessions that start with the query come first. Next come the
+/// species and the common names that start with it, then the others in the order of the list.
+/// In each of these groups, the outdated assemblies come last.
 pub fn search<'a>(assemblies: &'a [Assembly], query: &str, most: usize) -> Vec<&'a Assembly> {
     let query = query.trim().to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();

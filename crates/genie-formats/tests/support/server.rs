@@ -12,9 +12,9 @@ const MEETING: Duration = Duration::from_secs(1);
 /// The time that the server takes for a request of the `/hold` route.
 const HOLD: Duration = Duration::from_millis(100);
 
-/// What the server counts: the connections, the requests, the requests that meet on the
-/// `/slow` route, the requests in work and the most of them at one time, and the requests of
-/// each path.
+/// What the server counts. It counts the connections, the requests, and the requests that meet
+/// on the `/slow` route. It also counts the requests in work, the most of them at one time, and
+/// the requests of each path.
 #[derive(Default)]
 struct Counts {
     connections: AtomicUsize,
@@ -68,7 +68,7 @@ pub fn serve(files: Vec<(String, Vec<u8>)>) -> Server {
     Server { port, counts }
 }
 
-/// A request in work: it counts the requests in work and their peak while it lives.
+/// A request in work. It counts the requests in work and their peak while it lives.
 struct Work<'a>(&'a Counts);
 
 impl<'a> Work<'a> {
@@ -201,12 +201,12 @@ fn answer(stream: TcpStream, files: &HashMap<String, Vec<u8>>, counts: &Counts) 
             }
             continue;
         }
-        // As the GitHub API: parts say `bytes 0-4194303/*`, the range asked for and no size.
+        // As in the GitHub API, parts say `bytes 0-4194303/*`, the range asked for and no size.
         let (sizeless, path) = route(path, "/unsized");
         let (chunked, path) = route(path, "/chunked");
         let (whole, path) = route(path, "/whole");
         let (close, path) = route(path, "/close");
-        // No length and no chunks: the data ends where the connection ends.
+        // No length and no chunks. The data ends where the connection ends.
         let (eof, path) = route(path, "/eof");
         let (slow, path) = route(path, "/slow");
         let _meeting = slow.then(|| Meeting::new(&counts.inflight));

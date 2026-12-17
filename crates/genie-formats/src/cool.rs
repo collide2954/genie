@@ -1,6 +1,7 @@
-//! Cooler files of Hi-C contacts (`.cool`), and their form with several bin sizes (`.mcool`)
-//! as the 4D Nucleome project shares them. They are HDF5 files: the chromosomes, the bins with
-//! their balancing weights, the pixels of the upper triangle of the matrix, and indexes.
+//! Cooler files of Hi-C contacts (`.cool`), and their form with more than one bin size
+//! (`.mcool`) as the 4D Nucleome project shares them. These HDF5 files have the chromosomes, the
+//! bins with their balancing weights, the pixels of the upper triangle of the matrix, and
+//! indexes.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -151,8 +152,9 @@ impl Cooler {
         Ok((place(bounds[0])?, place(bounds[1])?))
     }
 
-    /// The contacts between the bins from `first` to `last` of a chromosome at a bin size, of
-    /// bins at most `reach` bins apart, with `x <= y` in the bins of the chromosome.
+    /// The contacts between the bins from `first` to `last` of a chromosome at a bin size. The two
+    /// bins of a contact are at most `reach` bins apart, with `x <= y` in the bins of the
+    /// chromosome.
     pub fn contacts(
         &self,
         reader: &mut (impl Read + Seek),
@@ -224,7 +226,7 @@ mod tests {
     use crate::hdf5::tests::{Builder, Values};
     use crate::hic::Contact;
 
-    /// A cooler of two chromosomes at a bin size: chr1 of 4,000 and chr2 of 2,000 bases. The
+    /// A cooler of two chromosomes at a bin size, chr1 of 4,000 and chr2 of 2,000 bases. The
     /// pixels are (bin1, bin2, count) in the bins of the whole genome.
     fn cooler(file: &mut Builder, bin: i64, pixels: &[(i64, i64, i32)]) -> u64 {
         let names = file.contiguous(Values::Text(&["chr1", "chr2"], 4));
@@ -367,9 +369,9 @@ mod tests {
         assert_eq!(cooler.weights(&mut reader, 1_000, 1, "KR").unwrap(), None);
     }
 
-    /// A real cooler file, as written by the cooler library: genie reads its chromosomes, and
-    /// at each bin size all its pixels and its weights, on this computer and through a server.
-    /// Set `GENIE_REAL_COOL` to the file.
+    /// A real cooler file, as the cooler library writes it. The test reads its chromosomes with
+    /// genie, and at each bin size all its pixels and its weights. It reads them on this computer
+    /// and through a server. Set `GENIE_REAL_COOL` to the file.
     #[test]
     #[ignore = "reads the real cooler file of GENIE_REAL_COOL"]
     fn real_cooler_file() {
@@ -398,10 +400,10 @@ mod tests {
         println!("{} requests to the server", server.requests());
     }
 
-    /// The checks of one bin size: the contacts that genie gives for each chromosome are all
-    /// the pixels of the chromosome, and the balanced rows of the matrix have almost the same
-    /// sum for some choice of the balancing (diagonals that do not count, contacts in one
-    /// chromosome only).
+    /// The checks of one bin size. The contacts that genie gives for each chromosome are all
+    /// the pixels of the chromosome. The balanced rows of the matrix have almost the same sum for
+    /// one choice of the balancing. The choices are the diagonals that do not count and contacts
+    /// in one chromosome only.
     fn real_group(cooler: &Cooler, reader: &mut Cursor<&Vec<u8>>, bin: u32, group: &str) {
         let file = &cooler.file;
         let dataset = |reader: &mut Cursor<&Vec<u8>>, name: &str| {

@@ -55,16 +55,16 @@ pub fn number(item: &str) -> Option<f64> {
 /// What a card shows for an item of a list that has no value.
 pub const MISSING: &str = "–";
 
-/// True for an item of a list that has no value: an empty item, or the `-inf` or `nan` that UCSC
-/// files give when a project does not report a number.
+/// True for an item of a list that has no value. Such an item is empty, or the `-inf` or `nan`
+/// that UCSC files give when a project does not report a number.
 fn missing(item: &str) -> bool {
     ["", "-inf", "nan", "-nan"]
         .iter()
         .any(|word| item.eq_ignore_ascii_case(word))
 }
 
-/// The items of a list as a card shows them: each item in its place, [`MISSING`] for an item
-/// without a value, and no empty item after a last comma. A list without values gives `None`.
+/// The items of a list as a card shows them. Each item keeps its place, and an item without a
+/// value is [`MISSING`]. A last comma gives no empty item. A list without values gives `None`.
 pub fn listed(value: &str) -> Option<String> {
     let mut items: Vec<&str> = value.split(',').map(str::trim).collect();
     if items.len() > 1 && items.last() == Some(&"") {
@@ -80,8 +80,8 @@ pub fn listed(value: &str) -> Option<String> {
     Some(shown.join(", "))
 }
 
-/// The Sequence Ontology terms of variants by their numbers: the consequences of Ensembl VEP, the
-/// functional classes of dbSNP and the variant types of `ClinVar`.
+/// The Sequence Ontology terms of variants by their numbers. They name the consequences of Ensembl
+/// VEP, the functional classes of dbSNP and the variant types of `ClinVar`.
 const ONTOLOGY: &[(u32, &str)] = &[
     (159, "deletion"),
     (199, "translocation"),

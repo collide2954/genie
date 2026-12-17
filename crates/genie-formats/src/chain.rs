@@ -1,5 +1,6 @@
-//! UCSC chain files, as `hg19ToHg38.over.chain.gz`: blocks of bases that align between a target
-//! assembly (the one of the data) and a query assembly (the one in view).
+//! UCSC chain files, as `hg19ToHg38.over.chain.gz`, have blocks of bases that align between two
+//! assemblies. The target assembly is the one of the data, and the query assembly is the one in
+//! view.
 
 use std::collections::HashMap;
 use std::io::BufRead;
@@ -11,7 +12,7 @@ use crate::{Error, Reason};
 /// Intervals that a region of the query needs from the target join when they are this close.
 const JOIN: u64 = 100_000;
 
-/// A block of aligned bases: its start on the target, its start on the forward strand of the
+/// A block of aligned bases, with its start on the target, its start on the forward strand of the
 /// query, its length and its chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Block {
@@ -162,9 +163,9 @@ impl Chains {
         self.names.iter().position(|known| known == name)
     }
 
-    /// The query contig, the span on it and the strand change of a span of a target contig: the
-    /// span between the first and the last aligned base of the chain that aligns the most of its
-    /// bases. Nothing when that chain aligns less than half of them.
+    /// The query contig, the span on it and the strand change of a span of a target contig. The
+    /// span on the query goes from the first to the last aligned base of the chain that aligns the
+    /// most of its bases. Nothing when that chain aligns less than half of them.
     pub fn lift(&self, contig: &str, span: Region) -> Option<(&str, Region, bool)> {
         let blocks = self.forward.get(&self.id(contig)?)?;
         let (start, end) = (span.start(), span.end());
@@ -270,7 +271,7 @@ mod tests {
     use super::Chains;
 
     /// chr1 of the old assembly is chr1 of the new one with 100 more bases before position
-    /// 1,000 and a gap; 500 bases of chr2 are on the reverse strand of chrB.
+    /// 1,000 and a gap. 500 bases of chr2 are on the reverse strand of chrB.
     const CHAINS: &str = "chain 1000 chr1 5000 + 0 3000 chr1 6000 + 0 3100 1\n\
         1000 0 100\n\
         2000\n\

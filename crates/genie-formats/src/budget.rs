@@ -2,12 +2,12 @@
 //! clips of the website. Only builds with the `net-budget` feature have them, and the tests of
 //! genie turn the feature on. Variables of the environment turn on each part:
 //!
-//! - `GENIE_NET_CACHE`: a folder. Each fetched range goes there, and a later request for the same
-//!   bytes, or for a part of them, reads them from there. The folder also keeps the total of the
-//!   bytes that all runs fetched.
-//! - `GENIE_NET_CAP`: the most bytes that all runs with the same folder can fetch. A request that
-//!   would fetch more fails.
-//! - `GENIE_NET_LOG`: a file that gets a line for each answer and each refused request.
+//! - `GENIE_NET_CACHE` names a folder. Each fetched range goes there, and a later request for the
+//!   same bytes, or for a part of them, reads them from there. The folder also keeps the total of
+//!   the bytes that all runs fetched.
+//! - `GENIE_NET_CAP` gives the most bytes that all runs with the same folder can fetch. A request
+//!   that would fetch more fails.
+//! - `GENIE_NET_LOG` names a file that gets a line for each answer and each refused request.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

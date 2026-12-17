@@ -23,7 +23,7 @@ const MIN_MARKER_DISTANCE: u64 = 0x10000;
 
 verus! {
 
-/// The number of bins of a level: 8 to the power of the level.
+/// The number of bins of a level, which is 8 to the power of the level.
 pub open spec fn spec_count(level: nat) -> nat
     decreases level,
 {
@@ -34,7 +34,7 @@ pub open spec fn spec_count(level: nat) -> nat
     }
 }
 
-/// The number of the first bin of a level: the number of bins of all the levels above it.
+/// The number of the first bin of a level. It is the number of bins of all the levels above it.
 pub open spec fn spec_first(level: nat) -> nat
     decreases level,
 {
@@ -45,8 +45,8 @@ pub open spec fn spec_first(level: nat) -> nat
     }
 }
 
-/// A level has 2 to the power of 3 times the level bins, and 7 times the bins above a level
-/// is one less than its bins.
+/// A level has 2 to the power of 3 times the level bins. The bins above a level, times 7, are one
+/// less than its bins.
 proof fn lemma_counts(level: nat)
     ensures
         spec_count(level) == pow2(3 * level),
@@ -76,8 +76,8 @@ proof fn lemma_first_grows(level: nat, deeper: nat)
     }
 }
 
-/// A number below 2 to the power of `high` divided by 2 to the power of `low` is below 2 to
-/// the power of the difference.
+/// Let n be a number below 2 to the power of `high`. Then n divided by 2 to the power of `low` is
+/// below 2 to the power of `high - low`.
 proof fn lemma_shifted_below(value: nat, low: nat, high: nat)
     requires
         low <= high,
@@ -100,8 +100,8 @@ proof fn lemma_shifted_below(value: nat, low: nat, high: nat)
     ;
 }
 
-/// A binning scheme of an index: on the lowest level, bins of 2 to the power of `shift` bases;
-/// above it, `depth` levels with bins of 8 times as many bases, up to the one top bin.
+/// A binning scheme of an index. The lowest level has bins of 2 to the power of `shift` bases.
+/// Above it are `depth` levels with bins of 8 times as many bases, up to the one top bin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scheme {
     shift: u32,
@@ -129,16 +129,16 @@ impl Scheme {
         (self.spec_shift() + 3 * (self.spec_depth() - level)) as nat
     }
 
-    /// True when a bin of a level holds the records from `start` to `end`: their first and
-    /// their last base are in the same bin of the level, and `bin` is the number of that bin.
+    /// True when the first and the last base of the records from `start` to `end` are in the bin
+    /// `bin` of a level. That bin then holds the records.
     pub open spec fn spec_holds(self, bin: int, level: nat, start: nat, end: nat) -> bool {
         let width = pow2(self.spec_width(level));
         level <= self.spec_depth() && start < end && start / width == (end - 1) as nat / width
             && bin == spec_first(level) + start / width
     }
 
-    /// The scheme of BAI and TBI indexes: bins of 16 kb on the lowest level, 5 levels under the
-    /// top bin.
+    /// The scheme of BAI and TBI indexes, with bins of 16 kb on the lowest level and 5 levels
+    /// under the top bin.
     pub const fn bai() -> (scheme: Self)
         ensures
             scheme.spec_shift() == 14 && scheme.spec_depth() == 5,
@@ -270,9 +270,9 @@ impl Scheme {
         self.bins() + 1
     }
 
-    /// The bin of the records from `start` to `end`: the bin of the deepest level that holds
-    /// all their bases. Records without a place, from -1 to 0, get the bin before the first bin
-    /// of the lowest level, and records that end at 0 get the top bin, as in htslib.
+    /// The bin of the records from `start` to `end`. It is the bin of the deepest level that
+    /// holds all their bases. Records without a place, from -1 to 0, get the bin before the first
+    /// bin of the lowest level. Records that end at 0 get the top bin, as in htslib.
     fn bin(self, start: i64, end: i64) -> (bin: i64)
         requires
             (start == -1 && end == 0) || (0 <= start <= pow2(self.spec_width(0)) && 0 <= end
@@ -394,8 +394,8 @@ impl Scheme {
         (first + (start >> shift) as u32, first + (last >> shift) as u32)
     }
 
-    /// The level of a bin number: the level whose bins have the number. Nothing for a number
-    /// past the bins of the scheme.
+    /// The level of a bin number, which is the level whose bins have the number. Nothing for a
+    /// number past the bins of the scheme.
     fn level(self, bin: u32) -> (level: Option<u32>)
         ensures
             match level {
@@ -478,7 +478,7 @@ impl Scheme {
         Some(Region::between(start, if length > start { end.min(length) } else { end }))
     }
 
-    /// The first window of the linear index under a bin: the place of its first bin on the
+    /// The first window of the linear index under a bin. It is the place of its first bin on the
     /// lowest level, from the first bin of that level. Nothing for a number past the bins of
     /// the scheme.
     fn bottom(self, bin: u32) -> (bottom: Option<usize>)
@@ -521,7 +521,7 @@ impl Scheme {
     }
 
     /// A record with a base from `start` to `last` has its bin among the bins of its level for
-    /// them: thus a query of a region finds the bin of each record that overlaps the region.
+    /// them. A query of a region then finds the bin of each record that overlaps the region.
     pub proof fn lemma_queries_find_records(
         self,
         bin: int,
@@ -544,8 +544,8 @@ impl Scheme {
         lemma_div_is_ordered(start as int, (record.1 - 1) as int, width as int);
     }
 
-    /// On a level, the bin of `start` is not after the bin of `last`, and the bins of the
-    /// level have numbers less than 2 to the power of 31.
+    /// On a level, the bin of `start` is not after the bin of `last`. The bins of the level have
+    /// numbers less than 2 to the power of 31.
     proof fn lemma_level_bins(self, level: nat, start: nat, last: nat)
         requires
             self.spec_depth() <= 9,
@@ -568,9 +568,9 @@ impl Scheme {
     }
 
     /// True when a bin of a level is on the walk of a CSI index for the records from `start`
-    /// on: the bin of `start` on the level, or a bin on its left with the same parent. On the
-    /// level, these bins have the places from the place of the bin of `start` divided by 8 and
-    /// times 8, to the place of the bin of `start`.
+    /// on. The bin is the bin of `start` on the level, or a bin on its left with the same parent.
+    /// Let p be the place of the bin of `start` on the level. The places of these bins go from p
+    /// divided by 8 and then multiplied by 8, to p.
     pub open spec fn spec_walks(self, level: nat, number: nat, start: nat) -> bool {
         let place = start / pow2(self.spec_width(level));
         &&& level <= self.spec_depth()
@@ -578,7 +578,7 @@ impl Scheme {
         &&& number <= spec_first(level) + place
     }
 
-    /// Each bin of the walk starts at or before `start`: the first base of a bin is its place
+    /// Each bin of the walk starts at or before `start`. The first base of a bin is its place
     /// on its level times the bases of each bin of the level.
     pub proof fn lemma_walk_starts_before(self, level: nat, number: nat, start: nat)
         requires
@@ -602,7 +602,7 @@ impl Scheme {
     }
 
     /// On a level, the place of the bin of `start` is less than the number of bins of the
-    /// level: thus a bin of the walk on a level is before the first bin of each deeper level.
+    /// level. A bin of the walk on a level is then before the first bin of each deeper level.
     proof fn lemma_walk_below(self, level: nat, deeper: nat, number: nat, start: nat)
         requires
             level < deeper,
@@ -626,9 +626,9 @@ impl Scheme {
         ;
     }
 
-    /// The bin of the walk on the top level is the top bin, with the number 0: thus a bin of
-    /// the walk with another number is not on the top level, and the first bin of its level is
-    /// 8 times the first bin of the level above, plus 1.
+    /// The bin of the walk on the top level is the top bin, with the number 0. A bin of the walk
+    /// with another number is then not on the top level. The first bin of its level is 8 times the
+    /// first bin of the level above, plus 1.
     proof fn lemma_walk_deeper(self, level: nat, number: nat, start: nat)
         requires
             self.spec_walks(level, number, start),
@@ -645,8 +645,8 @@ impl Scheme {
         assert(spec_first(above + 1) == spec_first(above) + spec_count(above));
     }
 
-    /// The bin on the left of a bin of the walk is on the walk when the bin is not the first
-    /// child of its parent.
+    /// When a bin of the walk is not the first child of its parent, the bin on its left is on the
+    /// walk too.
     proof fn lemma_walk_left(self, level: nat, number: nat, start: nat)
         requires
             self.spec_walks(level, number, start),
@@ -678,8 +678,8 @@ impl Scheme {
         ;
     }
 
-    /// A first child on the walk is the first bin of the walk on its level, and its parent is
-    /// the bin of `start` on the level above, on the walk.
+    /// A first child on the walk is the first bin of the walk on its level. Its parent is the bin
+    /// of `start` on the level above, on the walk.
     proof fn lemma_walk_parent(self, level: nat, number: nat, start: nat)
         requires
             self.spec_walks(level, number, start),
@@ -714,7 +714,7 @@ pub struct Chunk {
     pub end: u64,
 }
 
-/// A bin of an index: its number, the virtual offset of a CSI bin, and its chunks.
+/// A bin of an index, with its number, the virtual offset of a CSI bin, and its chunks.
 #[derive(Debug, PartialEq, Eq)]
 struct Bin {
     number: u32,
@@ -786,7 +786,7 @@ spec fn spec_inside(chunks: Seq<Chunk>, chunk: Chunk) -> bool {
             <= chunks[into].end
 }
 
-/// Chunks in the order of their start, as fewer chunks: a chunk that starts at or before the
+/// Chunks in the order of their start, as fewer chunks. A chunk that starts at or before the
 /// end of the chunk before joins it. Each chunk is inside a joined chunk, and the joined chunks
 /// do not overlap. Nothing when the chunks are not in order.
 fn merge(chunks: &[Chunk]) -> (merged: Option<Vec<Chunk>>)
@@ -850,7 +850,7 @@ fn merge(chunks: &[Chunk]) -> (merged: Option<Vec<Chunk>>)
 }
 
 impl Bins {
-    /// The numbers of the entries go up: no two entries have the same number.
+    /// The numbers of the entries go up, so no two entries have the same number.
     #[verifier::type_invariant]
     spec fn ordered(self) -> bool {
         forall|before: int, after: int|
@@ -891,8 +891,8 @@ impl Bins {
         Some(Bins { scheme, entries, intervals })
     }
 
-    /// The bins of a contig without records: no entries, and an empty linear index for a BAI
-    /// or TBI index.
+    /// The bins of a contig without records. There are no entries, and a BAI or TBI index has an
+    /// empty linear index.
     pub fn empty(scheme: Scheme, csi: bool) -> Self {
         let intervals = if csi {
             None
@@ -951,8 +951,8 @@ impl Bins {
     }
 
     /// True when the entry at `index` has the bin of the walk that the walk finds first. The
-    /// walk goes to its bins in the order of their numbers, from the highest: thus this bin
-    /// has the highest number of the bins of the walk in the index.
+    /// walk goes to its bins in the order of their numbers, from the highest. The bin that it
+    /// finds first then has the highest number of the bins of the walk in the index.
     spec fn spec_found(self, index: int, start: nat) -> bool {
         &&& self.spec_walked(index, start)
         &&& forall|other: int|
@@ -962,9 +962,9 @@ impl Bins {
 
     /// The entry of the bin of the walk of a CSI index that the walk finds first, for the
     /// records from `start` on. The walk starts at the bin of `start` on the lowest level. From
-    /// a bin, it goes to the bin on its left with the same parent, or to the parent after the
-    /// first child of the parent, up to the top bin, as in htslib. Nothing when the index has
-    /// no bin of the walk.
+    /// a bin, it goes to the bin on its left with the same parent. After the first child of a
+    /// parent, it goes to the parent. The walk ends at the top bin, as in htslib. Nothing when the
+    /// index has no bin of the walk.
     fn first_bin(&self, start: u64) -> (found: Option<usize>)
         requires
             start < pow2(self.scheme.spec_width(0)),
@@ -1058,10 +1058,10 @@ impl Bins {
     }
 
     /// The smallest virtual offset of a record from `start` on, by the index. For a BAI or TBI
-    /// index: the value of the window of `start` in the linear index, or of the last window
-    /// when the linear index has fewer windows, or 0 when it has none. For a CSI index: the
-    /// offset of the bin of the walk that the walk finds first, or 0 when the index has no bin
-    /// of the walk.
+    /// index, it is the value of the window of `start` in the linear index. When the linear index
+    /// has fewer windows, it is the value of the last window, or 0 when there is no window. For a
+    /// CSI index, it is the offset of the bin of the walk that the walk finds first. It is 0 when
+    /// the index has no bin of the walk.
     spec fn spec_minimum(self, start: nat) -> u64 {
         match self.intervals {
             Some(intervals) => {
@@ -1082,8 +1082,8 @@ impl Bins {
         }
     }
 
-    /// The smallest virtual offset of a record from `start` on, by the index: the linear index
-    /// of a BAI or TBI index, or the offset of a bin of a CSI index.
+    /// The smallest virtual offset of a record from `start` on, by the index. It comes from the
+    /// linear index of a BAI or TBI index, or from the offset of a bin of a CSI index.
     fn minimum(&self, start: u64) -> (minimum: u64)
         requires
             start < pow2(self.scheme.spec_width(0)),
@@ -1134,8 +1134,8 @@ impl Bins {
         }
     }
 
-    /// A chunk that a query of the bases from `start` to `last` reads: a chunk of a bin of a
-    /// level, from the bin of `start` to the bin of `last` on the level, that ends after
+    /// A chunk that a query of the bases from `start` to `last` reads. It is a chunk of a bin of
+    /// a level, from the bin of `start` to the bin of `last` on the level. The chunk ends after
     /// `minimum`.
     spec fn wants(
         self,
@@ -1668,8 +1668,8 @@ impl Bins {
         merge(&chunks).unwrap_or(chunks)
     }
 
-    /// What the pseudo-bin of htslib says about the records of the reference: the virtual
-    /// offsets of its first record and after its last record, and the number of records.
+    /// What the pseudo-bin of htslib says about the records of the reference. It gives the
+    /// virtual offsets of its first record and after its last record, and the number of records.
     fn meta(&self) -> Option<(Chunk, u64)> {
         let index = self.find(self.scheme.meta())?;
         match self.entries[index].chunks.as_slice() {
@@ -1682,9 +1682,9 @@ impl Bins {
         self.meta().is_some()
     }
 
-    /// An estimate of the records that start in each part of a region, from the index alone:
-    /// the linear index of a TBI or BAI index, or the size of each bin of a CSI index. It needs
-    /// the pseudo-bin that htslib adds to its indexes. `length` is the length of the contig.
+    /// An estimate of the records that start in each part of a region, from the index alone. It
+    /// uses the linear index of a TBI or BAI index, or the size of each bin of a CSI index. It
+    /// needs the pseudo-bin that htslib adds to its indexes. `length` is the length of the contig.
     pub fn density(&self, region: Region, step: u64, length: u64) -> Option<Tally> {
         let (span, records) = self.meta()?;
         let mut tally = Tally::new(region, step);
@@ -1737,7 +1737,7 @@ impl Bins {
         Some(tally)
     }
 
-    /// The share of a BGZF block, in compressed bytes, of one uncompressed byte: the usual
+    /// The share of a BGZF block, in compressed bytes, of one uncompressed byte. It is the usual
     /// distance between the blocks that the index points to, over 64 KiB.
     fn block_size(&self, span: Chunk) -> f64 {
         let mut blocks: Vec<u64> = self
@@ -1937,8 +1937,8 @@ mod tests {
             .collect()
     }
 
-    /// The bins of a scheme have their places, and a number past them, as a damaged index can
-    /// give, has none: not an underflow.
+    /// The bins of a scheme have their places. A number past them, as a damaged index can give,
+    /// has no place and makes no underflow.
     #[test]
     fn bins_past_the_scheme_have_no_place() {
         let scheme = Scheme::BAI;
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(scheme.bottom(37_450), None);
     }
 
-    /// Two bins with one number, as a damaged index can give, are an error, as in htslib: a
+    /// Two bins with one number, as a damaged index can give, are an error, as in htslib. A
     /// search finds only one of the two, and genie can then miss records.
     #[test]
     fn bins_with_one_number_are_errors() {
@@ -1991,7 +1991,7 @@ mod tests {
     }
 
     /// A contig longer than 9 levels of bins can reach, as a damaged header can give, makes a
-    /// scheme of 9 levels: its records are then too far for the index, not a panic.
+    /// scheme of 9 levels. Its records are then too far for the index, and there is no panic.
     #[test]
     fn schemes_stop_at_nine_levels() {
         let scheme = Scheme::reaching(14, 0, 1 << 50);

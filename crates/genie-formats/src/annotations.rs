@@ -1,5 +1,5 @@
 //! The annotations that VEP (CSQ), `SnpEff` (ANN) and bcftools csq (BCSQ) write into the INFO
-//! of VCF records: one item for each allele and transcript, with the columns that the header
+//! of VCF records. Each item is for one allele and transcript, with the columns that the header
 //! names.
 
 use std::borrow::Cow;

@@ -65,8 +65,8 @@ enum Damage {
 }
 
 /// The byte of a base of a record in a FASTA file. The first base of the record is at
-/// `offset`. Each line before the line of the base has `line_width` bytes: its `line_bases`
-/// bases and its line end.
+/// `offset`. Each line before the line of the base has `line_width` bytes, which are its
+/// `line_bases` bases and its line end.
 pub open spec fn spec_byte(offset: u64, line_bases: u64, line_width: u64, position: u64) -> int {
     offset as int + (position as int / line_bases as int) * line_width as int + position as int
         % line_bases as int
@@ -142,8 +142,8 @@ proof fn lemma_later_bases_at_later_bytes(
     ;
 }
 
-/// The first byte of the bases of a region of a record, and the number of bytes from it to
-/// the byte after its last base: the bases of the region and the line ends between them.
+/// The first byte of the bases of a region of a record, and the count of bytes up to the byte
+/// after its last base. These bytes are the bases of the region and the line ends between them.
 /// Nothing for a region with no bases of the record, which has `length` bases.
 fn span(offset: u64, length: u64, lines: (u64, u64), region: Region) -> (span: Result<
     Option<(u64, u64)>,
@@ -283,8 +283,8 @@ mod tests {
         assert_eq!(record("x", b""), ">x\n");
     }
 
-    /// A damaged index gives an error, not a panic or bytes from a wrong place: an offset past
-    /// the end of 64-bit numbers, no bases per line, or lines shorter than their bases.
+    /// A damaged index gives an error, and no panic or bytes from a wrong place. The damage can
+    /// be an offset past 64-bit numbers, no bases per line, or lines shorter than their bases.
     #[test]
     fn damaged_indexes_give_errors() {
         let record = |offset, line_bases, line_width| fai::FaiRecord {
