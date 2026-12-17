@@ -1,6 +1,6 @@
-//! The synteny view of a dot plot: the target sequences in a row at the top, the query sequences
-//! in a row at the bottom, and a band between the two parts of each alignment. The band of a
-//! reverse alignment crosses over itself.
+//! The synteny view of a dot plot. The target sequences are in a row at the top, and the query
+//! sequences are in a row at the bottom. A band joins the two parts of each alignment. The band
+//! of a reverse alignment crosses over itself.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -93,8 +93,8 @@ fn widened(first: f32, second: f32) -> (f32, f32) {
 }
 
 /// The corners of the band of the part of an alignment that has both ends in the window, in the
-/// order that draws it: the two ends of its part of the top row, then the place on the bottom
-/// row of its last base on the target, then the place of its first base. None when no part of
+/// order that draws it. First come the two ends of its part of the top row. Then come the places
+/// on the bottom row of its last base on the target and of its first base. None when no part of
 /// the alignment has both ends in the window.
 fn band(plot: &Plot, window: Window, rows: Rows, hit: &Hit) -> Option<[(f32, f32); 4]> {
     let ((x0, y0), (x1, y1)) = dotplot::clip(plot, window, hit)?;
@@ -107,8 +107,8 @@ fn band(plot: &Plot, window: Window, rows: Rows, hit: &Hit) -> Option<[(f32, f32
     Some([(first, upper), (last, upper), (end, lower), (start, lower)])
 }
 
-/// The color of the band of an alignment, a number for it that is the same for the same color,
-/// and the color of the band under the pointer.
+/// The color of the band of an alignment, and a number that is the same for the same color.
+/// The third value is the color of the band under the pointer.
 fn paint(hit: &Hit, marks: &Marks) -> (Paint, u8, Paint) {
     match marks.coloring {
         Coloring::Strand if hit.reverse => {
@@ -134,7 +134,7 @@ fn text(x: f32, y: f32, content: String) -> Primitive {
     }
 }
 
-/// The name of a sequence that fits in a width: the whole name, or the name without "chr".
+/// The name of a sequence that fits in a width. It is the whole name, or the name without "chr".
 fn fitted(name: &str, room: f32) -> Option<String> {
     let wide = |name: &str| name.chars().count() as f32 * CHARACTER;
     if wide(name) <= room {
@@ -173,9 +173,9 @@ fn row(
     found
 }
 
-/// The synteny view of the part of a plot in a window, for a space of `size` pixels: the targets
-/// of `window.across` in the top row and the queries of `window.down` in the bottom row. Bands
-/// on the same pixels with the same color give one band.
+/// The synteny view of the part of a plot in a window, for a space of `size` pixels. It has the
+/// targets of `window.across` in the top row and the queries of `window.down` in the bottom row.
+/// Bands on the same pixels with the same color give one band.
 pub fn scene(plot: &Plot, window: Window, size: (f32, f32), marks: Marks) -> Vec<Primitive> {
     let rows = Rows::of(size);
     let mut primitives = row(&plot.targets, window.across, rows, (rows.top, NAMES / 2.0));
@@ -228,8 +228,8 @@ fn contains(corners: &[(f32, f32); 4], (x, y): (f32, f32)) -> bool {
     inside
 }
 
-/// The distance from a point to the middle line of a band, from the middle of its top end to
-/// the middle of its bottom end.
+/// The distance from a point to the middle line of a band. The line goes from the middle of the
+/// top end of the band to the middle of its bottom end.
 fn distance(corners: &[(f32, f32); 4], point: (f32, f32)) -> f32 {
     let from = (f32::midpoint(corners[0].0, corners[1].0), corners[0].1);
     let to = (f32::midpoint(corners[2].0, corners[3].0), corners[2].1);
@@ -269,10 +269,10 @@ pub fn hit(plot: &Plot, window: Window, size: (f32, f32), point: (f32, f32)) -> 
         .map(|(index, ..)| index)
 }
 
-/// The part of the other row that holds the bases that align with a range of a row: of the
-/// bottom row for a range of the top row when `top` is true, else of the top row. The part
-/// leaves out the parts at its two ends that hold one base in 20 of the aligned bases, so that a
-/// few repeats far away do not stretch it.
+/// The part of the other row that holds the bases that align with a range of a row. The other
+/// row is the bottom row when `top` is true, else the top row. The part leaves out the parts at
+/// its two ends that hold one base in 20 of the aligned bases. Then a few repeats far away do not
+/// stretch it.
 fn matching(plot: &Plot, range: Region, top: bool) -> Option<Region> {
     let mut pieces: Vec<Region> = plot
         .hits
@@ -365,8 +365,8 @@ mod tests {
     use crate::dotplot::Marks;
     use crate::scene::{Hue, Paint, Primitive};
 
-    /// The plot of the tests of the dot plot: a forward alignment of `a` with the start of chr1,
-    /// and a reverse alignment of `b` with the end of chr2.
+    /// The plot of the tests of the dot plot. It has a forward alignment of `a` with the start of
+    /// chr1, and a reverse alignment of `b` with the end of chr2.
     fn plot() -> Plot {
         let mut builder = Builder::default();
         let one = builder.target("chr1", 1_000);
@@ -392,7 +392,7 @@ mod tests {
     /// The size of a scene with rows of 200 pixels, the top row at 16 and the bottom row at 76.
     const SIZE: (f32, f32) = (216.0, 100.0);
 
-    /// A band of a scene: its corners and its color.
+    /// A band of a scene, with its corners and its color.
     type Band = ([(f32, f32); 4], Paint);
 
     fn bands(primitives: &[Primitive]) -> Vec<Band> {

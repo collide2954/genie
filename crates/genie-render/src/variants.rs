@@ -75,7 +75,7 @@ pub fn group(samples: usize) -> usize {
     samples.div_ceil(GROUP_LIMIT).max(1)
 }
 
-/// The call of a row of samples: the strongest of their calls.
+/// The call of a row of samples, which is the strongest of their calls.
 pub fn strongest(calls: impl IntoIterator<Item = Call>) -> Call {
     calls
         .into_iter()
@@ -180,8 +180,8 @@ pub const REVIEW_HEIGHT: f32 = 4.0;
 /// The narrowest review mark, wider than a narrow site so that its color shows.
 const REVIEW_WIDTH: f32 = 7.0;
 
-/// The color of the review mark of a verdict: green for true, vermillion for false and grey for
-/// not sure.
+/// The color of the review mark of a verdict, which is green for true, vermillion for false and
+/// grey for not sure.
 pub fn verdict_paint(verdict: Verdict) -> Paint {
     match verdict {
         Verdict::True => Paint::Hue(Hue::Green),
@@ -190,9 +190,8 @@ pub fn verdict_paint(verdict: Verdict) -> Paint {
     }
 }
 
-/// The marks of the reviewed variants in a strip above the sites, as wide as the marks of their
-/// sites and at least `REVIEW_WIDTH`, with the verdict of each variant in the same order as the
-/// variants.
+/// The marks of the reviewed variants in a strip above the sites. A mark is as wide as the marks
+/// of its site and at least `REVIEW_WIDTH`. The verdicts come in the same order as the variants.
 pub fn review_marks(
     viewport: Viewport,
     variants: &[Variant],
@@ -300,8 +299,8 @@ fn outline(x: f32, y: f32, width: f32, height: f32) -> [Primitive; 4] {
     ]
 }
 
-/// The left edge and the width of the marks of a site: at least `NARROWEST` pixels, around the
-/// middle of a short site.
+/// The left edge and the width of the marks of a site. The marks are at least `NARROWEST` pixels
+/// wide, around the middle of a short site.
 fn cell(viewport: Viewport, span: Region) -> (f32, f32) {
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
     let left = px(span.start());
@@ -363,7 +362,7 @@ fn joined(variant: &Variant) -> Option<&(String, u64)> {
     }
 }
 
-/// The height of the lane of breakend arcs: none when no variant is a breakend.
+/// The height of the lane of breakend arcs, or 0 when no variant is a breakend.
 pub fn breakend_height(variants: &[Variant]) -> f32 {
     if variants.iter().any(|variant| joined(variant).is_some()) {
         BREAKEND_HEIGHT
@@ -372,8 +371,8 @@ pub fn breakend_height(variants: &[Variant]) -> f32 {
     }
 }
 
-/// The breakends of a region as links: an arc to the other end on the same contig, or a stub
-/// to another contig. Two breakends that join each other give one arc.
+/// The breakends of a region as links. Each is an arc to the other end on the same contig, or a
+/// stub to another contig. Two breakends that join each other give one arc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Breakends {
     pub links: Vec<Interaction>,

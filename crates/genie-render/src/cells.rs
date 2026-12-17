@@ -1,5 +1,5 @@
-//! Lanes of cell types: the coverage of the reads or the fragments of each cell type of a
-//! single-cell track, per cell, on one scale.
+//! Lanes of cell types show the coverage of the reads or the fragments of each cell type of a
+//! single-cell track. The coverage is per cell, on one scale.
 
 use std::borrow::Cow;
 
@@ -26,7 +26,8 @@ fn part_at(viewport: Viewport, px: f64) -> Region {
     Region::between(from, to.max(from + 1))
 }
 
-/// The value of a lane in a part: its mean depth per cell, or its mean depth without cells.
+/// The value of a lane in a part, which is its mean depth per cell or its mean depth without
+/// cells.
 fn value(depths: &Depths, (lane, cells): (usize, usize), part: Region) -> f64 {
     let mean = depths.mean(lane, part);
     if cells == 0 {
@@ -50,7 +51,8 @@ fn values(viewport: Viewport, depths: &Depths, lanes: &Lanes) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// The text of the top of a scale: 2 significant digits for a small value.
+/// The text of the top of a scale. A value under 1 shows 2 digits from its first digit that is
+/// not 0.
 pub fn scale_text(top: f64) -> String {
     if top >= 10.0 {
         grouped(top.round() as u64)
@@ -62,7 +64,7 @@ pub fn scale_text(top: f64) -> String {
     }
 }
 
-/// The paint of a lane: a color for each of the first lanes, grey for the lane "Other".
+/// The paint of a lane, with a color for each of the first lanes and grey for the lane "Other".
 fn paint(lane: usize) -> Paint {
     if lane >= LANES {
         Paint::Line
@@ -71,8 +73,8 @@ fn paint(lane: usize) -> Paint {
     }
 }
 
-/// The bars and the names of the lanes, each `LANE_HEIGHT` high, on one scale from 0 to the
-/// largest value in view, with the top of the scale at the right of the first lane.
+/// The bars and the names of the lanes, each `LANE_HEIGHT` high. They share one scale from 0 to
+/// the largest value in view. The top of the scale is at the right of the first lane.
 pub fn scene(viewport: Viewport, depths: &Depths, lanes: &Lanes) -> Vec<Primitive> {
     let values = values(viewport, depths, lanes);
     let top = values.iter().flatten().copied().fold(0.0_f64, f64::max);
@@ -142,8 +144,8 @@ pub fn height(lanes: usize) -> f32 {
     lanes as f32 * LANE_HEIGHT
 }
 
-/// The lane under a point, the part of the contig under it, its mean depth there, and its
-/// value per cell when the lane has cells.
+/// The lane under a point, the part of the contig under it and the mean depth of the lane there.
+/// The value per cell comes too when the lane has cells.
 pub fn hit(
     viewport: Viewport,
     depths: &Depths,

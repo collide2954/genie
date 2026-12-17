@@ -1,5 +1,5 @@
-//! The methylation difference of two groups: a bar at each site, up when group A has more
-//! methylation and down when group B has more, and a dot on the sites where Fisher's exact test
+//! The methylation difference of two groups. Each site has a bar, up when group A has more
+//! methylation and down when group B has more. A dot marks the sites where Fisher's exact test
 //! gives p < 0.05. A pixel with more than one site shows their mean.
 
 use std::borrow::Cow;
@@ -19,8 +19,8 @@ const LABEL_SIZE: f32 = 10.0;
 const REACH: f32 = HEIGHT / 2.0 - DOT - 2.0;
 const RANGE: &str = "±100 points";
 
-/// A column of the lane: its left edge, its width, the mean difference of its sites in
-/// percentage points, and whether a site of it differs with p < 0.05.
+/// A column of the lane, with its left edge, its width and the mean difference of its sites in
+/// percentage points. It also tells whether a site of it differs with p < 0.05.
 type Column = (f32, f32, f32, bool);
 
 fn columns(viewport: Viewport, differences: &[Difference]) -> Vec<Column> {
@@ -170,8 +170,8 @@ mod tests {
             .collect()
     }
 
-    /// At 10 pixels a base, a bar goes up for group A and down for group B, and a dot shows
-    /// where the test gives p < 0.05.
+    /// At 10 pixels a base, a bar goes up for group A and down for group B. A dot shows where the
+    /// test gives p < 0.05.
     #[test]
     fn bars_go_up_for_group_a_and_dots_mark_tests() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::between(0, 10));

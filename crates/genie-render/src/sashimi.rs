@@ -1,5 +1,5 @@
-//! Sashimi plots: the coverage of a read track as an area in the color of the track, and its
-//! splice junctions as arcs above and below the area, each with its number of reads.
+//! Sashimi plots show the coverage of a read track as an area in the color of the track. They
+//! show its splice junctions as arcs above and below the area, each with its number of reads.
 
 use std::borrow::Cow;
 
@@ -22,8 +22,8 @@ const HIGH_RISE: f32 = ARCS - COUNT_SIZE - 5.0;
 const RANGE_SIZE: f32 = 10.0;
 const REACH: f32 = 2.0;
 
-/// The bars of the coverage in view: their left edge, their width and their depth. A bar is a
-/// base, or the deepest base of a pixel when a pixel shows more than one base.
+/// The bars of the coverage in view, with their left edge, their width and their depth. A bar is
+/// a base, or the deepest base of a pixel when a pixel shows more than one base.
 fn bars(viewport: Viewport, coverage: &Coverage) -> Vec<(f32, f32, u32)> {
     let Some(shown) = viewport.visible().intersection(coverage.region()) else {
         return Vec::new();
@@ -64,10 +64,10 @@ fn arc_width(count: u32) -> f32 {
     (1.0 + (count as f32).log2() / 2.0).clamp(1.0, 3.0)
 }
 
-/// The arcs in view of the junctions with at least `least` reads: the place of each junction in
-/// the list, and the ends, the base and the rise of its arc. In the order of the starts, the
-/// first junction is above the coverage, the second below it and so on, also out of view, so
-/// that an arc keeps its side when the view moves.
+/// The arcs in view of the junctions with at least `least` reads. Each arc has the place of its
+/// junction in the list, and its ends, its base and its rise. In the order of the starts, the
+/// first junction is above the coverage, the second below it and so on, also out of view. An
+/// arc then keeps its side when the view moves.
 fn arcs(viewport: Viewport, junctions: &[Junction], least: u32) -> Vec<(usize, [f32; 4])> {
     let mut kept: Vec<usize> = (0..junctions.len())
         .filter(|&at| junctions[at].count >= least)
@@ -113,8 +113,8 @@ pub fn scene(
 }
 
 /// The Sashimi plot of `scene`, with the look of each junction that has one in `looks`, at the
-/// place of the junction: the color of its arc and its words in place of the color of the track
-/// and the count of reads.
+/// place of the junction. A look gives the color of its arc and its words in place of the color
+/// of the track and the count of reads.
 pub fn scene_looked(
     viewport: Viewport,
     coverage: &Coverage,
@@ -351,8 +351,8 @@ mod tests {
         assert_eq!(above.4, Paint::Hue(Hue::Green));
         let counts = texts(&primitives);
         assert_eq!(counts.len(), 2);
-        // A count keeps a pixel between its edge and the edge of its arc: the arc of 2 reads is
-        // 1.5 pixels wide, and the arc of 12 reads 2.79 pixels.
+        // A count keeps a pixel between its edge and the edge of its arc. The arc of 2 reads is
+        // 1.5 pixels wide, and the arc of 12 reads is 2.79 pixels wide.
         assert_eq!((counts[0].0.as_str(), counts[0].1), ("2", 25.0));
         assert!(counts[0].2 + 4.5 <= ARCS - above.3 - 0.75 - 1.0);
         assert_eq!((counts[1].0.as_str(), counts[1].1), ("12", 45.0));
@@ -365,8 +365,8 @@ mod tests {
         assert_eq!(at(25.0, ARCS + COVERAGE / 2.0), None);
     }
 
-    /// The look of a junction gives the color of its arc and its words, in place of the color of
-    /// the track and the count of reads.
+    /// The look of a junction gives the color of its arc and its words. They take the place of the
+    /// color of the track and the count of reads.
     #[test]
     fn looks_color_the_arcs_and_give_their_words() {
         let junctions = [junction(10, 40, 2), junction(30, 60, 12)];

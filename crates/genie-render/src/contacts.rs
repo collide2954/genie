@@ -1,7 +1,7 @@
-//! The lane of a Hi-C track: the contacts of the bins in view as a triangle over the diagonal,
-//! with the contacts of near bins at the bottom. Each contact is a brick one bin wide and half a
-//! bin high. Each row of bricks is half a bin higher and half a bin to the right of the row
-//! under it, so the bricks stand for the diamonds of the rotated map.
+//! The lane of a Hi-C track shows the contacts of the bins in view as a triangle over the
+//! diagonal. The contacts of near bins are at the bottom. Each contact is a brick one bin wide
+//! and half a bin high. Each row of bricks is half a bin higher and half a bin to the right of
+//! the row under it. The bricks then stand for the diamonds of the rotated map.
 
 use genie_core::contact::ContactMap;
 use genie_core::signal::Summary;
@@ -19,11 +19,11 @@ const MIDDLE: f32 = 0.2;
 const FLATTEST: f32 = 0.35;
 /// The log2 of the ratio of observed to expected contacts that gets the full color.
 const RATIO: f32 = 2.0;
-/// The contacts this many bins or more from the diagonal set the colors, so that the high
-/// contacts of near bins do not leave the rest of the map pale.
+/// The contacts this many bins or more from the diagonal set the colors. The high contacts of
+/// near bins then do not leave the rest of the map pale.
 const OFF_DIAGONAL: u32 = 2;
 
-/// A contact in view: the place of its brick, its value, and the bins between its two bins.
+/// A contact in view, with the place of its brick, its value, and the bins between its two bins.
 struct Brick {
     left: f64,
     top: f32,
@@ -61,8 +61,8 @@ fn bricks(viewport: Viewport, map: &ContactMap, height: f32, rise: f32) -> Vec<B
         .collect()
 }
 
-/// The count that gets the full color and the power of the curve, from the contacts in view
-/// that are `OFF_DIAGONAL` bins or more from the diagonal, else from all contacts in view.
+/// The count that gets the full color and the power of the curve. They come from the contacts
+/// in view that are `OFF_DIAGONAL` bins or more from the diagonal, else from all contacts in view.
 fn automatic(shown: &[Brick]) -> (f32, f32) {
     let far = shown.iter().filter(|brick| brick.distance >= OFF_DIAGONAL);
     let mut counts: Vec<f32> = far.map(|brick| brick.value).collect();
@@ -81,7 +81,7 @@ pub fn full_color(viewport: Viewport, map: &ContactMap, height: f32) -> Option<f
 }
 
 /// The rects of the contacts in view. A typed count gets the full color, with a straight line
-/// of colors to it; else the contacts in view set the colors.
+/// of colors to it. Without a typed count, the contacts in view set the colors.
 pub fn scene(
     viewport: Viewport,
     map: &ContactMap,
@@ -122,9 +122,9 @@ pub fn scene(
 
 /// The count that gets the full color, and the power of the curve of the colors. The full color
 /// starts at the count that is higher than 95 % of the counts in view. The colors follow a
-/// straight line, unless the middle count would get less than a fifth of the full color: then
+/// straight line, unless the middle count would get less than a fifth of the full color. Then
 /// they follow a curve that gives it a fifth. In a view of a whole chromosome, the contacts of
-/// near bins are much higher than the others, and a straight line leaves the map pale.
+/// near bins are much higher than the others. There a straight line leaves the map pale.
 fn colors(counts: &mut [f32]) -> (f32, f32) {
     counts.sort_by(f32::total_cmp);
     let at = ((counts.len().saturating_sub(1)) as f64 * SHARE).round() as usize;
@@ -191,8 +191,8 @@ fn viewpoint_columns(viewport: Viewport, map: &ContactMap, viewpoint: u64) -> Ve
     signal::columns(viewport, &viewpoint_values(map, viewpoint))
 }
 
-/// The lane of a virtual 4C: a bar for the contacts of the viewpoint with the bins under each
-/// pixel, and a line at the viewpoint.
+/// The lane of a virtual 4C. It has a bar for the contacts of the viewpoint with the bins under
+/// each pixel, and a line at the viewpoint.
 pub fn viewpoint_lane(
     viewport: Viewport,
     map: &ContactMap,
@@ -372,8 +372,8 @@ mod tests {
         assert_eq!(full_color(view(0, 1_000), &ratios, 40.0), None);
     }
 
-    /// A virtual 4C: the contacts of the bin of a viewpoint with each other bin, as bars, with a
-    /// line at the viewpoint.
+    /// A virtual 4C shows the contacts of the bin of a viewpoint with each other bin as bars, with
+    /// a line at the viewpoint.
     #[test]
     fn viewpoints_show_their_contacts_with_each_bin() {
         let map = ContactMap {

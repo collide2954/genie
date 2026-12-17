@@ -1,8 +1,8 @@
-//! The B-allele frequency lane of a variant track: a dot for each site of one sample, at the
-//! fraction of the reads of the site that carry an allele that is not the reference allele. The
-//! fraction goes from 0 at the bottom to 1 at the top, with a line at 0.5. Zoomed out, each
-//! pixel shows a height once. The labels are at the bottom, where the file of one sample has no
-//! dots: such a file has no homozygous reference calls.
+//! The B-allele frequency lane of a variant track. It has a dot for each site of one sample. The
+//! height of the dot is the fraction of the reads of the site that carry an allele that is not
+//! the reference allele. The fraction goes from 0 at the bottom to 1 at the top, with a line at
+//! 0.5. Zoomed out, each pixel shows a height once. The labels are at the bottom, where the file
+//! of one sample has no dots, because such a file has no homozygous reference calls.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -154,7 +154,7 @@ mod tests {
     }
 
     /// At 10 pixels a base, each site has a dot in the middle of its base, at the height of
-    /// its fraction, and a line marks 0.5.
+    /// its fraction. A line marks 0.5.
     #[test]
     fn dots_show_the_fraction_of_each_site() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::between(0, 10));

@@ -120,7 +120,7 @@ pub enum Operation {
     Ratio,
     /// The first value less the second value.
     Difference,
-    /// For two bedMethyl tracks: the methylation difference of their groups at each site, with
+    /// For two bedMethyl tracks, the methylation difference of their groups at each site, with
     /// the read counts and a test. Pixels of values show the difference of the values.
     Methylation,
 }
@@ -161,8 +161,8 @@ impl Operation {
     }
 }
 
-/// The columns of a track against the columns of another track in the same view: in each
-/// stretch of pixels where both have a value, the operation of their two means.
+/// The columns of a track against the columns of another track in the same view. Each stretch
+/// of pixels where both have a value gets the operation of their two means.
 pub fn compare(
     viewport: Viewport,
     own: &[Column],
@@ -195,8 +195,8 @@ pub fn compare(
     found
 }
 
-/// Adds a stretch of pixels with a value, as a column of its own or as a part of the last
-/// column when that column ends there with the same value.
+/// Adds a stretch of pixels with a value as a column of its own. When the last column ends there
+/// with the same value, the stretch becomes a part of that column.
 fn push_value(found: &mut Vec<Column>, viewport: Viewport, (from, to): (f32, f32), value: f64) {
     let base = |x: f32| viewport.to_bp(f64::from(x)).floor().max(0.0) as u64;
     let span = Region::between(base(from), base(to).max(base(from) + 1));

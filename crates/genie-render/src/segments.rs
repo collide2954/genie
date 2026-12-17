@@ -1,5 +1,5 @@
-//! Copy number segment tracks: a row for each sample, blue for a loss, red for a gain and light
-//! grey near 0.
+//! Copy number segment tracks have a row for each sample, blue for a loss, red for a gain and
+//! light grey near 0.
 
 use std::borrow::Cow;
 
@@ -25,7 +25,7 @@ const REACH: f64 = 1.0;
 /// The space above the first band of grouped rows, for the name of the track.
 pub const NAME_ROOM: f32 = 14.0;
 
-/// The space above the first row: room for the name of the track when the rows have groups.
+/// The space above the first row, with room for the name of the track when the rows have groups.
 pub fn top(rows: &Rows) -> f32 {
     if rows.groups.is_empty() {
         0.0
@@ -43,7 +43,8 @@ pub fn fit(samples: usize) -> Mode {
     }
 }
 
-/// The height of one sample row: fixed when expanded, shared by all samples when squished.
+/// The height of one sample row, which is fixed when expanded and shared by all samples when
+/// squished.
 pub fn row_height(mode: Mode, samples: usize) -> f32 {
     match mode {
         Mode::Expanded => EXPANDED,
@@ -54,7 +55,7 @@ pub fn row_height(mode: Mode, samples: usize) -> f32 {
     }
 }
 
-/// The paint of a value: the share of the full color on its side of 0.
+/// The paint of a value, as the share of the full color on its side of 0.
 pub fn change(value: f32, (low, high): (f32, f32)) -> Paint {
     let share = if value >= 0.0 {
         (value / high.max(f32::EPSILON)).min(1.0)
@@ -64,8 +65,8 @@ pub fn change(value: f32, (low, high): (f32, f32)) -> Paint {
     Paint::Change((share * 100.0).round() as i8)
 }
 
-/// The segments in the view as colored rows in the order of `rows`, with the sample names when
-/// the rows are expanded, and the bands and strips of a sample table.
+/// The segments in the view as colored rows in the order of `rows`. Expanded rows have the sample
+/// names. The rows also have the bands and strips of a sample table.
 pub fn scene(
     viewport: Viewport,
     segments: &[Segment],
@@ -120,7 +121,7 @@ pub fn scene(
     primitives
 }
 
-/// The segment under a point: the row gives the sample, and the place gives the segment.
+/// The segment under a point. The row gives the sample, and the place gives the segment.
 pub fn hit(
     viewport: Viewport,
     segments: &[Segment],

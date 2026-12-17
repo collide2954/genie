@@ -1,4 +1,4 @@
-//! The marked regions of a figure: a band for each region in view, with its name, in rows.
+//! The marked regions of a figure, as a band for each region in view, with its name, in rows.
 
 use std::borrow::Cow;
 
@@ -15,7 +15,7 @@ const INSET: f32 = 3.0;
 const GAP: f32 = 6.0;
 const LEAST: f32 = 2.0;
 const MOST_ROWS: usize = 4;
-/// The grey of a band: a quarter of the way from the color of lines to that of text.
+/// The grey of a band, a quarter of the way from the color of lines to that of text.
 const INK: u8 = 25;
 
 struct Band<'a> {
@@ -74,7 +74,8 @@ fn row(edges: &mut Vec<f32>, start: f32) -> usize {
 }
 
 /// The bands of the regions in view, in rows so that no two bands or names touch, and the number
-/// of rows: 0 when no region is in view. A name goes in its band when it fits, else next to it.
+/// of rows. The number is 0 when no region is in view. A name goes in its band when it fits, else
+/// next to it.
 pub fn scene(viewport: Viewport, regions: &[(Region, &str)]) -> (Vec<Primitive>, usize) {
     let mut bands: Vec<Band> = regions
         .iter()

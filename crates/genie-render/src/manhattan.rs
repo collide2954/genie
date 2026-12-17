@@ -1,5 +1,5 @@
-//! The lane of a GWAS track: a dot for each variant at the height of its -log10 p, and a line at
-//! the genome-wide significance of 5×10⁻⁸.
+//! The lane of a GWAS track has a dot for each variant at the height of its -log10 p. A line
+//! marks the genome-wide significance of 5×10⁻⁸.
 
 use std::collections::HashSet;
 
@@ -17,8 +17,8 @@ const TOP: f32 = 4.0;
 /// The distance in pixels within which a point finds a dot.
 const REACH: f32 = 4.0;
 
-/// The highest -log10 p that the lane shows: the highest in view, and at least one above the
-/// line of significance.
+/// The highest -log10 p that the lane shows. It is the highest in view, and at least one above
+/// the line of significance.
 pub fn ceiling(viewport: Viewport, associations: &[Association]) -> f32 {
     let visible = viewport.visible();
     associations
@@ -47,8 +47,8 @@ pub struct Zoom<'a> {
     pub lead: usize,
 }
 
-/// The step of the LocusZoom colors of an r² with the lead: 5 from 0.8, 4 from 0.6, 3 from
-/// 0.4, 2 from 0.2, 1 under 0.2, and 0 without an r².
+/// The step of the LocusZoom colors of an r² with the lead. The step is 5 from 0.8, 4 from 0.6,
+/// 3 from 0.4, 2 from 0.2, 1 under 0.2, and 0 without an r².
 fn step(r2: Option<f32>) -> u8 {
     match r2 {
         Some(value) if value >= 0.8 => 5,
@@ -60,8 +60,8 @@ fn step(r2: Option<f32>) -> u8 {
     }
 }
 
-/// The LocusZoom color of an r² with the lead: red from 0.8, orange from 0.6, green from 0.4,
-/// light blue from 0.2, dark blue under 0.2, and grey without an r².
+/// The LocusZoom color of an r² with the lead. The color is red from 0.8, orange from 0.6, green
+/// from 0.4, light blue from 0.2, dark blue under 0.2, and grey without an r².
 pub fn locuszoom(r2: Option<f32>) -> Paint {
     match step(r2) {
         5 => Paint::Rgb([212, 63, 58]),
@@ -76,7 +76,7 @@ pub fn locuszoom(r2: Option<f32>) -> Paint {
 /// The dots of the associations in view, at most one in each pixel, and the line of
 /// significance. `faint` gives the dots under the line a lighter color, as for every second
 /// chromosome of the whole-genome view. With a `zoom`, the dots take the LocusZoom colors of
-/// their r² with the lead, the higher r² on top, and the lead is a purple diamond.
+/// their r² with the lead, the higher r² on top. The lead is a purple diamond.
 pub fn scene(
     viewport: Viewport,
     associations: &[Association],
@@ -223,8 +223,8 @@ mod tests {
         assert_eq!(faint[1].1, Paint::Tint(Hue::Blue));
     }
 
-    /// With a lead, the dots take the LocusZoom color of their r² with it, the higher r² on top,
-    /// and the lead is a purple diamond.
+    /// With a lead, the dots take the LocusZoom color of their r² with it, the higher r² on top.
+    /// The lead is a purple diamond.
     #[test]
     fn locuszoom_colors_follow_the_r2_with_the_lead() {
         let found = [at(100, 2.0), at(300, 4.0), at(500, 9.0), at(700, 1.0)];

@@ -163,7 +163,7 @@ impl Rows {
     }
 }
 
-/// The label of a group: its name and its number of samples.
+/// The label of a group, with its name and its number of samples.
 pub fn label(name: &str, size: usize) -> String {
     if size == 1 {
         format!("{name} · 1 sample")
@@ -181,7 +181,8 @@ pub fn paint(tint: Tint) -> Paint {
     }
 }
 
-/// The tint of a row of samples: the mean level of its numbers, or else its most common value.
+/// The tint of a row of samples, from the mean level of its numbers or else its most common
+/// value.
 /// Of two values that are as common, the more common value of the field wins.
 fn shared(members: &[usize], tints: &[Tint]) -> Tint {
     let found: Vec<Tint> = members

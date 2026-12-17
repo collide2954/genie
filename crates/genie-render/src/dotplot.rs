@@ -1,5 +1,5 @@
-//! The scene of a dot plot: the target sequences across, the query sequences down, a line for
-//! each alignment, and the names of the sequences that have space for them.
+//! The scene of a dot plot. It has the target sequences across, the query sequences down and a
+//! line for each alignment. The names of the sequences show where they have space.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -97,8 +97,8 @@ pub struct Marks {
     pub dragged: Option<((f32, f32), (f32, f32))>,
 }
 
-/// The place of an identity on the identity scale: from the lightest color for the low end of
-/// the range or less, to 100 for its high end.
+/// The place of an identity on the identity scale. The low end of the range or less gets the
+/// lightest color, and the high end gets 100.
 pub fn level(identity: f64, (low, high): (f64, f64)) -> u8 {
     let share = if high - low > f64::EPSILON {
         ((identity - low) / (high - low)).clamp(0.0, 1.0)
@@ -120,8 +120,9 @@ fn paint(hit: &Hit, marks: &Marks) -> (Paint, u8) {
     }
 }
 
-/// The part of the line of an alignment in a window, in bases: its two ends, from the end nearer
-/// to the first base of the alignment on the target. None when the line is not in the window.
+/// The part of the line of an alignment in a window, in bases. It gives the two ends of the part,
+/// first the end nearer to the first base of the alignment on the target. None when the line is
+/// not in the window.
 pub fn clip(plot: &Plot, window: Window, hit: &Hit) -> Option<((f64, f64), (f64, f64))> {
     let ((x0, y0), (x1, y1)) = plot.line(hit);
     let (x0, y0, x1, y1) = (x0 as f64, y0 as f64, x1 as f64, y1 as f64);
@@ -209,7 +210,7 @@ fn wide(name: &str) -> f32 {
     name.chars().count() as f32 * CHARACTER
 }
 
-/// The name of a target that fits in a width: the whole name, or the name without "chr".
+/// The name of a target that fits in a width. It is the whole name, or the name without "chr".
 fn fitted(name: &str, room: f32) -> Option<String> {
     if wide(name) <= room {
         return Some(name.to_owned());
@@ -363,8 +364,9 @@ mod tests {
     use super::{Area, Coloring, Marks, hit, level, scene, zoomed};
     use crate::scene::{Hue, Paint, Primitive};
 
-    /// A plot of two targets of 1,000 bases and two queries of 500 bases: a forward alignment
-    /// of `a` with the start of chr1, and a reverse alignment of `b` with the end of chr2.
+    /// A plot of two targets of 1,000 bases and two queries of 500 bases. It has a forward
+    /// alignment of `a` with the start of chr1, and a reverse alignment of `b` with the end of
+    /// chr2.
     fn plot() -> Plot {
         let mut builder = Builder::default();
         let one = builder.target("chr1", 1_000);
@@ -390,7 +392,7 @@ mod tests {
     /// The size of a scene with a plot area of 200 by 100 pixels.
     const SIZE: (f32, f32) = (328.0, 126.0);
 
-    /// A line of a scene: its two ends and its color.
+    /// A line of a scene, with its two ends and its color.
     type Line = ((f32, f32), (f32, f32), Paint);
 
     fn lines(primitives: &[Primitive]) -> Vec<Line> {

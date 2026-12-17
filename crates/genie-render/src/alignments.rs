@@ -326,8 +326,8 @@ pub fn arcs(viewport: Viewport, junctions: &[Junction]) -> Vec<Primitive> {
     arcs_in(viewport, junctions, JUNCTION_HEIGHT)
 }
 
-/// The look of the arc of a junction in place of the color of its strand and the number of its
-/// reads, for example the color and the difference of a splicing difference. Empty words show
+/// The look of the arc of a junction, in place of the color of its strand and the number of its
+/// reads. An example is the color and the difference of a splicing difference. Empty words show
 /// no label.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArcLook {
@@ -335,7 +335,7 @@ pub struct ArcLook {
     pub words: String,
 }
 
-/// The arcs of junctions in a lane of a height: an arc rises higher for more reads, and has the
+/// The arcs of junctions in a lane of a height. An arc rises higher for more reads, and has the
 /// color of its strand and the number of its reads.
 pub fn arcs_in(viewport: Viewport, junctions: &[Junction], height: f32) -> Vec<Primitive> {
     arcs_looked(viewport, junctions, height, &[])
@@ -349,8 +349,8 @@ fn strand_paint(strand: Strand) -> Paint {
     }
 }
 
-/// The arcs of junctions in a lane of a height, as `arcs_in` draws them, with the look of each
-/// junction that has one in `looks`, at the place of the junction.
+/// The arcs of junctions in a lane of a height, as `arcs_in` draws them. Each junction with a
+/// look in `looks`, at the place of the junction, has that look.
 pub fn arcs_looked(
     viewport: Viewport,
     junctions: &[Junction],
@@ -665,7 +665,7 @@ fn insertion_marks(
     (boxes, lengths)
 }
 
-/// The insertion of a read under a point: its place on the reference and its length.
+/// The insertion of a read under a point, with its place on the reference and its length.
 pub fn insertion_hit(viewport: Viewport, read: &Read, x: f32) -> Option<(u64, u32)> {
     read.parts
         .insertions
@@ -732,9 +732,9 @@ fn mate_lines(
         .collect()
 }
 
-/// The reads like `reads`, with a hue for each read when the track colors reads by a tag, and a
-/// line between the mates of each pair on one row when the track shows `mates`. An empty list of
-/// hues keeps the colors of `look`.
+/// The reads like `reads`, with a hue for each read when the track colors reads by a tag. When
+/// the track shows `mates`, a line joins the mates of each pair on one row. An empty list of hues
+/// keeps the colors of `look`.
 pub fn painted(
     viewport: Viewport,
     reads: &[Read],
@@ -1217,7 +1217,7 @@ mod tests {
         assert_eq!(lines(true, &[0, 1, 2]), []);
     }
 
-    /// A junction track can be taller than the lane of a read track: its arcs rise higher.
+    /// A junction track can be taller than the lane of a read track, as its arcs rise higher.
     #[test]
     fn taller_lanes_raise_the_arcs() {
         let junction = |start, end, count| Junction {

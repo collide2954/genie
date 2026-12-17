@@ -1,4 +1,5 @@
-//! The lane of sequence matches: a bar per match, arrows for its strand, marks on wrong bases.
+//! The lane of sequence matches has a bar per match, arrows for its strand and marks on wrong
+//! bases.
 
 use genie_core::search::Hit;
 use genie_core::{Region, Strand, Viewport};
@@ -138,9 +139,9 @@ pub fn scene(viewport: Viewport, hits: &[Hit], current: Option<Region>) -> Vec<P
     primitives
 }
 
-/// The PCR products of two primers: a line over each product, with a block for the primer at each
-/// end and arrows for its strand. `ends` gives the lengths of the primers at the left end and at
-/// the right end of a product on a strand.
+/// The PCR products of two primers. Each product has a line over it, with a block for the primer
+/// at each end and arrows for its strand. `ends` gives the lengths of the primers at the left end
+/// and at the right end of a product on a strand.
 pub fn products(
     viewport: Viewport,
     hits: &[Hit],

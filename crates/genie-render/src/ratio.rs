@@ -1,5 +1,5 @@
-//! The lane of a depth ratio track: a dot for the log2 ratio of the depths of each bin, blue
-//! under 0 and vermillion over 0 as copy number tracks, and a line for the mean of each segment.
+//! The lane of a depth ratio track. Each bin has a dot for the log2 ratio of the depths, blue
+//! under 0 and vermillion over 0 as in copy number tracks. A line shows the mean of each segment.
 //! A line marks 0, and the labels at the right give the range.
 
 use std::borrow::Cow;
@@ -23,7 +23,7 @@ const LABEL_SIZE: f32 = 10.0;
 /// The farthest that the pointer can be from a dot or a line to show its card.
 const REACH: f32 = 3.0;
 
-/// What the pointer is on: a bin or a segment, by their places in their lists.
+/// What the pointer is on, as a bin or a segment, by their places in their lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     Bin(usize),
@@ -116,8 +116,8 @@ pub fn scene(
     primitives
 }
 
-/// The segment whose line is under the pointer, else the bin whose dot is nearest to it, when
-/// the pointer is at most `REACH` pixels from the line or the dot.
+/// The segment whose line is under the pointer, else the bin whose dot is nearest to it. The
+/// pointer must be at most `REACH` pixels from the line or the dot.
 pub fn hit(
     viewport: Viewport,
     (bins, segments): (&[Bin], &[Segment]),

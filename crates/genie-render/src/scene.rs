@@ -90,7 +90,7 @@ pub enum Paint {
     Stain(u8),
     /// One of the colors of the most common values of a sample field, from 0.
     Category(u8),
-    /// A number of a sample field: from 0 for the smallest to 100 for the largest.
+    /// A number of a sample field, from 0 for the smallest to 100 for the largest.
     Level(u8),
 }
 
@@ -148,7 +148,7 @@ pub enum Primitive {
         width: f32,
         paint: Paint,
     },
-    /// A straight line from one point to another, with round ends: a line that is shorter than
+    /// A straight line from one point to another, with round ends. A line that is shorter than
     /// its width shows as a dot.
     Line {
         from: (f32, f32),
@@ -174,8 +174,8 @@ impl Primitive {
             .collect()
     }
 
-    /// The height of the place of a primitive, which `lowered` moves: the top of a box, the
-    /// middle of a text, the base of an arc, and the highest end of a line or of a band.
+    /// The height of the place of a primitive, which `lowered` moves. It is the top of a box, the
+    /// middle of a text or the base of an arc. For a line or a band, it is the highest end.
     pub fn anchor(&self) -> f32 {
         match self {
             Self::Rect { y, .. }

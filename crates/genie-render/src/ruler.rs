@@ -52,9 +52,9 @@ pub fn scene(viewport: Viewport, height: f32) -> Vec<Primitive> {
     primitives
 }
 
-/// A scale bar for figures: a line of a round length that ends at `right`, centered on `middle`,
-/// with the length on its left. The length is the longest 1, 2 or 5 step that takes at most a
-/// sixth of the width (24 to 120 pixels), and one base when no step is that short.
+/// A scale bar for figures. It is a line of a round length that ends at `right`, centered on
+/// `middle`, with the length on its left. The length is the longest 1, 2 or 5 step that takes at
+/// most a sixth of the width (24 to 120 pixels). It is one base when no step is that short.
 pub fn scale_bar(viewport: Viewport, right: f32, middle: f32) -> Vec<Primitive> {
     let scale = viewport.scale();
     let most = f64::from((viewport.width() as f32 * BAR_SHARE).clamp(BAR_LEAST, BAR_MOST));
@@ -93,7 +93,7 @@ pub fn scale_bar(viewport: Viewport, right: f32, middle: f32) -> Vec<Primitive> 
     ]
 }
 
-/// A round length with the unit of its size: 500 bp, 20 kb, 1 Mb.
+/// A round length with the unit of its size, such as 500 bp, 20 kb or 1 Mb.
 fn length(bases: u64) -> String {
     if bases < 1_000 {
         format!("{bases} bp")

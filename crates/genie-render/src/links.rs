@@ -1,5 +1,5 @@
-//! The lane of interaction tracks: an arc from end to end for each link, taller for longer links
-//! and thicker for stronger links. A link to another contig shows as a stub at its near end.
+//! The lane of interaction tracks has an arc from end to end for each link, taller for longer
+//! links and thicker for stronger links. A link to another contig shows as a stub at its near end.
 
 use genie_core::interaction::Interaction;
 use genie_core::{Region, Viewport};
@@ -150,7 +150,7 @@ pub fn scene(
     primitives
 }
 
-/// The link under a point of the lane: the arc nearest to the point, or an end or a stub.
+/// The link under a point of the lane, by the arc nearest to the point, or by an end or a stub.
 pub fn hit(
     viewport: Viewport,
     links: &[Interaction],

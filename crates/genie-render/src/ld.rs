@@ -1,9 +1,10 @@
-//! The LD lane of a variant track: under the sites, a triangle with a cell for each pair of
-//! variants in view, in the color of their r², from light grey for 0 to vermillion for 1. Each
-//! variant has a slot from the middle between it and the variant before it to the middle
-//! between it and the variant after it. The cell of two variants is their two slots turned by
-//! 45 degrees, as in Haploview and the Hi-C maps: under the middle between them, and lower for
-//! variants farther apart. The lane shows the cells that start in its height.
+//! The LD lane of a variant track has a triangle under the sites, with a cell for each pair of
+//! variants in view. The color of a cell shows the r² of the pair, from light grey for 0 to
+//! vermillion for 1. Each variant has a slot from the middle between it and the variant before
+//! it to the middle between it and the variant after it. The cell of two variants is their two
+//! slots turned by 45 degrees, as in Haploview and the Hi-C maps. The cell is under the middle
+//! between the two variants, and lower for variants farther apart. The lane shows the cells that
+//! start in its height.
 
 use std::borrow::Cow;
 
@@ -46,8 +47,8 @@ fn slots(viewport: Viewport, starts: &[u64]) -> Vec<(usize, f32, f32)> {
         .collect()
 }
 
-/// The lane of the LD of the variants in view, with `starts` the start of each variant of the
-/// matrix, and its label, such as "LD r² · EUR". Without a matrix or with more than `MOST`
+/// The lane of the LD of the variants in view, and its label, such as "LD r² · EUR". `starts`
+/// gives the start of each variant of the matrix. Without a matrix or with more than `MOST`
 /// variants in view, the lane tells to zoom in.
 pub fn lane(
     viewport: Viewport,
@@ -146,8 +147,8 @@ mod tests {
             .collect()
     }
 
-    /// Variants at 10, 20 and 40 at a pixel a base: the first two have r² 1, the last one has
-    /// r² 0.5 with each.
+    /// Variants at 10, 20 and 40 at a pixel a base. The first two have r² 1, and the last one
+    /// has r² 0.5 with each.
     fn matrix() -> Matrix {
         let a = [Reference, Het, Alternate, Het];
         let half = [Reference, Reference, Alternate, Alternate];

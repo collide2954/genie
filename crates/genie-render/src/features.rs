@@ -60,8 +60,8 @@ impl Mode {
         }
     }
 
-    /// The mode in which a track with this mode and rows shows: squished in place of expanded
-    /// when it needs more than `MOST_ROWS` rows.
+    /// The mode in which a track with this mode and rows shows. A track that needs more than
+    /// `MOST_ROWS` rows shows squished in place of expanded.
     #[must_use]
     pub fn shown(self, rows: usize) -> Self {
         if self == Self::Expanded && rows > MOST_ROWS {
