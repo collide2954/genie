@@ -63,24 +63,27 @@
 <thead><tr><th>Kind</th><th>Formats</th></tr></thead>
 <tbody>
 <tr><td>Reference sequence</td><td>FASTA (<code>.fa</code>, <code>.fasta</code>, <code>.fna</code>, <code>.fas</code>), FASTA compressed with bgzip (<code>.fa.gz</code>), UCSC 2bit (<code>.2bit</code>)</td></tr>
-<tr><td>Feature track</td><td>BED, GFF3 and GTF (plain, gzip or bgzip); bigBed (<code>.bb</code>)</td></tr>
-<tr><td>Alignment track</td><td>BAM; CRAM 3.0 and 3.1; PAF from minimap2, wfmash and other aligners (<code>.paf</code>); PSL from BLAT (<code>.psl</code>). PAF and PSL are plain, gzip or bgzip</td></tr>
-<tr><td>Variant track</td><td>VCF (plain, gzip or bgzip); BCF (<code>.bcf</code>) with its CSI index (<code>.bcf.csi</code>)</td></tr>
-<tr><td>Signal track</td><td>bigWig (<code>.bw</code>); bedGraph (plain, gzip or bgzip); bedMethyl from modkit (plain, gzip or bgzip)</td></tr>
-<tr><td>Interaction track</td><td>bigInteract (<code>.bb</code>); BEDPE (<code>.bedpe</code>, plain or gzip, up to 50 MB); loop lists of Juicer and HiCCUPS (<code>.txt</code>, plain or gzip)</td></tr>
-<tr><td>Junction track</td><td>STAR splice junctions (<code>SJ.out.tab</code>); junction BED files of TopHat and regtools (<code>junctions.bed</code>, or a BED file with the track line <code>track name=junctions</code> or <code>graphType=junctions</code>). Plain or gzip, up to 50 MB</td></tr>
-<tr><td>Hi-C track</td><td>Juicer <code>.hic</code>, versions 6 to 9; cooler <code>.cool</code> and <code>.mcool</code>, as from the 4D Nucleome project</td></tr>
-<tr><td>Fragment track</td><td>Fragment files of single-cell ATAC-seq from Cell Ranger ATAC (<code>fragments.tsv.gz</code>) with their tabix index, or plain or gzip up to 256 MB (see <a href="tracks.html#single-cell">Single-cell</a>)</td></tr>
+<tr><td>Feature track</td><td>BED, GFF3 and GTF (plain, gzip or bgzip), and bigBed (<code>.bb</code>)</td></tr>
+<tr><td>Alignment track</td><td>BAM, CRAM 3.0 and CRAM 3.1</td></tr>
+<tr><td>Alignment track</td><td>PAF from minimap2, wfmash and other aligners (<code>.paf</code>), plain, gzip or bgzip</td></tr>
+<tr><td>Alignment track</td><td>PSL from BLAT (<code>.psl</code>), plain, gzip or bgzip</td></tr>
+<tr><td>Variant track</td><td>VCF (plain, gzip or bgzip), and BCF (<code>.bcf</code>) with its CSI index (<code>.bcf.csi</code>)</td></tr>
+<tr><td>Signal track</td><td>bigWig (<code>.bw</code>), bedGraph (plain, gzip or bgzip), and bedMethyl from modkit (plain, gzip or bgzip)</td></tr>
+<tr><td>Interaction track</td><td>bigInteract (<code>.bb</code>), BEDPE (<code>.bedpe</code>, plain or gzip, up to 50 MB), and loop lists of Juicer and HiCCUPS (<code>.txt</code>, plain or gzip)</td></tr>
+<tr><td>Junction track</td><td>STAR splice junctions (<code>SJ.out.tab</code>), and junction BED files of TopHat and regtools. Plain or gzip, up to 50 MB</td></tr>
+<tr><td>Hi-C track</td><td>Juicer <code>.hic</code> (versions 6 to 9), and cooler <code>.cool</code> and <code>.mcool</code>, as from the 4D Nucleome project</td></tr>
+<tr><td>Fragment track</td><td>Fragment files of Cell Ranger ATAC (<code>fragments.tsv.gz</code>), with a tabix index, or plain or gzip up to 256 MB. See <a href="tracks.html#single-cell">Single-cell</a></td></tr>
 <tr><td>Table track</td><td>Tab-separated tables compressed with bgzip and indexed with <code>tabix -s -b -e</code>, for example the CADD scores (<code>.tsv.gz</code>, <code>.txt.gz</code> and others, with <code>.tbi</code> or <code>.csi</code>)</td></tr>
-<tr><td>GWAS track</td><td>Summary statistics of the GWAS Catalog, PLINK 2 (<code>.glm.linear</code>, <code>.glm.logistic</code>), REGENIE (<code>.regenie</code>), SAIGE and BOLT-LMM: tab or space separated, plain or gzip up to 1 GB, or bgzip with a tabix index</td></tr>
-<tr><td>Copy number track</td><td>SEG (<code>.seg</code>, as from TCGA, DNAcopy or GISTIC); CNVkit (<code>.cns</code>, <code>.cnr</code>); GATK ModelSegments (<code>.seg</code>). Plain or gzip, up to 50 MB</td></tr>
-<tr><td>GenBank and EMBL</td><td>GenBank (<code>.gb</code>, <code>.gbk</code>, <code>.gbff</code>, <code>.genbank</code>) and EMBL (<code>.embl</code>, <code>.emb</code>) files, plain or gzip, up to 512 MB: the sequence and a feature track (see <a href="#genbank-and-embl-files">GenBank and EMBL files</a>)</td></tr>
-<tr><td>Motifs</td><td>MEME (<code>.meme</code>), JASPAR (<code>.jaspar</code>, <code>.pfm</code>, and the <code>.txt</code> files of JASPAR) and HOMER (<code>.motif</code>) files of DNA motifs, plain or gzip, up to 64 MB (see <a href="tracks.html#motif-sites">Motif sites</a>)</td></tr>
-<tr><td>Protein domains</td><td>The TSV output of InterProScan (<code>.tsv</code>) and the output of <code>pfam_scan.pl</code> (<code>.pfam</code>, <code>.out</code>, <code>.txt</code>), plain or gzip, up to 512 MB (see <a href="tracks.html#protein-domains">Protein domains</a>)</td></tr>
-<tr><td>Sample table</td><td>Tab or comma separated text with a header line (<code>.tsv</code>, <code>.csv</code>, <code>.txt</code>, <code>.panel</code> from the 1000 Genomes Project); clinical files from cBioPortal; IGV sample information files; PLINK <code>.fam</code> and <code>.ped</code>. Plain or gzip, up to 64 MB</td></tr>
-<tr><td>Cell table</td><td>The cells of single-cell data, as the meta.data of Seurat or the obs of Scanpy written as CSV or TSV, plain or gzip, up to 256 MB. Open it from the menu of a track (see <a href="tracks.html#single-cell">Single-cell</a>)</td></tr>
+<tr><td>GWAS track</td><td>Summary statistics of the GWAS Catalog, PLINK 2 (<code>.glm.linear</code>, <code>.glm.logistic</code>), REGENIE (<code>.regenie</code>), SAIGE and BOLT-LMM. Tab or space separated, plain or gzip up to 1 GB, or bgzip with a tabix index</td></tr>
+<tr><td>Copy number track</td><td>SEG (<code>.seg</code>, as from TCGA, DNAcopy or GISTIC), CNVkit (<code>.cns</code>, <code>.cnr</code>) and GATK ModelSegments (<code>.seg</code>). Plain or gzip, up to 50 MB</td></tr>
+<tr><td>GenBank and EMBL</td><td>GenBank (<code>.gb</code>, <code>.gbk</code>, <code>.gbff</code>, <code>.genbank</code>) and EMBL (<code>.embl</code>, <code>.emb</code>) files, plain or gzip, up to 512 MB. They give the sequence and a feature track. See <a href="#genbank-and-embl-files">GenBank and EMBL files</a></td></tr>
+<tr><td>Motifs</td><td>MEME (<code>.meme</code>), JASPAR (<code>.jaspar</code>, <code>.pfm</code>, and the <code>.txt</code> files of JASPAR) and HOMER (<code>.motif</code>) files of DNA motifs, plain or gzip, up to 64 MB. See <a href="tracks.html#motif-sites">Motif sites</a></td></tr>
+<tr><td>Protein domains</td><td>The TSV output of InterProScan (<code>.tsv</code>) and the output of <code>pfam_scan.pl</code> (<code>.pfam</code>, <code>.out</code>, <code>.txt</code>), plain or gzip, up to 512 MB. See <a href="tracks.html#protein-domains">Protein domains</a></td></tr>
+<tr><td>Sample table</td><td>Tab or comma separated text with a header line (<code>.tsv</code>, <code>.csv</code>, <code>.txt</code>, <code>.panel</code> from the 1000 Genomes Project). Clinical files from cBioPortal, IGV sample information files, and PLINK <code>.fam</code> and <code>.ped</code>. Plain or gzip, up to 64 MB</td></tr>
+<tr><td>Cell table</td><td>The cells of single-cell data, for example the meta.data of Seurat or the obs of Scanpy, as CSV or TSV. Plain or gzip, up to 256 MB. Open it from the menu of a track. See <a href="tracks.html#single-cell">Single-cell</a></td></tr>
 <tr><td>Session</td><td>genie session (<code>.genie</code>)</td></tr>
 </tbody></table></div>
+<p>A junction BED file is the <code>junctions.bed</code> file of TopHat or regtools, or a BED file with the track line <code>track name=junctions</code> or <code>graphType=junctions</code>.</p>
 <p>Open a genome or a reference sequence first. Then open tracks or drop them on the window.</p>
 <p>If a FASTA file has no index (<code>.fai</code>, and <code>.gzi</code> for bgzip), genie makes the index and keeps it in its cache folder. For a large file, this can take some seconds. To make the indexes before you open the file:</p>
 <pre><code>bgzip genome.fa &amp;&amp; samtools faidx genome.fa.gz</code></pre>
@@ -88,9 +91,9 @@
 <p>If a track file has an index next to it (<code>.tbi</code>, <code>.csi</code>, <code>.bai</code> or <code>.crai</code>), genie uses that index. If the file has no index, genie prepares the file in its cache folder:</p>
 <ul>
 <li>A sorted BAM file, a CRAM file or a sorted bgzip file gets an index. genie does not copy the file.</li>
-<li>A BCF file without its CSI index opens if it is 50 MB or less: genie reads all of it. Index larger BCF files with <code>bcftools index</code>.</li>
+<li>A BCF file without its CSI index opens if it is 50 MB or less. genie then reads all of it. Index larger BCF files with <code>bcftools index</code>.</li>
 <li>A plain or gzip file gets a copy compressed with bgzip, and an index. Plain files up to 50 MB open directly, without a copy.</li>
-<li>A file that is not sorted by position gets a sorted copy, for example a GTF file from GENCODE or Ensembl, or a BAM file from an aligner. genie sorts on disk, so the size of the file is not limited by memory.</li>
+<li>A file that is not sorted by position gets a sorted copy. Examples are a GTF file from GENCODE or Ensembl, and a BAM file from an aligner. genie sorts on disk, so the size of the file is not limited by memory.</li>
 </ul>
 <p>While genie prepares a file, the track shows the step and the progress, for example &quot;Sorting genes.gtf.gz… 45 %&quot;. The track shows its data when the work is complete. To stop the work, click × on the track.</p>
 <p>genie keeps the copies and indexes until you clear them. The settings panel shows the space that they use. Click <b>Clear</b> to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.</p>
@@ -101,7 +104,8 @@
 <p>genie shows features when the view is 10 Mb or less. Wider views show the density of the features: bigBed files from their zoom levels, other files as the number of features per Mb. For a file with a tabix or CSI index, genie estimates the density from the index, without reading the features. This needs an index from htslib (tabix, bcftools or samtools), which counts the records of each contig.</p>
 <p>To prepare a BAM track:</p>
 <pre><code>samtools sort -o reads.bam reads.sam &amp;&amp; samtools index reads.bam</code></pre>
-<p>A CRAM file keeps the bases of a read as differences from a reference. genie uses the reference that is open, so open the genome or the FASTA file that made the CRAM file. Each part of a CRAM file has the MD5 of its reference bases. If the open reference is different there, the track says &quot;The reference is not the reference of the CRAM file here.&quot; and does not show wrong bases. CRAM files that hold their own reference, or that do not need one, open with any reference. genie reads CRAM 3.0 and 3.1 files with gzip, rANS and rANS Nx16 compression. This is what most archives and samtools make by default. genie does not read the arithmetic coder, fqzcomp and the name tokenizer of CRAM 3.1, and bzip2 and lzma blocks. The <code>small</code> and <code>archive</code> profiles of samtools use them.</p>
+<p>A CRAM file keeps the bases of a read as differences from a reference. genie uses the reference that is open, so open the genome or the FASTA file that made the CRAM file. Each part of a CRAM file has the MD5 of its reference bases. If the open reference is different there, the track says &quot;The reference is not the reference of the CRAM file here.&quot; It does not show wrong bases. CRAM files that hold their own reference, or that do not need one, open with any reference.</p>
+<p>genie reads CRAM 3.0 and 3.1 files with gzip, rANS and rANS Nx16 compression. Most archives and samtools use these by default. genie does not read the arithmetic coder, fqzcomp and the name tokenizer of CRAM 3.1, or bzip2 and lzma blocks. The <code>small</code> and <code>archive</code> profiles of samtools use them.</p>
 <p>genie shows reads when the view is 30 kb or less. It hides QC-fail and secondary reads. By default, it also hides duplicate reads and soft clips, and it keeps 100 reads for each 50 bp.</p>
 <p>To prepare a large VCF track:</p>
 <pre><code>bgzip calls.vcf &amp;&amp; tabix -p vcf calls.vcf.gz</code></pre>
@@ -113,11 +117,11 @@
 <pre><code>sort -k1,1 -k2,2n calls.bed | bgzip &gt; calls.bedMethyl.gz &amp;&amp; tabix -p bed calls.bedMethyl.gz</code></pre>
 <p>genie shows a bedMethyl track that has a tabix index when the view is 10 Mb or less.</p>
 <h3 id="genbank-and-embl-files">GenBank and EMBL files</h3>
-<p>A GenBank or EMBL file has the sequence and the features of one or more records, for example a plasmid from SnapGene or Addgene, or a virus or a bacterium from NCBI.</p>
+<p>A GenBank or EMBL file has the sequence and the features of one or more records. Examples are a plasmid from SnapGene or Addgene, and a virus or a bacterium from NCBI.</p>
 <ul>
 <li>When you open the file, its sequence becomes the reference and its features a track. Each record is a contig. If the open reference already has the same records, with the same names and lengths, only the track opens. So you can open the GenBank features of a genome that you opened as a FASTA file.</li>
 <li>A record has the name of its accession and version, for example <code>NC_045512.2</code>, as NCBI names the sequence in its FASTA files. A record without an accession, as many plasmid files are, has its LOCUS name, for example <code>pUC19</code>.</li>
-<li>A gene shows as its transcripts: each mRNA, ncRNA or other RNA with its exons, and with the coding part of the CDS that has the same introns. A CDS without a transcript, as in bacteria and viruses, shows on its own. The gene itself does not show again. Other features, such as promoters, origins and repeats, show on their own. The source feature does not show.</li>
+<li>A gene shows as its transcripts. Each mRNA, ncRNA or other RNA shows with its exons, and with the coding part of the CDS that has the same introns. A CDS without a transcript, as in bacteria and viruses, shows on its own. The gene itself does not show again. Other features, such as promoters, origins and repeats, show on their own. The source feature does not show.</li>
 <li>A feature has the name of its gene, its locus tag, its label or its product. A transcript or a CDS also keeps its ID (transcript_id or protein_id), and you can type a name or an ID in the locus box. The card shows the type of the feature and its qualifiers, without the protein sequence.</li>
 <li>Features use the colors that SnapGene, ApE, Benchling and Artemis write in the file. Right-click the track and turn off <b>Use file colors</b> to use the track color.</li>
 <li>A feature that crosses the origin of a circular record shows as two parts, one at each end.</li>
@@ -126,8 +130,8 @@
 <h3 id="paf-alignments">PAF alignments</h3>
 <p>A PAF file from minimap2, wfmash or another aligner shows each alignment on its target sequence, as a feature with the name of the query. So make the PAF file with the reference in view as the target, for example <code>minimap2 -cx asm5 genome.fa other.fa &gt; other.paf</code>.</p>
 <ul>
-<li>If a line has a CIGAR (the <code>cg</code> tag, from <code>minimap2 -c</code>), each deletion of 50 bases or more from the target splits the alignment into blocks with a thin line between them, as the exons of a transcript.</li>
-<li>The card shows the place on the query, for example <code>contig_7:1001-4100</code>, the identity (matches / alignment block length), the matches, the block length, MAPQ and the short tags, such as the type (primary, secondary or inversion), the edits (NM) and the divergence (dv). Filters work on these fields, for example <b>Identity (%)</b> at least 95 or <b>Type</b> primary.</li>
+<li>A line can have a CIGAR string (the <code>cg</code> tag, from <code>minimap2 -c</code>). Then each deletion of 50 bases or more from the target splits the alignment into blocks. A thin line joins the blocks, as for the exons of a transcript.</li>
+<li>The card shows the place on the query, for example <code>contig_7:1001-4100</code>, and the identity (matches / alignment block length). It also shows the matches, the block length, the mapping quality (MAPQ) and the short tags. Examples of tags are the type (primary, secondary or inversion), the edits (NM) and the divergence (dv). Filters work on these fields, for example <b>Identity (%)</b> at least 95 or <b>Type</b> primary.</li>
 <li>Type a query name in the locus box to go to its alignment.</li>
 <li>A plain PAF file up to 50 MB opens directly. genie sorts and indexes larger files in its cache. To prepare a PAF file yourself:</li>
 </ul>
@@ -144,8 +148,8 @@
 <ul>
 <li>genie reads only the parts of a file that the view needs. The server must send parts of files (HTTP range requests). If the server sends only full files, genie opens only files of 4 MB or less.</li>
 <li>genie looks for the index on the same server. The address of an index is the address of the file with the index extension, for example <code>reads.bam.bai</code>.</li>
-<li>A 2bit file on the web opens with the contig sizes of the <code>.chrom.sizes</code> file beside it, when there is one, as at UCSC (<code>hg38.chrom.sizes</code> beside <code>hg38.2bit</code>). Else genie reads the length of each contig from the 2bit file, and a genome with many contigs takes many requests. Sessions keep the sizes file.</li>
-<li>If a track file on the web has no index, genie downloads the file into its cache folder and prepares it there, as for files on your computer. The limit is 1 GB. If you stop a download, it continues from where it stopped the next time that you open the file. genie does not make indexes for FASTA files from the web.</li>
+<li>A 2bit file on the web opens with the contig sizes of the <code>.chrom.sizes</code> file beside it, when there is one, as at UCSC (<code>hg38.chrom.sizes</code> beside <code>hg38.2bit</code>). Else genie reads the length of each contig from the 2bit file, with one request for each contig. Sessions keep the sizes file.</li>
+<li>If a track file on the web has no index, genie downloads the file into its cache folder. It prepares the file there, as for files on your computer. The limit is 1 GB. If you stop a download, it continues from where it stopped the next time that you open the file. genie does not make indexes for FASTA files from the web.</li>
 <li>genie reads plain BED, GFF3, GTF, VCF, bedGraph and bedMethyl files up to 50 MB completely.</li>
 <li>For files that genie reads from the web in parts, the locus box finds names only in bigBed files that have a name index.</li>
 <li>genie keeps up to 64 MB of data from the web in memory. It writes a file from the web to disk only when it must make an index for the file.</li>

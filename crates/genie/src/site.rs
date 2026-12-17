@@ -1,6 +1,6 @@
-//! The web site in `docs/`: the pages of `site/` in one layout, a manual from the README, the
-//! changelog, the keys of the app and its logo. The test at the end compares them with the files
-//! in `docs/`; `GENIE_WRITE_SITE=1 cargo test -p genie --bin genie site` writes them.
+//! The web site in `docs/`. It has the pages of `site/` in one layout, a manual from the README,
+//! the changelog, the keys of the app and its logo. The test at the end compares them with the
+//! files in `docs/`, and `GENIE_WRITE_SITE=1 cargo test -p genie --bin genie site` writes them.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -23,7 +23,8 @@ const MENU: [(&str, &str); 6] = [
     ("FAQ", "faq.html"),
 ];
 
-/// The pages of the manual: a file name, a title and the sections of the README in the page.
+/// The pages of the manual, each with a file name, a title and the sections of the README in the
+/// page.
 const MANUAL: [(&str, &str, &[&str]); 9] = [
     ("install", "Install", &["Install", "Build from source"]),
     (
@@ -38,7 +39,7 @@ const MANUAL: [(&str, &str, &[&str]); 9] = [
         &[
             "Navigation",
             "Find a sequence",
-            "Several loci",
+            "Loci side by side",
             "Whole genome",
             "Regions",
             "Copy",
@@ -519,11 +520,19 @@ fn manual(readme: &str) -> (Vec<Page>, String) {
     }
     let mut list = String::new();
     for (file, page_title, titles) in MANUAL {
+        let mut sections = String::new();
+        for title in titles {
+            let _ = write!(
+                sections,
+                "<li><a href=\"{file}.html#{}\">{}</a></li>",
+                slug(title),
+                escape(title)
+            );
+        }
         let _ = writeln!(
             list,
-            "<h2><a href=\"{file}.html\">{}</a></h2>\n<p class=\"muted\">{}</p>",
-            escape(page_title),
-            escape(&titles.join(" · "))
+            "<h2><a href=\"{file}.html\">{}</a></h2>\n<ul class=\"sections\">{sections}</ul>",
+            escape(page_title)
         );
     }
     let first = readme
@@ -854,7 +863,7 @@ mod tests {
         );
     }
 
-    /// Each example session opens: it has a reference and its tracks.
+    /// Each example session opens, with a reference and its tracks.
     #[test]
     fn example_sessions_are_valid() {
         let folder = root().join("site").join("examples");
