@@ -184,7 +184,8 @@ printf 'chr1\t20000\n' > gencode.pred.sizes
 bedToBigBed -tab -type=bed12+8 -as=gencode.pred.as gencode.pred.tmp gencode.pred.sizes gencode.pred.bb > /dev/null
 rm gencode.pred.as gencode.pred.tmp gencode.pred.sizes
 
-# bigInteract: links between two regions. A link between contigs has a record on each contig.
+# A bigInteract file holds links between two regions. A link between contigs has a record on each
+# contig.
 cat > interact.as << 'AS'
 table interact
 "Interaction between two regions"
@@ -579,7 +580,8 @@ expect pairs.bam chr1 chr2
 expect variants.vcf.gz chr1:1-2000 chr1:30000-31000 chr1:60000-60100 chr1:100000-130000 \
     chr2:50000-50010 chr2:90000-95000 chrX:1-100 chr2
 
-# CRAM fixtures: reads drawn from reference.fa.gz, written as BAM and as CRAM in several ways.
+# The CRAM fixtures hold reads drawn from reference.fa.gz, written as BAM and as CRAM in several
+# ways.
 bgzip -dc reference.fa.gz | awk -v OFS='\t' '
 function draw(limit) { seed = (seed * 16807) % 2147483647; return int(seed / 2147483647 * limit) }
 function bases(count,    text, i) {
@@ -683,7 +685,7 @@ cram() {
     shift
     samtools view -C -T reference.fa.gz --output-fmt-option seqs_per_slice=200 "$@" \
         -o "$out.tmp" cram.bam
-    # htslib writes the absolute reference path into UR; keep the file name only.
+    # htslib writes the absolute reference path into UR. Keep the file name only.
     samtools view -H "$out.tmp" | sed 's#UR:[^\t]*#UR:reference.fa.gz#' > "$out.sam"
     samtools reheader -P "$out.sam" "$out.tmp" > "$out"
     rm "$out.tmp" "$out.sam"
