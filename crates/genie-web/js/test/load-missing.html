@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page from a file needs the base64 copy</title>
+</head>
+<body>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie.js"></script>
+<script>
+  genie.load().then(function () {
+    check.fail('the load stops', 'the module loaded');
+  }, function (error) {
+    check.equal('the error tells what to do', error.message,
+      'A page from a file cannot fetch genie.wasm. Load genie-wasm.js before genie.js.');
+  }).then(check.done);
+</script>
+</body>
+</html>

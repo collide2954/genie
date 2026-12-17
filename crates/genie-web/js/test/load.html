@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The module loads from its base64 copy</title>
+</head>
+<body>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  genie.load().then(function (module) {
+    check.equal('the module has the version of the script', module.version, genie.version);
+    return genie.load().then(function (again) {
+      check.truthy('a second load gives the same module', again === module);
+    });
+  }, function (error) {
+    check.fail('the module loads', error);
+  }).then(check.done);
+</script>
+</body>
+</html>
