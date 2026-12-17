@@ -36,7 +36,7 @@ const LOCUS_INSET: f32 = 10.0;
 pub struct Caption<'a> {
     pub title: Option<&'a str>,
     /// The name of the reference.
-    pub reference: &'a str,
+    pub reference: Option<&'a str>,
     /// The locus of a figure with one panel. A figure with more panels gives the locus of each
     /// panel in its header.
     pub locus: Option<&'a str>,
@@ -114,15 +114,23 @@ impl Page {
     /// hairline under it. Gives the top of the next part, as the other parts do.
     pub fn caption(&mut self, caption: &Caption) -> f32 {
         let tokens = self.look.0;
+        let shown = [
+            caption
+                .title
+                .map(|title| (title, Face::UiStrong, tokens.text, TITLE_SIZE)),
+            caption
+                .reference
+                .map(|reference| (reference, Face::Ui, tokens.text, CAPTION_SIZE)),
+            caption
+                .locus
+                .map(|locus| (locus, Face::Mono, tokens.muted, CAPTION_SIZE)),
+        ];
         let mut parts: Vec<Part> = Vec::new();
-        if let Some(title) = caption.title {
-            parts.push((title, Face::UiStrong, tokens.text, TITLE_SIZE));
-            parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
-        }
-        parts.push((caption.reference, Face::Ui, tokens.text, CAPTION_SIZE));
-        if let Some(locus) = caption.locus {
-            parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
-            parts.push((locus, Face::Mono, tokens.muted, CAPTION_SIZE));
+        for part in shown.into_iter().flatten() {
+            if !parts.is_empty() {
+                parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
+            }
+            parts.push(part);
         }
         self.svg
             .spans((8.0, CAPTION_HEIGHT / 2.0), CAPTION_SIZE, &parts, GAP);
@@ -346,7 +354,7 @@ mod tests {
         let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
         let mut y = page.caption(&Caption {
             title: Some("BRCA1"),
-            reference: "GRCh38",
+            reference: Some("GRCh38"),
             locus: Some("chr17:1,001-1,100"),
             scale: Some(view()),
         });
@@ -378,6 +386,21 @@ mod tests {
         ] {
             assert!(svg.contains(text), "{text}\n{svg}");
         }
+    }
+
+    #[test]
+    fn a_caption_shows_only_the_parts_that_it_has() {
+        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let caption = Caption {
+            title: None,
+            reference: None,
+            locus: Some("chr17:1-10"),
+            scale: None,
+        };
+        let y = page.caption(&caption);
+        let svg = page.finish(y);
+        assert!(svg.contains(">chr17:1-10</tspan></text>"), "{svg}");
+        assert_eq!(svg.matches("<tspan").count(), 1, "{svg}");
     }
 
     #[test]

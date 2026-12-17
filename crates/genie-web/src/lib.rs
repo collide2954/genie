@@ -3,6 +3,7 @@
 
 pub mod data;
 mod exports;
+pub mod viewer;
 
 /// The version of genie. The script of the viewer must have the same version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

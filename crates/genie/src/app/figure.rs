@@ -21,7 +21,7 @@ impl Genie {
         let (reference, locus) = (session.reference.label(), session.locus());
         let mut y = page.caption(&Caption {
             title: session.figure.title(),
-            reference: &reference,
+            reference: Some(&reference),
             locus: single.then_some(locus.as_str()),
             scale: (single && session.figure.scale).then(|| session.view(0).1),
         });
