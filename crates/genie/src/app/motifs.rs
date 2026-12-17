@@ -426,8 +426,8 @@ letter-probability matrix: alength= 4 w= 8 nsites= 100
  0.01 0.01 0.01 0.97
 ";
 
-    /// A genie with a reference of 84 bases: GATTACA at 20-27 and its reverse at 57-64, and
-    /// a motif file.
+    /// A genie with a motif file and a reference of 84 bases. The reference has GATTACA at 20-27
+    /// and its reverse at 57-64.
     fn genie(name: &str) -> (Scratch, Genie, Location) {
         let scratch = Scratch::new(name);
         let bases = format!(

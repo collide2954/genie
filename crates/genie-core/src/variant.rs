@@ -32,8 +32,8 @@ impl Call {
 /// The fewest reads of a site that give a B-allele frequency.
 pub const LEAST_DEPTH: u32 = 10;
 
-/// What the FORMAT fields of a sample tell about the reads of a site: AD, DP, and a field of
-/// fractions such as VAF.
+/// What the FORMAT fields of a sample tell about the reads of a site. These are AD, DP, and a
+/// field of fractions such as VAF.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reads {
     /// The reads of each allele (AD), the reference allele first.

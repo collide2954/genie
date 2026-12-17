@@ -31,8 +31,8 @@ impl Island {
         f64::from(2 * self.cpgs) / self.span.len() as f64 * 100.0
     }
 
-    /// The observed CpG over the CpG that the C and G bases give, as Gardiner-Garden and
-    /// Frommer (1987): CpG × length / (C × G).
+    /// The observed CpG over the CpG that the C and G bases give. Gardiner-Garden and Frommer
+    /// (1987) give it as CpG × length / (C × G).
     pub fn ratio(&self) -> f64 {
         let expected = f64::from(self.c) * f64::from(self.g);
         if expected == 0.0 {

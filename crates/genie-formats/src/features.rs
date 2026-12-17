@@ -95,7 +95,7 @@ impl Kind {
         }
     }
 
-    /// The parser of a kind with one feature on each line: BED, PAF and PSL. GFF and GTF files
+    /// The parser of BED, PAF and PSL, the kinds with one feature on each line. GFF and GTF files
     /// join several lines into a feature.
     fn lines(self) -> Option<Line> {
         match self {

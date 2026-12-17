@@ -50,7 +50,7 @@ pub enum Text {
     Hub,
     Loops,
     Table,
-    /// A track: GWAS summary statistics, or a table compressed with bgzip that has a tabix
+    /// A track of GWAS summary statistics, or of a table compressed with bgzip that has a tabix
     /// index.
     Track,
 }

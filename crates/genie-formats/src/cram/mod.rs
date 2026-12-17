@@ -659,7 +659,7 @@ mod tests {
         let table = substitutions(&[0x1B, 0x1B, 0x1B, 0x1B, 0xE4]);
         assert_eq!(table[0], *b"CGTN");
         assert_eq!(table[2], *b"ACTN");
-        // 0xE4 = 11 10 01 00: A gets 3, C 2, G 1 and T 0.
+        // 0xE4 is 11 10 01 00, so A gets 3, C 2, G 1 and T 0.
         assert_eq!(table[4], *b"TGCA");
     }
 

@@ -6,7 +6,7 @@ verus! {
 /// at each base. The order is TTT, TTC, TTA, TTG, TCT and on to GGG. A stop codon is `*`.
 pub const CODE: [u8; 64] = *b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
 
-/// The value of a base in the order of the code: T, C, A, G, in upper or lower case.
+/// The value of a base in the order T, C, A, G of the code, in upper or lower case.
 pub open spec fn spec_value(base: u8) -> Option<int> {
     if base == b'T' || base == b't' {
         Some(0)
@@ -21,7 +21,7 @@ pub open spec fn spec_value(base: u8) -> Option<int> {
     }
 }
 
-/// The complement of a base: A and T, C and G, in the same case. Other bytes stay.
+/// The complement of a base, in the same case. A pairs with T and C with G. Other bytes stay.
 pub open spec fn spec_complement(base: u8) -> u8 {
     if base == b'A' {
         b'T'

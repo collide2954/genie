@@ -7,7 +7,7 @@ use genie_formats::seg::{self, Segments};
 use super::{Loaded, PLAIN_LIMIT, is_compressed};
 use crate::location::Location;
 
-/// A copy number segment file in memory: SEG, `CNVkit` or GATK.
+/// A copy number segment file of SEG, `CNVkit` or GATK, in memory.
 #[derive(Debug)]
 pub struct SegmentFile {
     pub segments: Segments,

@@ -24,7 +24,7 @@ use crate::location::Location;
 
 /// The largest file of domains that genie reads.
 const LIMIT: u64 = 512 << 20;
-/// The file types of domain files, also compressed: InterProScan writes `.tsv`, and the output
+/// The file types of domain files, also compressed. InterProScan writes `.tsv`, and the output
 /// of `pfam_scan.pl` has the name that somebody gives it.
 const NAMES: [&str; 5] = ["tsv", "txt", "out", "pfam", "pfamscan"];
 /// The field of a domain with the IDs of the transcripts that it lies on.

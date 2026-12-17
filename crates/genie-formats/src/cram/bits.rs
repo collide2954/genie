@@ -1,4 +1,5 @@
-//! Byte and bit readers for CRAM: ITF8 and LTF8 numbers, and the MSB-first core bit stream.
+//! Byte and bit readers for CRAM. They read ITF8 and LTF8 numbers, and the MSB-first core bit
+//! stream.
 
 use vstd::prelude::*;
 

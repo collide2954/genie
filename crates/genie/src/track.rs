@@ -2859,7 +2859,7 @@ pub fn is_hic(name: &str) -> bool {
         || genie_formats::cool::is_cooler(name)
 }
 
-/// True for copy number segment files: SEG, and `CNVkit` `.cns` and `.cnr`.
+/// True for the copy number segment files of SEG, and the `.cns` and `.cnr` files of `CNVkit`.
 pub fn is_segments(name: &str) -> bool {
     inner_extension(name, &["seg", "cns", "cnr"])
 }
@@ -3217,8 +3217,8 @@ pub fn feature_fields(source: &Source, feature: &Feature) -> Vec<Field> {
     }
 }
 
-/// The fields of a read for its card and its filters: MAPQ, the insert size of a pair, and the
-/// small tags.
+/// The fields of a read for its card and its filters. They are MAPQ, the insert size of a pair,
+/// and the small tags.
 pub fn read_fields(read: &Alignment) -> Vec<Field> {
     let mut found = vec![Field {
         label: "MAPQ".to_owned(),
@@ -3309,7 +3309,7 @@ pub fn labeled_rules(source: &Source, rules: &[fields::Rule]) -> Vec<fields::Rul
 }
 
 /// The fields of a variant for its card, its filters and the variant table. With the trios of
-/// the track, the Inheritance field lists what their calls say: Mendelian error, De novo and
+/// the track, the Inheritance field lists what their calls say, as Mendelian error, De novo or
 /// Consistent. The review mark of the variant gives the first fields.
 pub fn variant_fields(
     source: &Source,

@@ -1,6 +1,6 @@
 //! Undo and redo of the work on tracks and region marks. A step keeps the settings that a person
 //! can change on each track, with its file, and the region marks. Jumps of the view have their
-//! own history: Back and Forward.
+//! own history, with Back and Forward.
 
 use std::sync::Arc;
 

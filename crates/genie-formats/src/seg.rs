@@ -1,5 +1,5 @@
-//! Copy number segment files: IGV SEG files (as from TCGA, `DNAcopy` or GISTIC), `CNVkit`
-//! `.cns` and `.cnr` files, and GATK `ModelSegments` `.seg` files.
+//! Copy number segment files. These are IGV SEG files (as from TCGA, `DNAcopy` or GISTIC),
+//! `CNVkit` `.cns` and `.cnr` files, and GATK `ModelSegments` `.seg` files.
 
 use std::collections::HashMap;
 use std::io::BufRead;

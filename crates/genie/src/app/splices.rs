@@ -154,8 +154,8 @@ enum Format {
     Tsv,
 }
 
-/// The format of a file from its extension: TSV or BED. A file with another extension gets
-/// .bed.
+/// The format of a file from its extension, which is TSV or BED. A file with another extension
+/// gets .bed.
 fn with_format(path: PathBuf) -> (PathBuf, Format) {
     let extension = path
         .extension()

@@ -259,7 +259,8 @@ mod tests {
     }
 
     /// Whole runs of 4 copies or more and 12 bases or more, with their shortest motif as the run
-    /// starts: ATAT is AT. Short runs and runs through N do not count, and lower-case bases do.
+    /// starts. The motif of ATAT is AT. Short runs and runs through N do not count, and lower-case
+    /// bases do.
     #[test]
     fn the_reference_has_perfect_tandem_repeats() {
         let bases = b"GGCAGCAGCAGCAGTTatatatatatatGGAAAAAAAAAAAAACCNACNACNACNACNT";

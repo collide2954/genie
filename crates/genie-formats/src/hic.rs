@@ -145,7 +145,7 @@ impl Hic {
         })
     }
 
-    /// The normalizations of the file: NONE first, then the others in the order of the file.
+    /// The normalizations of the file, with NONE first, then the others in the order of the file.
     pub fn normalizations(&self) -> Vec<String> {
         let mut found = vec![NONE.to_owned()];
         for vector in &self.vectors {

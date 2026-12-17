@@ -37,7 +37,7 @@ pub enum Command {
     Redo,
     /// Shows the tracks panel, or hides it.
     TrackList,
-    /// Marks the variant in review: T for true, F for false and U for not sure.
+    /// Marks the variant in review with T for true, F for false and U for not sure.
     Mark(Verdict),
     /// Goes to the next (N) or the previous (P) variant in review.
     Step(bool),

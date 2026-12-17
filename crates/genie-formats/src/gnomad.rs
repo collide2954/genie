@@ -239,8 +239,8 @@ mod tests {
     use crate::json;
     use crate::server::serve;
 
-    /// The real gnomAD API: APOE rs429358 on hg38 and on hg19, and an insertion that gnomAD
-    /// does not have.
+    /// The real gnomAD API, asked for APOE rs429358 on hg38 and on hg19, and for an insertion that
+    /// gnomAD does not have.
     #[test]
     #[ignore = "asks the real gnomAD API"]
     fn real_gnomad_answers() {

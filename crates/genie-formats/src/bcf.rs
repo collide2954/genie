@@ -35,7 +35,8 @@ const CHAR: u8 = 7;
 pub struct Header {
     /// The contigs, in the order of their dictionary.
     pub contigs: Vec<String>,
-    /// The dictionary of strings: PASS, then the IDs of the FILTER, INFO and FORMAT lines.
+    /// The dictionary of strings. PASS comes first, then the IDs of the FILTER, INFO and FORMAT
+    /// lines.
     strings: Vec<String>,
     /// The samples and the INFO lines, as in a VCF header.
     pub vcf: vcf::Header,
@@ -757,8 +758,8 @@ pub(crate) mod tests {
         alleles: &'static [&'static str],
         filters: &'static [i32],
         infos: Vec<(i32, Value)>,
-        /// The two alleles of each sample: (allele + 1) << 1, 0 for a missing allele, and -127
-        /// to end a haploid call.
+        /// The two alleles of each sample, each as (allele + 1) << 1. A missing allele is 0, and
+        /// the value -127 ends a haploid call.
         calls: [[i8; 2]; 2],
     }
 
