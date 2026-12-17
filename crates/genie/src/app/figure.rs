@@ -1,11 +1,10 @@
-use genie_render::scene::{Align, Primitive};
+use genie_render::palette::Rgba;
+use genie_render::scene::{Align, CHIP, CHIP_EDGE, Primitive};
+use genie_render::svg::{Face, Part, Svg, draw};
 use genie_render::{alignments, bands, ruler, sequence, translation};
-use iced::Color;
-use iced::theme::Base;
 
-use crate::scene::{CHIP, CHIP_EDGE};
-use crate::svg::{self, Face, Part, Svg};
-use crate::theme::{DataColors, Look, Tokens, data, look, tokens};
+use crate::svg;
+use crate::theme::{Look, look};
 use crate::track::Track;
 
 use super::export::{
@@ -21,37 +20,36 @@ const HINT_SIZE: f32 = 11.0;
 const GAP: f32 = 6.0;
 const LOCUS_INSET: f32 = 10.0;
 
-struct Page<'a> {
+struct Page {
     svg: Svg,
     width: f32,
     /// The left edge and the width of each panel.
     panels: Vec<(f32, f32)>,
-    colors: (&'a Tokens, &'a DataColors),
-    /// The same colors in the palette of genie-render, which the scenes paint with.
+    /// The colors of the figure.
     look: Look,
 }
 
-impl Page<'_> {
+impl Page {
     fn hairline(&mut self, y: f32) {
-        self.svg.rect(0.0, y, self.width, 1.0, self.colors.0.line);
+        self.svg.rect(0.0, y, self.width, 1.0, self.look.0.line);
     }
 
     fn gaps(&mut self, y: f32, height: f32) {
         for panel in 1..self.panels.len() {
             let x = self.panels[panel].0 - PANEL_GAP;
-            self.svg.rect(x, y, PANEL_GAP, height, self.colors.0.line);
+            self.svg.rect(x, y, PANEL_GAP, height, self.look.0.line);
         }
     }
 
-    fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Color)]) {
+    fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Rgba)]) {
         let widths: Vec<f32> = names
             .iter()
-            .map(|(name, _)| svg::width(name, LABEL_SIZE, Face::Ui))
+            .map(|(name, _)| self.svg.text_width(name, LABEL_SIZE, Face::Ui))
             .collect();
         let gaps = GAP * names.len().saturating_sub(1) as f32;
         let width = widths.iter().sum::<f32>() + gaps + 8.0;
         let height = LABEL_SIZE * LINE_HEIGHT;
-        let fill = self.colors.0.canvas.scale_alpha(CHIP);
+        let fill = self.look.0.canvas.scale_alpha(CHIP);
         self.svg.rounded((x, y, width, height), 3.0, fill);
         let mut at = x + 4.0;
         for ((name, color), size) in names.iter().zip(widths) {
@@ -63,7 +61,7 @@ impl Page<'_> {
     }
 
     fn draw(&mut self, primitives: &[Primitive], at: (f32, f32)) {
-        svg::draw(&mut self.svg, primitives, at, self.look);
+        draw(&mut self.svg, primitives, at, self.look);
     }
 
     fn draw_in(&mut self, panel: usize, (y, height): (f32, f32), parts: &[(&[Primitive], f32)]) {
@@ -76,10 +74,10 @@ impl Page<'_> {
     }
 }
 
-impl Page<'_> {
+impl Page {
     /// The first line, with the title, the reference and the locus, and the scale bar.
     fn caption(&mut self, session: &Session) {
-        let tokens = self.colors.0;
+        let tokens = self.look.0;
         let (label, locus) = (session.reference.label(), session.locus());
         let mut caption: Vec<Part> = Vec::new();
         if let Some(title) = session.figure.title() {
@@ -104,7 +102,7 @@ impl Page<'_> {
 
     /// The header of each panel, with its locus and its scale bar.
     fn headers(&mut self, session: &Session, y: f32) {
-        let tokens = self.colors.0;
+        let tokens = self.look.0;
         for panel in 0..self.panels.len() {
             let (left, width) = self.panels[panel];
             let at = (left + LOCUS_INSET, y + HEADER_HEIGHT / 2.0);
@@ -123,7 +121,7 @@ impl Page<'_> {
 
     /// The ruler of each panel. For the whole genome, the names of the chromosomes.
     fn rulers(&mut self, session: &Session, y: f32) {
-        let muted = self.colors.0.muted;
+        let muted = self.look.0.muted;
         let contigs = session.reference.assembly.contigs();
         for panel in 0..self.panels.len() {
             let (contig, viewport) = session.view(panel);
@@ -176,7 +174,7 @@ impl Page<'_> {
     }
 
     fn lane(&mut self, session: &Session, track: &Track, y: f32, padding: f32) -> f32 {
-        let (tokens, data) = self.colors;
+        let (tokens, data) = self.look;
         let (shapes, tallest) = shapes(session, track, true);
         let height = track.height.unwrap_or(tallest.height);
         let top = y + padding;
@@ -206,7 +204,7 @@ impl Page<'_> {
         }
         self.gaps(top, height);
         let members = members(session, track);
-        let names: Vec<(&str, Color)> = if members.is_empty() {
+        let names: Vec<(&str, Rgba)> = if members.is_empty() {
             vec![(track.name.as_str(), tokens.muted)]
         } else {
             std::iter::once(track)
@@ -223,7 +221,7 @@ impl Page<'_> {
             } else {
                 format!("+{hidden} rows")
             };
-            let width = svg::width(&words, LABEL_SIZE, Face::Ui) + 8.0;
+            let width = self.svg.text_width(&words, LABEL_SIZE, Face::Ui) + 8.0;
             let at = (
                 self.width - CHIP_EDGE - width,
                 bottom - 1.0 - LABEL_SIZE * LINE_HEIGHT,
@@ -249,10 +247,9 @@ impl Genie {
             })
             .collect();
         let mut page = Page {
-            svg: Svg::new(self.width),
+            svg: svg::picture(self.width),
             width: self.width,
             panels,
-            colors: (tokens(&theme), data(&theme)),
             look: look(&theme),
         };
         let mut y = page.head(session);
@@ -275,7 +272,7 @@ impl Genie {
             page.draw_in(panel, (y + padding, block), &parts);
         }
         page.gaps(y + padding, block);
-        let muted = page.colors.0.muted;
+        let muted = page.look.0.muted;
         page.chip((0.0, y), &[("Sequence", muted)]);
         y += block + 2.0 * padding;
         page.hairline(y);
@@ -287,6 +284,6 @@ impl Genie {
         {
             y = page.lane(session, track, y, padding);
         }
-        page.svg.finish(y, theme.base().background_color)
+        page.svg.finish(y, page.look.0.canvas)
     }
 }

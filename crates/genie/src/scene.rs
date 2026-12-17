@@ -15,13 +15,10 @@ use iced::{
 use crate::font;
 use crate::theme::{Look, Tokens, ice, look, tokens};
 
-pub const CHIP: f32 = 0.85;
-const GLYPH_REACH: f32 = 0.7;
+pub use genie_render::scene::{CHIP, CHIP_EDGE, CHIP_LINE, CHIP_PADDING};
 
+const GLYPH_REACH: f32 = 0.7;
 const CLICK_SLOP: f32 = 3.0;
-pub const CHIP_PADDING: f32 = 4.0;
-pub const CHIP_EDGE: f32 = genie_render::scene::LABEL_INSET - CHIP_PADDING;
-pub const CHIP_LINE: f32 = 1.3;
 
 type Handler<'a, Message> = Box<dyn Fn(f32) -> Message + 'a>;
 

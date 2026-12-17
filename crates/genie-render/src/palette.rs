@@ -42,6 +42,12 @@ impl Rgba {
         }
     }
 
+    /// The red, green and blue parts from 0 to 255.
+    pub fn to_rgb8(self) -> [u8; 3] {
+        let part = |value: f32| (value * 255.0).round().clamp(0.0, 255.0) as u8;
+        [part(self.r), part(self.g), part(self.b)]
+    }
+
     /// The same color with its alpha times `factor`.
     #[must_use]
     pub fn scale_alpha(self, factor: f32) -> Self {
@@ -195,8 +201,11 @@ pub const DARK_DATA: DataColors = DataColors {
     codons: [Rgba::hex(0x3A3A3A, 1.0), Rgba::hex(0x2D2D2D, 1.0)],
 };
 
+/// The colors of a look, for the parts around the data and for the data.
+pub type Look = (&'static Tokens, &'static DataColors);
+
 /// The colors of the light look, or of the dark look.
-pub fn look(dark: bool) -> (&'static Tokens, &'static DataColors) {
+pub fn look(dark: bool) -> Look {
     if dark {
         (&DARK, &DARK_DATA)
     } else {
@@ -291,6 +300,14 @@ mod tests {
         assert_eq!((color.r, color.g, color.b), (0.2, 0.4, 0.6));
         assert!((color.a - 0.5).abs() < f32::EPSILON);
         assert_eq!(Rgba::rgb8([0x33, 0x66, 0x99]), Rgba::hex(0x336699, 1.0));
+        assert_eq!(Rgba::hex(0x0072B2, 0.4).to_rgb8(), [0x00, 0x72, 0xB2]);
+        let past = Rgba {
+            r: 1.5,
+            g: -0.5,
+            b: 0.5,
+            a: 1.0,
+        };
+        assert_eq!(past.to_rgb8(), [255, 0, 128]);
     }
 
     #[test]

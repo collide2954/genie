@@ -99,8 +99,7 @@ impl DataColors {
 pub const LIGHT_DATA: DataColors = DataColors::of(&palette::LIGHT_DATA);
 pub const DARK_DATA: DataColors = DataColors::of(&palette::DARK_DATA);
 
-/// The colors of a look in the palette of genie-render, which the scenes paint with.
-pub type Look = (&'static palette::Tokens, &'static palette::DataColors);
+pub use palette::Look;
 
 /// The iced color of a color of the palette.
 pub const fn ice(color: Rgba) -> Color {

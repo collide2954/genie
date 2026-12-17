@@ -215,6 +215,14 @@ impl Primitive {
 
 const ARC_STEPS: usize = 24;
 pub const LABEL_INSET: f32 = 12.0;
+/// The alpha of the background of a label. A little of the data shows through the background.
+pub const CHIP: f32 = 0.85;
+/// The space between the text of a label and the edge of its background.
+pub const CHIP_PADDING: f32 = 4.0;
+/// The space between the background of a label at the end of a lane and the end of the lane.
+pub const CHIP_EDGE: f32 = LABEL_INSET - CHIP_PADDING;
+/// The height of the background of a label, as a part of the size of its text.
+pub const CHIP_LINE: f32 = 1.3;
 
 #[cfg(test)]
 mod tests {
