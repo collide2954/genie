@@ -1,7 +1,7 @@
-//! CpG islands, found as the CpG Islands track of UCSC finds them: each CG dinucleotide scores
-//! +17 and each other dinucleotide -1, the maximal scoring segments are the candidates, and an
-//! island is a candidate of more than 200 bases with GC of 50 % or more and a ratio of observed
-//! to expected CpG of more than 0.6.
+//! CpG islands, found as the CpG Islands track of UCSC finds them. Each CG dinucleotide scores
+//! +17 and each other dinucleotide -1. The maximal scoring segments are the candidates. An island
+//! is a candidate of more than 200 bases with GC of 50 % or more. Its ratio of observed to
+//! expected CpG must be more than 0.6.
 
 use crate::Region;
 
@@ -11,7 +11,7 @@ const SHORTEST: u64 = 201;
 const LEAST_GC: f64 = 0.5;
 const LEAST_RATIO: f64 = 0.6;
 
-/// A CpG island: its bases, its CG dinucleotides, and its C and G bases.
+/// A CpG island, with its bases, its CG dinucleotides, and its C and G bases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Island {
     pub span: Region,
@@ -73,9 +73,9 @@ pub fn islands(bases: &[u8], start: u64) -> Vec<Island> {
         .collect()
 }
 
-/// A segment of scores while the search runs: its first and last places, the sum of the
-/// scores before it and up to its end, and the place of the segment before it with a lower
-/// sum before it.
+/// A segment of scores while the search runs, with its first and last places. It has the sum of
+/// the scores before it and up to its end. It also has the place of the segment before it with a
+/// lower sum before it.
 struct Segment {
     first: usize,
     last: usize,

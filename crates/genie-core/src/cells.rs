@@ -15,8 +15,8 @@ const CORE: usize = 8;
 /// The most bins of the depths of a lane. A wider region has wider bins.
 const MOST_BINS: u64 = 100_000;
 
-/// The depths of the reads or the fragments of each lane of cell types in a region, as the sum
-/// of the depths of the bases of each bin. Bins have 1 base, or more in a wide region.
+/// The depths of the reads or the fragments of each lane of cell types in a region. The depth of
+/// a bin is the sum of the depths of its bases. Bins have 1 base, or more in a wide region.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Depths {
     region: Region,
@@ -66,7 +66,7 @@ impl Depths {
         }
     }
 
-    /// Adds the aligned bases of a read to a lane: not its splice junctions and deletions.
+    /// Adds the aligned bases of a read to a lane. Its splice junctions and deletions do not count.
     pub fn add_read(&mut self, lane: usize, alignment: &Alignment) {
         let mut position = alignment.start;
         for &(op, length) in &alignment.cigar {
@@ -162,8 +162,8 @@ impl CellMap {
         }
     }
 
-    /// The type of a barcode. It is the type of the same barcode in the table, else the type of
-    /// the cells with the same core when they all have one type.
+    /// The type of a barcode. It is the type of the same barcode in the table. Else it is the type
+    /// of the cells with the same core, when they all have one type.
     pub fn type_of(&self, barcode: &str) -> Option<usize> {
         if let Some(&kind) = self.exact.get(barcode) {
             return Some(kind);
@@ -193,7 +193,7 @@ impl CellMap {
     }
 }
 
-/// The core of a barcode: its longest run of A, C, G and T, when the run has 8 letters or more.
+/// The core of a barcode is its longest run of A, C, G and T, when the run has 8 letters or more.
 /// Barcodes with a sample prefix or another suffix, as Seurat and Scanpy write them, have the
 /// same core as the barcode of the reads.
 pub fn core(barcode: &str) -> Option<&str> {

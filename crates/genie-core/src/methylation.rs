@@ -166,9 +166,9 @@ impl<K: Ord + Copy> Methylation<K> {
     }
 }
 
-/// The methylation of two groups at a site. It has the counts of each group, the difference of
-/// their shares in percentage points (group A minus group B), and the p value of Fisher's exact
-/// test on the counts.
+/// The methylation of two groups at a site. It has the counts of each group, and the difference
+/// of their shares in percentage points (group A minus group B). It also has the p value of
+/// Fisher's exact test on the counts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Difference {
     pub position: u64,
@@ -199,9 +199,9 @@ pub fn difference(a: &[Site], b: &[Site]) -> Vec<Difference> {
         .collect()
 }
 
-/// The rules of a DMR. They give the least sites of a run, the largest p of a site, the least
-/// difference of a site in percentage points, and the farthest distance in bases between two
-/// sites of a run.
+/// The rules of a DMR. They give the least sites of a run and the largest p of a site. They also
+/// give the least difference of a site in percentage points, and the farthest distance in bases
+/// between two sites of a run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DmrRule {
     pub sites: usize,
@@ -227,17 +227,17 @@ pub struct Dmr {
     /// From the first site of the run to the base after its last site.
     pub span: Region,
     pub sites: usize,
-    /// The mean difference of the sites in percentage points: group A minus group B.
+    /// The mean difference of the sites in percentage points, as group A minus group B.
     pub points: f32,
     /// The smallest p of the sites.
     pub p: f64,
 }
 
 /// The DMRs of the differences at the sites of a contig, in the order of the sites. A DMR is a
-/// run of at least `rule.sites` sites, each with p under `rule.p` and a difference of at least
-/// `rule.points` in the same direction, with at most `rule.gap` bases between two sites. One
-/// site that does not keep to the rule does not end a run. It is in the span of the DMR, but not
-/// in its sites or its mean. Two such sites in a row end a run.
+/// run of at least `rule.sites` sites, each with p under `rule.p`. Each site has a difference of
+/// at least `rule.points` in the same direction, with at most `rule.gap` bases between two sites.
+/// One site that does not keep to the rule does not end a run. It is in the span of the DMR, and
+/// the sites and the mean of the DMR leave it out. Two such sites in a row end a run.
 pub fn dmrs(differences: &[Difference], rule: DmrRule) -> Vec<Dmr> {
     let mut found = Vec::new();
     let mut run: Vec<&Difference> = Vec::new();
@@ -348,9 +348,9 @@ mod tests {
         }
     }
 
-    /// Sites up make a DMR, and one site without a difference in the run does not end it: the
-    /// site is in the span, but not in the sites or the mean. Two such sites in a row, a turn of
-    /// direction and a long gap each end a run, and runs of fewer than three sites go.
+    /// Sites up make a DMR, and one site without a difference in the run does not end it. The
+    /// site is in the span, and the sites and the mean leave it out. Two such sites in a row, a
+    /// turn of direction and a long gap each end a run. Runs of fewer than three sites go.
     #[test]
     fn dmrs_are_runs_of_sites_that_differ_the_same_way() {
         let sites = [

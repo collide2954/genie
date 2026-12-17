@@ -33,7 +33,7 @@ impl Region {
     }
 
     /// Each region of a slice has its start at or before its end. The function only gives
-    /// this fact to proofs: its loop does nothing.
+    /// this fact to proofs, and its loop does nothing.
     pub fn ordered_all(regions: &[Region])
         ensures
             forall|at: int|

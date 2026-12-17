@@ -1,11 +1,12 @@
-//! Primer design as Primer3 does it with its default settings: primers by melting temperature,
-//! length, GC content, runs of one base, the bases at the 3′ end and complementarity, and pairs
-//! around a target by product size, ranked by how far they are from the best Tm and length.
+//! Primer design as Primer3 does it with its default settings. Primers are picked by melting
+//! temperature, length, GC content, runs of one base, the bases at the 3′ end and
+//! complementarity. Pairs are picked around a target by product size. They are ranked by how far
+//! they are from the best Tm and length.
 
 use crate::Region;
 
-/// The salts and the DNA of a PCR, as the defaults of Primer3: millimolar of monovalent ions,
-/// of divalent ions and of dNTPs, and nanomolar of each primer.
+/// The salts and the DNA of a PCR, as the defaults of Primer3. The monovalent ions, the divalent
+/// ions and the dNTPs are in millimolar, and each primer is in nanomolar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Conditions {
     pub monovalent: f64,
@@ -45,7 +46,7 @@ pub struct Settings {
     pub tm_difference: f64,
     /// The longest run of one base.
     pub run: usize,
-    /// The highest scores of complementarity: of any stretch, and of a stretch at the 3′ end.
+    /// The highest scores of complementarity, of any stretch and of a stretch at the 3′ end.
     pub complementarity: [i32; 2],
     pub conditions: Conditions,
 }
@@ -65,7 +66,7 @@ impl Default for Settings {
     }
 }
 
-/// A primer: its bases on the reference, its bases from its 5′ end, its melting temperature,
+/// A primer, with its bases on the reference, its bases from its 5′ end, its melting temperature,
 /// its GC content and its penalty.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Primer {
@@ -149,9 +150,9 @@ fn pairs_with(one: u8, other: u8) -> bool {
     )
 }
 
-/// The best scores of the antiparallel pairing of two primers: +1 for each pair of
-/// complementary bases and −1 for each other pair, over any stretch, and over a stretch that
-/// ends at the 3′ end of `one`.
+/// The best scores of the antiparallel pairing of two primers. Each pair of complementary bases
+/// scores +1 and each other pair −1. One score is over any stretch, and the other is over a
+/// stretch that ends at the 3′ end of `one`.
 fn complementarity(one: &[u8], other: &[u8]) -> (i32, i32) {
     let reversed: Vec<u8> = other.iter().rev().copied().collect();
     let (length, others) = (one.len().cast_signed(), reversed.len().cast_signed());

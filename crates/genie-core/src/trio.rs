@@ -69,9 +69,9 @@ fn sex(value: Option<&str>) -> Sex {
     }
 }
 
-/// The trios whose calls a contig can check: all trios on an autosome, only the trios of
-/// daughters on X, and none on Y and on the mitochondria. A son has one X, from his mother, and
-/// the mitochondria come from the mother.
+/// The trios whose calls a contig can check. An autosome checks all trios, X checks only the
+/// trios of daughters, and Y and the mitochondria check none. A son has one X, from his mother,
+/// and the mitochondria come from the mother.
 pub fn on(contig: &str, trios: &[Trio]) -> Vec<Trio> {
     let name = contig
         .get(..3)
@@ -98,8 +98,8 @@ pub const CONSISTENT: &str = "Consistent";
 
 /// The inheritance of a variant in a trio, or `None` when a call is missing. A call is
 /// homozygous reference, heterozygous or homozygous for an alternate allele. At a site with more
-/// than one alternate allele, a heterozygous call can have two alternate alleles, so only the
-/// calls that no alleles explain are errors there.
+/// than one alternate allele, a heterozygous call can have two alternate alleles. There, only the
+/// calls that no alleles explain are errors.
 pub fn check(child: Call, father: Call, mother: Call, biallelic: bool) -> Option<Inheritance> {
     use Call::{Alternate, Het, Missing, Reference};
     if [child, father, mother].contains(&Missing) {
@@ -114,8 +114,8 @@ pub fn check(child: Call, father: Call, mother: Call, biallelic: bool) -> Option
     })
 }
 
-/// The trios among the samples of a file: each sample whose father and mother, as the sample
-/// table names them, are samples of the file too.
+/// The trios among the samples of a file. A trio is a sample whose father and mother, as the
+/// sample table names them, are samples of the file too.
 pub fn trios(samples: &[String], table: &Table) -> Vec<Trio> {
     let column = |names: &[&str]| {
         table
@@ -147,8 +147,8 @@ pub fn trios(samples: &[String], table: &Table) -> Vec<Trio> {
         .collect()
 }
 
-/// The kinds of inheritance of a variant in its trios, each once: the Mendelian errors first,
-/// then de novo, then consistent. A de novo variant is a Mendelian error too.
+/// The kinds of inheritance of a variant in its trios, each once. The Mendelian errors come
+/// first, then de novo, then consistent. A de novo variant is a Mendelian error too.
 pub fn words(calls: &[Call], trios: &[Trio], biallelic: bool) -> Vec<&'static str> {
     let call = |sample: usize| calls.get(sample).copied().unwrap_or(Call::Missing);
     let found: Vec<Inheritance> = trios

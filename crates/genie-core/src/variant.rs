@@ -52,14 +52,14 @@ pub struct Fraction {
     pub position: u64,
     /// From 0 to 1.
     pub value: f32,
-    /// The reads of the site: all the reads of AD, else DP. Nothing when the file does not give
-    /// them.
+    /// The reads of the site, from all the reads of AD, else from DP. Nothing when the file does
+    /// not give them.
     pub depth: Option<u32>,
     pub call: Call,
 }
 
 impl Fraction {
-    /// The fraction of a called site: from the reads of each allele, else from a field of
+    /// The fraction of a called site, from the reads of each allele, else from a field of
     /// fractions. Nothing for a site without a call or values, or with fewer than `LEAST_DEPTH`
     /// reads.
     pub fn new(position: u64, call: Call, reads: &Reads) -> Option<Self> {

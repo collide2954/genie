@@ -1,5 +1,6 @@
 //! Linkage disequilibrium of the variants of a region. It is the r² of the allele counts of each
-//! pair of variants over a set of samples, as PLINK computes it from genotypes without phase.
+//! pair of variants over a set of samples. PLINK computes the same r² from genotypes without
+//! phase.
 
 use crate::variant::Call;
 
@@ -8,7 +9,8 @@ const NONE: u8 = 255;
 /// The byte of an r² of 1.
 const SCALE: f32 = 250.0;
 
-/// The count of the alternate alleles of a call: 0, 1 or 2, or nothing for a missing call.
+/// The count of the alternate alleles of a call, which is 0, 1 or 2, or nothing for a missing
+/// call.
 pub fn dosage(call: Call) -> Option<u8> {
     match call {
         Call::Reference => Some(0),
@@ -22,14 +24,14 @@ pub fn dosage(call: Call) -> Option<u8> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Matrix {
     count: usize,
-    /// The r² of each pair (i, j) with i < j, in the order of i then j, as bytes of
-    /// `SCALE`, with `NONE` for a pair without r².
+    /// The r² of each pair (i, j) with i < j, in the order of i then j, as bytes of `SCALE`. A
+    /// pair without r² has `NONE`.
     values: Vec<u8>,
 }
 
 /// The sums of the allele counts of the samples of one variant, of a second variant, and of
-/// their products, over `n` samples: n, the sum and the sum of squares of each, and the sum of
-/// the products.
+/// their products, over `n` samples. They are n, the sum and the sum of squares of each, and the
+/// sum of the products.
 fn squared(n: f64, (sum_a, squares_a): (f64, f64), (sum_b, squares_b): (f64, f64), dot: f64) -> u8 {
     let spread_a = n * squares_a - sum_a * sum_a;
     let spread_b = n * squares_b - sum_b * sum_b;
@@ -112,7 +114,7 @@ impl Matrix {
         self.count == 0
     }
 
-    /// The r² of two variants: 1 for a variant with itself, and nothing when one of the two
+    /// The r² of two variants. It is 1 for a variant with itself. It is nothing when one of the two
     /// has the same count in all the samples with calls at both.
     pub fn get(&self, a: usize, b: usize) -> Option<f32> {
         if a >= self.count || b >= self.count {

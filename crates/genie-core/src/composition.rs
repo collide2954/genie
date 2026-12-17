@@ -1,13 +1,13 @@
-//! What the bases of a sequence are made of: the GC content of its windows, and its runs of
+//! What the bases of a sequence are made of, from the GC content of its windows and its runs of
 //! soft-masked bases.
 
 use crate::Region;
 use crate::signal::{Reducer, Summary};
 
 /// The GC content of the windows of a sequence, in percent, merged into summaries of `step`
-/// bases. The windows have `window` bases and start at multiples of `window`, so that a window
-/// does not change with the part of the sequence that a view reads. A window with more unknown
-/// bases (N) than known bases has no value.
+/// bases. The windows have `window` bases and start at multiples of `window`. A window then does
+/// not change with the part of the sequence that a view reads. A window with more unknown bases
+/// (N) than known bases has no value.
 pub fn gc(bases: &[u8], start: u64, window: u64, step: u64) -> Vec<Summary> {
     let window = window.max(1);
     let end = start + bases.len() as u64;

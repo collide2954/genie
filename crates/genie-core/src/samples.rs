@@ -1,5 +1,5 @@
-//! Facts about the samples of a cohort, from a sample table: population, sex, phenotype and
-//! so on. Tracks with a row for each sample use them to group, sort and color the rows.
+//! Facts about the samples of a cohort from a sample table, such as population, sex and
+//! phenotype. Tracks with a row for each sample use them to group, sort and color the rows.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -26,7 +26,7 @@ pub struct Table {
     rows: HashMap<String, usize>,
     /// The values of each row, one for each column. An empty value is a missing value.
     values: Vec<Vec<String>>,
-    /// For each column: true when all its values are numbers.
+    /// For each column, true when all its values are numbers.
     numbers: Vec<bool>,
 }
 
@@ -174,7 +174,7 @@ impl Choice {
     }
 }
 
-/// The samples of a group: its name, the place of its first sample in the order of the rows,
+/// The samples of a group, with its name, the place of its first sample in the order of the rows,
 /// and its number of samples.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group {
@@ -186,9 +186,9 @@ pub struct Group {
 /// The color of the row of a sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tint {
-    /// One of the most common values of the field: its place among them, from 0.
+    /// One of the most common values of the field, by its place among them, from 0.
     Value(u8),
-    /// A number: from 0 for the smallest to 100 for the largest.
+    /// A number, from 0 for the smallest to 100 for the largest.
     Level(u8),
     /// No value, or a value that is not one of the most common values.
     Other,
@@ -216,8 +216,8 @@ impl Arrangement {
     }
 }
 
-/// Where a sample goes by the value of a field: values first, then samples without a value,
-/// then samples that are not in the table.
+/// Where a sample goes by the value of a field. Samples with values come first, then samples
+/// without a value, then samples that are not in the table.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 enum Key<'a> {
     Number(f64),
@@ -292,9 +292,9 @@ pub fn arrange(samples: &[String], table: &Table, choice: &Choice) -> Arrangemen
 }
 
 /// The samples in groups by the values of a field, each group in the order of `order`. The
-/// groups of the most common values come in the order of their values, then the group of the
-/// other values, the group without a value and the group of the samples that the table does
-/// not know.
+/// groups of the most common values come first, in the order of their values. Then come the
+/// group of the other values, the group without a value and the group of the samples that the
+/// table does not know.
 fn grouped(
     samples: &[String],
     table: &Table,

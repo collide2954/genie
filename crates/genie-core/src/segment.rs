@@ -1,4 +1,5 @@
-//! Copy number segments: parts of the genome of a sample with one value, such as a log2 ratio.
+//! Copy number segments are parts of the genome of a sample with one value, such as a log2
+//! ratio.
 
 use crate::Region;
 

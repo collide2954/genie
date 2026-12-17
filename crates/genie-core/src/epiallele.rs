@@ -1,8 +1,8 @@
 //! Epialleles are groups of reads with the same pattern of methylation at the CpGs that they
-//! cover. genie finds them by k-modes on the calls of the reads. The distance of a read to the
-//! center of a group is the share of its calls that differ from the center, at the CpGs that the
-//! two share. The first centers are reads, picked the same way each time, so the groups do not
-//! jump.
+//! cover. A k-modes search on the calls of the reads finds them. The distance of a read to the
+//! center of a group is the share of its calls that differ from the center. Only the CpGs that
+//! the two share count. The first centers are reads, picked the same way each time, so the
+//! groups do not jump.
 
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
@@ -15,9 +15,9 @@ pub const LEAST_CPGS: usize = 3;
 /// The most rounds of k-modes.
 const ROUNDS: usize = 20;
 
-/// The calls of a modification of a read at CpGs, with the place of the C of each CpG and
-/// whether the read has the modification there. A call of the reverse strand on the G of a CpG moves to
-/// its C. Calls off CpGs do not count.
+/// The calls of a modification of a read at CpGs. Each call has the place of the C of its CpG,
+/// and whether the read has the modification there. A call of the reverse strand on the G of a
+/// CpG moves to its C. Calls off CpGs do not count.
 pub fn cpg_calls(
     read: &Alignment,
     name: &str,
@@ -64,7 +64,7 @@ pub struct Epialleles {
 type Calls = Vec<(usize, bool)>;
 
 /// The share of the calls of a read that differ from a center, at the CpGs where the center has
-/// a value, or nothing when they share no CpG.
+/// a value. Nothing when they share no CpG.
 fn distance(read: &[(usize, bool)], center: &[Option<bool>]) -> Option<f64> {
     let (mut shared, mut wrong) = (0_u32, 0_u32);
     for &(site, methylated) in read {
@@ -320,8 +320,8 @@ mod tests {
         assert_eq!(found.methylated, [1.0, 0.0]);
     }
 
-    /// Two patterns with the same mean methylation are two epialleles, and a read that covers a
-    /// part of a pattern and one more CpG joins it.
+    /// Two patterns with the same mean methylation are two epialleles. A read that covers a part
+    /// of a pattern and one more CpG joins it.
     #[test]
     fn patterns_with_the_same_mean_stay_apart() {
         let mut patterns = vec![pattern(&[true, true, false, false]); 4];

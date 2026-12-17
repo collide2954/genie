@@ -41,7 +41,7 @@ impl Feature {
         self
     }
 
-    /// Shows a label, as a gene name, in place of the name, and keeps the name as the ID of the
+    /// Shows a label, as a gene name, in place of the name. The name stays as the ID of the
     /// feature, as the ID of a transcript.
     #[must_use]
     pub fn with_label(mut self, label: impl Into<String>) -> Self {

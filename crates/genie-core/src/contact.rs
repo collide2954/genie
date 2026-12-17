@@ -22,8 +22,8 @@ impl ContactMap {
             .map(|at| self.contacts[at].2)
     }
 
-    /// The contacts of one bin with each other bin of the map, in the order of the other bins:
-    /// a virtual 4C of the bin.
+    /// The contacts of one bin with each other bin of the map, in the order of the other bins.
+    /// They are a virtual 4C of the bin.
     pub fn row(&self, bin: u32) -> Vec<(u32, f32)> {
         let mut found: Vec<(u32, f32)> = self
             .contacts

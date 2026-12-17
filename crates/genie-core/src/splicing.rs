@@ -1,8 +1,8 @@
 //! Splicing differences of two groups of reads. The PSI (percent spliced in) of a splice junction
-//! is its share of the reads of all junctions that share its start or its end, as `LeafCutter`
-//! and MAJIQ group junctions. The difference is the PSI of the first group minus the PSI of the
-//! second group, in percentage points, and Fisher's exact test of the reads of the junction
-//! against the reads of the other junctions of its sites gives p.
+//! is its share of the reads of all junctions that share its start or its end. `LeafCutter` and
+//! MAJIQ group junctions in the same way. The difference is the PSI of the first group minus the
+//! PSI of the second group, in percentage points. Fisher's exact test of the reads of the
+//! junction against the reads of the other junctions of its sites gives p.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,8 +15,8 @@ pub const MOST_P: f64 = 0.05;
 /// The least difference of a junction that differs, in percentage points.
 pub const LEAST_POINTS: f64 = 10.0;
 
-/// A junction in two groups: its reads, the reads of the junctions that share its start or its
-/// end with its own reads, and the p of Fisher's exact test.
+/// A junction in two groups, with its reads and the p of Fisher's exact test. It also has the reads
+/// of the junctions that share its start or its end, with its own reads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Difference {
     pub span: Region,

@@ -1,6 +1,6 @@
-//! Tandem repeats: runs of copies of a short motif, found in the reference or read from a
-//! catalog, and the length of a repeat in each read that spans it, in copies of its motif, as
-//! TRGT gives repeat lengths. The reads of a repeat make one or two alleles.
+//! Tandem repeats are runs of copies of a short motif, found in the reference or read from a
+//! catalog. Each read that spans a repeat gives its length in copies of its motif, as TRGT gives
+//! repeat lengths. The reads of a repeat make one or two alleles.
 
 use std::cmp::Ordering;
 
@@ -16,7 +16,7 @@ pub const MOST_MOTIF: usize = 6;
 /// The bases that a read needs on each side of a repeat to measure it.
 pub const FLANK: u64 = 20;
 
-/// A tandem repeat: its bases on the reference and its motif, in upper case.
+/// A tandem repeat, with its bases on the reference and its motif, in upper case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repeat {
     pub span: Region,
@@ -41,10 +41,10 @@ fn primitive(motif: &[u8]) -> bool {
         .all(|size| (size..motif.len()).any(|at| motif[at] != motif[at - size]))
 }
 
-/// The perfect tandem repeats of a sequence that starts at `start`: runs of `LEAST_COPIES`
-/// copies or more of a motif of 1 to `MOST_MOTIF` bases, and `LEAST_BASES` bases or more. Each
-/// repeat has its shortest motif, as the run starts. Lower-case bases count as upper-case bases,
-/// and N ends a run.
+/// The perfect tandem repeats of a sequence that starts at `start`. A repeat is a run of
+/// `LEAST_COPIES` copies or more of a motif of 1 to `MOST_MOTIF` bases, and `LEAST_BASES` bases or
+/// more. Each repeat has its shortest motif, as the run starts. Lower-case bases count as
+/// upper-case bases, and N ends a run.
 pub fn tandem(bases: &[u8], start: u64) -> Vec<Repeat> {
     let mut found = Vec::new();
     for period in 1..=MOST_MOTIF {
@@ -79,8 +79,8 @@ pub fn tandem(bases: &[u8], start: u64) -> Vec<Repeat> {
     found
 }
 
-/// The place in the bases of a read of the base on a reference position, or of the next base
-/// after it when the read has a deletion there.
+/// The place in the bases of a read of the base on a reference position. When the read has a
+/// deletion there, it is the place of the next base after it.
 fn query_at(read: &Alignment, position: u64) -> Option<usize> {
     let (mut reference, mut query) = (read.start, 0_usize);
     for &(op, length) in &read.cigar {
@@ -107,7 +107,7 @@ fn query_at(read: &Alignment, position: u64) -> Option<usize> {
     None
 }
 
-/// The length of a repeat in a read: its bases between the two flanks, and the copies of the
+/// The length of a repeat in a read, with its bases between the two flanks and the copies of the
 /// motif in them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Length {
@@ -116,8 +116,8 @@ pub struct Length {
 }
 
 /// The copies of a motif in bases. A copy is a run of the length of the motif that differs from
-/// a rotation of the motif in at most one base, or in none for a motif of 1 or 2 bases. After a
-/// part that is not a copy, the count goes on one base later.
+/// a rotation of the motif in at most one base. For a motif of 1 or 2 bases, it must not differ.
+/// After a part that is not a copy, the count goes on one base later.
 pub fn copies(bases: &[u8], motif: &[u8]) -> u32 {
     let size = motif.len();
     if size == 0 {
@@ -149,9 +149,9 @@ pub fn copies(bases: &[u8], motif: &[u8]) -> u32 {
     count
 }
 
-/// The length of a repeat in a read that spans it with `FLANK` bases or more on each side: the
-/// bases of the read between the two flanks, from the alignment, and the copies of the motif in
-/// them.
+/// The length of a repeat in a read that spans it with `FLANK` bases or more on each side. It
+/// gives the bases of the read between the two flanks, from the alignment, and the copies of the
+/// motif in them.
 pub fn measure(read: &Alignment, span: Region, motif: &[u8]) -> Option<Length> {
     let (from, to) = (span.start().checked_sub(FLANK)?, span.end() + FLANK);
     if read.start > from || read.end() < to {
@@ -190,9 +190,9 @@ fn allele(sorted: &[u32]) -> Allele {
 }
 
 /// The alleles of the copies of a repeat in reads, the shorter first, and the allele of each
-/// read. There are two alleles when one split of the sorted copies leaves the least sum of
-/// squares, each side has 2 reads and a tenth of the reads or more, and their middle copies
-/// differ by 2 copies and a twentieth or more. Else there is one.
+/// read. A split of the sorted copies with the least sum of squares can make two alleles. Each
+/// side must have 2 reads and a tenth of the reads or more. Their middle copies must differ by 2
+/// copies and a twentieth or more. Else there is one allele.
 pub fn alleles(copies: &[u32]) -> (Vec<Allele>, Vec<usize>) {
     if copies.is_empty() {
         return (Vec::new(), Vec::new());
@@ -228,8 +228,8 @@ pub fn alleles(copies: &[u32]) -> (Vec<Allele>, Vec<usize>) {
     (vec![low, high], of)
 }
 
-/// A line of bars for the reads of each copy number from `least` to `most`, the highest bar for
-/// the most reads, and a dot for none.
+/// A line of bars for the reads of each copy number from `least` to `most`. The highest bar is for
+/// the most reads, and a dot is for none.
 pub fn histogram(copies: &[u32], least: u32, most: u32) -> String {
     const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let counts: Vec<usize> = (least..=most)
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(copies(b"", b"CAG"), 0);
     }
 
-    /// A read with 20 flanking bases on each side of a repeat of 4 CAG, and 2 more CAG as an
+    /// A read with 20 flanking bases on each side of a repeat of 4 CAG. It has 2 more CAG as an
     /// insertion in the middle of the repeat.
     fn spanning(extra: u32, start: u64) -> Alignment {
         let left = b"TTGACTTGACTTGACTTGAC";

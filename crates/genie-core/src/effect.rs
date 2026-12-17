@@ -282,8 +282,8 @@ pub open spec fn spec_inside(part: Region, whole: Region) -> bool {
     whole.spec_start() <= part.spec_start() && part.spec_end() <= whole.spec_end()
 }
 
-/// The position of the base at the place `index` of regions, one after the other, from 0: the
-/// region of the place, and the position of the place in that region.
+/// The position of the base at the place `index` of regions, one after the other, from 0. It
+/// gives the region of the place, and the position of the place in that region.
 pub open spec fn spec_base(blocks: Seq<Region>, index: int) -> int
     decreases blocks.len(),
 {
@@ -427,8 +427,8 @@ pub fn total(blocks: &[Region]) -> (total: Option<u64>)
 }
 
 /// The parts of regions with the bases from `from` to `to` of the regions, one after the other,
-/// in the order of the regions. Each part is inside its region, and the base at each place of
-/// the parts is the base at the same place plus `from` of the regions.
+/// in the order of the regions. Each part is inside its region. The base at each place of the
+/// parts is the base at the same place plus `from` of the regions.
 pub fn slice(blocks: &[Region], from: u64, to: u64) -> (found: Vec<Region>)
     requires
         from <= to <= spec_total(blocks@) <= u64::MAX,
@@ -517,7 +517,7 @@ pub fn slice(blocks: &[Region], from: u64, to: u64) -> (found: Vec<Region>)
 }
 
 /// The first and the end position that each exon shares with the coding part, in the order of
-/// the exons, for each exon that shares a position with it.
+/// the exons. Exons that share no position with it give nothing.
 pub open spec fn spec_shared(exons: Seq<Region>, coding: Region) -> Seq<(int, int)>
     decreases exons.len(),
 {
@@ -544,8 +544,8 @@ pub open spec fn spec_shared(exons: Seq<Region>, coding: Region) -> Seq<(int, in
     }
 }
 
-/// The parts of exons in a coding part: for each exon that shares positions with the coding
-/// part, in the order of the exons, a part with the shared positions.
+/// The parts of exons in a coding part. Each exon that shares positions with the coding part
+/// gives a part with the shared positions, in the order of the exons.
 fn coding_parts(exons: &[Region], coding: Region) -> (parts: Vec<Region>)
     ensures
         parts@.len() == spec_shared(exons@, coding).len(),
@@ -795,8 +795,9 @@ enum Exonic {
     After(u64),
 }
 
-/// The c. name of a position. The position is an exon base, or a position of an intron N bases
-/// after an exon base (c.X+N) or N bases before it (c.X-N), in the order of the transcript.
+/// The c. name of a position. The position is an exon base or a position of an intron. In the
+/// order of the transcript, an intron position is N bases after an exon base (c.X+N) or N bases
+/// before it (c.X-N).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Name {
     Exon(Exonic),
@@ -805,7 +806,7 @@ enum Name {
 }
 
 /// True when a name is the name of the place `place` of the exon bases, in the order of the
-/// transcript, with the first coding base at the place `first` and `coding` coding bases.
+/// transcript. The first coding base is at the place `first`, and there are `coding` coding bases.
 spec fn spec_names(name: Exonic, place: int, first: int, coding: int) -> bool {
     match name {
         Exonic::Before(count) => count >= 1 && place == first - count,
@@ -821,8 +822,8 @@ spec fn spec_exon(exons: Seq<Region>, position: int) -> bool {
         0 <= block < exons.len() && exons[block].spec_start() <= position < exons[block].spec_end()
 }
 
-/// True when `left` and `right` are the exon bases nearest a position that no exon has: before
-/// it and after it, in the order of the genome.
+/// True when `left` and `right` are the exon bases nearest a position that no exon has. `left`
+/// is before it and `right` is after it, in the order of the genome.
 spec fn spec_sides(exons: Seq<Region>, position: int, left: int, right: int) -> bool {
     &&& !spec_exon(exons, position)
     &&& spec_exon(exons, left) && left < position
@@ -858,9 +859,9 @@ spec fn spec_down(forward: bool, left: int, right: int) -> int {
     }
 }
 
-/// The c. names of the positions of a transcript. A name is a number in the coding sequence,
-/// -N before it and *N after it in the exons, and in an intron the nearest exon base with the
-/// distance from it.
+/// The c. names of the positions of a transcript. A name is a number in the coding sequence, and
+/// -N before it and *N after it in the exons. In an intron, a name is the nearest exon base with
+/// the distance from it.
 struct Places {
     /// The exons in genome order, and the strand.
     exons: Spliced,
@@ -923,9 +924,9 @@ impl Places {
         )
     }
 
-    /// The exon bases nearest a position before it and after it, in the order of the genome:
-    /// the last base of the exons that end at or before the position, and the first base of the
-    /// exons that start after it, for a position that no exon has.
+    /// The exon bases nearest a position before it and after it, in the order of the genome, for
+    /// a position that no exon has. They are the last base of the exons that end at or before the
+    /// position, and the first base of the exons after it.
     fn sides(&self, position: u64) -> (found: (Option<u64>, Option<u64>))
         requires
             !spec_exon(self.exons.blocks@, position as int),
@@ -1020,9 +1021,9 @@ impl Places {
     }
 
     /// The c. name of a position of the transcript. A position of an intron takes the nearest
-    /// exon base before it or after it in the order of the transcript, and the base before it
-    /// in the middle of the intron, as HGVS asks. Nothing for a position before all the exon
-    /// bases or after them.
+    /// exon base before it or after it in the order of the transcript. In the middle of the
+    /// intron, it takes the base before it, as HGVS asks. Nothing for a position before all the
+    /// exon bases or after them.
     fn place(&self, position: u64) -> (found: Option<Name>)
         ensures
             match found {
@@ -1205,7 +1206,7 @@ pub fn effect(
     }
 }
 
-/// The effect of a deletion that takes whole exons away: all of them, or some of them.
+/// The effect of a deletion that takes whole exons away, all of them or some of them.
 fn removed(exons: &[Region], edit: &Edit, (first, last): (u64, u64)) -> Option<Effect> {
     if edit.deleted.is_empty() {
         return None;
@@ -1372,8 +1373,8 @@ impl Places {
     }
 }
 
-/// The bases of the coding part of a transcript on its exons, or nothing for a feature that is
-/// not a transcript with a coding part.
+/// The bases of the coding part of a transcript on its exons. Nothing for a feature that is not a
+/// transcript with a coding part.
 pub fn coding_length(transcript: &Feature) -> Option<u64> {
     if !readable(transcript) {
         return None;
@@ -1381,9 +1382,9 @@ pub fn coding_length(transcript: &Feature) -> Option<u64> {
     Some(Spliced::coding(transcript, transcript.coding()?)?.length)
 }
 
-/// The bases on the genome of the amino acids `first` to `last`, from 1, of the protein of a
-/// transcript with a coding part, as blocks in genome order. Nothing when they are not all in
-/// the protein.
+/// The bases on the genome of the amino acids `first` to `last`, from 1, as blocks in genome
+/// order. The amino acids are of the protein of a transcript with a coding part. Nothing when
+/// they are not all in the protein.
 pub fn protein_blocks(transcript: &Feature, (first, last): (u64, u64)) -> Option<Vec<Region>> {
     if !readable(transcript) {
         return None;
@@ -1397,7 +1398,7 @@ mod tests {
     use crate::codon::complement;
     use crate::{Feature, Region, Strand};
 
-    /// A transcript with exons at 100-130 and 200-260 and a coding part from 112 to 230: 16
+    /// A transcript with exons at 100-130 and 200-260 and a coding part from 112 to 230. It has 16
     /// codons, 6 in the first exon and 10 in the second. On the reverse strand the protein
     /// starts at 230.
     #[test]

@@ -1,6 +1,6 @@
 //! The widths of contigs side by side, as in a whole-genome view.
 
-/// The widths of contigs side by side in `width` pixels, with `gap` pixels between them: each
+/// The widths of contigs side by side in `width` pixels, with `gap` pixels between them. Each
 /// contig gets its share of the bases, and at least `least` pixels.
 pub fn widths(lengths: &[u64], width: f32, gap: f32, least: f32) -> Vec<f32> {
     let count = lengths.len();

@@ -8,16 +8,16 @@ use crate::Region;
 use crate::Strand;
 use crate::alignment::{Alignment, Op};
 
-/// A read with splice junctions: its first and its last base, and its group, for example its
-/// haplotype.
+/// A read with splice junctions, with its first and its last base, and its group, for example
+/// its haplotype.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SplicedRead<G> {
     pub span: Region,
     pub group: G,
 }
 
-/// The reads of one exact chain of splice junctions, with the junctions in their order, the
-/// reads, and the strand of the splice sites if a read gives it.
+/// The reads of one exact chain of splice junctions, with the junctions in their order and the
+/// reads. It also has the strand of the splice sites if a read gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain<G = ()> {
     pub junctions: Vec<Region>,
@@ -40,8 +40,8 @@ fn hull<G>(reads: &[SplicedRead<G>]) -> Region {
         .unwrap_or_else(|| Region::between(0, 0))
 }
 
-/// Counts the chains of splice junctions of reads, each read with its group, and keeps the first
-/// and the last base of each read without a junction.
+/// Counts the chains of splice junctions of reads, each read with its group. Keeps the first and
+/// the last base of each read without a junction.
 #[derive(Debug)]
 pub struct Chains<G = ()> {
     found: HashMap<Vec<Region>, (Vec<SplicedRead<G>>, Strand)>,
@@ -122,8 +122,8 @@ impl<G> Chains<G> {
     }
 }
 
-/// An isoform, with the junctions of its most common chain, its reads, the part of the contig
-/// from the first base of its reads to the last, and its strand.
+/// An isoform, with the junctions of its most common chain, its reads and its strand. It also has
+/// the part of the contig from the first base of its reads to the last.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Isoform<G = ()> {
     pub junctions: Vec<Region>,
@@ -160,8 +160,8 @@ pub fn agree(first: &[Region], second: &[Region], slack: u64) -> bool {
 }
 
 /// Moves each end of each junction to the nearest end of the same kind of an annotated intron
-/// within `window` bases, because an aligner can put a splice site of a noisy read some bases off.
-/// A junction keeps its ends when the moved start is not before the moved end.
+/// within `window` bases. An aligner can put a splice site of a noisy read some bases off. A
+/// junction keeps its ends when the moved start is not before the moved end.
 pub fn snap<G: Clone>(chains: &[Chain<G>], introns: &[Region], window: u64) -> Vec<Chain<G>> {
     let mut starts: Vec<u64> = introns.iter().map(|intron| intron.start()).collect();
     let mut ends: Vec<u64> = introns.iter().map(|intron| intron.end()).collect();
@@ -204,8 +204,8 @@ fn nearest(sorted: &[u64], place: u64, window: u64) -> u64 {
         .unwrap_or(place)
 }
 
-/// Where a shorter chain of junctions starts in a longer chain, when it agrees within `slack`
-/// bases with a run of junctions next to each other of the longer chain.
+/// Where a shorter chain of junctions starts in a longer chain. The shorter chain must agree
+/// within `slack` bases with a run of junctions next to each other of the longer chain.
 fn run(longer: &[Region], shorter: &[Region], slack: u64) -> Option<usize> {
     if shorter.is_empty() || shorter.len() >= longer.len() {
         return None;
@@ -214,9 +214,9 @@ fn run(longer: &[Region], shorter: &[Region], slack: u64) -> Option<usize> {
         .find(|&at| agree(&longer[at..at + shorter.len()], shorter, slack))
 }
 
-/// True when a read with `count` junctions that agree with the junctions of an isoform from
-/// `at` stays in the exons at the two ends of that run. It does not start in the intron before
-/// the run, and it does not end in the intron after it.
+/// True when a read stays in the exons at the two ends of a run of junctions. The read has
+/// `count` junctions that agree with the junctions of an isoform from `at`. It does not start in
+/// the intron before the run, and it does not end in the intron after it.
 fn fits(junctions: &[Region], (at, count): (usize, usize), read: Region, slack: u64) -> bool {
     let starts = at == 0 || read.start() + slack >= junctions[at - 1].end();
     let ends = at + count == junctions.len() || read.end() <= junctions[at + count].start() + slack;
@@ -224,12 +224,12 @@ fn fits(junctions: &[Region], (at, count): (usize, usize), read: Region, slack: 
 }
 
 /// The isoforms of chains, the most reads first. Chains whose junctions agree within `slack`
-/// bases join, and the chain with the most reads gives the junctions. Then a read of a shorter
-/// chain that is a part of a longer isoform, as a read that starts after the first exon, counts
-/// for the longer isoform with the most reads, if more than one fits. A shorter chain
-/// with reads that fit no longer isoform is an isoform of its own, and it keeps a read that fits
-/// both when it has as many such reads as the longer isoform has reads. Isoforms with fewer than
-/// `least` reads leave the list, and the second value counts them and their reads.
+/// bases join, and the chain with the most reads gives the junctions. A read of a shorter chain
+/// can be a part of a longer isoform, as a read that starts after the first exon. Then it counts
+/// for the longer isoform with the most reads, if more than one fits. A shorter chain with reads
+/// that fit no longer isoform is an isoform of its own. It keeps a read that fits both when it
+/// has as many such reads as the longer isoform has reads. Isoforms with fewer than `least` reads
+/// leave the list, and the second value counts them and their reads.
 pub fn isoforms<G: Clone>(
     chains: &[Chain<G>],
     slack: u64,
@@ -321,14 +321,14 @@ pub fn isoforms<G: Clone>(
 pub enum Kind {
     /// The junctions agree with all the introns of a transcript, as a full splice match.
     Known,
-    /// The junctions agree with a run of introns next to each other of a transcript: an
+    /// The junctions agree with a run of introns next to each other of a transcript, as an
     /// incomplete splice match.
     Part,
     /// Each start and each end of the junctions is a start or an end of a known intron, but no
-    /// transcript has this chain: novel in catalog.
+    /// transcript has this chain. SQANTI calls it novel in catalog.
     Combination,
-    /// A start or an end of a junction is not a start or an end of a known intron: novel not in
-    /// catalog.
+    /// A start or an end of a junction is not a start or an end of a known intron. SQANTI calls it
+    /// novel not in catalog.
     Junction,
 }
 

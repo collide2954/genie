@@ -47,8 +47,8 @@ impl Hit {
     }
 }
 
-/// A part of a plot, in bases: across from the first base of the first target, and down from
-/// the first base of the first query.
+/// A part of a plot, in bases. Across counts from the first base of the first target, and down
+/// counts from the first base of the first query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Window {
     pub across: Region,
@@ -83,8 +83,9 @@ impl Plot {
         }
     }
 
-    /// The range of the identities of the alignments, for their colors: from the identity that
-    /// one alignment in 20 is under, to the highest identity. None for a plot without alignments.
+    /// The range of the identities of the alignments, for their colors. It goes from the identity
+    /// that one alignment in 20 is under, to the highest identity. None for a plot without
+    /// alignments.
     pub fn identities(&self) -> Option<(f64, f64)> {
         let mut found: Vec<f64> = self
             .hits
@@ -181,10 +182,10 @@ impl Builder {
         self.hits.is_empty()
     }
 
-    /// The plot. The targets follow their `rank`, for example the order of the reference, and
-    /// the targets without a rank come after them, the longest first. Each query goes next to
-    /// the target place where most of its bases align: on the target with the most aligned
-    /// bases, at the mean middle of its alignments there.
+    /// The plot. The targets follow their `rank`, for example the order of the reference. The
+    /// targets without a rank come after them, the longest first. Each query goes next to the
+    /// target place where most of its bases align. That place is on the target with the most
+    /// aligned bases, at the mean middle of its alignments there.
     pub fn finish(self, rank: impl Fn(&str) -> Option<usize>) -> Plot {
         let Self {
             targets,
@@ -225,8 +226,8 @@ impl Builder {
     }
 }
 
-/// The place of each query along the targets: its target with the most aligned bases and the
-/// mean middle of its alignments on that target, weighted by their lengths.
+/// The place of each query along the targets. It is the target with the most aligned bases of
+/// the query, and the mean middle of its alignments there, weighted by their lengths.
 fn anchors(hits: &[Hit], count: usize) -> Vec<(usize, u64)> {
     let mut sums: Vec<HashMap<usize, (u128, u128)>> = vec![HashMap::new(); count];
     for hit in hits {

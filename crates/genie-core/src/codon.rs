@@ -3,7 +3,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The amino acids of the standard genetic code, in the order of the codons with T, C, A and G
-/// at each base: TTT, TTC, TTA, TTG, TCT and on to GGG. A stop codon is `*`.
+/// at each base. The order is TTT, TTC, TTA, TTG, TCT and on to GGG. A stop codon is `*`.
 pub const CODE: [u8; 64] = *b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
 
 /// The value of a base in the order of the code: T, C, A, G, in upper or lower case.

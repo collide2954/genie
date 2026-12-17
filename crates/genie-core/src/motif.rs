@@ -10,8 +10,8 @@ const SITES: f64 = 20.0;
 /// The parts of a bit that a score counts.
 const UNIT: f64 = 100.0;
 
-/// A motif: its ID, its name, the chance of each base (A, C, G, T) at each place, and the
-/// number of sites that gave the chances.
+/// A motif, with its ID, its name and the chance of each base (A, C, G, T) at each place. It
+/// also has the number of sites that gave the chances.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Motif {
     pub id: String,
@@ -46,8 +46,8 @@ fn code(base: u8) -> Option<usize> {
     }
 }
 
-/// The scores of a motif on each strand, in hundredths of a bit, and the chance of each total
-/// score in a random sequence of the background.
+/// The scores of a motif on each strand, in hundredths of a bit. It also gives the chance of each
+/// total score in a random sequence of the background.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scorer {
     forward: Vec<[i32; 4]>,
@@ -57,7 +57,7 @@ pub struct Scorer {
     tail: Vec<f64>,
 }
 
-/// A match of a motif: its bases, its strand, its score in bits and its p-value.
+/// A match of a motif, with its bases, its strand, its score in bits and its p-value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Site {
     pub span: Region,
@@ -190,7 +190,7 @@ mod tests {
 
     const EVEN: [f64; 4] = [0.25; 4];
 
-    /// A motif of strong bases: 0.97 for its base and 0.01 for each other base.
+    /// A motif of strong bases, with 0.97 for its base and 0.01 for each other base.
     fn strong(bases: &str) -> Motif {
         let probabilities = bases
             .bytes()

@@ -174,8 +174,8 @@ pub fn reduce(summaries: &[Summary], step: u64) -> Vec<Summary> {
     reducer.finish()
 }
 
-/// Merges summaries in order into steps of `step` bases, one summary at a time, so that a long
-/// list of small summaries does not need to be in memory at one time.
+/// Merges summaries in order into steps of `step` bases, one summary at a time. A long list of
+/// small summaries then does not need to be in memory at one time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reducer {
     step: u64,

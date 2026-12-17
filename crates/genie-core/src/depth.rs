@@ -1,4 +1,4 @@
-//! The depth ratio of two read files, as tumor over normal: in each bin, the depth of each file
+//! The depth ratio of two read files, as tumor over normal. Each bin has the depth of each file
 //! over its usual depth, and the log2 of the first over the second. Segments of bins with the
 //! same ratio come from binary segmentation, as CBS finds them.
 
@@ -10,7 +10,8 @@ pub const LEAST_BINS: usize = 5;
 /// the split could be.
 pub const SPLIT_P: f64 = 0.001;
 
-/// A bin: its span, the depth of each file over its usual depth, and the log2 of their ratio.
+/// A bin, with its span, the depth of each file over its usual depth, and the log2 of their
+/// ratio.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bin {
     pub span: Region,
@@ -19,7 +20,8 @@ pub struct Bin {
     pub ratio: f64,
 }
 
-/// Bins next to each other with the same ratio: their span, their number and their mean ratio.
+/// Bins next to each other with the same ratio, with their span, their number and their mean
+/// ratio.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Segment {
     pub span: Region,
@@ -46,8 +48,8 @@ pub fn median(values: &[f64]) -> Option<f64> {
     })
 }
 
-/// The bins of two files with reads in both: each depth over the usual depth of its file, and
-/// the log2 of their ratio. A bin without reads in a file has no ratio.
+/// The bins of two files with reads in both, with each depth over the usual depth of its file
+/// and the log2 of their ratio. A bin without reads in a file has no ratio.
 pub fn ratios(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> Vec<Bin> {
     if usual.0 <= 0.0 || usual.1 <= 0.0 {
         return Vec::new();
@@ -68,9 +70,9 @@ pub fn ratios(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> 
         .collect()
 }
 
-/// The segments of bins in order. genie splits a run of bins where Welch's t between its two
-/// parts is largest, when each part has `LEAST_BINS` bins or more and the p of the t, times the
-/// number of places of the split, is under `SPLIT_P`. Then it splits each part again.
+/// The segments of bins in order. A run of bins splits where Welch's t between its two parts is
+/// largest. Each part must have `LEAST_BINS` bins or more. The p of the t, times the number of
+/// places of the split, must be under `SPLIT_P`. Then each part splits again.
 pub fn segments(bins: &[Bin]) -> Vec<Segment> {
     let values: Vec<f64> = bins.iter().map(|bin| bin.ratio).collect();
     let mut sums = Vec::with_capacity(values.len() + 1);
@@ -275,7 +277,7 @@ mod tests {
         assert_eq!(ratios(&spans, (&[1.0; 3], &[1.0; 3]), (0.0, 1.0)), []);
     }
 
-    /// A gain of one copy of three in the middle bins of a run: log2(3/2).
+    /// A gain of one copy of three in the middle bins of a run gives log2(3/2).
     #[test]
     fn segments_find_the_steps_of_the_ratio_and_not_the_noise() {
         let gain = (1.5_f64).log2();

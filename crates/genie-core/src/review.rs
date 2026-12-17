@@ -17,7 +17,7 @@ pub enum Verdict {
 impl Verdict {
     pub const ALL: [Self; 3] = [Self::True, Self::False, Self::Unsure];
 
-    /// The verdict as a word of a file: true, false or unsure.
+    /// The verdict as a word of a file, which is true, false or unsure.
     pub fn word(self) -> &'static str {
         match self {
             Self::True => "true",
@@ -26,7 +26,7 @@ impl Verdict {
         }
     }
 
-    /// The verdict as people read it: true, false or not sure.
+    /// The verdict as people read it, which is true, false or not sure.
     pub fn label(self) -> &'static str {
         match self {
             Self::True => "true",

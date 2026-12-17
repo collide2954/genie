@@ -1,4 +1,4 @@
-//! Restriction enzymes: their sites, where they cut, and their cuts in a sequence.
+//! Restriction enzymes, with their sites, where they cut, and their cuts in a sequence.
 
 use std::fmt;
 
@@ -96,8 +96,8 @@ impl fmt::Display for SiteError {
     }
 }
 
-/// An enzyme: its name, the bases of its site in IUPAC codes, and the place of its cut in the
-/// site, 0 before the first base. A site without ^ has no cut.
+/// An enzyme, with its name and the bases of its site in IUPAC codes. It also has the place of
+/// its cut in the site, 0 before the first base. A site without ^ has no cut.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Enzyme {
     pub name: String,
@@ -170,9 +170,9 @@ pub fn common() -> Vec<Enzyme> {
         .collect()
 }
 
-/// A cut of an enzyme in a sequence. It has the place of the enzyme in its list, the site, the
-/// strand of a site that is not the same on the two strands, and the place of the cut in the top
-/// strand. The enzyme cuts before the base at `at`.
+/// A cut of an enzyme in a sequence. It has the place of the enzyme in its list, the site, and
+/// the place of the cut in the top strand. A site that is not the same on the two strands also
+/// has its strand. The enzyme cuts before the base at `at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cut {
     pub enzyme: usize,
@@ -212,7 +212,7 @@ pub fn cuts(enzymes: &[Enzyme], bases: &[u8], start: u64) -> Vec<Cut> {
     found
 }
 
-/// The lengths of the fragments before and after each cut: to the nearest cut at a different
+/// The lengths of the fragments before and after each cut, to the nearest cut at a different
 /// place on each side. A cut with no other cut on a side has no fragment there.
 pub fn fragments(cuts: &[Cut]) -> Vec<(Option<u64>, Option<u64>)> {
     let mut places: Vec<u64> = cuts.iter().map(Cut::place).collect();

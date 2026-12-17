@@ -12,8 +12,8 @@ pub const MISMATCHES: usize = 2;
 /// The number of seeds of 8 bases.
 const SEEDS: usize = 1 << (2 * SEED);
 
-/// A place where a primer binds, with the primer, its bases on the reference, and whether the
-/// primer reads as the top strand, so that it extends to the right.
+/// A place where a primer binds, with the primer and its bases on the reference. It also tells
+/// whether the primer reads as the top strand, so that it extends to the right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Bind {
     pub primer: usize,
@@ -21,8 +21,8 @@ pub struct Bind {
     pub forward: bool,
 }
 
-/// The primers and their seeds: for each seed of 8 bases, the primers that bind with it and
-/// in which direction.
+/// The primers and their seeds. Each seed of 8 bases has the primers that bind with it, and in
+/// which direction.
 #[derive(Debug, Clone)]
 pub struct Binder {
     primers: Vec<Vec<u8>>,
@@ -144,9 +144,9 @@ impl Binder {
     }
 }
 
-/// The products of a pair of primers among the places where they bind on one contig: from a
-/// place of either primer that extends to the right to a place of either primer that extends
-/// to the left, at most `longest` bases long.
+/// The products of a pair of primers among the places where they bind on one contig. A product
+/// goes from a place of either primer that extends to the right to a place of either primer that
+/// extends to the left. It is at most `longest` bases long.
 pub fn products(binds: &[Bind], (one, other): (usize, usize), longest: u64) -> Vec<Region> {
     let ours = |bind: &&Bind| bind.primer == one || bind.primer == other;
     let lefts: Vec<&Bind> = binds

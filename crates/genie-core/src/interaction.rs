@@ -38,8 +38,8 @@ impl Interaction {
         }
     }
 
-    /// The part of this contig that the link covers: both ends and the gap between them, or only
-    /// the near end of a link to another contig.
+    /// The part of this contig that the link covers. It is both ends and the gap between them, or
+    /// only the near end of a link to another contig.
     pub fn span(&self) -> Region {
         if self.elsewhere.is_some() {
             self.near

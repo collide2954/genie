@@ -1,5 +1,5 @@
 //! The haplotype of a read from the phased heterozygous SNVs of a sample that it covers, as
-//! whatshap haplotag finds it: each base of the read at such an SNV votes for the haplotype that
+//! whatshap haplotag finds it. Each base of the read at such an SNV votes for the haplotype that
 //! has the base.
 
 use crate::alignment::{Alignment, Op};
@@ -82,9 +82,9 @@ pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
     (winner >= LEAST_VOTES && winner >= 2 * other && winner > other).then_some((*set, haplotype))
 }
 
-/// The reads with an HP tag of 1 or 2 from the file that also get a haplotype from the phased
-/// SNVs, in each phase set. They are the reads whose tag names the same haplotype, and the reads
-/// whose tag names the other one.
+/// In each phase set, the reads with an HP tag of 1 or 2 that also get a haplotype from the phased
+/// SNVs. They are the reads whose tag names the same haplotype, and the reads whose tag names the
+/// other one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Votes(Vec<(u64, [u32; 2])>);
 
@@ -110,7 +110,7 @@ impl Votes {
         self.0[at].1[usize::from(found != tagged)] += 1;
     }
 
-    /// The phase sets whose SNVs name the haplotypes the other way round from the HP tags: most
+    /// The phase sets whose SNVs name the haplotypes the other way round from the HP tags. Most
     /// of their reads with both disagree.
     pub fn swapped(&self) -> Vec<u64> {
         self.0
@@ -121,10 +121,10 @@ impl Votes {
     }
 }
 
-/// Gives a read without a haplotype from an HP tag the haplotype of `phase_of`, with 1 and 2 the
-/// other way round in the phase sets of `swapped`, and notes that it comes from the phased SNVs.
-/// A read with an HP tag keeps its haplotype. Gives the phase set of the haplotype that the read
-/// gets.
+/// Gives a read without a haplotype from an HP tag the haplotype of `phase_of`. In the phase sets
+/// of `swapped`, 1 and 2 are the other way round. The read notes that its haplotype comes from the
+/// phased SNVs. A read with an HP tag keeps its haplotype. Gives the phase set of the haplotype
+/// that the read gets.
 pub fn tag(alignment: &mut Alignment, sites: &[Phased], swapped: &[u64]) -> Option<u64> {
     if alignment.tags.phase.is_some() || sites.is_empty() {
         return None;
