@@ -9,13 +9,12 @@ use genie_formats::table::Table;
 use super::{Loaded, PLAIN_LIMIT, SNIFF_LINES, head, is_bed, is_compressed};
 use crate::location::Location;
 
-/// The most junctions that a view shows: those with the most reads.
+/// The most junctions that a view shows, which are those with the most reads.
 pub const MOST: usize = 5_000;
 /// The height of a junction track until it is resized.
 pub const HEIGHT: f32 = 48.0;
 
-/// The layout of a junction file: by its name, or a BED file with the track line of a junction
-/// file.
+/// The layout of a junction file, by its name or by the junction track line of a BED file.
 pub fn layout(location: &Location, name: &str) -> Option<Layout> {
     Layout::of(name).or_else(|| {
         let sniffed = is_bed(name)
@@ -27,7 +26,7 @@ pub fn layout(location: &Location, name: &str) -> Option<Layout> {
     })
 }
 
-/// A track of splice junctions in memory: a `SJ.out.tab` file of STAR or a junction BED file.
+/// A track of splice junctions in memory, from a `SJ.out.tab` file of STAR or a junction BED file.
 #[derive(Debug)]
 pub struct JunctionFile {
     table: Table<Splice>,
@@ -56,7 +55,7 @@ impl JunctionFile {
         self.table.contigs()
     }
 
-    /// The junctions of a region: all of them, or the `MOST` with the most reads.
+    /// The junctions of a region, all of them or the `MOST` with the most reads.
     pub fn load(&self, contig: &str, region: Region) -> Loaded {
         let mut found = self.table.query(contig, region);
         if found.len() > MOST {

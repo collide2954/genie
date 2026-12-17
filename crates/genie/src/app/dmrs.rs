@@ -1,5 +1,5 @@
-//! The DMRs of the methylation difference of a track in a table under the tracks: the runs of
-//! sites in view that differ in the same direction.
+//! The DMRs of the methylation difference of a track in a table under the tracks. A DMR is a run
+//! of sites in view that differ in the same direction.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ use crate::{font, style};
 const CHOICES: [usize; 3] = [3, 5, 10];
 const NONE_IN_VIEW: &str = "No DMRs in view.";
 const NO_DIFFERENCE: &str = "The track shows no methylation difference in view.";
-/// The widths of the columns: place, sites, length, difference and p.
+/// The widths of the columns, which are place, sites, length, difference and p.
 const WIDTHS: [f32; 5] = [240.0, 60.0, 90.0, 110.0, 80.0];
 const NAMES: [&str; 5] = ["Place", "CpGs", "Length", "Difference", "Smallest p"];
 
@@ -47,7 +47,8 @@ pub(super) struct DmrTable {
     found: Option<(Key, Found)>,
 }
 
-/// What the DMRs of a table come from: the view, the least sites and the data of the difference.
+/// What the DMRs of a table come from, which is the view, the least sites and the data of the
+/// difference.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
     contig: usize,
@@ -56,7 +57,7 @@ struct Key {
     inputs: Vec<usize>,
 }
 
-/// The DMRs in view: the contig, the names of the two groups, and the DMRs in their order.
+/// The DMRs in view, with the contig, the names of the two groups, and the DMRs in their order.
 #[derive(Debug, Clone)]
 struct Found {
     contig: usize,
@@ -83,8 +84,8 @@ fn points(dmr: &Dmr) -> String {
     format!("{:+.1}", dmr.points)
 }
 
-/// The DMRs as BED lines: the place, the mean difference as the name, and the number of sites
-/// as the score.
+/// The DMRs as BED lines, with the place, the mean difference as the name, and the number of
+/// sites as the score.
 fn bed(contig: &str, dmrs: &[Dmr]) -> String {
     let mut text = String::new();
     for dmr in dmrs {
@@ -299,8 +300,8 @@ impl Genie {
     }
 }
 
-/// The bar of the table: its name, the number of DMRs, the names of the two groups, the least
-/// number of sites, Export BED and close.
+/// The bar of the table, with its name, the number of DMRs and the names of the two groups. It
+/// also has the least number of sites, Export BED and close.
 fn bar<'a>(table: &DmrTable, name: &str, found: Option<&Found>) -> Element<'a, Message> {
     let count = found.map_or(0, |found| found.dmrs.len());
     let words = match count {
@@ -393,8 +394,8 @@ mod tests {
         })
     }
 
-    /// Two bedMethyl tracks on chr1: the first has 18 of 20 reads modified at five sites and the
-    /// second 2 of 20, so the first track compares with the second as a methylation difference.
+    /// Two bedMethyl tracks on chr1. The first has 18 of 20 reads modified at five sites, and the
+    /// second has 2 of 20. The first track compares with the second as a methylation difference.
     /// The sites at 100, 150 and 200 make a DMR. The two at 800 and 850 are more than 500 bp
     /// away, and too few for a DMR.
     fn genie() -> (Genie, u64) {

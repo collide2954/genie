@@ -1,5 +1,5 @@
-//! The variant table under the tracks: a row for each variant in view of a track, and a column
-//! for each of its fields.
+//! The variant table under the tracks, with a row for each variant in view of a track and a
+//! column for each of its fields.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

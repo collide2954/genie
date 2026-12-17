@@ -1,6 +1,6 @@
-//! NCBI assemblies through UCSC `GenArk`: a dialog finds an assembly by its species, its common
-//! name or its accession in the `GenArk` list, then genie opens the `GenArk` hub of the
-//! assembly and its genome.
+//! NCBI assemblies through UCSC `GenArk`. A dialog finds an assembly by its species, its common
+//! name or its accession in the `GenArk` list. Then genie opens the `GenArk` hub of the assembly
+//! and its genome.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,8 +53,8 @@ pub enum Assembling {
 pub(super) struct Assemblies {
     list: Option<Arc<[Assembly]>>,
     query: String,
-    /// The assemblies of the list that match the query. genie finds them when the query or the
-    /// list changes, not at each draw of the dialog.
+    /// The assemblies of the list that match the query. They are found again only when the query
+    /// or the list changes.
     found: Vec<Assembly>,
     reading: bool,
     error: Option<String>,
@@ -167,8 +167,8 @@ impl Genie {
         Task::none()
     }
 
-    /// The rows of the dialog: an accession that genie can open without the list, then the
-    /// assemblies of the list that match the words.
+    /// The rows of the dialog. An accession that genie can open without the list comes first, then
+    /// the assemblies of the list that match the words.
     fn assembly_rows(&self) -> Vec<Element<'_, Message>> {
         let state = &self.assemblies;
         let found = &state.found;
@@ -309,8 +309,8 @@ mod tests {
         }
     }
 
-    /// The start of the real list of UCSC (128 KB of its 6 MB): its first lines, its count, and
-    /// what searches find in it.
+    /// The start of the real list of UCSC (128 KB of its 6 MB). The test checks its first lines,
+    /// its count, and what searches find in it.
     #[test]
     #[ignore = "fetches real data from the web"]
     fn real_genark_list() {
@@ -344,7 +344,7 @@ mod tests {
         assert!(all.iter().all(|assembly| !assembly.species.is_empty()));
     }
 
-    /// The real hub of the chicken assembly: its genome and its sequence, then its tracks once
+    /// The real hub of the chicken assembly, with its genome and its sequence, then its tracks once
     /// the sequence is open.
     #[test]
     #[ignore = "fetches real data from the web"]

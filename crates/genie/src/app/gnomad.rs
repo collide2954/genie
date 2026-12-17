@@ -1,5 +1,5 @@
-//! gnomAD frequencies in the open card of a variant: one question to the gnomAD API for each
-//! allele, when the gnomAD setting is on. genie keeps the answers.
+//! gnomAD frequencies in the open card of a variant. When the gnomAD setting is on, genie asks
+//! the gnomAD API one question for each allele and keeps the answers.
 
 use std::collections::HashMap;
 
@@ -32,11 +32,11 @@ pub enum Gnomading {
     Answered(u64, &'static str, Answers),
 }
 
-/// A variant as a card shows it: its contig, its start and its reference allele.
+/// A variant as a card shows it, with its contig, its start and its reference allele.
 type Key = (String, u64, String);
 
-/// The gnomAD part of the open card: its variant, the data set and its name, the alleles with
-/// their gnomAD names, and what the part shows.
+/// The gnomAD part of the open card, with its variant, the data set and its name. It also has
+/// the alleles with their gnomAD names, and what the part shows.
 #[derive(Debug, Clone)]
 struct Shown {
     key: Key,
@@ -68,8 +68,8 @@ fn variant_of(card: &Card) -> Option<(Key, &Variant)> {
     Some((key, variant))
 }
 
-/// The gnomAD data set of a human reference and its name: by the name of its genome, or else by
-/// the length of its chromosome 1.
+/// The gnomAD data set of a human reference and its name. The name of its genome gives them, or
+/// else the length of its chromosome 1.
 fn dataset(reference: &Reference) -> Option<(&'static str, &'static str)> {
     if let Some(genome) = &reference.genome {
         return gnomad::dataset(genome);
@@ -158,9 +158,9 @@ impl Genie {
         }
     }
 
-    /// Asks gnomAD about the variant of the open card, when the card shows a variant of a human
-    /// reference, genie has no answer for it, and the gnomAD setting is on. With the setting
-    /// off, the card shows a button that turns it on.
+    /// Asks gnomAD about the variant of the open card. The card must show a variant of a human
+    /// reference that genie has no answer for, and the gnomAD setting must be on. With the
+    /// setting off, the card shows a button that turns it on.
     pub(super) fn ask_gnomad(&mut self) -> Task<Message> {
         let lookups = &mut self.gnomad;
         lookups.shown = None;

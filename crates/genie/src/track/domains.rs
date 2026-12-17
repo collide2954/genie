@@ -1,7 +1,8 @@
-//! Protein domain tracks: the domains of an InterProScan or `pfam_scan.pl` file on the coding
-//! exons of the transcripts that the other feature tracks of a panel show. A domain lies on a
-//! transcript when the transcript names the protein of the domain, by a protein ID or by a
-//! transcript ID without its version, and when its coding part has the length of the protein.
+//! Protein domain tracks. They show the domains of an InterProScan or `pfam_scan.pl` file on the
+//! coding exons of the transcripts of the other feature tracks in the panel. A domain lies on a
+//! transcript when the transcript names the protein of the domain. The name can be a protein ID
+//! or a transcript ID without its version. The coding part of the transcript must also have the
+//! length of the protein.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -46,9 +47,9 @@ pub const NO_GENES: &str =
 /// What a domain track says when no transcript in view has a protein of its file.
 pub const NO_MATCH: &str = "No transcript in view has a protein of this file. genie compares protein IDs and transcript IDs without their versions.";
 
-/// True for the names that only the output of `pfam_scan.pl` has: `.pfam`, `.pfamscan` and
-/// `.out`, also compressed. genie reads the first lines of `.tsv` and `.txt` files to find
-/// domain files.
+/// True for the names that only the output of `pfam_scan.pl` has, which are `.pfam`, `.pfamscan`
+/// and `.out`, also compressed. For `.tsv` and `.txt` files, their first lines tell whether they
+/// are domain files.
 pub fn is_name(name: &str) -> bool {
     inner_extension(name, &["pfam", "pfamscan", "out"])
 }
@@ -62,8 +63,8 @@ pub fn layout(location: &Location, name: &str) -> Option<Layout> {
     Layout::sniff(&head(location, 50))
 }
 
-/// The domains of a file, the domains of each key of a protein, and the databases in the order
-/// of the file, which give the colors.
+/// The domains of a file and the domains of each key of a protein. The databases in the order of
+/// the file give the colors.
 #[derive(Debug)]
 pub struct DomainFile {
     domains: Vec<Domain>,
@@ -125,7 +126,7 @@ impl DomainFile {
         Some(COLORS[at % COLORS.len()])
     }
 
-    /// The domains of the protein of a transcript: those of the first of its keys that names a
+    /// The domains of the protein of a transcript, from the first of its keys that names a
     /// protein of the file.
     fn of(&self, transcript: &Feature, fields: &[Field]) -> Option<&[usize]> {
         keys(transcript, fields)
@@ -133,8 +134,8 @@ impl DomainFile {
             .find_map(|key| self.proteins.get(key).map(Vec::as_slice))
     }
 
-    /// The domains on the coding exons of transcripts with the fields of their files, and the
-    /// number of transcripts that have a protein of the file. A domain on the same exons of two
+    /// The domains on the coding exons of transcripts with the fields of their files. It also
+    /// counts the transcripts that have a protein of the file. A domain on the same exons of two
     /// transcripts shows once, with the two transcripts in its fields.
     pub fn features(&self, transcripts: &[(Feature, Vec<Field>)]) -> (Vec<Feature>, usize) {
         let mut placed: Vec<(usize, Feature, Vec<String>)> = Vec::new();
@@ -206,7 +207,7 @@ impl DomainFile {
     }
 }
 
-/// The extra text of a domain on transcripts: its fields, split by tabs.
+/// The extra text of a domain on transcripts, which is its fields split by tabs.
 fn extra(domain: &Domain, transcripts: &[String]) -> String {
     let clean = |text: &str| text.replace('\t', " ");
     let description = if domain.description == domain.name {
@@ -237,7 +238,7 @@ fn extra(domain: &Domain, transcripts: &[String]) -> String {
 }
 
 /// The keys of a protein or a transcript ID, in lower case and without the prefix of a GFF3 ID
-/// or of a database link: the ID with its version, then the ID without it, as
+/// or of a database link. The ID with its version comes first, then the ID without it, as
 /// `ensp00000269305.4` and `ensp00000269305` for `ENSP00000269305.4`.
 fn forms(id: &str) -> Vec<String> {
     let id = id.trim();
@@ -263,9 +264,9 @@ fn forms(id: &str) -> Vec<String> {
     }
 }
 
-/// The keys of the protein of a domain: the forms of its ID, of the accession and the entry
-/// name of a UniProt ID such as `sp|P04637|P53_HUMAN`, or of the protein and the transcript of
-/// a GENCODE ID such as `ENSP00000269305.4|ENST00000269305.9|…`.
+/// The keys of the protein of a domain, from the forms of its ID. A UniProt ID such as
+/// `sp|P04637|P53_HUMAN` gives its accession and its entry name. A GENCODE ID such as
+/// `ENSP00000269305.4|ENST00000269305.9|…` gives its protein and its transcript.
 fn protein_keys(protein: &str) -> Vec<String> {
     let parts: Vec<&str> = protein.split('|').collect();
     let ids: Vec<&str> = match parts.as_slice() {
@@ -284,9 +285,9 @@ fn protein_keys(protein: &str) -> Vec<String> {
     found
 }
 
-/// The keys that can name the protein of a transcript, best first: the values of its fields of
-/// protein IDs and of database links, then its transcript IDs and its name, each with its
-/// version first.
+/// The keys that can name the protein of a transcript, best first. The values of its fields of
+/// protein IDs and of database links come first, then its transcript IDs and its name. For
+/// each, the form with its version comes first.
 fn keys(transcript: &Feature, fields: &[Field]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut add = |text: &str| {
@@ -318,7 +319,7 @@ fn keys(transcript: &Feature, fields: &[Field]) -> Vec<String> {
     found
 }
 
-/// The ID of a transcript in the fields of its domains: its transcript ID, else its name.
+/// The ID of a transcript in the fields of its domains, from its transcript ID, else its name.
 pub fn transcript_id(transcript: &Feature, fields: &[Field]) -> String {
     let field = |label: &str| {
         fields
@@ -334,7 +335,7 @@ pub fn transcript_id(transcript: &Feature, fields: &[Field]) -> String {
 }
 
 /// The words of a domain in a change line of a variant card, as "in P53 (PF00870, aa 95-289)",
-/// and its rank: the best databases first, then the shorter domains.
+/// and its rank. The best databases rank first, then the shorter domains.
 pub fn words(feature: &Feature, fields: &[Field]) -> (String, (usize, u64)) {
     let field = |label: &str| {
         fields
@@ -369,8 +370,8 @@ pub fn words(feature: &Feature, fields: &[Field]) -> (String, (usize, u64)) {
 }
 
 /// Gives the domain tracks of a panel the domains of the transcripts that the other feature
-/// tracks of the panel show on a contig, when those transcripts or the options of the track
-/// changed.
+/// tracks of the panel show on a contig. This happens when those transcripts or the options of
+/// the track changed.
 pub fn refresh(tracks: &mut [Track], panel: usize, (contig, viewport): (usize, Viewport)) {
     let domains: Vec<usize> = tracks
         .iter()
@@ -554,8 +555,8 @@ mod tests {
         assert_eq!(keys(&labeled, &[]), ["enst9.1", "enst9", "gene9"]);
     }
 
-    /// The domains of the exact version of a protein go first: the isoforms .1 and .2 of a
-    /// protein of TAIR differ.
+    /// The domains of the exact version of a protein go first, because the isoforms .1 and .2 of
+    /// a protein of TAIR differ.
     #[test]
     fn exact_versions_go_first() {
         let kinase = ("Pfam", "PF00001", "Kinase domain");
@@ -587,7 +588,7 @@ mod tests {
         }
     }
 
-    /// A transcript with exons at 100-130 and 200-260 and a coding part from 112 to 230: 16
+    /// A transcript with exons at 100-130 and 200-260 and a coding part from 112 to 230. It has 16
     /// codons, 6 in the first exon.
     fn transcript(strand: Strand, fields: &[(&str, &str)]) -> (Feature, Vec<Field>) {
         let feature = Feature::new("TP53", Region::between(100, 260), strand)
@@ -601,7 +602,7 @@ mod tests {
     }
 
     /// Domains lie on the coding exons of the transcripts whose protein or transcript ID they
-    /// name, when the protein has the length of the coding part. A domain on the same exons of
+    /// name. The protein must have the length of the coding part. A domain on the same exons of
     /// two transcripts shows once.
     #[test]
     fn domains_lie_on_the_coding_exons_of_their_transcripts() {

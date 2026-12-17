@@ -14,7 +14,7 @@ const BIG_SPAN: u64 = 50_000_000;
 /// The first column of a BEDPE file after the ten standard columns, counted from 1.
 const EXTRA_COLUMN: usize = 11;
 
-/// A track of links between two regions: a bigInteract file, or a BEDPE file in memory.
+/// A track of links between two regions, from a bigInteract file or a BEDPE file in memory.
 #[derive(Debug)]
 pub enum LinkFile {
     Big { index: bbi::Index },

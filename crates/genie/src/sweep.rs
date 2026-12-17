@@ -1,4 +1,4 @@
-//! The broken-file sweep: cut and damaged copies of each test file go to the readers of genie.
+//! The broken-file sweep gives cut and damaged copies of each test file to the readers of genie.
 //! A reader must give an error or data. It must not panic, and it must not hang.
 
 use std::any::Any;
@@ -187,9 +187,9 @@ fn seed(name: &str) -> u64 {
     })
 }
 
-/// Damaged copies of the bytes of a file, each with words that say what changed: cuts at the
-/// start, in the middle and before the end, changed bytes, and runs of 0xFF and 0x00 bytes. A
-/// quick sweep makes 3 copies of each file, and a full sweep about 24.
+/// Damaged copies of the bytes of a file, each with words that say what changed. The changes are
+/// cuts at the start, in the middle and before the end, changed bytes, and runs of 0xFF and 0x00
+/// bytes. A quick sweep makes 3 copies of each file, and a full sweep about 24.
 fn damages(bytes: &[u8], seed: u64, quick: bool) -> Vec<(String, Vec<u8>)> {
     let length = bytes.len();
     let cuts = if quick {

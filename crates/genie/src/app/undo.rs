@@ -173,11 +173,11 @@ pub(super) struct Steps {
     gesture: Option<Gesture>,
 }
 
-/// Many messages that make one step: a track and what changes in it.
+/// Many messages that make one step, with a track and what changes in it.
 type Gesture = (u64, u8);
 
-/// The gesture of a message: typing in a field of the track dialog, or a drag of the bottom
-/// edge of a lane.
+/// The gesture of a message, which is typing in a field of the track dialog or a drag of the
+/// bottom edge of a lane.
 fn gesture(message: &Message) -> Option<Gesture> {
     match message {
         Message::TrackDraft(super::Drafting::Name(_)) => Some((0, 0)),

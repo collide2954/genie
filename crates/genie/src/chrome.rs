@@ -180,22 +180,22 @@ pub struct LocusField {
     pub forward: bool,
     pub genome: String,
     pub about: String,
-    /// The widest the box can be, in pixels: the room that the tools and the window buttons at
-    /// its right leave in the window.
+    /// The widest the box can be, in pixels. It is the room that the tools and the window
+    /// buttons at its right leave in the window.
     pub room: u16,
-    /// True in a narrow window: the bar hides the buttons that the genie menu also has.
+    /// True in a narrow window. Then the bar hides the buttons that the genie menu also has.
     pub narrow: bool,
 }
 
 /// The width of the zoom buttons after the locus box, with the gap before them.
 const ZOOM_WIDTH: f32 = 8.0 + 4.0 * TOOL_SIZE + 3.0 * TOOL_GAP;
-/// The width of the tools at the right of the bar: tracks, regions, save, export, help,
-/// settings, look.
+/// The width of the tools at the right of the bar, which are tracks, regions, save, export,
+/// help, settings and look.
 const TOOLS_WIDTH: f32 = 7.0 * TOOL_SIZE + 6.0 * TOOL_GAP;
 /// The narrowest locus box, when the window has less room.
 const LOCUS_MIN_WIDTH: f32 = 120.0;
-/// The width of the buttons that a narrow window hides because the genie menu also has them:
-/// save, export, help, settings and the whole genome.
+/// The width of the buttons that a narrow window hides because the genie menu also has them.
+/// They are save, export, help, settings and the whole genome.
 const MENU_TOOLS: f32 = 5.0 * (TOOL_SIZE + TOOL_GAP);
 
 /// The room that all buttons after the locus box leave for it in a window of this width.
@@ -213,7 +213,7 @@ pub fn narrow(controls: Controls, window: f32) -> bool {
     free(controls, window) < LOCUS_MIN_WIDTH
 }
 
-/// The room for the locus box in a window of this width: what the buttons after it leave.
+/// The room that the buttons after the locus box leave for it in a window of this width.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn locus_room(controls: Controls, window: f32) -> u16 {
     let room = free(controls, window);
@@ -826,7 +826,7 @@ mod tests {
         assert!((width(&"chr1:1-4 ".repeat(20)) - 480.0).abs() < 0.5);
     }
 
-    /// Several loci in a narrow window do not push the window buttons out of it: the box takes
+    /// Several loci in a narrow window do not push the window buttons out of it. The box takes
     /// only the room that the tools leave, and its text scrolls.
     #[test]
     fn the_locus_box_keeps_the_window_buttons_in_the_window() {
@@ -851,8 +851,8 @@ mod tests {
         assert!(width >= LOCUS_WIDTH, "{width}");
     }
 
-    /// In the narrowest window, the bar hides the buttons that the genie menu also has, so the
-    /// other buttons stay in the window and the locus box keeps its narrowest width.
+    /// In the narrowest window, the bar hides the buttons that the genie menu also has. The
+    /// other buttons stay in the window, and the locus box keeps its narrowest width.
     #[test]
     fn the_bar_fits_the_narrowest_window() {
         let window = super::settings().min_size.unwrap().width;

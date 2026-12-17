@@ -1,4 +1,4 @@
-//! The sample table of a session: facts about the samples, such as population, sex and
+//! The sample table of a session, with facts about the samples such as population, sex and
 //! phenotype. Tracks with a row for each sample group, sort and color their rows by the fields
 //! of the table.
 
@@ -73,22 +73,22 @@ fn extension(location: &Location) -> Option<String> {
         .map(|(_, extension)| extension.to_owned())
 }
 
-/// True for a file that genie opens as a sample table by its type: tab or comma separated
-/// files and PLINK files.
+/// True for a file that genie opens as a sample table by its type. These are tab or comma
+/// separated files and PLINK files.
 pub(super) fn is_table(location: &Location) -> bool {
     extension(location).is_some_and(|extension| EXTENSIONS.contains(&extension.as_str()))
 }
 
-/// True for a `.txt` file: a track hub, a loop list or a sample table.
+/// True for a `.txt` file, which can be a track hub, a loop list or a sample table.
 pub(super) fn is_text(location: &Location) -> bool {
     extension(location).is_some_and(|extension| extension == "txt")
 }
 
-/// What a text file is: a track when it is compressed and has a tabix index or when its header
-/// names the columns of GWAS summary statistics, a loop list when its first line is a loop list
-/// header, a track hub when its first line that is not a comment starts with "hub", and else a
-/// sample table. A file that genie cannot read is a hub, so that the hub says why it does not
-/// open.
+/// What a text file is. It is a track when it is compressed and has a tabix index, or when its
+/// header names the columns of GWAS summary statistics. It is a loop list when its first line is
+/// a loop list header. It is a track hub when its first line that is not a comment starts with
+/// "hub". Else it is a sample table. A file that genie cannot read is a hub, so that the hub says
+/// why it does not open.
 pub(super) fn classify(location: &Location) -> Text {
     if track::is_compressed(&location.name()) && track::has_index(location) {
         return Text::Track;
@@ -305,8 +305,9 @@ impl Genie {
     }
 }
 
-/// The lines of a variant card for the groups of the samples: the frequency of the other
-/// alleles in each group and the number of called alleles, as "EUR · AF 0.12 · 1,006 alleles".
+/// The lines of a variant card for the groups of the samples. Each line gives the frequency of
+/// the other alleles in a group and the number of called alleles. A line reads as
+/// "EUR · AF 0.12 · 1,006 alleles".
 /// Each call counts as two alleles.
 pub(super) fn group_lines(arrangement: &Arrangement, variant: &Variant) -> Vec<String> {
     let groups = &arrangement.groups;

@@ -134,7 +134,7 @@ impl Genie {
         ))
     }
 
-    /// The menu of a field of the sample table: group, sort or color the samples by it.
+    /// The menu of a field of the sample table, which groups, sorts or colors the samples by it.
     fn sample_field_menu(&self, picked: &Choice, track: &Track) -> Element<'_, Message> {
         let (field, wanted) = (&picked.label, &track.choice);
         let is = |slot: &Option<String>| slot.as_deref() == Some(field.as_str());

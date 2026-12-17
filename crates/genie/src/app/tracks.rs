@@ -596,7 +596,7 @@ impl Genie {
     }
 
     /// Groups the reads of the read tracks by the alleles of the tandem repeat of the pinned
-    /// card, or stops when they all group by it.
+    /// card. When they all group by it, the grouping stops.
     pub(super) fn group_by_repeat(&mut self) -> Task<Message> {
         let Some(card) = &self.pinned else {
             return Task::none();
@@ -928,7 +928,7 @@ impl Genie {
         self.fetch_features()
     }
 
-    /// Reads a GenBank or EMBL file in the background: its sequence and its features.
+    /// Reads the sequence and the features of a GenBank or EMBL file in the background.
     fn open_records(&mut self, location: Location) -> Task<Message> {
         if self.session.is_none() {
             self.status = Status::Opening(location.name());
@@ -945,8 +945,8 @@ impl Genie {
         )
     }
 
-    /// Shows a GenBank or EMBL file: only its track when the reference in view has its records
-    /// with the same lengths, or else its sequence as the reference, with its track.
+    /// Shows a GenBank or EMBL file. When the reference in view has its records with the same
+    /// lengths, only its track shows. Else its sequence becomes the reference, with its track.
     pub(super) fn records_opened(
         &mut self,
         location: &Location,
@@ -1194,8 +1194,8 @@ fn variant_detail(track: &Track, contig: usize, variant: Variant, line: Option<u
     }
 }
 
-/// The line of the card of a child in a trio: what the calls of its parents say about its call,
-/// as "De novo: father homozygous reference, mother homozygous reference".
+/// The line of the card of a child in a trio. It says what the calls of its parents say about its
+/// call, as "De novo: father homozygous reference, mother homozygous reference".
 fn trio_lines(trios: &[Trio], rows: &Rows, variant: &Variant, line: usize) -> Vec<String> {
     let Some([sample]) = rows.members.get(line).map(Vec::as_slice) else {
         return Vec::new();
@@ -1268,8 +1268,8 @@ fn contact_detail(
     }))
 }
 
-/// Adds the fields of a tandem repeat to the fields of its card: the alleles of the reads, and
-/// its copies on the reference when the fields do not give them.
+/// Adds the fields of a tandem repeat to the fields of its card. They are the alleles of the
+/// reads, and its copies on the reference when the fields do not give them.
 fn add_repeat_fields(session: &Session, panel: usize, detail: &Detail, fields: &mut Vec<Field>) {
     let Some((span, motif)) = crate::card::repeat_of(detail, fields) else {
         return;
@@ -1283,9 +1283,10 @@ fn add_repeat_fields(session: &Session, panel: usize, detail: &Detail, fields: &
     );
 }
 
-/// The fields of the card of a tandem repeat: its copies on the reference, and the alleles of
-/// the reads of each read track in the panel that span it, with a line of bars of their copies.
-/// With more than one read track, the name of each allele starts with the name of its track.
+/// The fields of the card of a tandem repeat, with its copies on the reference. The alleles of
+/// the reads of each read track in the panel that span it follow, with a line of bars of their
+/// copies. With more than one read track, the name of each allele starts with the name of its
+/// track.
 pub(super) fn repeat_fields(
     session: &Session,
     panel: usize,
@@ -1349,8 +1350,8 @@ fn ratio_detail(
     })
 }
 
-/// The name of the variant of a row of GWAS summary statistics, from its fields: its rsID or
-/// its ID, if the row has one.
+/// The name of the variant of a row of GWAS summary statistics, from its rsID or its ID field, if
+/// the row has one.
 fn association_name(fields: &[Field]) -> String {
     const NAMES: [&str; 7] = [
         "rsid",
@@ -1392,8 +1393,8 @@ fn sample_fields(session: &Session, detail: &Detail) -> Vec<Field> {
     })
 }
 
-/// The fields of a card: the fields of the file of a record, the inserted bases and the fields of
-/// a read, or the `file_fields` of a junction.
+/// The fields of a card. They are the fields of the file of a record, the inserted bases and the
+/// fields of a read, or the `file_fields` of a junction.
 fn detail_fields(
     track: &Track,
     contig: usize,
@@ -1441,8 +1442,8 @@ fn detail_fields(
     }
 }
 
-/// What a read track shows under the pointer: a junction of its Sashimi plot, one of its
-/// isoforms, or a read.
+/// What a read track shows under the pointer, which is a junction of its Sashimi plot, one of
+/// its isoforms, or a read.
 fn pile_detail(
     session: &Session,
     track: &Track,
@@ -1561,8 +1562,8 @@ fn read_detail(
     })
 }
 
-/// The card of a variant track under a point: a breakend arc, a dot of the lane of B-allele
-/// frequencies, a site, or the call of a sample.
+/// The card of a variant track under a point. It is for a breakend arc, a dot of the lane of
+/// B-allele frequencies, a site, or the call of a sample.
 fn variants_detail(
     session: &Session,
     track: &Track,
@@ -1605,7 +1606,7 @@ fn variants_detail(
     ))
 }
 
-/// The card of the cell of the LD lane under a point: the two variants and their r².
+/// The card of the cell of the LD lane under a point, with the two variants and their r².
 fn ld_detail(
     session: &Session,
     (contig, data): (usize, &Loaded),
@@ -1635,7 +1636,7 @@ fn ld_detail(
 }
 
 /// The height of a point in the lane of B-allele frequencies under the density of a variant
-/// track, or nothing when the point is not in the lane.
+/// track. Nothing when the point is not in the lane.
 fn under_density(track: &Track, data: &Loaded, y: f32) -> Option<f32> {
     let room = super::view::fraction_height(data);
     let (density, _) = super::view::density_heights(track, room);
@@ -1669,9 +1670,9 @@ fn site_detail(track: &Track, viewport: Viewport, sites: &[Site], x: f32) -> Opt
     })
 }
 
-/// Links the open tracks of a session that it restores as the session links them: the overlays,
-/// the comparisons of signal tracks, the variant tracks that phase reads, and the read tracks of
-/// depth ratios.
+/// Links the open tracks of a session that it restores as the session links them. The links are
+/// the overlays, the comparisons of signal tracks, the variant tracks that phase reads, and the
+/// read tracks of depth ratios.
 fn relink(tracks: &mut Vec<Track>, saved: &Saved) {
     let saved_at = |location: &Location| {
         saved

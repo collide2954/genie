@@ -1,5 +1,5 @@
-//! The whole-genome view: the main chromosomes side by side, each as wide as its share of the
-//! bases.
+//! The whole-genome view, with the main chromosomes side by side, each as wide as its share of
+//! the bases.
 
 use genie_core::{Viewport, layout};
 use iced::Task;
@@ -29,7 +29,7 @@ pub(super) fn is_genome(text: &str) -> bool {
 }
 
 impl Session {
-    /// The width of each panel: the same for all panels, or the share of the bases of each
+    /// The width of each panel. It is the same for all panels, or the share of the bases of each
     /// chromosome in the whole-genome view.
     pub(super) fn widths(&self, width: f32) -> Vec<f32> {
         let count = self.count();
@@ -149,7 +149,7 @@ mod tests {
     use crate::shortcuts::Command;
     use crate::track::{FeatureFile, Format, Source};
 
-    /// A genie with four contigs: two chromosomes, an unplaced contig and chrM.
+    /// A genie with four contigs, which are two chromosomes, an unplaced contig and chrM.
     fn genie() -> Genie {
         let contigs = [
             ("chr1", 3_000),
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(panels(&restored).len(), 3);
     }
 
-    /// A number as SVG files write it: at most two decimals, without trailing zeros.
+    /// A number as SVG files write it, with at most two decimals and no trailing zeros.
     fn written(value: f32) -> String {
         let text = format!("{value:.2}");
         text.trim_end_matches('0').trim_end_matches('.').to_owned()

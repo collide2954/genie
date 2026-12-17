@@ -40,7 +40,7 @@ impl Face {
     }
 }
 
-/// A part of a line of text: its words, face, color and size.
+/// A part of a line of text, with its words, face, color and size.
 pub type Part<'a> = (&'a str, Face, Color, f32);
 
 impl From<Font> for Face {

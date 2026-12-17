@@ -1,6 +1,6 @@
-//! The tracks panel at the left of the tracks: a row for each track with an eye that hides or
-//! shows the track, folders that group tracks, a field that finds tracks by name, and the track
-//! menu on a right-click.
+//! The tracks panel at the left of the tracks. Each track has a row with an eye that hides or
+//! shows the track. Folders group tracks, a field finds tracks by name, and a right-click opens
+//! the track menu.
 
 use std::collections::BTreeSet;
 
@@ -53,14 +53,14 @@ pub enum Listing {
     Dropped,
 }
 
-/// What a drag in the panel moves: a track, or a folder with its tracks.
+/// What a drag in the panel moves, which is a track or a folder with its tracks.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Grab {
     Track(u64),
     Folder(String),
 }
 
-/// What a folder does: with one track, or with all its tracks.
+/// What a folder does, with one track or with all its tracks.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Foldering {
     /// Puts a track in the folder, after its other tracks.
@@ -74,7 +74,7 @@ pub enum Foldering {
     Remove,
 }
 
-/// What the name field names: a new folder for a track, or a folder.
+/// What the name field names, which is a new folder for a track, or a folder.
 #[derive(Debug, Clone, PartialEq)]
 enum Naming {
     New(u64),
@@ -93,8 +93,8 @@ pub(super) struct TrackList {
     moving: Option<(Grab, f32)>,
 }
 
-/// A track row of the panel: a track, its name, its color, the track that it overlays, and
-/// whether it is in a folder.
+/// A track row of the panel, with a track, its name, its color and the track that it overlays.
+/// It also tells whether the track is in a folder.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Row {
     pub(super) id: u64,
@@ -108,8 +108,8 @@ pub(super) struct Row {
 /// A row of the panel.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Item {
-    /// A folder: its name, the number of its tracks, true when all are hidden, and true when its
-    /// rows are folded.
+    /// A folder, with its name and the number of its tracks. It also tells whether all its tracks
+    /// are hidden, and whether its rows are folded.
     Folder {
         name: String,
         count: usize,
@@ -119,8 +119,9 @@ pub(super) enum Item {
     Track(Row),
 }
 
-/// The rows of the panel in the order of the tracks: each folder before its tracks. With words
-/// in the field, only the tracks whose names hold all the words, in any case, and their folders.
+/// The rows of the panel in the order of the tracks, with each folder before its tracks. With
+/// words in the field, only the tracks whose names hold all the words in any letter case show,
+/// with their folders.
 pub(super) fn items(session: &Session, list: Option<&TrackList>) -> Vec<Item> {
     let tracks: Vec<&track::Track> = session.tracks.iter().collect();
     rows_in(&tracks, list)
@@ -197,8 +198,8 @@ fn middle(index: usize) -> f32 {
     (index as f32 + 0.5) * ROW_STEP
 }
 
-/// The order of the tracks after a drop: a track of a folder moves among the tracks of its
-/// folder, and a loose track or a folder among the loose tracks and the folders. None when the
+/// The order of the tracks after a drop. A track of a folder moves among the tracks of its
+/// folder. A loose track or a folder moves among the loose tracks and the folders. None when the
 /// row of the drag does not show.
 fn reorder(session: &Session, list: &TrackList, grab: &Grab, delta: f32) -> Option<Vec<u64>> {
     let shown = items(session, Some(list));
@@ -284,7 +285,7 @@ fn reorder(session: &Session, list: &TrackList, grab: &Grab, delta: f32) -> Opti
     Some(moved(units, &centers, dragged, pointer).concat())
 }
 
-/// Units after a move of one of them: it goes before the first other unit that shows at or
+/// Units after a move of one of them. It goes before the first other unit that shows at or
 /// under the pointer, or last.
 fn moved(
     mut units: Vec<Vec<u64>>,
@@ -403,8 +404,8 @@ impl Genie {
         }
     }
 
-    /// Puts a track in a folder or takes it out, or shows, hides, renames or removes a folder:
-    /// one step to undo.
+    /// Puts a track in a folder or takes it out, or shows, hides, renames or removes a folder.
+    /// Each is one step to undo.
     fn folder(&mut self, folder: &str, foldering: &Foldering) -> Task<Message> {
         self.close_menus();
         let Some(session) = &mut self.session else {
@@ -526,8 +527,8 @@ impl Genie {
         Some(container(content.push(rows)).id("tracks-panel").into())
     }
 
-    /// The menu of a folder row, when it is open: rename the folder, or take its tracks out of
-    /// it.
+    /// The menu of a folder row, when it is open. It renames the folder, or takes its tracks out
+    /// of it.
     pub(super) fn folder_menu(&self) -> Option<Element<'_, Message>> {
         let (folder, at) = self.folder_menu.as_ref()?;
         let rename = Message::TrackList(Listing::Rename(folder.clone()));
@@ -623,7 +624,7 @@ fn item_view<'a>(item: Item) -> Element<'a, Message> {
     }
 }
 
-/// A row of the panel: the eye, the color of the track and its name.
+/// A row of the panel, with the eye, the color of the track and its name.
 fn row_view<'a>(row: Row) -> Element<'a, Message> {
     let Row {
         id,

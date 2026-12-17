@@ -105,8 +105,8 @@ pub struct SavedTrack {
     pub phase: Option<(usize, String)>,
     /// The cell table of a single-cell track and the name of the column of the cell types.
     pub cells: Option<(Location, String)>,
-    /// The places of the two read tracks of a depth ratio track: the depth of the first over
-    /// the depth of the second.
+    /// The places of the two read tracks of a depth ratio track. The ratio is the depth of the
+    /// first over the depth of the second.
     pub depths: Option<(usize, usize)>,
     /// The place of the read track that a read track compares its splicing with.
     pub splice_with: Option<usize>,
@@ -352,8 +352,8 @@ fn motif_picks(section: &Section) -> Option<(Vec<String>, f64)> {
     Some((ids, p))
 }
 
-/// The comparison of a signal track: the place of the other track, counted from 1 in the file,
-/// and the operation, by default the log2 ratio.
+/// The comparison of a signal track. It has the place of the other track, counted from 1 in the
+/// file, and the operation, by default the log2 ratio.
 fn comparison(section: &Section) -> Option<(usize, Operation)> {
     let other = section
         .value("compare")?
@@ -432,8 +432,8 @@ fn saved_track(section: &Section, base: &Path) -> Option<SavedTrack> {
     })
 }
 
-/// The grouping by the alleles of a tandem repeat: its start from 0, its end and its motif, as
-/// `group = repeat 3074876 3074933 CAG`.
+/// The grouping by the alleles of a tandem repeat, with its start from 0, its end and its motif,
+/// as `group = repeat 3074876 3074933 CAG`.
 fn repeat_group(name: &str) -> Option<Grouping> {
     let mut words = name.strip_prefix("repeat ")?.split_whitespace();
     let start: u64 = words.next()?.parse().ok()?;
@@ -454,8 +454,8 @@ fn depths(section: &Section) -> Option<(usize, usize)> {
     Some((place(first)?, place(second)?))
 }
 
-/// The phase of a read track: the place of the variant track, counted from 1 in the file, and
-/// the name of the sample, as `phase = 2 HG002`.
+/// The phase of a read track. It has the place of the variant track, counted from 1 in the file,
+/// and the name of the sample, as `phase = 2 HG002`.
 fn phase(section: &Section) -> Option<(usize, String)> {
     let (place, sample) = section.value("phase")?.trim().split_once(' ')?;
     let place = place.parse::<usize>().ok()?.checked_sub(1)?;

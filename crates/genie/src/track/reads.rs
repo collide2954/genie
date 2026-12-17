@@ -13,8 +13,8 @@ use crate::location::Location;
 
 const MARGIN: u64 = 1_000;
 
-/// How a read file finds the reads of a region: a BAM file with its BAI or CSI index, or a
-/// CRAM file with its CRAI index.
+/// How a read file finds the reads of a region. It is a BAM file with its BAI or CSI index, or
+/// a CRAM file with its CRAI index.
 #[derive(Debug)]
 pub enum Reads {
     Bam(bai::Index),
@@ -29,7 +29,7 @@ pub struct ReadFile {
     pub samples: Vec<String>,
 }
 
-/// The flags that hide reads: the default ones, less the kinds that the options show.
+/// The flags that hide reads, which are the default ones less the kinds that the options show.
 fn flags(options: Options) -> Filter {
     let mut filter = Filter::default();
     for (shown, flag) in [
@@ -130,8 +130,8 @@ impl ReadFile {
     }
 
     /// The reads of a region that pass the options and the rules of the scope. A read without
-    /// an HP tag gets the haplotype of the phased SNVs of the scope that it covers, named as the
-    /// HP tags of the other reads name it.
+    /// an HP tag gets the haplotype of the phased SNVs of the scope that it covers. The haplotype
+    /// has the number that the HP tags of the other reads give it.
     pub fn load(
         &self,
         location: &Location,
@@ -182,10 +182,10 @@ impl ReadFile {
 type Stream<'a> = dyn FnMut(&mut dyn FnMut(Alignment)) -> Result<(), String> + 'a;
 
 /// The reads of a stream that `keeps` keeps, in a new gather. A read without an HP tag gets the
-/// haplotype of the phased SNVs that it covers. When most of the reads with an HP tag and a
-/// haplotype from the SNVs disagree in a phase set, the SNVs name the haplotypes there the other
-/// way round from the tags: genie reads the stream again and gives the reads of that set the
-/// other haplotype.
+/// haplotype of the phased SNVs that it covers. In a phase set, most of the reads with an HP tag
+/// and a haplotype from the SNVs can disagree. Then the SNVs name the haplotypes there the other
+/// way round from the tags. The stream is read again, and the reads of that set get the other
+/// haplotype.
 fn gather_phased(
     new: impl Fn() -> Gather,
     keeps: impl Fn(&Alignment) -> bool,
@@ -259,8 +259,8 @@ mod tests {
         }
     }
 
-    /// The haplotype of each read after a gather with the SNVs of phase set 5, and the number
-    /// of times that the gather read the stream.
+    /// The haplotype of each read after a gather with the SNVs of phase set 5. It also gives the
+    /// number of times that the gather read the stream.
     fn gathered(reads: &[Alignment]) -> (Vec<(String, Option<i64>, bool)>, usize) {
         let sites = [(10, b'A', b'G'), (12, b'C', b'T'), (14, b'G', b'A')].map(
             |(position, first, second)| Phased {

@@ -322,7 +322,7 @@ struct Notice {
     id: u64,
     text: String,
     fades: bool,
-    /// A button next to the text: its label and its message.
+    /// A button next to the text, with its label and its message.
     action: Option<(String, Message)>,
 }
 
@@ -365,7 +365,7 @@ struct Session {
     marks: Marks,
     panels: Vec<Panel>,
     preparing: Vec<Preparing>,
-    /// The whole-genome view: the panels show the main chromosomes, each by its length.
+    /// The whole-genome view. Its panels show the main chromosomes, each by its length.
     genome: bool,
     /// The sample table that groups, sorts and colors the samples of the tracks.
     samples: Option<samples::Samples>,
@@ -849,8 +849,8 @@ pub enum Message {
     Primers(Priming),
     /// Reviews the variants of a track.
     Review(Reviewing),
-    /// Adds the track of the ratio of the depth of the first read track over the depth of the
-    /// second one, or removes it when it is open.
+    /// Adds the track of the depth ratio of the first read track over the second one. Removes it
+    /// when it is open.
     Depth(u64, u64),
     /// Makes the dot of the pinned card the lead of the LocusZoom colors of its GWAS track.
     Lead,
@@ -1072,7 +1072,7 @@ impl Genie {
         )
     }
 
-    /// Opens the files of the command line: the first reference, then the tracks. Without a
+    /// Opens the files of the command line, first the reference and then the tracks. Without a
     /// reference, a GenBank or EMBL file gives the reference.
     fn launch(&mut self, files: Vec<Location>) -> Task<Message> {
         let (mut tracks, references): (Vec<Location>, Vec<Location>) =
@@ -1279,8 +1279,8 @@ impl Genie {
         Task::none()
     }
 
-    /// The messages that add to the open card of a variant: its changes on transcripts and its
-    /// gnomAD frequencies.
+    /// The messages that add to the open card of a variant, with its changes on transcripts and
+    /// its gnomAD frequencies.
     fn card_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Effects(generation, lines) => {
@@ -1745,7 +1745,7 @@ ORIGIN
 //
 ";
 
-    /// What the work of opening a GenBank file gives: its sequence and its track.
+    /// What the work of opening a GenBank file gives, which is its sequence and its track.
     fn records_opened(location: &Location) -> Message {
         let reference = crate::reference::open(location.clone(), None, &mut |_| {});
         let source = crate::track::open(location.clone());
@@ -2313,8 +2313,8 @@ ORIGIN
         ]);
     }
 
-    /// The tracks panel lists the tracks: the eye of a row hides or shows its track, the field
-    /// finds tracks by name, and a right-click on a row opens the track menu.
+    /// The tracks panel lists the tracks. The eye of a row hides or shows its track, and the
+    /// field finds tracks by name. A right-click on a row opens the track menu.
     #[test]
     fn the_tracks_panel_lists_tracks_with_an_eye_and_a_search() {
         use super::track_list::{self, Listing};
@@ -2356,8 +2356,8 @@ ORIGIN
         );
     }
 
-    /// The rows of the tracks panel as words: a folder with the number of its tracks, and a
-    /// track in a folder after two spaces.
+    /// The rows of the tracks panel as words. A folder has the number of its tracks, and a track
+    /// in a folder comes after two spaces.
     fn panel_items(genie: &Genie) -> Vec<String> {
         use super::track_list::{self, Item};
 
@@ -2392,8 +2392,8 @@ ORIGIN
             .collect()
     }
 
-    /// A drag of a row moves a loose track or a folder among the loose tracks and the folders,
-    /// and a track of a folder among the tracks of its folder. Each drop is one step to undo.
+    /// A drag of a row moves a loose track or a folder among the loose tracks and the folders.
+    /// It moves a track of a folder among the tracks of its folder. Each drop is one step to undo.
     #[test]
     fn rows_of_the_panel_move_by_drag() {
         use super::track_list::{Foldering, Grab, Listing, ROW_STEP};
@@ -2445,7 +2445,7 @@ ORIGIN
         );
     }
 
-    /// Folders group tracks in the panel. A track joins a folder at its end, the eye of a folder
+    /// Folders group tracks in the panel. A track joins a folder at its end. The eye of a folder
     /// hides or shows all its tracks in one step, and a folder folds its rows.
     #[test]
     fn folders_group_tracks_in_the_panel() {
@@ -2851,8 +2851,8 @@ ORIGIN
         assert_eq!(genie.session.as_ref().unwrap().count(), 1);
     }
 
-    /// A pinned read card has a button that shows the read and its mate side by side, in two
-    /// panels of the width of the view: the mate can be far away or on another chromosome.
+    /// A pinned read card has a button that shows the read and its mate side by side. Each gets a
+    /// panel of the width of the view. The mate can be far away or on another chromosome.
     #[test]
     fn the_mate_of_a_pinned_read_opens_in_a_second_panel() {
         use crate::card::{Card, Detail};
@@ -2909,7 +2909,7 @@ ORIGIN
         assert!(!shows(&genie, "View mate"));
     }
 
-    /// A spliced read and its mate show their starts: the panels leave out the introns of the
+    /// A spliced read and its mate show their starts. The panels leave out the introns of the
     /// read when they find its middle, as in RNA-seq reads.
     #[test]
     fn spliced_reads_and_their_mates_show_their_starts() {
@@ -4980,7 +4980,7 @@ ORIGIN
         genie
     }
 
-    /// A Hi-C track with a small map on chr1: bins of 100 bases.
+    /// A Hi-C track with a small map on chr1, with bins of 100 bases.
     fn with_contact_map() -> Genie {
         use genie_core::contact::ContactMap;
         let mut genie = with_contacts();
@@ -5009,7 +5009,7 @@ ORIGIN
     }
 
     /// The menu of a Hi-C map takes the count that gets the full color. The box starts with the
-    /// count of the automatic range: the contacts 2 bins or more from the diagonal.
+    /// count of the automatic range, from the contacts 2 bins or more from the diagonal.
     #[test]
     fn hic_tracks_take_a_typed_count_for_the_full_color() {
         let mut genie = with_contact_map();
@@ -5182,8 +5182,8 @@ ORIGIN
         genie
     }
 
-    /// A junction track of a STAR file with two junctions on chr1: 101-300 with 12 reads and
-    /// 401-800 with 4 reads.
+    /// A junction track of a STAR file with two junctions on chr1. They are 101-300 with 12 reads
+    /// and 401-800 with 4 reads.
     fn with_junctions() -> Genie {
         let scratch = crate::scratch::Scratch::new("app-junctions");
         let text = "chr1\t101\t300\t1\t1\t1\t12\t3\t40\nchr1\t401\t800\t2\t2\t0\t4\t0\t25\n";
@@ -5553,8 +5553,8 @@ ORIGIN
         assert_eq!(sashimi(&genie, 0), (vec!["0-2".to_owned()], 0, HEIGHT));
     }
 
-    /// Long reads with the same splice junctions, within 5 bp, are one isoform: a row with the
-    /// name of the transcript that has the same introns, or "novel", and the reads.
+    /// Long reads with the same splice junctions, within 5 bp, are one isoform. Its row has the
+    /// name of the transcript with the same introns, or "novel", and the reads.
     #[test]
     fn isoforms_join_the_reads_of_one_chain_of_junctions() {
         use genie_core::alignment::{Alignment, Op};
@@ -5652,8 +5652,8 @@ ORIGIN
         );
     }
 
-    /// Isoform rows show the isoforms in view with 1 % or more of the spliced reads in view, after
-    /// their junctions snap to the introns of the open transcripts within 20 bp. A transcript with
+    /// Isoform rows show the isoforms in view with 1 % or more of the spliced reads in view. Their
+    /// junctions first snap to the introns of the open transcripts within 20 bp. A transcript with
     /// an ID names a row before a transcript without one.
     #[test]
     fn isoform_rows_show_the_isoforms_in_view_with_enough_reads() {
@@ -5746,10 +5746,10 @@ ORIGIN
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
     }
 
-    /// Long reads in groups by phase, and the transcript TX1 (ENST1.2) with the intron 100-300:
-    /// 6 reads of TX1 (4 of haplotype 1 and 2 of haplotype 2), 3 reads of haplotype 2 with one
-    /// more junction that no transcript has, 2 reads of haplotype 1 with a junction of no
-    /// transcript, and 1 read without a haplotype.
+    /// Long reads in groups by phase, and the transcript TX1 (ENST1.2) with the intron 100-300.
+    /// There are 6 reads of TX1, 4 of haplotype 1 and 2 of haplotype 2. 3 reads of haplotype 2
+    /// have one more junction that no transcript has. 2 reads of haplotype 1 have a junction of no
+    /// transcript, and 1 read has no haplotype.
     fn with_isoform_reads() -> Genie {
         use genie_core::alignment::{Alignment, Op};
         let mut genie = opened();
@@ -5910,8 +5910,8 @@ ORIGIN
         ))
     }
 
-    /// A read track with the cell table of `cell_table`: 2 reads of each CD4 T cell, 1 read of
-    /// the B cell and 1 read of a barcode that is not a cell, each from 100 to 140.
+    /// A read track with the cell table of `cell_table`. Each CD4 T cell has 2 reads, and the B
+    /// cell and a barcode that is not a cell have 1 read each. All reads are from 100 to 140.
     fn with_cell_reads() -> Genie {
         let mut genie = opened();
         let _ = genie.update(Message::TrackOpened(Ok(read_source("reads.bam"))));
@@ -6227,7 +6227,7 @@ ORIGIN
     }
 
     /// With the reads grouped by phase, the methylation difference shows haplotype 1 against
-    /// haplotype 2 at each site under the methylation lanes, with the test in the card.
+    /// haplotype 2 at each site under the methylation lanes. The card gives the test.
     #[test]
     fn methylation_differences_compare_the_first_two_groups() {
         use genie_render::alignments::methylation_height;
@@ -6278,7 +6278,7 @@ ORIGIN
         }
     }
 
-    /// A read from 100 that spans a repeat of 4 CAG at 120-132 with 20 bases on each side, with
+    /// A read from 100 that spans a repeat of 4 CAG at 120-132 with 20 bases on each side. It has
     /// `extra` more copies as an insertion, and a haplotype when it has one.
     fn repeat_read(name: &str, extra: u32, phase: Option<i64>) -> genie_core::alignment::Alignment {
         use genie_core::alignment::{Op, Tags};
@@ -6301,9 +6301,9 @@ ORIGIN
         }
     }
 
-    /// The card of a tandem repeat gives the alleles of the reads of each read track, by
-    /// haplotype when the reads have HP tags, with a histogram. Its Group reads button groups
-    /// the reads of the read tracks by the alleles, and again stops.
+    /// The card of a tandem repeat gives the alleles of the reads of each read track, with a
+    /// histogram. When the reads have HP tags, it gives them by haplotype. Its Group reads button
+    /// groups the reads of the read tracks by the alleles, and a second click stops it.
     #[test]
     fn reads_group_by_the_alleles_of_a_repeat() {
         use crate::track::RepeatKey;
@@ -6380,8 +6380,8 @@ ORIGIN
         b"ACGT".repeat(250)
     }
 
-    /// A read of 40 bases from 0 on `cpg_reference` with 5mC calls at the CpGs 1, 5, 9 and 13,
-    /// all methylated or all not, and a haplotype when it has one.
+    /// A read of 40 bases from 0 on `cpg_reference` with 5mC calls at the CpGs 1, 5, 9 and 13.
+    /// The calls are all methylated or all unmethylated. The read can have a haplotype.
     fn cpg_read(
         name: &str,
         methylated: bool,
@@ -6414,10 +6414,10 @@ ORIGIN
         }
     }
 
-    /// Group by epiallele puts the reads in rows by their CpG pattern, the most methylated
-    /// first, with the reads of each haplotype and Fisher's exact test in the names of the rows.
-    /// The methylation lanes compare the epialleles, a read card gives the epiallele of the read,
-    /// and the menu and the palette set the number of epialleles.
+    /// Group by epiallele puts the reads in rows by their CpG pattern, the most methylated first.
+    /// The names of the rows give the reads of each haplotype and Fisher's exact test. The
+    /// methylation lanes compare the epialleles, and a read card gives the epiallele of the read.
+    /// The menu and the palette set the number of epialleles.
     #[test]
     fn reads_group_by_epiallele_with_their_haplotypes() {
         use genie_core::alignment::Op;
@@ -6484,8 +6484,8 @@ ORIGIN
         assert_eq!(group(&genie), Grouping::None);
     }
 
-    /// A read of a skipped exon from 10 to 100: with the junctions 20-50 and 60-90, or with the
-    /// junction 20-90 when it skips the exon, and with a haplotype when it has one.
+    /// A read of a skipped exon from 10 to 100, with the junctions 20-50 and 60-90. When it skips
+    /// the exon, it has the junction 20-90. The read can have a haplotype.
     fn exon_read(name: &str, skip: bool, phase: Option<i64>) -> genie_core::alignment::Alignment {
         use genie_core::alignment::{Op, Tags};
         let cigar = if skip {
@@ -6524,8 +6524,8 @@ ORIGIN
         with.chain(without).collect()
     }
 
-    /// A read track grouped by phase: haplotype 1 has the reads of `exon_reads`, and haplotype 2
-    /// the swapped reads.
+    /// A read track grouped by phase. Haplotype 1 has the reads of `exon_reads`, and haplotype 2
+    /// has the swapped reads.
     fn with_exon_groups() -> Genie {
         let mut genie = opened();
         let _ = genie.update(Message::TrackOpened(Ok(read_source("reads.bam"))));
@@ -6545,8 +6545,8 @@ ORIGIN
     }
 
     /// With the reads grouped by phase, the splicing difference compares haplotype 1 with
-    /// haplotype 2 at each junction: the arcs take the colors of the difference, the card shows
-    /// the PSI of each group and p, and the splicing table lists the junctions in view.
+    /// haplotype 2 at each junction. The arcs take the colors of the difference, and the card
+    /// shows the PSI of each group and p. The splicing table lists the junctions in view.
     #[test]
     fn splicing_differences_compare_the_first_two_groups() {
         use crate::track::Splice;
@@ -6643,9 +6643,9 @@ ORIGIN
         );
     }
 
-    /// A read track compares its splicing with another read track: the card names the two
-    /// tracks, the palette offers it, sessions keep the other track, and the comparison ends when
-    /// the other track closes.
+    /// A read track compares its splicing with another read track. The card names the two
+    /// tracks, the palette offers it, and sessions keep the other track. The comparison ends
+    /// when the other track closes.
     #[test]
     fn read_tracks_compare_their_splicing_with_another_track() {
         use crate::track::Splice;
@@ -6689,9 +6689,9 @@ ORIGIN
         );
     }
 
-    /// The menu of a read track compares its depth with another read track: the ratio track
-    /// comes after the first one, its card shows a bin or a segment, sessions keep its two read
-    /// tracks, and the menu removes it again.
+    /// The menu of a read track compares its depth with another read track. The ratio track
+    /// comes after the first one, and its card shows a bin or a segment. Sessions keep its two
+    /// read tracks, and the menu removes it again.
     #[test]
     fn read_tracks_compare_their_depth_in_a_ratio_track() {
         use genie_core::depth::{Bin, Segment};
@@ -6807,8 +6807,8 @@ ORIGIN
         genie
     }
 
-    /// The menu of a depth ratio track takes a typed range: the log2 ratios from minus the
-    /// number to the number. The default range is ±2.
+    /// The menu of a depth ratio track takes a typed range of log2 ratios, from minus the number
+    /// to the number. The default range is ±2.
     #[test]
     fn ratio_menus_take_a_typed_range() {
         let mut genie = with_ratio();
@@ -7027,7 +7027,7 @@ ORIGIN
         })
     }
 
-    /// Two folders of bedMethyl tracks compare as two groups: the counts of the tracks of each
+    /// Two folders of bedMethyl tracks compare as two groups. The counts of the tracks of each
     /// folder add up at each site, also in views of more than one base for a pixel.
     #[test]
     fn bedmethyl_folders_compare_as_two_groups() {
@@ -7246,8 +7246,8 @@ ORIGIN
         genie
     }
 
-    /// A variant track with the B-allele frequency lane of NA2: a dot at rs20, at 0.5 of 30
-    /// reads.
+    /// A variant track with the B-allele frequency lane of NA2. The lane has a dot at rs20, at
+    /// 0.5 of 30 reads.
     fn with_fractions() -> Genie {
         use genie_core::variant::Fraction;
         let mut genie = with_variants();
@@ -7445,7 +7445,7 @@ ORIGIN
         let _ = genie.update(Message::WindowResized(window));
         let _ = genie.update(Message::TrackOpened(Ok(variant_source())));
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
-        // The items under the heading, the first at 0: the variant track names are also the
+        // The items under the heading, the first at 0. The variant track names are also the
         // labels of their lanes.
         let click_item = |genie: &Genie, place: f32| -> Vec<Message> {
             let mut ui = iced_test::Simulator::with_size(settings(), window, genie.view());
@@ -7594,7 +7594,7 @@ ORIGIN
     }
 
     /// With LD on in a variant track, GWAS dots take the LocusZoom colors of their r² with the
-    /// top dot, or with a dot that its card makes the lead.
+    /// top dot. A card can make another dot the lead.
     #[test]
     fn gwas_dots_take_the_r2_with_the_lead() {
         let scratch = crate::scratch::Scratch::new("app-locuszoom");
@@ -7950,8 +7950,8 @@ ORIGIN
         assert_eq!(overlays(&genie), [(None, Hue::Green)]);
     }
 
-    /// Two signal tracks: coverage.bedGraph (1 on 1-100, 4 on 101-200) compared with
-    /// other.bedGraph (3 on 1-100, 1 on 101-200).
+    /// Two signal tracks, coverage.bedGraph (1 on 1-100, 4 on 101-200) and other.bedGraph (3 on
+    /// 1-100, 1 on 101-200). The first track compares with the second.
     fn with_compared() -> Genie {
         let mut genie = with_signal();
         let _ = genie.update(Message::TrackOpened(Ok(other_signal())));
@@ -8476,7 +8476,7 @@ ORIGIN
     }
 
     /// A family track (kid, dad and mum) with a de novo variant at 20, a consistent one at 300
-    /// and a Mendelian error at 700, and the pedigree of the family as the sample table.
+    /// and a Mendelian error at 700. The pedigree of the family is the sample table.
     fn with_family() -> Genie {
         let mut genie = opened();
         let names = |names: &[&str]| -> Vec<String> {
@@ -9100,7 +9100,7 @@ ORIGIN
         assert_eq!(track.filter, filter);
     }
 
-    /// A session can name an INFO key, as `least = DP: 10`: the rule takes the label of the
+    /// A session can name an INFO key, as `least = DP: 10`. The rule then takes the label of the
     /// field of that key.
     #[test]
     fn session_filters_can_name_info_keys() {

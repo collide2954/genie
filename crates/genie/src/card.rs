@@ -46,14 +46,14 @@ pub enum Detail {
         read: Alignment,
         mate: Option<String>,
         same: bool,
-        /// The insertion under the pointer: its place on the reference and its length.
+        /// The insertion under the pointer, with its place on the reference and its length.
         insertion: Option<(u64, u32)>,
         /// The name of the epiallele of the read, when its track groups the reads by epiallele.
         epiallele: Option<String>,
     },
     Junction(Junction),
-    /// A junction of a read track that shows a splicing difference: the names of the two groups
-    /// or tracks, and the difference of the junction.
+    /// A junction of a read track that shows a splicing difference. It has the names of the two
+    /// groups or tracks, and the difference of the junction.
     Splice {
         junction: Junction,
         groups: (String, String),
@@ -65,8 +65,8 @@ pub enum Detail {
         group: Option<String>,
         counts: Vec<(String, u32, u32)>,
     },
-    /// The methylation difference of two groups at a site: the modification, the names of the
-    /// groups, and the counts, the difference and the test.
+    /// The methylation difference of two groups at a site. It has the modification, the names of
+    /// the groups, and the counts, the difference and the test.
     Difference {
         name: String,
         groups: (String, String),
@@ -77,7 +77,7 @@ pub enum Detail {
         sample: String,
         fraction: Fraction,
     },
-    /// The LD of two variants: their names, their r², and the span from the first to the
+    /// The LD of two variants, with their names, their r², and the span from the first to the
     /// second.
     Ld {
         first: String,
@@ -85,8 +85,8 @@ pub enum Detail {
         r2: Option<f32>,
         span: Region,
     },
-    /// The coverage of a lane of cell types in a part of the contig: the name of the lane, its
-    /// number of cells (none without a cell table), and the mean depth there.
+    /// The coverage of a lane of cell types in a part of the contig. It has the name of the
+    /// lane, its number of cells (none without a cell table), and the mean depth there.
     CellLane {
         name: String,
         cells: usize,
@@ -104,8 +104,9 @@ pub enum Detail {
     Variant {
         variant: Variant,
         sample: Option<(String, Call)>,
-        /// Lines about the samples: the allele frequency of each group of samples while a field
-        /// groups them, or what the calls of the parents of a child say about its call.
+        /// Lines about the samples. While a field groups the samples, they give the allele
+        /// frequency of each group. For a child, they give what the calls of its parents say
+        /// about its call.
         groups: Vec<String>,
     },
     Signal {
@@ -154,8 +155,8 @@ pub enum Gnomad {
     Off,
     /// genie asks gnomAD.
     Asking,
-    /// The answer: a line for each allele, and the frequency of each genetic ancestry group
-    /// when the variant has one allele.
+    /// The answer, with a line for each allele. When the variant has one allele, the answer also
+    /// has the frequency of each genetic ancestry group.
     Found {
         lines: Vec<String>,
         groups: Vec<(String, String)>,
@@ -525,8 +526,8 @@ pub fn signal_facts(bin: Bin) -> (String, Option<String>) {
     (format!("Mean {}", amount(bin.mean())), Some(range))
 }
 
-/// The title, the span and the lines of the card of a read: its facts, its CIGAR, the insertion
-/// under the pointer, its mate and its modifications.
+/// The title, the span and the lines of the card of a read. The lines give its facts, its CIGAR,
+/// the insertion under the pointer, its mate and its modifications.
 fn read_content(detail: &Detail) -> (String, Region, Vec<String>) {
     let Detail::Read {
         read,
@@ -552,8 +553,8 @@ fn read_content(detail: &Detail) -> (String, Region, Vec<String>) {
     (read.name.clone(), read.span(), lines)
 }
 
-/// The title, the span and the lines of the card of a signal: a value, a density or a measure
-/// such as a log2 ratio.
+/// The title, the span and the lines of the card of a signal. The signal is a value, a density or
+/// a measure such as a log2 ratio.
 fn signal_content(detail: &Detail) -> (String, Region, Vec<String>) {
     let Detail::Signal {
         span,
@@ -594,7 +595,7 @@ fn sequence_facts(span: Region, strand: Strand, (wrong, exact): (usize, &str)) -
     format!("{} bp · {strands} · {fit}", grouped(span.len()))
 }
 
-/// A p value as a card shows it: three decimals, or in powers of ten under 0.001.
+/// A p value as a card shows it, with three decimals, or in powers of ten under 0.001.
 pub(crate) fn p_value(p: f64) -> String {
     if p >= 0.001 {
         format!("{p:.3}")
@@ -603,7 +604,7 @@ pub(crate) fn p_value(p: f64) -> String {
     }
 }
 
-/// The card of a methylation difference: the counts of each group, the difference in
+/// The card of a methylation difference, with the counts of each group, the difference in
 /// percentage points and the p value of Fisher's exact test.
 fn difference_content(
     name: &str,
@@ -631,7 +632,7 @@ fn difference_content(
     )
 }
 
-/// The card of a splice junction: its reads, its strand and its intron.
+/// The card of a splice junction, with its reads, its strand and its intron.
 fn junction_content(junction: &Junction) -> (String, Region, Vec<String>) {
     let lines = vec![
         junction_facts(junction),
@@ -640,8 +641,8 @@ fn junction_content(junction: &Junction) -> (String, Region, Vec<String>) {
     ("Splice junction".to_owned(), junction.span, lines)
 }
 
-/// The card of a junction of a splicing difference: its reads and intron, the reads of the
-/// junction and of its sites in each group with the PSI, and the difference with p.
+/// The card of a junction of a splicing difference, with its reads and intron. It gives the reads
+/// of the junction and of its sites in each group with the PSI, and the difference with p.
 fn splice_content(
     junction: &Junction,
     (first, second): &(String, String),
@@ -674,8 +675,8 @@ fn splice_content(
     ("Splice junction".to_owned(), junction.span, lines)
 }
 
-/// The card of a site of a lane of B-allele frequencies: the fraction and the reads, and the
-/// sample with its call.
+/// The card of a site of a lane of B-allele frequencies. It gives the fraction and the reads, and
+/// the sample with its call.
 fn fraction_content(sample: &str, fraction: &Fraction) -> (String, Region, Vec<String>) {
     let value = format!("Fraction {:.2}", fraction.value);
     let first = match fraction.depth {
@@ -690,9 +691,9 @@ fn fraction_content(sample: &str, fraction: &Fraction) -> (String, Region, Vec<S
     ("B-allele frequency".to_owned(), span, lines)
 }
 
-/// The card of a variant: its ID or its change as the title, the call of a sample, and the
-/// lines about the samples. A variant with no ID has its change as the title, so the change is
-/// not a line too.
+/// The card of a variant. Its title is its ID or its change, and it has the call of a sample and
+/// the lines about the samples. A variant with no ID has its change as the title, so the change
+/// is not a line too.
 fn variant_content(
     variant: &Variant,
     sample: Option<&(String, Call)>,
@@ -710,7 +711,7 @@ fn variant_content(
     (title, variant.span, lines)
 }
 
-/// The card of a cell of an LD lane: the two variants and their r².
+/// The card of a cell of an LD lane, with the two variants and their r².
 fn ld_content(
     (first, second): (&str, &str),
     r2: Option<f32>,
@@ -727,8 +728,8 @@ fn ld_content(
     )
 }
 
-/// The card of a lane of cell types: the mean depth, and the depth per cell with the number of
-/// cells.
+/// The card of a lane of cell types, with the mean depth, and the depth per cell with the number
+/// of cells.
 fn cell_content(
     name: &str,
     cells: usize,
@@ -748,8 +749,8 @@ fn cell_content(
     (name.to_owned(), span, lines)
 }
 
-/// The card of a bin of a depth ratio: the log2 ratio, the depth of each file over its usual
-/// depth, and where the depths come from.
+/// The card of a bin of a depth ratio. It gives the log2 ratio, the depth of each file over its
+/// usual depth, and where the depths come from.
 fn ratio_content(bin: &genie_core::depth::Bin, reads: bool) -> (String, Region, Vec<String>) {
     let from = if reads {
         "Reads that start in the bin"
@@ -764,7 +765,7 @@ fn ratio_content(bin: &genie_core::depth::Bin, reads: bool) -> (String, Region, 
     ("Depth ratio".to_owned(), bin.span, lines)
 }
 
-/// The card of a segment of a depth ratio: its mean log2 ratio, its bins and its length.
+/// The card of a segment of a depth ratio, with its mean log2 ratio, its bins and its length.
 fn segment_ratio_content(segment: &genie_core::depth::Segment) -> (String, Region, Vec<String>) {
     let count = u32::try_from(segment.bins).unwrap_or(u32::MAX);
     let lines = vec![
@@ -779,7 +780,7 @@ fn segment_ratio_content(segment: &genie_core::depth::Segment) -> (String, Regio
     ("Segment".to_owned(), segment.span, lines)
 }
 
-/// The card of a PCR product: its size, its strand, its mismatches and its primers.
+/// The card of a PCR product, with its size, its strand, its mismatches and its primers.
 fn product_content(
     (forward, reverse): (&str, &str),
     span: Region,
@@ -1126,8 +1127,8 @@ fn field_row<'a>(
     .into()
 }
 
-/// The bases and the motif of the tandem repeat of a card: a feature with a motif in its name
-/// or its fields.
+/// The bases and the motif of the tandem repeat of a card. The card must be of a feature with a
+/// motif in its name or its fields.
 pub(crate) fn repeat_of(detail: &Detail, fields: &[Field]) -> Option<(Region, String)> {
     let Detail::Feature(feature) = detail else {
         return None;
@@ -1136,8 +1137,9 @@ pub(crate) fn repeat_of(detail: &Detail, fields: &[Field]) -> Option<(Region, St
     Some((feature.span(), motif))
 }
 
-/// The buttons of a pinned card: BLAT for a read, View mate for a read with a mapped mate,
-/// Primers for a variant, Lead for a dot of a GWAS track, and Group reads for a tandem repeat.
+/// The buttons of a pinned card. A read has BLAT, and a read with a mapped mate also has View
+/// mate. A variant has Primers, a dot of a GWAS track has Lead, and a tandem repeat has Group
+/// reads.
 fn buttons(card: &Card) -> (bool, bool, bool, bool, bool) {
     match &card.detail {
         Detail::Read { read, mate, .. } => {
@@ -1153,11 +1155,11 @@ fn buttons(card: &Card) -> (bool, bool, bool, bool, bool) {
     }
 }
 
-/// The title of a card. A pinned card has a close button, a pinned read card a BLAT button
-/// and, when its mate is mapped, a button that shows the read and its mate side by side, a
-/// pinned variant card a button that designs primers around the variant, a pinned GWAS card a
-/// button that makes its dot the lead of the LocusZoom colors, and a pinned card of a tandem
-/// repeat a button that groups the reads by the alleles of the repeat.
+/// The title of a card. A pinned card has a close button. A pinned read card also has a BLAT
+/// button. When its mate is mapped, it has a button that shows the read and its mate side by
+/// side. A pinned variant card has a button that designs primers around the variant. A pinned
+/// GWAS card has a button that makes its dot the lead of the LocusZoom colors. A pinned card of
+/// a tandem repeat has a button that groups the reads by the alleles of the repeat.
 fn heading<'a>(
     title: String,
     pinned: bool,
@@ -1239,8 +1241,9 @@ fn scrolled(body: Element<'_, Message>, height: f32) -> Element<'_, Message> {
         .into()
 }
 
-/// The fields of a card that show: all of them on a pinned card, and the first ones else.
-/// The fields of the sample come first, and each row says if it is a field of the sample.
+/// The fields of a card that show. A pinned card shows all of them, and other cards show the
+/// first ones. The fields of the sample come first, and each row says if it is a field of the
+/// sample.
 fn shown_fields(card: &Card, pinned: bool) -> (Vec<(String, String, bool)>, usize) {
     let all = card.samples.len() + card.fields.len();
     let shown = if pinned { all } else { all.min(HOVER_FIELDS) };

@@ -1,5 +1,5 @@
-//! The changes of a variant on the transcripts of the open feature tracks, for its card, with
-//! the protein domain of a change of a codon.
+//! The changes of a variant on the transcripts of the open feature tracks, for its card. A change
+//! of a codon also has its protein domain.
 
 use std::cell::OnceCell;
 use std::sync::Arc;
@@ -43,8 +43,8 @@ impl Site {
     }
 }
 
-/// A protein domain at a variant: the IDs of the transcripts that it lies on, or none for a
-/// domain of the UniProt track of UCSC, its words in a change line, and its rank.
+/// A protein domain at a variant, with the IDs of the transcripts that it lies on. A domain of
+/// the UniProt track of UCSC has none. It also has its words in a change line, and its rank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Place {
     transcripts: Vec<String>,
@@ -64,8 +64,8 @@ pub(super) struct Effects {
 }
 
 impl Genie {
-    /// Gives a variant card the changes on the transcripts at the variant: the changes of the
-    /// last card of the same variant, or else changes from a background task.
+    /// Gives a variant card the changes on the transcripts at the variant. They are the changes of
+    /// the last card of the same variant, or else changes from a background task.
     pub(super) fn find_effects(&mut self, panel: usize, pinned: bool) -> Task<Message> {
         let Some(session) = &self.session else {
             return Task::none();
@@ -161,7 +161,7 @@ fn is_uniprot(source: &Source) -> bool {
     source.is_bigbed() && source.name.to_ascii_lowercase().starts_with("unipdomain")
 }
 
-/// The protein domains on the bases of a variant: of the domain tracks of a panel, and of the
+/// The protein domains on the bases of a variant, from the domain tracks of a panel and from the
 /// UniProt domain track of UCSC.
 fn places(session: &Session, panel: usize, contig: usize, span: Region) -> Vec<Place> {
     let bases = Region::between(span.start(), span.end().max(span.start() + 1));
@@ -199,8 +199,8 @@ fn places(session: &Session, panel: usize, contig: usize, span: Region) -> Vec<P
     found
 }
 
-/// The words of the best domain at a variant on a transcript: of the domains that lie on the
-/// transcript, else of the domains of UCSC, which lie on no transcript of their own.
+/// The words of the best domain at a variant on a transcript. The domains that lie on the
+/// transcript come first, then the domains of UCSC, which lie on no transcript of their own.
 fn best(places: &[Place], id: &str) -> Option<String> {
     let pick = |keep: &dyn Fn(&Place) -> bool| {
         places
@@ -213,7 +213,7 @@ fn best(places: &[Place], id: &str) -> Option<String> {
         .or_else(|| pick(&|place| place.transcripts.is_empty()))
 }
 
-/// Whether an allele is bases, not for example `<DEL>` or `*`.
+/// Whether an allele is bases. An allele such as `<DEL>` or `*` is not bases.
 fn plain(allele: &str) -> bool {
     !allele.is_empty() && allele.bytes().all(|base| b"ACGTNacgtn".contains(&base))
 }
@@ -309,8 +309,8 @@ fn lines(found: Vec<(String, Effect, Option<String>)>) -> Changes {
 }
 
 /// The line of a change, for example "BRCA1 p.Arg1699Trp · c.5095C>T", with the words of its
-/// domain after it, and its rank: protein changes, then splice sites and changes of a start or
-/// stop codon, then the other places.
+/// domain after it, and its rank. Protein changes come first, then splice sites and changes of a
+/// start or stop codon, then the other places.
 fn line(name: &str, effect: &Effect, domain: Option<&str>) -> (u8, String) {
     let (rank, what) = match effect.place {
         None => (0, effect.protein.clone().unwrap_or_default()),
@@ -361,8 +361,8 @@ mod tests {
     }
 
     /// The change line of a transcript names the best domain at the variant that lies on the
-    /// transcript, else the best domain of a track without transcripts, as the UniProt domains
-    /// of UCSC.
+    /// transcript. Else it names the best domain of a track without transcripts, as the UniProt
+    /// domains of UCSC.
     #[test]
     fn change_lines_name_the_domain_of_their_transcript() {
         let places = [

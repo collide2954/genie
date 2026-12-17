@@ -1,5 +1,5 @@
-//! Lifts: chain files that move the data of a track, or the regions of the region list, from the
-//! places of another assembly to the places of the assembly in view.
+//! Lifts with chain files. A chain file moves the data of a track or the region list from another
+//! assembly to the assembly in view.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -114,8 +114,8 @@ impl Genie {
         }
     }
 
-    /// Moves the data of a track to the assembly in view with a chain file, or shows the data
-    /// as it is without one, then loads the data and the names of the track again.
+    /// Moves the data of a track to the assembly in view with a chain file. Without one, it shows
+    /// the data as it is. Then it loads the data and the names of the track again.
     fn set_lift(&mut self, id: u64, lift: Option<(Location, Arc<Chains>)>) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();

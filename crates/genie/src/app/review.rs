@@ -1,5 +1,5 @@
-//! The review of the variants of a track: a bar under the tracks that goes from variant to
-//! variant of the file and marks each one true, false or not sure, with a note.
+//! The review of the variants of a track. A bar under the tracks goes from variant to variant of
+//! the file, and marks each one true, false or not sure, with a note.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -41,7 +41,7 @@ pub enum Reviewing {
     Mark(Option<Verdict>),
     /// The text of the note field.
     Note(String),
-    /// Enter in the note field: the field lets the keys go.
+    /// Enter in the note field. The field gives up the focus, so the keys go to the view again.
     Noted,
     /// Goes to the next or the previous variant of the track.
     Step(bool),
@@ -54,10 +54,10 @@ pub enum Reviewing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Reviewer {
     pub track: u64,
-    /// The variant in review: its contig in view and its start.
+    /// The variant in review, with its contig in view and its start.
     pub current: Option<(usize, u64)>,
-    /// The note that somebody typed for the variant in review. Without it, the field shows the
-    /// note of the mark of the variant.
+    /// The words that somebody typed as the note of the variant in review. Without them, the
+    /// field shows the note of the mark of the variant.
     pub draft: Option<String>,
 }
 
@@ -74,8 +74,8 @@ fn variant_at(track: &Track, contig: usize, position: u64) -> Option<&Variant> {
         .find(|variant| variant.span.start() == position)
 }
 
-/// Whether genie can write a copy of the file of a track with its review: a VCF file on the
-/// computer.
+/// Whether genie can write a copy of the file of a track with its review. The file must be a
+/// VCF file on the computer.
 fn can_copy(track: &Track) -> bool {
     let location = track.source.data();
     track.source.has_variants() && !location.is_remote() && !is_bcf(&location.name())
@@ -106,7 +106,7 @@ async fn save_review(name: String, copy: bool) -> Option<PathBuf> {
     dialog.save_file().await.map(|file| file.path().to_owned())
 }
 
-/// Whether an export goes to a copy of the VCF file: a name that ends in .vcf or .gz.
+/// Whether an export goes to a copy of the VCF file, by a name that ends in .vcf or .gz.
 fn is_copy(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
@@ -115,8 +115,8 @@ fn is_copy(path: &Path) -> bool {
         })
 }
 
-/// Writes a copy of a VCF file with its review: with bgzip when the name of the copy ends in
-/// .gz, else as plain text.
+/// Writes a copy of a VCF file with its review. When the name of the copy ends in .gz, bgzip
+/// compresses it. Else it is plain text.
 pub(super) fn copy_reviewed(
     location: &Location,
     path: &Path,
@@ -215,7 +215,7 @@ impl Genie {
         self.jump_at(id, forward, position)
     }
 
-    /// The place to show for a variant that the review goes to: the view keeps its width, or
+    /// The place to show for a variant that the review goes to. The view keeps its width, or
     /// shows 200 bp around the variant when it is too wide to show variants.
     pub(super) fn review_span(&self, id: u64, span: Region) -> Option<Span> {
         let review = self.review.as_ref().filter(|review| review.track == id)?;
@@ -441,8 +441,8 @@ mod tests {
     use crate::location::Location;
     use crate::scratch::Scratch;
 
-    /// A copy has the marks in its INFO, with bgzip for a name that ends in .gz, and genie
-    /// does not write over the open file.
+    /// A copy has the marks in its INFO, with bgzip for a name that ends in .gz. The open file
+    /// stays as it is.
     #[test]
     fn copies_of_vcf_files_carry_the_marks_and_keep_the_file() {
         let scratch = Scratch::new("review-copy");

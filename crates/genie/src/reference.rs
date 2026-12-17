@@ -138,7 +138,7 @@ pub fn open(
 }
 
 /// Opens a sequence with the contig sizes of a sizes file, as the `chromSizes` file of a hub
-/// genome, so that a remote 2bit file does not read the size of each contig. When genie cannot
+/// genome. A remote 2bit file then does not read the size of each contig. When genie cannot
 /// read the sizes file, it reads the sizes from the sequence.
 pub fn open_sized(
     location: impl Into<Location>,
@@ -697,8 +697,8 @@ ORIGIN
     }
 
     /// UCSC keeps the sizes of the contigs of a 2bit file beside it, as hg38.chrom.sizes beside
-    /// hg38.2bit. genie reads them first, so that it does not read the length of each contig
-    /// from the 2bit file.
+    /// hg38.2bit. When that file is there, genie does not read the length of each contig from the
+    /// 2bit file.
     #[test]
     fn remote_2bit_files_take_the_sizes_file_beside_them() {
         let server = crate::server::serve(vec![

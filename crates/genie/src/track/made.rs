@@ -1,6 +1,6 @@
-//! Tracks that genie makes from the bases of the reference, with no file: the GC content of
-//! windows, CpG islands, soft-masked repeats, tandem repeats and the cuts of restriction
-//! enzymes.
+//! Tracks that genie makes from the bases of the reference, with no file. They show the GC
+//! content of windows, CpG islands, soft-masked repeats, tandem repeats and the cuts of
+//! restriction enzymes.
 
 use std::sync::Arc;
 
@@ -15,8 +15,8 @@ use crate::reference::Reference;
 pub const WINDOWS: [u64; 5] = [5, 20, 100, 500, 1_000];
 /// The size of the GC windows of a new track.
 pub const WINDOW: u64 = 100;
-/// How far past a region genie reads the bases for features, so that the islands, the repeats
-/// and the fragments at the edges of the region are whole.
+/// How far past a region genie reads the bases for features. The islands, the repeats and the
+/// fragments at the edges of the region are then whole.
 const MARGIN: u64 = 20_000;
 const ISLAND_FIELDS: [&str; 5] = ["CpGs", "C and G", "CpG (%)", "GC (%)", "Observed/expected"];
 const SITE_FIELDS: [&str; 4] = ["Site", "Cut after", "Fragment before", "Fragment after"];
@@ -268,7 +268,7 @@ fn tandem(repeat: &genie_core::repeat::Repeat) -> Feature {
 }
 
 /// The cuts of the enzymes, each with its site, its cut and its fragments. A fragment that
-/// reaches an end of the contig has its length; a fragment that goes on past the bases that
+/// reaches an end of the contig has its length. A fragment that goes on past the bases that
 /// genie read has the least length that it can have.
 fn sites(enzymes: &[Enzyme], bases: &[u8], (read, length): (Region, u64)) -> Vec<Feature> {
     let cuts = enzyme::cuts(enzymes, bases, read.start());

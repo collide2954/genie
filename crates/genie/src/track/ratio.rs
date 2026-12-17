@@ -1,6 +1,6 @@
-//! Depth ratio tracks: the log2 ratio of the depths of two read files in bins, as tumor over
-//! normal, with segments of the same ratio. Wide views take the depth of each file from its index
-//! alone, as goleft indexcov does; views of 1 Mb or less count the reads in bins.
+//! Depth ratio tracks show the log2 ratio of the depths of two read files in bins, as tumor over
+//! normal. Segments join bins of the same ratio. Wide views take the depth of each file from its
+//! index alone, as goleft indexcov does. Views of 1 Mb or less count the reads in bins.
 
 use std::collections::HashMap;
 use std::io::BufReader;
@@ -25,7 +25,7 @@ pub const READS_SPAN: u64 = 1_000_000;
 const LEAST_BIN: u64 = 500;
 /// The pixels of a bin of a view whose bins come from the reads.
 const BIN_PIXELS: u64 = 4;
-/// The most bytes of reads that genie reads for the bins of a view: on the computer and on the
+/// The most bytes of reads that genie reads for the bins of a view, on the computer and on the
 /// web. Past them, the bins come from the indexes.
 const BUDGET: (u64, u64) = (32 << 20, 8 << 20);
 /// What a ratio track says when its two read tracks are not open.
@@ -43,8 +43,8 @@ pub struct Ratios {
     pub step: u64,
 }
 
-/// A read file of a ratio on a contig: its source, the name of the contig in the file and the
-/// length of the contig.
+/// A read file of a ratio on a contig, with its source, its name of the contig and the length of
+/// the contig.
 #[derive(Debug, Clone)]
 pub struct Input {
     pub source: Arc<Source>,
@@ -96,7 +96,7 @@ struct Whole {
     segments: Vec<Segment>,
 }
 
-/// A track of the ratio of the depths of two read tracks. It reads nothing itself: the read
+/// A track of the ratio of the depths of two read tracks. It reads nothing itself, and the read
 /// tracks give their files when it loads.
 #[derive(Debug)]
 pub struct RatioFile {

@@ -1,4 +1,4 @@
-//! Tracks of motif sites: genie reads a motif file, lists its motifs in a dialog, and shows the
+//! Tracks of motif sites. A dialog lists the motifs of a motif file, and the track shows the
 //! sites of the picked motifs in the reference.
 
 use std::io::{BufReader, Read};
@@ -47,7 +47,7 @@ pub enum Motifing {
     Threshold(u64, f64),
 }
 
-/// The dialog of the motifs of a file: the picks, the search, the track that it changes and
+/// The dialog of the motifs of a file, with the picks, the search, the track that it changes and
 /// the threshold of the track.
 #[derive(Debug)]
 pub(super) struct MotifDialog {
@@ -129,8 +129,8 @@ impl Genie {
         Task::none()
     }
 
-    /// Shows the motifs of a file that genie read: the track of a session with its picks, or
-    /// the dialog to pick them.
+    /// Shows the motifs of a file that genie read. A session gives the track with its picks, or
+    /// else the dialog opens to pick them.
     fn motifs_read(
         &mut self,
         location: Location,
@@ -238,8 +238,8 @@ impl Genie {
         self.swap_source(id, source)
     }
 
-    /// Shows the sites of the picked motifs of the dialog: a new track, or the track that the
-    /// dialog changes.
+    /// Shows the sites of the picked motifs of the dialog in a new track, or in the track that
+    /// the dialog changes.
     fn show_motifs(&mut self) -> Task<Message> {
         let Some(dialog) = self.motif_dialog.take() else {
             return Task::none();
@@ -328,8 +328,8 @@ impl Genie {
     }
 }
 
-/// The rows of the motifs that the search finds, picked ones in the color of a choice, and
-/// whether the search finds more motifs than the list shows.
+/// The rows of the motifs that the search finds, with picked ones in the color of a choice. It
+/// also tells whether the search finds more motifs than the list shows.
 fn motif_rows(dialog: &MotifDialog) -> (Column<'static, Message>, bool) {
     let query = dialog.query.trim().to_lowercase();
     let found: Vec<usize> = (0..dialog.set.motifs.len())

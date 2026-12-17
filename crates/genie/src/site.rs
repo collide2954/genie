@@ -97,7 +97,8 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// A page of the site: its path in `docs/`, its title, description and menu item, and its body.
+/// A page of the site, with its path in `docs/`, its title, description and menu item, and its
+/// body.
 struct Page {
     path: String,
     title: String,
@@ -187,7 +188,7 @@ fn layout(page: &Page) -> String {
     )
 }
 
-/// The id of a heading, as GitHub makes it: lower case, words joined with hyphens.
+/// The id of a heading, as GitHub makes it, in lower case with hyphens between the words.
 fn slug(title: &str) -> String {
     title
         .to_lowercase()
@@ -200,7 +201,7 @@ fn slug(title: &str) -> String {
         .collect()
 }
 
-/// Inline Markdown: code spans, bold text and links. `link` gives the address of a link.
+/// Inline Markdown with code spans, bold text and links. `link` gives the address of a link.
 fn inline(text: &str, link: &dyn Fn(&str) -> String) -> String {
     let mut html = String::new();
     for (index, part) in text.split('`').enumerate() {
@@ -281,8 +282,8 @@ fn starts_block(line: &str) -> bool {
         || numbered(line).is_some()
 }
 
-/// Markdown blocks: headings with ids, paragraphs, lists, tables and code blocks. `heading`
-/// can give the HTML of a heading of a level and a text.
+/// Markdown blocks, which are headings with ids, paragraphs, lists, tables and code blocks.
+/// `heading` can give the HTML of a heading of a level and a text.
 fn markdown(
     text: &str,
     href: &dyn Fn(&str) -> String,
@@ -410,7 +411,7 @@ fn json(text: &str) -> String {
     out
 }
 
-/// The sections of the README: the title of each `##` section and its Markdown.
+/// The sections of the README, each with the title of its `##` heading and its Markdown.
 fn sections(readme: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     for line in readme.lines() {
@@ -640,7 +641,7 @@ fn keys_page() -> Page {
         );
         for (keys, action) in group.rows {
             let (others, mac) = both_keys(&keys);
-            // Words such as "Drag the tracks" are mouse actions: they show in the text font.
+            // Words such as "Drag the tracks" are mouse actions, so they show in the text font.
             let mouse = keys
                 .split_whitespace()
                 .any(|word| word.chars().all(|letter| letter.is_ascii_lowercase()));
@@ -738,7 +739,7 @@ fn logo() -> String {
     svg
 }
 
-/// A page of `site/`: the comments at its top give its title, description and menu item.
+/// A page of `site/`. The comments at its top give its title, description and menu item.
 fn source_page(name: &str, text: &str) -> Page {
     let meta = |key: &str| {
         text.lines()

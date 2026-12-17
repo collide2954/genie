@@ -1,5 +1,5 @@
-//! Tracks that genie makes from the reference: the actions that add them, the GC window of a
-//! track, and the dialog of the restriction enzymes.
+//! Tracks that genie makes from the reference. This module has the actions that add them, the GC
+//! window of a track, and the dialog of the restriction enzymes.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use super::{Genie, Message, Popup, Status};
 const FIELD: &str = "enzyme-site";
 /// The name of a depth ratio track of a session until the session gives its own.
 const RATIO_NAME: &str = "Depth ratio";
-/// The most width of the dialog: six enzymes in a row, each with its site beside its name.
+/// The most width of the dialog, for six enzymes in a row, each with its site beside its name.
 const WIDTH: f32 = 860.0;
 const COLUMNS: usize = 6;
 const ABOUT: &str =
@@ -61,8 +61,8 @@ pub(crate) fn additions() -> [(&'static str, Message); 5] {
     ]
 }
 
-/// The dialog of the enzymes: the track that it changes, if any, the enzymes in the order of
-/// the picks, the typed site and the error of the last step.
+/// The dialog of the enzymes, with the track that it changes, if any. It has the enzymes in the
+/// order of the picks, the typed site and the error of the last step.
 #[derive(Debug, Default)]
 pub(super) struct Enzymes {
     track: Option<u64>,
@@ -106,8 +106,8 @@ impl Genie {
         Task::none()
     }
 
-    /// Adds a track made from the reference. A new track of repeats is squished: its runs never
-    /// overlap, and a label for each one says nothing new.
+    /// Adds a track made from the reference. A new track of repeats is squished, because its
+    /// runs never overlap and a label for each one says nothing new.
     pub(super) fn add_made(&mut self, made: Made) -> Task<Message> {
         self.close_menus();
         let Some(session) = &self.session else {
@@ -131,8 +131,8 @@ impl Genie {
         task
     }
 
-    /// Adds the track of the ratio of the depth of a read track over the depth of another one,
-    /// after the first one, or removes it when it is open.
+    /// Adds the track of the depth ratio of a read track over another one, after the first one.
+    /// Removes it when it is open.
     pub(super) fn compare_depths(&mut self, first: u64, second: u64) -> Task<Message> {
         self.close_menus();
         let Some(session) = &self.session else {
@@ -392,7 +392,7 @@ fn chips(common: &[Enzyme], chosen: &[Enzyme]) -> Row<'static, Message> {
 
 impl Enzymes {
     /// Adds the site of the field to the enzymes, if the field has one. False when the site is
-    /// not valid: the error then says why.
+    /// not valid, and the error then says why.
     fn add_typed(&mut self) -> bool {
         if self.typed.trim().is_empty() {
             return true;
@@ -430,8 +430,8 @@ mod tests {
     use crate::shortcuts::Command;
     use crate::track::{Content, Made};
 
-    /// A genie with a reference of 1,004 bases in a scratch folder: a CpG island at 300-598, a
-    /// site `GAATTC` at 700-706 and soft-masked bases at 806-814.
+    /// A genie with a reference of 1,004 bases in a scratch folder. The reference has a CpG island
+    /// at 300-598, a site `GAATTC` at 700-706 and soft-masked bases at 806-814.
     fn genie(name: &str) -> (Scratch, Genie) {
         let scratch = Scratch::new(name);
         let bases = format!(

@@ -426,8 +426,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
     }
 }
 
-/// The part of the bounds of a scene that shows: the part inside the viewport, for example the
-/// part of a tall lane that a scroll area shows. None when no part shows.
+/// The part of the bounds of a scene that shows, inside the viewport. An example is the part of
+/// a tall lane that a scroll area shows. None when no part shows.
 fn visible(bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
     bounds.intersection(viewport)
 }
@@ -628,8 +628,8 @@ mod tests {
         assert!(faded.a < plain.a, "{faded:?} {plain:?}");
     }
 
-    /// A tall lane in a scroll area draws only the part that the scroll area shows, so that it
-    /// does not paint over a table under the tracks.
+    /// A tall lane in a scroll area draws only the part that the scroll area shows. It then does
+    /// not paint over a table under the tracks.
     #[test]
     fn scenes_draw_only_the_part_in_view() {
         let bounds = iced::Rectangle {

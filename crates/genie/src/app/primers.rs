@@ -1,5 +1,5 @@
-//! Primer design: the dialog of a target, the pairs that genie designs around it, and the check
-//! that each pair makes only its own product in the genome.
+//! Primer design, with the dialog of a target and the pairs that genie designs around it. The
+//! check of a pair tells whether it makes only its own product in the genome.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,7 +35,7 @@ const SHOWN: usize = 5;
 const CHUNK: u64 = 8 << 20;
 /// The bases on each side of the target that genie checks for a reference on the web.
 const AROUND: u64 = 500_000;
-/// The most places where one primer may bind: more, and the primer binds too often.
+/// The most places where one primer may bind. With more places, the primer binds too often.
 const MOST_BINDS: usize = 10_000;
 const STOPPED: &str = "Stopped.";
 const PRESETS: [(&str, (u64, u64)); 3] = [
@@ -67,8 +67,8 @@ pub enum Priming {
     Copy(usize),
 }
 
-/// A pair and its check: the number of products that it makes in the checked part of the
-/// genome, and whether one of its primers binds too often to count.
+/// A pair and its check. The check gives the number of products that the pair makes in the
+/// checked part of the genome. It also tells whether a primer binds too often to count.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
     pub pair: Pair,
@@ -76,7 +76,7 @@ pub struct Checked {
     pub crowded: bool,
 }
 
-/// The dialog: its target, the sizes of the products, the work that runs, and the pairs.
+/// The dialog, with its target, the sizes of the products, the work that runs, and the pairs.
 #[derive(Debug)]
 pub(super) struct PrimerDialog {
     contig: usize,
@@ -91,8 +91,8 @@ pub(super) struct PrimerDialog {
     whole: bool,
 }
 
-/// A variant track whose variants primers stay off: its file, its lift, the name of the contig
-/// in the file, the rules of its filter, and its review marks for the filter.
+/// A variant track whose variants primers stay off. It has its file, its lift and the name of the
+/// contig in the file. It also has the rules of its filter, and its review marks for the filter.
 type Masker = (
     Arc<Source>,
     Option<Arc<Lift>>,
@@ -101,8 +101,8 @@ type Masker = (
     Arc<Reviews>,
 );
 
-/// What the work needs: the reference, the target, the variant tracks that mask places, and
-/// the settings.
+/// What the work needs, which is the reference, the target, the variant tracks that mask places,
+/// and the settings.
 struct Job {
     reference: Arc<Reference>,
     contig: usize,
@@ -188,7 +188,7 @@ impl Genie {
         self.design_primers()
     }
 
-    /// Starts the work of the dialog with its sizes: the design of the pairs, then their check.
+    /// Starts the work of the dialog with its sizes. The pairs are designed first, then checked.
     fn design_primers(&mut self) -> Task<Message> {
         let (Some(dialog), Some(session)) = (&mut self.primers, &self.session) else {
             return Task::none();
@@ -262,7 +262,7 @@ impl Genie {
         Task::run(events, Message::Primers)
     }
 
-    /// Keeps the pairs of the work: the pairs that make only their own product first.
+    /// Keeps the pairs of the work, with the pairs that make only their own product first.
     fn primers_done(&mut self, work: u64, result: Result<Vec<Checked>, String>) {
         let Some(dialog) = self.primers.as_mut().filter(|dialog| dialog.work == work) else {
             return;
@@ -427,8 +427,8 @@ const WHOLE: &str = "genie checks each pair for other products up to 4 kb in the
 const AROUND_ONLY: &str =
     "The reference is on the web, so genie checks 1 Mb around the target for other products.";
 
-/// The rows of the pairs of the dialog: the product, the products in the genome, and each
-/// primer with its length, its Tm and its GC content.
+/// The rows of the pairs of the dialog. A row has the product and the products in the genome,
+/// and each primer with its length, its Tm and its GC content.
 fn pair_rows(dialog: &PrimerDialog) -> Column<'static, Message> {
     let mut rows = Column::new().spacing(8);
     for (index, checked) in dialog.pairs.iter().enumerate() {

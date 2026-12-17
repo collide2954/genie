@@ -97,7 +97,8 @@ impl Genie {
         .discard()
     }
 
-    /// The version line of the settings panel: the version and what genie knows about updates.
+    /// The version line of the settings panel, with the version and what genie knows about
+    /// updates.
     pub(super) fn version_line(&self) -> String {
         match &self.release {
             State::Unknown => format!("genie {CURRENT}"),

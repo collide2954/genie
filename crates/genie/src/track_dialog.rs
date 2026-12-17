@@ -35,7 +35,7 @@ impl Draft {
     }
 }
 
-/// A line of a dialog: a muted label and its content.
+/// A line of a dialog, with a muted label and its content.
 pub fn line<'a>(
     label: &'static str,
     content: impl Into<Element<'a, Message>>,

@@ -1,8 +1,8 @@
-//! Records the clips of the tutorial on the website: genie runs without a window, a script moves
-//! the pointer and clicks, and each frame goes to a PNG file. The tests are ignored, because they
-//! fetch real data from the web. `site/clips/record.ps1` runs them and makes the MP4 files.
+//! Records the clips of the tutorial on the website. The app runs without a window, and a script
+//! moves the pointer and clicks. Each frame goes to a PNG file. The tests are ignored, because
+//! they fetch real data from the web. `site/clips/record.ps1` runs them and makes the MP4 files.
 //!
-//! `GENIE_CLIP_FRAMES` is the folder for the frames: each clip gets a folder of its own, such as
+//! `GENIE_CLIP_FRAMES` is the folder for the frames. Each clip gets a folder of its own, such as
 //! `cards-dark`. `GENIE_CLIP_THEME` set to `light` or `dark` records only that look.
 #![allow(
     clippy::cast_precision_loss,
@@ -34,7 +34,7 @@ const CRAM: &str = "https://s3.amazonaws.com/jbrowse.org/genomes/GRCh38/alignmen
 /// The exon of BRCA1 where the clips show reads.
 const EXON: &str = "chr17:43,091,601-43,093,600";
 
-/// The mouse pointer of a clip: an arrow, with a ring that grows for a click.
+/// The mouse pointer of a clip, as an arrow with a ring that grows for a click.
 struct Pointer {
     at: Point,
     ring: Option<f32>,
@@ -96,8 +96,8 @@ fn settings() -> iced::Settings {
     }
 }
 
-/// True when the work of a message may run: it loads data or moves the view, and it opens no
-/// dialog of the system.
+/// True when the work of a message may run. The work must load data or move the view, and it
+/// must open no dialog of the system.
 fn runs(message: &Message) -> bool {
     use crate::shortcuts::Command;
     match message {
@@ -217,7 +217,7 @@ impl Recorder {
         }
     }
 
-    /// Starts a new clip: its frames go to a folder of their own.
+    /// Starts a new clip. Its frames go to a folder of their own.
     fn clip(&mut self, name: &str) {
         self.folder = frames().join(name);
         let _ = std::fs::remove_dir_all(&self.folder);
@@ -226,15 +226,15 @@ impl Recorder {
     }
 
     /// Applies a message of the script. Only the work of messages that load data or move the
-    /// view runs: the work of others could open a file dialog of the system, so it is dropped.
+    /// view runs. The work of other messages could open a file dialog of the system.
     fn apply(&mut self, message: Message) {
-        // A glide starts at the time of the system, so the clock of the frames catches up with it
-        // before an action of the script, which can start one.
+        // A glide starts at the time of the system. An action of the script can start one, so the
+        // clock of the frames catches up with the time of the system first.
         self.clock = self.clock.max(Instant::now());
         self.deliver(message);
     }
 
-    /// Applies a message without a change of the clock: a frame, or the result of work.
+    /// Applies a message, such as a frame or the result of work, without a change of the clock.
     fn deliver(&mut self, message: Message) {
         if matches!(message, Message::NoticeExpired(_)) {
             return;
@@ -475,7 +475,7 @@ impl Recorder {
         }
     }
 
-    /// Drags the view sideways: the pointer moves and the view pans with it, frame by frame.
+    /// Drags the view sideways. The pointer moves and the view pans with it, frame by frame.
     fn drag(&mut self, dx: f32, seconds: f32) {
         let from = self.pointer;
         let steps = (seconds * FPS).round().max(1.0) as usize;
@@ -490,7 +490,7 @@ impl Recorder {
         }
     }
 
-    /// Zooms at the pointer as a mouse wheel does: a step every few frames.
+    /// Zooms at the pointer as a mouse wheel does, with a step every few frames.
     fn wheel(&mut self, factor: f32, steps: usize) {
         for _ in 0..steps {
             self.apply(Message::Zoom(0, factor, self.pointer.x));
@@ -498,8 +498,8 @@ impl Recorder {
         }
     }
 
-    /// Drags on the ruler from the pointer to x, then lets go: genie zooms to that part. The
-    /// ruler takes places as parts of the width of the panel.
+    /// Drags on the ruler from the pointer to x, then releases the button to zoom to that part.
+    /// The ruler takes places as parts of the width of the panel.
     fn sweep(&mut self, to: f32, seconds: f32) {
         use crate::app::Sweep;
         let width = self.genie.width.max(1.0);
@@ -525,8 +525,8 @@ impl Recorder {
     }
 }
 
-/// Records a clip in the light and the dark look: the setup runs without frames, then the
-/// script runs with frames.
+/// Records a clip in the light and the dark look. The setup runs without frames, then the script
+/// runs with frames.
 fn record(name: &str, setup: impl Fn(&mut Recorder), script: impl Fn(&mut Recorder)) {
     let only = std::env::var("GENIE_CLIP_THEME").ok();
     for (theme, appearance) in [("light", Appearance::Light), ("dark", Appearance::Dark)] {

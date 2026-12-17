@@ -1,5 +1,5 @@
-//! BLAT: genie sends a sequence to the BLAT server of UCSC, writes the alignments to a PSL file in
-//! its cache folder, opens the file as a track and lists the alignments in a dialog.
+//! BLAT searches. A sequence goes to the BLAT server of UCSC, and the alignments go to a PSL file
+//! in the cache folder. The file opens as a track, and a dialog lists the alignments.
 
 use std::fs;
 use std::io;
@@ -40,7 +40,7 @@ const ABOUT: &str = "genie sends the bases to the BLAT server of UCSC.";
 const KEY_FIELD: &str = "blat-key";
 /// The note of the dialog without a key.
 const KEY_NEEDED: &str = "UCSC takes BLAT searches from programs only with your UCSC API key. To make one, log in at genome.ucsc.edu and open the Hub Development page.";
-/// The note when UCSC answers with its check for people, not with alignments.
+/// The note when UCSC answers with its check for people in place of alignments.
 const CHECKED: &str = "UCSC did not take the API key. Check the key, or search on the UCSC page.";
 const PAGE: &str = "Search on the UCSC page";
 /// The section of the settings file that keeps the API key of UCSC.
@@ -67,7 +67,7 @@ pub enum Blatting {
     Go(usize),
 }
 
-/// A sequence to BLAT: its name, its bases, and the longest clipped part of a read.
+/// A sequence to BLAT, with its name, its bases, and the longest clipped part of a read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Query {
     pub name: String,
@@ -165,8 +165,8 @@ fn code(bases: &str) -> String {
     format!("{hash:08x}")
 }
 
-/// Asks a BLAT server with an API key for the alignments of bases in a genome, and writes them
-/// to a PSL file in a folder. Gives the file and its lines.
+/// Asks a BLAT server with an API key for the alignments of bases in a genome. Writes them to a
+/// PSL file in a folder, and gives the file and its lines.
 pub(super) fn search(
     server: &str,
     genome: &str,
@@ -765,8 +765,8 @@ mod tests {
         assert!(shows(&genie, "BLAT found no alignment."));
     }
 
-    /// One real search of UCSC with your API key in `GENIE_UCSC_API_KEY`: the first 60 bases of
-    /// the human mitochondrial genome (rCRS) in hg38.
+    /// One real search of UCSC with your API key in `GENIE_UCSC_API_KEY`. It searches the first 60
+    /// bases of the human mitochondrial genome (rCRS) in hg38.
     #[test]
     #[ignore = "asks the BLAT server of UCSC with the key of GENIE_UCSC_API_KEY"]
     fn real_blat_on_hg38() {

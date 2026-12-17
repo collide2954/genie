@@ -876,8 +876,8 @@ fn in_view(data: &Loaded, visible: Region) -> Option<usize> {
     }
 }
 
-/// The chip at the right of a track: the comparison of a signal track, or the number of the
-/// features that a filter keeps. A click opens the track menu.
+/// The chip at the right of a track. It shows the comparison of a signal track, or the number of
+/// the features that a filter keeps. A click opens the track menu.
 fn count_chip<'a>(session: &Session, track: &Track, panel: usize) -> Option<Element<'a, Message>> {
     let id = track.id;
     if let Some(math) = track.plot.math {
@@ -1056,7 +1056,7 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
 }
 
 /// The features of a track in their rows, packed again for the view when the rows change with
-/// it, and a note when some rows do not show.
+/// it. A note tells when some rows do not show.
 fn features_body(
     viewport: Viewport,
     track: &Track,
@@ -1083,8 +1083,8 @@ fn features_body(
     Body::Scene(primitives, shape.height)
 }
 
-/// The sites of a variant track, its breakend arcs, the calls of its samples and, with its data
-/// of B-allele frequencies, the lane of the frequencies between the sites and the calls.
+/// The sites of a variant track, its breakend arcs and the calls of its samples. With data of
+/// B-allele frequencies, the lane of the frequencies is between the sites and the calls.
 fn variants_body(
     session: &Session,
     track: &Track,
@@ -1177,10 +1177,10 @@ fn ld_lane(session: &Session, track: &Track, panel: usize, data: &Loaded) -> Vec
     ld::lane(viewport, &ld_starts(data), data.ld.as_deref(), &label)
 }
 
-/// The LocusZoom colors of the dots of a GWAS track: the r² of each association with the lead
-/// from the first variant track with LD, by the places of its loaded variants, and the place of
-/// the lead. The lead is the dot that a card made the lead, when it is in view, or else the top
-/// dot in view with a variant.
+/// The LocusZoom colors of the dots of a GWAS track. They give the r² of each association with
+/// the lead from the first variant track with LD, by the places of its loaded variants. They also
+/// give the place of the lead. The lead is the dot that a card made the lead, when it is in view.
+/// Else it is the top dot in view with a variant.
 pub(super) fn locus_zoom(
     session: &Session,
     track: &Track,
@@ -1224,8 +1224,8 @@ pub(super) fn locus_zoom(
     Some((r2, lead))
 }
 
-/// The height of the strip of review marks over the sites of a variant track: none until the
-/// track has a mark.
+/// The height of the strip of review marks over the sites of a variant track. The strip has no
+/// height until the track has a mark.
 pub(super) fn review_strip(track: &Track) -> f32 {
     if track.reviews.is_empty() {
         0.0
@@ -1334,7 +1334,7 @@ fn reads_body(
 }
 
 /// The pile of a read track in a panel, and the read track that it compares its splicing with
-/// and its pile, when the two have reads in view.
+/// and its pile. Both must have reads in view.
 pub(super) fn splicing_piles<'a>(
     session: &'a Session,
     track: &'a Track,
@@ -1366,8 +1366,8 @@ pub(super) fn shown_splicing(
     track.splicing_difference(pile, other)
 }
 
-/// The looks of the arcs of junctions for a splicing difference: the color of the difference
-/// for a junction that differs, grey for the others, and the difference in points as the words.
+/// The looks of the arcs of junctions for a splicing difference. A junction that differs has the
+/// color of the difference, and the others are grey. The words give the difference in points.
 /// A junction without a difference is grey, without words.
 pub(super) fn splice_looks(
     junctions: &[genie_core::pileup::Junction],
@@ -1403,7 +1403,7 @@ pub(super) fn splice_looks(
 /// The least reads of an isoform with a row of its own.
 const ISOFORM_READS: usize = 2;
 /// An isoform with a row of its own has at least one read in this number of the spliced reads in
-/// view: 1 %.
+/// view, which is 1 %.
 const ISOFORM_SHARE: usize = 100;
 /// How far apart two junctions of one isoform can be, in bases.
 pub(super) const SLACK: u64 = 5;
@@ -1413,17 +1413,17 @@ const SNAP: u64 = 20;
 /// The height of the line under the isoforms that counts the other reads.
 const OTHERS_HEIGHT: f32 = 16.0;
 
-/// The isoforms of a read track in a panel, as features for the feature lane: each with the name
-/// of the transcript of an open feature track that has the same introns, with its ID when the
-/// track shows a gene name in place of it, or "novel" with a number, and its reads in view. The
-/// line under them counts the other reads.
+/// The isoforms of a read track in a panel, as features for the feature lane. Each has the name of
+/// the transcript of an open feature track with the same introns, or "novel" with a number. The
+/// name has the ID when the track shows a gene name in place of it. Each isoform also has its
+/// reads in view. The line under them counts the other reads.
 pub(super) struct Isoforms {
     pub features: Vec<Feature>,
     pub rows: Vec<usize>,
     pub others: String,
 }
 
-/// The introns of a transcript: the parts between its exons.
+/// The introns of a transcript, which are the parts between its exons.
 fn introns(feature: &Feature) -> Vec<Region> {
     feature
         .blocks()
@@ -1432,8 +1432,8 @@ fn introns(feature: &Feature) -> Vec<Region> {
         .collect()
 }
 
-/// The transcripts of the open feature tracks in a panel: their features with two exons or more.
-/// The domains of a domain track are not transcripts.
+/// The transcripts of the open feature tracks in a panel, which are their features with two exons
+/// or more. The domains of a domain track are not transcripts.
 fn transcripts(session: &Session, panel: usize, contig: usize) -> Vec<&Feature> {
     session
         .tracks
@@ -1448,8 +1448,9 @@ fn transcripts(session: &Session, panel: usize, contig: usize) -> Vec<&Feature> 
         .collect()
 }
 
-/// The isoforms of all reads of a pile, the most reads first, after the ends of their junctions
-/// snap to the introns of the transcripts. genie finds them again only when the introns change.
+/// The isoforms of all reads of a pile, the most reads first. The ends of their junctions first
+/// snap to the introns of the transcripts. The isoforms are found again only when the introns
+/// change.
 fn all_isoforms(pile: &Pile, transcripts: &[&Feature]) -> Arc<Vec<Isoform<GroupKey>>> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut known: Vec<Region> = transcripts
@@ -1478,16 +1479,16 @@ pub(super) fn transcript_introns(
         .collect()
 }
 
-/// The height of the isoforms of a pile under its coverage: a row for each isoform, and the line
-/// of the other reads.
+/// The height of the isoforms of a pile under its coverage, with a row for each isoform and the
+/// line of the other reads.
 fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
     let rows = isoforms(session, panel, pile).features.len();
     rows as f32 * features::Mode::Expanded.row_height() + OTHERS_HEIGHT
 }
 
-/// An isoform in view of a read track: its place in the isoforms of the pile, its name, its ID
-/// and its gene for exports, its strand, and its reads in view, also for each group of the
-/// reads.
+/// An isoform in view of a read track, with its place in the isoforms of the pile and its
+/// name. It has its ID and its gene for exports, its strand, and its reads in view, also for
+/// each group of the reads.
 pub(super) struct Seen {
     pub index: usize,
     pub name: String,
@@ -1498,9 +1499,9 @@ pub(super) struct Seen {
     pub groups: Vec<(GroupKey, usize)>,
 }
 
-/// The isoforms in view of a read track: the isoforms of the pile, the isoforms with reads in
-/// view with the most reads first, the least reads of an isoform with a row in the lane, and the
-/// reads in view without a splice junction.
+/// The isoforms in view of a read track, with the isoforms of the pile. It has the isoforms with
+/// reads in view, the most reads first, and the least reads of an isoform with a row in the
+/// lane. It also has the reads in view without a splice junction.
 pub(super) struct InView {
     pub all: Arc<Vec<Isoform<GroupKey>>>,
     pub seen: Vec<Seen>,
@@ -1516,10 +1517,10 @@ struct Named {
     strand: Strand,
 }
 
-/// The name, the ID, the gene and the strand of an isoform: those of the transcript with the
-/// same introns, with an ID before one without. Else the isoform is novel: "novel" with the next
-/// number of the gene of the transcript that has the most of its junctions, or of no gene. The
-/// isoform keeps the strand of its reads when they give one.
+/// The name, the ID, the gene and the strand of an isoform. They are those of the transcript with
+/// the same introns, with an ID before one without. Else the isoform is novel. Its name is
+/// "novel" with the next number of the gene of the transcript with the most of its junctions, or
+/// of no gene. The isoform keeps the strand of its reads when they give one.
 fn isoform_name(
     transcripts: &[&Feature],
     isoform: &Isoform<GroupKey>,
@@ -1588,8 +1589,8 @@ fn isoform_name(
     }
 }
 
-/// The isoforms of a pile with reads in a region of a contig, with the names of the transcripts
-/// of the open feature tracks of a panel.
+/// The isoforms of a pile with reads in a region of a contig. The transcripts of the open feature
+/// tracks of a panel give their names.
 pub(super) fn isoforms_in_view(
     session: &Session,
     panel: usize,
@@ -1649,8 +1650,8 @@ fn reads_text(count: usize) -> String {
     }
 }
 
-/// The isoforms in view of a read track in a panel that have 2 reads or more and 1 % or more of
-/// the spliced reads in view, and the line that counts the other isoforms and reads in view.
+/// The isoforms in view of a read track in a panel. Each has 2 reads or more, and 1 % or more of
+/// the spliced reads in view. A line counts the other isoforms and reads in view.
 pub(super) fn isoforms(session: &Session, panel: usize, pile: &Pile) -> Isoforms {
     let (contig, viewport) = session.view(panel);
     let shown = isoforms_in_view(session, panel, pile, (contig, viewport.visible()));
@@ -1749,8 +1750,8 @@ fn isoform_body(session: &Session, track: &Track, panel: usize, pile: &Pile) -> 
     }
 }
 
-/// The depth at the top of the Sashimi plot of a read track: the deepest coverage in view of the
-/// track, or of all the Sashimi plots with a shared scale.
+/// The depth at the top of the Sashimi plot of a read track. It is the deepest coverage in view
+/// of the track, or of all the Sashimi plots with a shared scale.
 fn sashimi_top(session: &Session, track: &Track, panel: usize) -> u32 {
     let (contig, viewport) = session.view(panel);
     let depth = |track: &Track| match track.slot(panel).data(contig).map(|data| &data.content) {
@@ -2040,8 +2041,8 @@ pub(super) fn shapes(session: &Session, track: &Track, repack: bool) -> (Vec<Sha
     (shapes, tallest)
 }
 
-/// The shape of a read track: its Sashimi plot, its isoforms, the lanes of its cell types, or
-/// its reads in a mode, packed again for the view when `repack` is on.
+/// The shape of a read track. It is its Sashimi plot, its isoforms, the lanes of its cell types,
+/// or its reads in a mode. With `repack` on, the reads are packed again for the view.
 fn read_shape(
     session: &Session,
     track: &Track,
@@ -2189,7 +2190,7 @@ pub(super) fn contact_heights(track: &Track) -> (f32, f32) {
     ((total - lane).max(LOWEST_MAP), total.max(LOWEST_MAP + lane))
 }
 
-/// The log2 values that get the full colors of a segment track: its own range, or ±1.5.
+/// The log2 values that get the full colors of a segment track, from its own range or ±1.5.
 pub(super) fn segment_range(track: &Track) -> (f32, f32) {
     track
         .plot
@@ -2289,8 +2290,9 @@ fn is_methylation(math: crate::track::Math) -> bool {
     math.operation == signal::Operation::Methylation
 }
 
-/// The bedMethyl tracks of the group of a track, and the name of the group: the bedMethyl tracks
-/// of its folder, or the track alone when it has no folder or shares it with the other track.
+/// The bedMethyl tracks of the group of a track, and the name of the group. The group is the
+/// bedMethyl tracks of its folder. It is the track alone when it has no folder or shares it with
+/// the other track.
 fn methyl_group<'a>(
     session: &'a Session,
     track: &'a Track,
@@ -2311,7 +2313,8 @@ fn methyl_group<'a>(
 }
 
 /// The methylation difference of the group of a bedMethyl track against the group of the track
-/// that it compares with, in a panel: the names of the groups and the difference at each site.
+/// that it compares with, in a panel. It has the names of the groups and the difference at each
+/// site.
 /// The counts of the tracks of a group add up. None for other comparisons.
 pub(super) fn group_difference(
     session: &Session,
@@ -2340,9 +2343,9 @@ pub(super) fn group_difference(
     Some(((first, second), differences))
 }
 
-/// The methylation difference that a track shows in a panel: of the first two groups of its
-/// reads, or of its group of bedMethyl tracks and the group of the track that it compares with.
-/// The names of the groups and the difference at each site.
+/// The methylation difference that a track shows in a panel. It is of the first two groups of its
+/// reads, or else of its group of bedMethyl tracks and the group of the other track. It has the
+/// names of the groups and the difference at each site.
 pub(super) fn shown_difference(
     session: &Session,
     track: &Track,
@@ -2358,8 +2361,8 @@ pub(super) fn shown_difference(
     track.methylation_difference(pile)
 }
 
-/// What the methylation difference of a track in a panel comes from, to know when it changes:
-/// the settings of the track and the loaded data of the tracks of its groups.
+/// What the methylation difference of a track in a panel comes from, to know when it changes. It
+/// is the settings of the track and the loaded data of the tracks of its groups.
 pub(super) fn difference_inputs(session: &Session, track: &Track, panel: usize) -> Vec<usize> {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
 
@@ -2393,8 +2396,8 @@ pub(super) fn difference_inputs(session: &Session, track: &Track, panel: usize) 
     found
 }
 
-/// The columns that a signal track shows in a panel: its own values, or their comparison with
-/// the values of another track. A comparison shows nothing until both tracks have values.
+/// The columns that a signal track shows in a panel, of its own values or of their comparison
+/// with the values of another track. A comparison shows nothing until both tracks have values.
 pub(super) fn shown_columns(
     session: &Session,
     track: &Track,
@@ -2417,8 +2420,8 @@ pub(super) fn shown_columns(
     signal::compare(viewport, &own, &theirs, math.operation)
 }
 
-/// The filters of a family track: the variants with a de novo call or another Mendelian error in
-/// a trio. The filters that the track already has do not show.
+/// The filters of a family track, for the variants with a de novo call or another Mendelian error
+/// in a trio. The filters that the track already has do not show.
 fn trio_section(track: &Track) -> Option<Section> {
     if track.trios.is_empty() {
         return None;
@@ -2445,9 +2448,6 @@ fn trio_section(track: &Track) -> Option<Section> {
     Some(Section::new("Trios", items))
 }
 
-/// The items of the menu of a read track that give haplotypes to its reads without HP tags
-/// from the phased SNVs of a variant track: the variant tracks and, under the one in use, its
-/// samples. A chosen variant track stops the phase.
 /// The most columns of a cell table that the menu of a track lists.
 const CELL_COLUMNS: usize = 8;
 
@@ -2471,7 +2471,7 @@ fn cell_section(track: &Track) -> Option<Section> {
     Some(section)
 }
 
-/// The other read tracks that the depth of a read track can compare with: each one adds the
+/// The other read tracks that the depth of a read track can compare with. Each one adds the
 /// track of the ratio of the two depths, or removes it when it is open.
 fn depth_section(session: &Session, track: &Track) -> Option<Section> {
     if !track.source.has_reads() || track.lift.is_some() {
@@ -2519,6 +2519,9 @@ fn splice_section(session: &Session, track: &Track) -> Option<Section> {
     (!section.items.is_empty()).then_some(section)
 }
 
+/// The items of the read track menu that give haplotypes to the reads without HP tags from the
+/// phased SNVs of a variant track. They are the variant tracks and, under the one in use, its
+/// samples. A chosen variant track stops the phase.
 fn phase_section(session: &Session, track: &Track) -> Option<Section> {
     if !track.source.has_reads() || track.lift.is_some() {
         return None;
@@ -2563,8 +2566,8 @@ fn phase_section(session: &Session, track: &Track) -> Option<Section> {
     Some(section)
 }
 
-/// The folder items of a track menu: the other folders of the tracks panel, a new folder, and
-/// out of the folder of the track.
+/// The folder items of a track menu. They move the track to another folder of the tracks panel,
+/// to a new folder, or out of its folder.
 fn folder_section(session: &Session, track: &Track) -> Section {
     use super::track_list::Foldering;
 
@@ -2586,16 +2589,16 @@ fn folder_section(session: &Session, track: &Track) -> Section {
     Section::new("Folder", items)
 }
 
-/// The sections of a track menu: the links of the kind of the track, then its folder.
+/// The sections of a track menu, with the links of the kind of the track, then its folder.
 pub(super) fn links(session: &Session, track: &Track) -> Vec<Section> {
     let mut sections = kind_links(session, track);
     sections.push(folder_section(session, track));
     sections
 }
 
-/// The sections of a track menu for the kind of the track: the trio filters of a family track, or
-/// for a signal track the operations of its comparison, the tracks that overlay it, or the tracks
-/// to overlay or to compare with.
+/// The sections of a track menu for the kind of the track. A family track has the trio filters. A
+/// signal track has the operations of its comparison, the tracks that overlay it, or the tracks to
+/// overlay or to compare with.
 fn kind_links(session: &Session, track: &Track) -> Vec<Section> {
     if track.source.has_variants() {
         return trio_section(track).into_iter().collect();

@@ -12,12 +12,12 @@ use crate::location::{Location, Reader};
 /// The bins of a map are at least this many steps wide, so that their bricks are 2 to 8 pixels
 /// wide.
 const STEPS: u64 = 16;
-/// The normalizations that a map shows when nobody chose one, the best first: those of Juicer,
-/// then the balancing weights of cooler.
+/// The normalizations that a map shows when nobody chose one, the best first. Those of Juicer
+/// come first, then the balancing weights of cooler.
 const PREFERRED: [&str; 5] = ["SCALE", "KR", "VC_SQRT", "VC", "weight"];
 
-/// What a Hi-C map shows: a normalization of the file (its place in the list of the file, or
-/// else the best one) and counts, or ratios of observed to expected contacts.
+/// What a Hi-C map shows. It has a normalization of the file, by its place in the list of the
+/// file or else the best one. It shows counts, or ratios of observed to expected contacts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Showing {
     pub normalization: Option<u8>,
@@ -53,8 +53,8 @@ pub struct ContactFile {
     normalizations: Vec<String>,
 }
 
-/// The contacts of a view and their values: the counts or the normalized counts, divided by
-/// the expected value of their distance for a ratio.
+/// The contacts of a view and their values. The values are the counts or the normalized counts,
+/// divided by the expected value of their distance for a ratio.
 type Values = Vec<(u32, u32, f32)>;
 
 impl ContactFile {
@@ -103,8 +103,8 @@ impl ContactFile {
         &self.normalizations
     }
 
-    /// The place of the normalization that a choice shows: the chosen one, or else the best one
-    /// of the file.
+    /// The place of the normalization that a choice shows, which is the chosen one or else the
+    /// best one of the file.
     pub fn normalization(&self, choice: Option<u8>) -> usize {
         choice
             .map(usize::from)
@@ -126,8 +126,9 @@ impl ContactFile {
             }
     }
 
-    /// The normalization of a map of a chromosome at a bin size: the chosen one, or else the
-    /// best one of the file, if the file has its vector there. Else the map shows the counts.
+    /// The normalization of a map of a chromosome at a bin size. It is the chosen one, or else
+    /// the best one of the file, if the file has its vector there. Else the map shows the
+    /// counts.
     fn kind(&self, choice: Option<u8>, chromosome: usize, bin: u32) -> &str {
         match choice.and_then(|place| self.normalizations.get(usize::from(place))) {
             Some(kind) if self.usable(kind, chromosome, bin) => kind,
@@ -148,8 +149,8 @@ impl ContactFile {
         }
     }
 
-    /// The bin size for a step: the smallest of the file that is at least `STEPS` steps, else
-    /// the largest.
+    /// The bin size for a step. It is the smallest of the file that is at least `STEPS` steps,
+    /// else the largest.
     pub fn bin(&self, step: u64) -> Option<u32> {
         let resolutions = self.resolutions();
         resolutions
@@ -259,9 +260,9 @@ fn kept(contacts: Vec<Contact>, value: impl Fn(&Contact) -> f64) -> Values {
         .collect()
 }
 
-/// The contacts of a view in a Hi-C file of Juicer: divided by the normalization vector at their
-/// two bins, and by the expected value of their distance for a ratio. None when the file has no
-/// matrix or no vector there.
+/// The contacts of a view in a Hi-C file of Juicer. They are divided by the normalization vector
+/// at their two bins, and by the expected value of their distance for a ratio. None when the file
+/// has no matrix or no vector there.
 fn hic_values(
     hic: &Hic,
     (matrices, vectors): (&Mutex<Matrices>, &Mutex<Vectors>),
@@ -307,7 +308,7 @@ fn hic_values(
     })))
 }
 
-/// The contacts of a view in a cooler file: multiplied by the balancing weights of their two
+/// The contacts of a view in a cooler file, multiplied by the balancing weights of their two
 /// bins. Cooler files have no expected values, so a ratio divides each value by the mean value
 /// of the contacts in view at its distance.
 fn cool_values(

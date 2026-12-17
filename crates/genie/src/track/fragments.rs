@@ -1,5 +1,5 @@
-//! Fragment files of single-cell ATAC-seq as tracks: the coverage of the fragments of each cell
-//! type in lanes, from the cell table of the track, or of all fragments in one lane.
+//! Fragment files of single-cell ATAC-seq as tracks. Each cell type has a lane with the coverage
+//! of its fragments, from the cell table of the track. Else one lane has all fragments.
 
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ const WEB_SPAN: u64 = 500_000;
 /// The name of the lane of all fragments, without a cell table.
 pub const ALL: &str = "Fragments";
 
-/// A fragment file: with a tabix index, or small and in memory.
+/// A fragment file, with a tabix index, or small and in memory.
 #[derive(Debug)]
 pub enum FragmentFile {
     Indexed { index: tabix::Index, remote: bool },
@@ -69,8 +69,8 @@ impl FragmentFile {
         }
     }
 
-    /// The coverage of the fragments of a region: a lane for each of the largest cell types of
-    /// a cell table, or one lane of all fragments without one.
+    /// The coverage of the fragments of a region. Each of the largest cell types of a cell table
+    /// has a lane. Without a table, one lane has all fragments.
     pub fn load(
         &self,
         location: &Location,

@@ -75,7 +75,7 @@ impl Page<'_> {
 }
 
 impl Page<'_> {
-    /// The first line: the title, the reference and the locus, and the scale bar.
+    /// The first line, with the title, the reference and the locus, and the scale bar.
     fn caption(&mut self, session: &Session) {
         let tokens = self.colors.0;
         let (label, locus) = (session.reference.label(), session.locus());
@@ -100,7 +100,7 @@ impl Page<'_> {
         }
     }
 
-    /// The header of each panel: its locus and its scale bar.
+    /// The header of each panel, with its locus and its scale bar.
     fn headers(&mut self, session: &Session, y: f32) {
         let tokens = self.colors.0;
         for panel in 0..self.panels.len() {

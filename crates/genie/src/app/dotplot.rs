@@ -1,5 +1,5 @@
-//! The dot plot of a PAF track in place of the tracks: the target sequences across, the query
-//! sequences down, and a line for each alignment that the filter of the track keeps.
+//! The dot plot of a PAF track in place of the tracks. The target sequences go across and the
+//! query sequences down, with a line for each alignment that the filter of the track keeps.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,8 +61,8 @@ pub(super) struct DotPlot {
     /// The part of the plot in view, or None for the whole plot.
     pub window: Option<Window>,
     pub coloring: Coloring,
-    /// True for the synteny view: the targets in a row at the top, the queries in a row at the
-    /// bottom, and a band for each alignment.
+    /// True for the synteny view. It has the targets in a row at the top, the queries in a row at
+    /// the bottom, and a band for each alignment.
     pub synteny: bool,
     /// The alignments, once genie has read them, or why genie could not read them.
     plot: Option<Result<Arc<Plot>, String>>,
@@ -133,8 +133,8 @@ impl DotPlot {
         }
     }
 
-    /// The part of the plot for a drag from one place to another, in the view that shows: a box
-    /// of the dot plot, or a range of a row of the synteny view.
+    /// The part of the plot for a drag from one place to another, in the view that shows. It is a
+    /// box of the dot plot, or a range of a row of the synteny view.
     fn zoomed(
         &self,
         plot: &Plot,
@@ -191,7 +191,7 @@ fn read(source: &Source, rules: &[Rule], reference: &Reference) -> Result<Plot, 
     Ok(builder.finish(|name| reference.assembly.find(name)))
 }
 
-/// The card of an alignment: the query, the place on the target and the fields of its line.
+/// The card of an alignment, with the query, the place on the target and the fields of its line.
 fn card(track: u64, plot: &Plot, index: usize, at: Point) -> Card {
     let hit = &plot.hits[index];
     let strand = if hit.reverse {
@@ -271,9 +271,8 @@ impl Genie {
         self.session.as_mut()?.plot.as_deref_mut()
     }
 
-    /// Shows a dot plot in place of the tracks, and keeps the view before it in the history when
-    /// `record` is true. genie reads the alignments when it has not read them for the filter of
-    /// the track.
+    /// Shows a dot plot in place of the tracks. When `record` is true, the history keeps the view
+    /// before it. Reads the alignments when they were not read for the filter of the track.
     pub(super) fn open_plot(&mut self, shown: Shown, record: bool) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();
@@ -300,8 +299,8 @@ impl Genie {
         self.refresh_plot()
     }
 
-    /// Reads the alignments of the dot plot that shows when genie has not read them for the
-    /// rules of the filter of its track, and forgets the plot when its track is gone.
+    /// Reads the alignments of the dot plot that shows, when they were not read for the rules of
+    /// the filter of its track. Forgets the plot when its track is gone.
     pub(super) fn refresh_plot(&mut self) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();
@@ -374,7 +373,7 @@ impl Genie {
             .map(|index| card(plot.track, &data, index, pointer.at));
     }
 
-    /// Ends a drag: a box or a range zooms in, and a click on an alignment shows it in the
+    /// Ends a drag. A box or a range zooms in, and a click on an alignment shows it in the
     /// tracks.
     fn plot_released(&mut self) -> Task<Message> {
         let Some(plot) = self.plot_mut() else {
@@ -470,7 +469,7 @@ fn hint<'a>(words: String) -> Element<'a, Message> {
         .into()
 }
 
-/// The bar over the plot: its name, its counts, the colors, the whole plot and close.
+/// The bar over the plot, with its name, its counts, the colors, the whole plot and close.
 fn bar<'a>(plot: &DotPlot, name: &str) -> Element<'a, Message> {
     let counts = plot.data().map(|data| {
         let words = [
@@ -623,8 +622,8 @@ mod tests {
         let _ = genie.update(Message::Plot(Plotting::Hovered(Some(pointer), SIZE)));
     }
 
-    /// The place in the plot of a place in bases, for the plot of [`PAF`]: 4,000 bases across
-    /// and 3,000 bases down in an area of 872 by 574 pixels.
+    /// The place in the plot of a place in bases, for the plot of [`PAF`]. It has 4,000 bases
+    /// across and 3,000 bases down in an area of 872 by 574 pixels.
     fn place(across: f32, down: f32) -> (f32, f32) {
         (
             120.0 + across / 4_000.0 * 872.0,
@@ -741,8 +740,8 @@ mod tests {
         assert!(shows(&genie, "Synteny · asm.paf"));
         assert!(shows(&genie, "Dot plot view"));
         // The rows are 984 pixels wide from 8, with 4,000 bases of targets at the top and 3,000
-        // bases of queries at the bottom, so the band of ctgA on chr1:1-1,000 goes from 8-254
-        // at the top to 8-336 at the bottom.
+        // bases of queries at the bottom. The band of ctgA on chr1:1-1,000 goes from 8-254 at
+        // the top to 8-336 at the bottom.
         point(&mut genie, 100.0, 300.0);
         assert!(shows(&genie, "ctgA"), "the card of the band");
         assert!(shows(&genie, "chr1:1-1,000"));

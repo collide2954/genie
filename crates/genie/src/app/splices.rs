@@ -1,6 +1,5 @@
-//! The splicing table of a read track under the tracks: the splice junctions in view with the
-//! reads and the PSI of each of the two groups or tracks of its splicing difference, the
-//! difference and p.
+//! The splicing table of a read track under the tracks. It lists the splice junctions in view
+//! with the reads and the PSI of each of the two groups or tracks, the difference and p.
 
 use std::cmp::Ordering;
 use std::fmt::Write as _;
@@ -23,7 +22,8 @@ use crate::{font, style};
 const NONE_IN_VIEW: &str = "No splice junctions in view.";
 const NO_DIFFERENCE: &str = "The track shows no splicing difference in view.";
 const NONE_DIFFER: &str = "No junction in view differs.";
-/// The widths of the columns: place, the reads and the PSI of each group, difference and p.
+/// The widths of the columns for the place, the reads and the PSI of each group, the difference
+/// and p.
 const WIDTHS: [f32; 7] = [230.0, 140.0, 110.0, 140.0, 110.0, 90.0, 72.0];
 const ROW_HEIGHT: f32 = 20.0;
 
@@ -34,7 +34,7 @@ pub enum Splicing {
     Close,
     /// Shows only the junctions that differ, or all junctions.
     Differ,
-    /// Sorts the rows by a column: up, then down, then in the order of the places again.
+    /// Sorts the rows by a column, first up, then down, then in the order of the places again.
     Sort(usize),
     /// Goes to the junction of a row.
     Go(usize),
@@ -54,8 +54,8 @@ pub(super) struct SpliceTable {
     found: Option<(Key, Result<Found, &'static str>)>,
 }
 
-/// What the rows of a table come from: the view, the switches of the table and the data of the
-/// tracks in the first panel.
+/// What the rows of a table come from. These are the view, the switches of the table and the data
+/// of the tracks in the first panel.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
     contig: usize,
@@ -65,8 +65,8 @@ struct Key {
     inputs: Vec<usize>,
 }
 
-/// The junctions in view: the contig, the names of the two groups, the rows in their order, and
-/// the number of junctions in view that differ.
+/// The junctions in view, with the contig, the names of the two groups and the rows in their
+/// order. It also counts the junctions in view that differ.
 #[derive(Debug, Clone)]
 struct Found {
     contig: usize,
@@ -75,7 +75,7 @@ struct Found {
     differ: usize,
 }
 
-/// A row of the table: a junction in view, its strand and its difference.
+/// A row of the table, with a junction in view, its strand and its difference.
 #[derive(Debug, Clone, Copy)]
 struct Line {
     strand: Strand,
@@ -180,15 +180,15 @@ fn strand_text(strand: Strand) -> &'static str {
     }
 }
 
-/// The difference of a row as a file gives it: with an ASCII sign, or NA.
+/// The difference of a row as a file gives it, with an ASCII sign, or NA.
 fn file_points(difference: &Difference) -> String {
     difference
         .points()
         .map_or_else(|| "NA".to_owned(), |points| format!("{points:+.1}"))
 }
 
-/// The rows as BED lines: the intron, the difference in points as the name, the reads of the
-/// two groups up to 1,000 as the score, and the strand.
+/// The rows as BED lines, with the intron and the difference in points as the name. The reads of
+/// the two groups up to 1,000 are the score, and the strand comes last.
 fn bed(contig: &str, rows: &[Line]) -> String {
     let mut text = String::new();
     for line in rows {
@@ -207,8 +207,8 @@ fn bed(contig: &str, rows: &[Line]) -> String {
     text
 }
 
-/// The rows as tab-separated values: the place in four columns, the reads, the reads at the
-/// sites and the PSI of each group, the difference and p.
+/// The rows as tab-separated values, with the place in four columns. Then come the reads, the
+/// reads at the sites and the PSI of each group, the difference and p.
 fn tsv(contig: &str, found: &Found) -> String {
     let (first, second) = &found.groups;
     let mut text = String::from("Chrom\tStart\tEnd\tStrand");
@@ -447,8 +447,8 @@ impl Genie {
     }
 }
 
-/// The bar of the table: its name, the number of junctions and of differences, the two groups,
-/// Only differences, Export and close.
+/// The bar of the table, with its name, the number of junctions and of differences, the two
+/// groups, Only differences, Export and close.
 fn bar<'a>(table: &SpliceTable, name: &str, found: Option<&Found>) -> Element<'a, Message> {
     let words = found.map_or_else(String::new, |found| {
         let count = found.rows.len();
@@ -499,7 +499,7 @@ fn bar<'a>(table: &SpliceTable, name: &str, found: Option<&Found>) -> Element<'a
     .into()
 }
 
-/// The cells of a row: the place of the intron, the reads and the PSI of each group, the
+/// The cells of a row, with the place of the intron, the reads and the PSI of each group, the
 /// difference and p.
 fn cell_texts(contig: &str, line: &Line) -> [String; 7] {
     let difference = &line.difference;

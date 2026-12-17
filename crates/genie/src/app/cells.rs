@@ -1,5 +1,5 @@
-//! The cell tables of single-cell tracks: for each read or fragment track, a table of the cells
-//! with the column that gives the cell types of the barcodes.
+//! The cell tables of single-cell tracks. Each read or fragment track can have a table of the
+//! cells, with the column that gives the cell types of the barcodes.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ pub enum Celling {
     /// Picks the file of the cell table of a track.
     Pick(u64),
     Picked(u64, Option<PathBuf>),
-    /// The cell table that genie read for a track, or why it could not, with the name of the
+    /// The cell table that genie read for a track, or why it could not. It has the name of the
     /// column of the cell types when a session gives one.
     Opened(u64, Location, Result<Arc<Table>, String>, Option<String>),
     /// Takes the cell types of a column of the cell table of a track.

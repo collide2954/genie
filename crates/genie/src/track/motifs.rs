@@ -1,5 +1,5 @@
-//! Tracks of the sites of DNA motifs in the reference: the motifs of a file that somebody
-//! picks, scanned on the two strands at a threshold of p.
+//! Tracks of the sites of DNA motifs in the reference. Somebody picks the motifs of a file, and
+//! the track scans them on the two strands at a threshold of p.
 
 use std::fmt;
 use std::sync::Arc;
@@ -76,7 +76,7 @@ impl MotifFile {
         &self.contigs
     }
 
-    /// The widest view that shows sites: all motifs take much more work than a few.
+    /// The widest view that shows sites. All motifs take much more work than a few.
     pub fn span(&self) -> u64 {
         if self.picks.is_empty() {
             ALL_SPAN
@@ -90,7 +90,7 @@ impl MotifFile {
         self.scorers.len() > 1
     }
 
-    /// The name of a new track: its motifs, or the file for all of its motifs.
+    /// The name of a new track, from its motifs, or from the file for all of its motifs.
     pub fn name(&self, file: &str) -> String {
         let names: Vec<&str> = self
             .picks

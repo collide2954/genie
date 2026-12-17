@@ -34,7 +34,7 @@ pub enum Icon {
     Genome,
     Help,
     Down,
-    /// The tracks panel: lines with a dot before each.
+    /// The tracks panel, as lines with a dot before each.
     List,
     /// A track that shows.
     Eye,

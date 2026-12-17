@@ -1,5 +1,5 @@
-//! UCSC track hubs: genie reads the hub, its genomes and the tracks of the genome that matches
-//! the open reference.
+//! Reads UCSC track hubs, with their genomes and the tracks of the genome that matches the open
+//! reference.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -15,10 +15,11 @@ use crate::track::Typed;
 pub const TEXT_LIMIT: usize = 16 << 20;
 /// How many levels of `include` lines genie follows.
 const INCLUDES: usize = 3;
-/// The deepest level that genie shows: super track, composite track, view and track.
+/// The deepest level that genie shows. The levels are super track, composite track, view and
+/// track.
 const DEPTH: usize = 3;
 
-/// A track hub: its labels, its genomes, and the tracks of the genome that genie chose.
+/// A track hub, with its labels, its genomes, and the tracks of the genome that genie chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hub {
     pub location: Location,

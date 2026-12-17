@@ -226,7 +226,8 @@ impl Genie {
     }
 
     /// Shows the read of the pinned card and its mate side by side, in two panels of the width
-    /// of the panel of the read, each with the start of the read or of the mate near its middle.
+    /// of the panel of the read. Each panel has the start of the read or of the mate near its
+    /// middle.
     pub(super) fn view_mate(&mut self) -> Task<Message> {
         let width = self.width;
         let Some(Card {

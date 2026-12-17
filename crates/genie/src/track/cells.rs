@@ -1,4 +1,4 @@
-//! The cell table of a single-cell track: the cell type of each barcode of its reads or
+//! The cell table of a single-cell track. It gives the cell type of each barcode of its reads or
 //! fragments, from a column of a table of the cells.
 
 use std::sync::Arc;
@@ -27,8 +27,8 @@ const TYPE_WORDS: [&str; 11] = [
     "ident",
 ];
 
-/// The cell table of a track: its file, its table, the column of the cell types, the columns
-/// that can give cell types, and the cell type of each barcode.
+/// The cell table of a track, with its file, its table and the column of the cell types. It
+/// also has the columns that can give cell types, and the cell type of each barcode.
 #[derive(Debug, Clone)]
 pub struct Cells {
     pub location: Location,
@@ -72,7 +72,7 @@ impl Cells {
     }
 }
 
-/// The coverage of the lanes of cell types: the name and the number of cells of each lane, and
+/// The coverage of the lanes of cell types. Each lane has its name and its number of cells, and
 /// the depths of its reads or fragments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CellLanes {
@@ -104,7 +104,7 @@ fn best_column(table: &Table, columns: &[usize]) -> Option<usize> {
         .or_else(|| columns.first().copied())
 }
 
-/// The barcode of the cell of a read: its CB tag, else its XC tag, as Drop-seq writes it.
+/// The barcode of the cell of a read, from its CB tag, else its XC tag, as Drop-seq writes it.
 pub fn barcode(alignment: &Alignment) -> Option<&str> {
     alignment
         .tags

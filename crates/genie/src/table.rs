@@ -1,4 +1,4 @@
-//! The variant table: a row for each variant, and a column for each of its fields.
+//! The variant table, with a row for each variant and a column for each of its fields.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -24,8 +24,8 @@ pub struct Row {
     pub cells: Vec<String>,
 }
 
-/// The value of a cell for a sort: numbers in order, then text without letter case, then the
-/// empty cells.
+/// The value of a cell for a sort. Numbers come first in order, then text without letter case,
+/// then the empty cells.
 #[derive(Debug, PartialEq)]
 enum Key {
     Number(f64),
@@ -123,8 +123,8 @@ impl Table {
         self.columns.iter().position(|known| known == name)
     }
 
-    /// The rows in a region that have a cell with the search text, ignoring letter case, in the
-    /// order of a column, or in the order of the file without a sort.
+    /// The rows in a region that have a cell with the search text, ignoring letter case. They are
+    /// in the order of a column, or in the order of the file without a sort.
     pub fn order(&self, within: Region, sort: Option<(usize, bool)>, search: &str) -> Vec<usize> {
         let search = search.trim().to_lowercase();
         let found = |row: &Row| {

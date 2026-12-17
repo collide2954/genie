@@ -49,7 +49,7 @@ pub(super) fn panel_bands(session: &Session, panel: usize) -> (Vec<Primitive>, u
     bands::scene(viewport, &regions)
 }
 
-/// The rows of region bands of an image: as many as the panel that needs the most. None when the
+/// The rows of region bands of an image, as many as the panel that needs the most. None when the
 /// bands are off or no region is in view.
 pub(super) fn band_rows(session: &Session) -> Option<usize> {
     if !session.figure.bands {
@@ -62,13 +62,13 @@ pub(super) fn band_rows(session: &Session) -> Option<usize> {
     (rows > 0).then_some(rows)
 }
 
-/// True when the caption of an image holds the locus and the scale bar: for one panel or for the
+/// True when the caption of an image holds the locus and the scale bar, for one panel or for the
 /// whole genome. Else each panel has a header with them.
 pub(super) fn one_caption(session: &Session) -> bool {
     session.count() == 1 || session.genome
 }
 
-/// The header of a panel of an image: its locus and its scale bar.
+/// The header of a panel of an image, with its locus and its scale bar.
 fn panel_head(session: &Session, panel: usize) -> Element<'_, Message> {
     let label = panel_label(session, panel);
     if !session.figure.scale {
@@ -181,7 +181,7 @@ impl Genie {
         }
     }
 
-    /// The first line of an image: the title, the reference and the locus, and the scale bar.
+    /// The first line of an image, with the title, the reference and the locus, and the scale bar.
     fn caption<'a>(&self, session: &'a Session) -> Element<'a, Message> {
         let figure = &session.figure;
         let mut line = row![].spacing(6).align_y(Alignment::Center);

@@ -71,8 +71,8 @@ impl Lift {
     }
 }
 
-/// Loads a region of the assembly in view from the regions of the file that align with it, and
-/// moves the records to the assembly in view.
+/// Loads a region of the assembly in view from the regions of the file that align with it. Moves
+/// the records to the assembly in view.
 pub fn load_lifted(
     source: &Source,
     lift: &Lift,
@@ -154,7 +154,7 @@ struct Lifted {
     samples: usize,
 }
 
-/// The strand of a record on the assembly in view: the reverse strand of a chain changes it.
+/// The strand of a record on the assembly in view. The reverse strand of a chain changes it.
 fn lifted_strand(strand: Strand, reverse: bool) -> Strand {
     match (strand, reverse) {
         (Strand::Forward, true) => Strand::Reverse,
@@ -395,7 +395,7 @@ mod tests {
     }
 
     /// GENE1003 of the fixture is at chr1:50,367-57,400. The first chains move chr1 10,000 bases
-    /// to the right on chrA; the second put chr1 on the reverse strand of chrA.
+    /// to the right on chrA. The second put chr1 on the reverse strand of chrA.
     #[test]
     fn lifted_tracks_load_and_name_their_features_in_view() {
         let source = open(fixture("genes.gff3.gz")).unwrap();

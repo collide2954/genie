@@ -132,7 +132,7 @@ impl VariantFile {
         }
     }
 
-    /// The widest view that shows data: all views when the file can give a density.
+    /// The widest view that shows data. All views show data when the file can give a density.
     pub fn span(&self) -> u64 {
         match self {
             Self::Indexed { index, .. } | Self::Bcf { index, .. } if !index.has_counts() => {
@@ -167,9 +167,9 @@ impl VariantFile {
         Ok(Loaded::variants(region, variants, self.samples().len()))
     }
 
-    /// The B-allele frequencies of a sample in a region, or nothing when the records of the
-    /// region are more than `FRACTION_BUDGET` bytes, or `WEB_FRACTION_BUDGET` bytes for a file on
-    /// the web.
+    /// The B-allele frequencies of a sample in a region. Nothing when the records of the region
+    /// are more than `FRACTION_BUDGET` bytes, or `WEB_FRACTION_BUDGET` bytes for a file on the
+    /// web.
     pub fn fractions(
         &self,
         location: &Location,

@@ -396,7 +396,7 @@ pub enum Grouping {
     Tag([u8; 2]),
     /// The cell type of the barcode of a read, from the cell table of the track.
     Cell,
-    /// The epiallele of a read: its pattern of methylation at CpGs, with this number of
+    /// The epiallele of a read, which is its pattern of methylation at CpGs, with this number of
     /// epialleles.
     Epiallele(u8),
     /// The allele of a tandem repeat in a read that spans it.
@@ -406,8 +406,8 @@ pub enum Grouping {
 /// The longest motif of a repeat that reads group by.
 const MOST_KEY_MOTIF: usize = 24;
 
-/// A tandem repeat that the reads of a read track group by: its bases on the reference and its
-/// motif.
+/// A tandem repeat that the reads of a read track group by, with its bases on the reference and
+/// its motif.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepeatKey {
     start: u64,
@@ -447,9 +447,9 @@ impl RepeatKey {
     }
 }
 
-/// The motif of a tandem repeat feature: the first motif of a TRGT catalog (MOTIFS=CAG), a
-/// field named motif or sequence, as the simple repeats of UCSC have, or a name of bases such as
-/// CAG, (CAG)n or (CAG)21.
+/// The motif of a tandem repeat feature. It is the first motif of a TRGT catalog (MOTIFS=CAG),
+/// or a field named motif or sequence, as the simple repeats of UCSC have. It can also be a name
+/// of bases such as CAG, (CAG)n or (CAG)21.
 pub fn repeat_motif(name: &str, fields: &[Field]) -> Option<String> {
     let bases = |text: &str| {
         let text = text.trim();
@@ -507,11 +507,11 @@ pub struct Values {
     names: Vec<String>,
     numbers: HashMap<String, i64>,
     /// The group of each read of a pile whose groups come from all its reads, by the place of
-    /// the read: its epiallele, or its allele of a repeat.
+    /// the read. The group is its epiallele, or its allele of a repeat.
     members: Vec<Option<u8>>,
     /// The short names of those groups, as HP1 or Allele 2.
     labels: Vec<String>,
-    /// The names of the rows of those groups: their methylation or copies, reads and
+    /// The names of the rows of those groups, with their methylation or copies, reads and
     /// haplotypes.
     headings: Vec<String>,
 }
@@ -570,17 +570,17 @@ pub struct Options {
     pub mates: bool,
     /// The sample of a variant track whose B-allele frequency shows in a lane under the sites.
     pub baf: Option<usize>,
-    /// The samples whose LD shows in a lane under the sites of a variant track: 0 for all
+    /// The samples whose LD shows in a lane under the sites of a variant track. It is 0 for all
     /// samples, or the key of a group of the samples.
     pub ld: Option<u64>,
     /// The variant track and the sample whose phased SNVs give haplotypes to the reads of a
     /// read track that have no HP tag.
     pub phase: Option<Phase>,
-    /// A number that changes each time the cell table of the track or its column changes, so
-    /// that data of the earlier cell types does not show.
+    /// A number that changes each time the cell table of the track or its column changes. Data of
+    /// the earlier cell types then does not show.
     pub cells: u16,
-    /// The IDs of the two read tracks of a depth ratio track: the depth of the first over the
-    /// depth of the second.
+    /// The IDs of the two read tracks of a depth ratio track. The ratio is the depth of the first
+    /// over the depth of the second.
     pub depths: Option<(u64, u64)>,
 }
 
@@ -658,10 +658,10 @@ pub struct Plot {
     pub look: Look,
     pub colors: bool,
     pub range: Option<Scale>,
-    /// Whether a read track shows a Sashimi plot: its coverage and its splice junctions.
+    /// Whether a read track shows a Sashimi plot of its coverage and its splice junctions.
     pub sashimi: bool,
-    /// Whether a read track shows its isoforms: a row for each chain of splice junctions of its
-    /// reads, in place of the reads.
+    /// Whether a read track shows its isoforms, with a row for each chain of splice junctions of
+    /// its reads in place of the reads.
     pub isoforms: bool,
     /// Whether a track with a cell table shows a lane with the coverage of each cell type, in
     /// place of the reads.
@@ -685,8 +685,8 @@ pub enum Splice {
     Track(u64),
 }
 
-/// The splicing difference of a read track: the names of its two groups or of the two tracks,
-/// and the difference of each junction of the two, in their order on the contig.
+/// The splicing difference of a read track, with the names of its two groups or of the two
+/// tracks. It has the difference of each junction of the two, in their order on the contig.
 pub type SpliceDifference = ((String, String), Vec<genie_core::splicing::Difference>);
 
 impl Default for Plot {
@@ -743,8 +743,8 @@ impl Options {
         options
     }
 
-    /// The options after a change of what a Hi-C map or a table shows, of the lowest MAPQ of
-    /// the reads, or of the tag that colors the reads.
+    /// The options after a change of what a Hi-C map or a table shows. A change of the lowest
+    /// MAPQ of the reads, or of the tag that colors the reads, also gives new options.
     #[must_use]
     pub fn changed(self, change: Change) -> Self {
         let mut options = self;
@@ -796,7 +796,8 @@ pub struct Pile {
     pub reads: Vec<Read>,
     pub junctions: Vec<Junction>,
     /// The chains of splice junctions of all reads with the group of each read, also the reads
-    /// that down-sampling hides, and the first and the last base of each read without a junction.
+    /// that down-sampling hides. It also has the first and the last base of each read without a
+    /// junction.
     pub chains: (Vec<Chain<GroupKey>>, Vec<Region>),
     /// The isoforms of the chains, which genie finds again only when the introns of the open
     /// transcripts change.
@@ -819,7 +820,7 @@ pub struct Pile {
     pub cells: Option<CellLanes>,
 }
 
-/// A value that the view finds once and keeps: genie finds it again only when its key changes.
+/// A value that the view finds once and keeps. The view finds it again only when its key changes.
 /// Two memos are equal whatever they keep, so that piles stay equal when only a memo differs.
 pub struct Memo<T>(Mutex<Option<(u64, Arc<T>)>>);
 
@@ -830,7 +831,7 @@ impl<T> Default for Memo<T> {
 }
 
 impl<T> Memo<T> {
-    /// The value for a key: the kept value when the key is the same, or else a new value.
+    /// The value for a key. It is the kept value when the key is the same, or else a new value.
     pub fn get_or(&self, key: u64, make: impl FnOnce() -> T) -> Arc<T> {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((known, value)) = kept.as_ref()
@@ -873,8 +874,8 @@ fn member_key(member: Option<u8>) -> GroupKey {
     member.map_or((1, 0), |at| (0, i64::from(at)))
 }
 
-/// The name of the row of a group: for an epiallele or an allele with its methylation or its
-/// copies, its reads and its haplotypes, else the name of the group.
+/// The name of the row of a group. An epiallele or an allele has its methylation or its copies,
+/// its reads and its haplotypes. Other groups have the name of the group.
 fn group_heading(grouping: Grouping, key: GroupKey, values: &Values) -> String {
     if let (Grouping::Epiallele(_) | Grouping::Repeat(_), (0, at)) = (grouping, key)
         && let Some(heading) = usize::try_from(at)
@@ -886,8 +887,8 @@ fn group_heading(grouping: Grouping, key: GroupKey, values: &Values) -> String {
     group_label(grouping, key, values)
 }
 
-/// The group of a read: numbers of a tag in their order, then text values, then reads without
-/// the tag.
+/// The group of a read. Numbers of a tag come first in their order, then text values, then reads
+/// without the tag.
 fn alignment_group(alignment: &Alignment, grouping: Grouping, values: &Values) -> GroupKey {
     match grouping {
         Grouping::None => (0, 0),
@@ -956,8 +957,9 @@ fn fewer(keys: &mut [GroupKey]) {
     }
 }
 
-/// The rows of some reads: each read in the first free row, or with `mates` the two mates of
-/// each pair in the first row that is free from the start of one mate to the end of the other.
+/// The rows of some reads. Each read goes in the first free row. With `mates`, the two mates of a
+/// pair share a row. It is the first row that is free from the start of one mate to the end of the
+/// other.
 fn layout(reads: &[Read], chosen: &[usize], mates: bool) -> Vec<usize> {
     let extent = |&index: &usize| reads[index].extent;
     if !mates {
@@ -1035,8 +1037,8 @@ fn pack(
     (rows, groups)
 }
 
-/// The hue of each read by its value of a tag: the most common values get the hues of the
-/// tracks, the other reads get none.
+/// The hue of each read by its value of a tag. The most common values get the hues of the
+/// tracks, and the other reads get none.
 fn tag_hues(reads: &[Read], name: [u8; 2]) -> Vec<Option<Hue>> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for read in reads {
@@ -1079,8 +1081,8 @@ impl Annotation {
 }
 
 /// Gives the reads of a pile their epialleles from their calls at CpGs of the modification with
-/// the most calls, and the names of the rows of the epialleles. The methylation of the reads is
-/// counted again by epiallele, from the reads of the pile.
+/// the most calls. Also gives the names of the rows of the epialleles. The methylation of the
+/// reads is counted again by epiallele, from the reads of the pile.
 fn group_epialleles(
     reads: &[Read],
     values: &mut Values,
@@ -1118,8 +1120,8 @@ fn tally_members(
     tally.finish(base)
 }
 
-/// An allele of a tandem repeat in reads: its name, as HP1 or Allele 2, its copies, and a line
-/// of bars of its reads by copies.
+/// An allele of a tandem repeat in reads, with its name, as HP1 or Allele 2, and its copies. It
+/// also has a line of bars of its reads by copies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RepeatAllele {
     pub label: String,
@@ -1149,17 +1151,18 @@ impl RepeatAllele {
     }
 }
 
-/// The alleles of a tandem repeat in reads, and the allele of each read, or none for a read
-/// that does not span the repeat with `FLANK` bases on each side.
+/// The alleles of a tandem repeat in reads, and the allele of each read. A read that does not
+/// span the repeat with `FLANK` bases on each side has no allele.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RepeatAlleles {
     pub of: Vec<Option<usize>>,
     pub alleles: Vec<RepeatAllele>,
 }
 
-/// The alleles of a tandem repeat in reads: by haplotype when 2 spanning reads or more have
-/// HP1 and 2 or more have HP2, and then a spanning read without either joins the haplotype with
-/// the nearest middle copies; else one or two alleles by their copies, the shorter first.
+/// The alleles of a tandem repeat in reads. They are by haplotype when 2 spanning reads or more
+/// have HP1 and 2 or more have HP2. Then a spanning read without either joins the haplotype with
+/// the nearest middle copies. Else there are one or two alleles by their copies, the shorter
+/// first.
 pub fn repeat_alleles(reads: &[Read], span: Region, motif: &str) -> RepeatAlleles {
     use genie_core::repeat::{Allele, alleles, histogram, measure};
     let copies: Vec<Option<u32>> = reads
@@ -1232,9 +1235,9 @@ pub fn repeat_alleles(reads: &[Read], span: Region, motif: &str) -> RepeatAllele
     RepeatAlleles { of, alleles }
 }
 
-/// The names of the rows of epialleles: the methylation and the reads of each, its reads of
-/// each haplotype when the reads have haplotypes, with the p of Fisher's exact test for two
-/// epialleles, and its three cell types with the most reads.
+/// The names of the rows of epialleles, with the methylation and the reads of each. When the
+/// reads have haplotypes, a name has its reads of each haplotype, with the p of Fisher's exact
+/// test for two epialleles. It also has its three cell types with the most reads.
 fn epiallele_headings(
     reads: &[Read],
     of: &[Option<u8>],
@@ -1314,8 +1317,8 @@ fn junction_reads(pile: &Pile) -> Vec<(Region, u32)> {
         .collect()
 }
 
-/// The splicing difference of the first two groups of the spliced reads of a pile with a
-/// haplotype or a value of the tag, in the order of the groups.
+/// The splicing difference of the first two groups of the spliced reads of a pile, in the order
+/// of the groups. The groups come from a haplotype or a value of the tag.
 fn group_splicing(pile: &Pile) -> Option<Arc<SpliceDifference>> {
     if pile.grouping == Grouping::None {
         return None;
@@ -1477,8 +1480,8 @@ impl Gather {
         }
     }
 
-    /// Gives the reads the cell types of their barcodes, from the cell table of the track, and
-    /// counts the coverage of each lane of cell types.
+    /// Gives the reads the cell types of their barcodes, from the cell table of the track. Counts
+    /// the coverage of each lane of cell types.
     #[must_use]
     pub fn with_cells(mut self, cells: Option<Arc<CellMap>>) -> Self {
         if let Some(map) = &cells {
@@ -1911,8 +1914,8 @@ pub struct Declared {
     pub index: Option<Location>,
 }
 
-/// The number of samples that share a row of a track: one for copy number segments, and more
-/// for the genotypes of a big cohort.
+/// The number of samples that share a row of a track. It is one for copy number segments, and
+/// more for the genotypes of a big cohort.
 pub fn row_size(source: &Source) -> usize {
     if source.has_variants() {
         genie_render::variants::group(source.samples().len())
@@ -1999,8 +2002,8 @@ impl Track {
         self.forget();
     }
 
-    /// The samples of the LD of the track, by their place in the file: nothing for all samples,
-    /// and the samples of the group of the LD in the arrangement of the samples.
+    /// The samples of the LD of the track, by their place in the file. Nothing means all samples.
+    /// Else they are the samples of the group of the LD in the arrangement of the samples.
     pub fn ld_samples(&self) -> Option<Arc<[usize]>> {
         let name = self.ld_group.as_deref()?;
         let arrangement = &self.arrangement;
@@ -2012,8 +2015,8 @@ impl Track {
         Some(Arc::from(members))
     }
 
-    /// The key of a variant of a contig in view in the review marks: the name of the contig in
-    /// the file, the start and the alleles.
+    /// The key of a variant of a contig in view in the review marks. It has the name of the
+    /// contig in the file, the start and the alleles.
     pub fn review_key(&self, contig: usize, variant: &Variant) -> Option<Key> {
         let name = self.contigs.get(contig)?.as_deref()?;
         Some(Key::of(name, variant))
@@ -2054,9 +2057,9 @@ impl Track {
     }
 
     /// Puts the samples in the order, the groups and the colors that the fields of `choice`
-    /// give them in a sample table, or in the order of the file without a table. The parents in
-    /// the table give the trios of a variant track. When the trios change, the filter applies
-    /// again, because the inheritance of the variants changes with them.
+    /// give them in a sample table. Without a table, they keep the order of the file. The
+    /// parents in the table give the trios of a variant track. When the trios change, the filter
+    /// applies again, because the inheritance of the variants changes with them.
     pub fn arrange(&mut self, table: Option<&Table>) {
         let names = self.source.samples();
         let arrangement = match table {
@@ -2144,8 +2147,8 @@ impl Track {
             .or_else(|| pile.methylation.busiest().map(str::to_owned))
     }
 
-    /// True when the track shows a methylation difference: of the groups of its reads, or of
-    /// its bedMethyl group and the group of a track that it compares with.
+    /// True when the track shows a methylation difference. It is of the groups of its reads, or
+    /// of its bedMethyl group and the group of a track that it compares with.
     pub fn shows_difference(&self) -> bool {
         let compares = self
             .plot
@@ -2155,7 +2158,7 @@ impl Track {
     }
 
     /// The methylation difference of the first two groups of reads in view, when the track shows
-    /// it: the names of the two groups, and the difference at each site.
+    /// it. It has the names of the two groups, and the difference at each site.
     pub fn methylation_difference(
         &self,
         pile: &Pile,
@@ -2171,10 +2174,10 @@ impl Track {
         Some(((first.clone(), second.clone()), differences))
     }
 
-    /// The splicing difference that a read track shows: of the first two groups of its reads
-    /// with a haplotype or a value of the tag, or of its reads and the reads of `other`, the
-    /// read track that it compares with and its pile. The pile keeps it until what it compares
-    /// with changes.
+    /// The splicing difference that a read track shows. It is of the first two groups of its
+    /// reads with a haplotype or a value of the tag. Else it is of its reads and the reads of
+    /// `other`, the read track that it compares with and its pile. The pile keeps it until what it
+    /// compares with changes.
     pub fn splicing_difference(
         &self,
         pile: &Pile,
@@ -2241,7 +2244,7 @@ impl Track {
         }
     }
 
-    /// The trios that check the variants of a contig in view: see `trio::on`.
+    /// The trios that check the variants of a contig in view, as `trio::on` gives them.
     pub fn trios_on(&self, contig: usize) -> Vec<Trio> {
         if self.trios.is_empty() {
             return Vec::new();
@@ -2400,8 +2403,8 @@ impl Track {
         self.slot.data(contig)
     }
 
-    /// The mode of the track in a panel: the mode that somebody chose, else the mode that fits
-    /// its rows. A feature track that needs too many rows for expanded rows shows squished.
+    /// The mode of the track in a panel. It is the mode that somebody chose, else the mode that
+    /// fits its rows. A feature track that needs too many rows for expanded rows shows squished.
     pub fn mode_at(&self, panel: usize, contig: usize) -> Mode {
         let data = self.slot(panel).data(contig);
         let count = data.map_or(0, Loaded::count);
@@ -2499,8 +2502,8 @@ pub enum Change {
     Mapq(u8),
     /// Show the B-allele frequency of a sample of a variant track in a lane, or remove the lane.
     Baf(Option<usize>),
-    /// Show the LD of a variant track in a lane, of all samples (0) or of a group of the samples
-    /// (its place from 1), or remove the lane.
+    /// Show the LD of a variant track in a lane, or remove the lane. The LD is of all samples (0)
+    /// or of a group of the samples (its place from 1).
     Ld(Option<u16>),
     /// Give haplotypes to the reads without HP tags of a read track from the phased SNVs of a
     /// sample of a variant track, or stop.
@@ -2524,7 +2527,7 @@ pub enum Change {
     Operation(Operation),
     /// The viewpoint of the virtual 4C of a Hi-C track, or none to stop it.
     Viewpoint(Option<u64>),
-    /// Show the track, or hide it: a hidden track does not show and drops its data.
+    /// Show the track, or hide it. A hidden track does not show and drops its data.
     Visible(bool),
     /// Show the methylation difference of the first two groups of reads, or stop.
     Difference,
@@ -2627,8 +2630,8 @@ pub fn change(tracks: &mut Vec<Track>, id: u64, change: Change) {
     }
 }
 
-/// Changes how a track shows its data: the style of a signal, a shared scale, the colors of
-/// pairs and modifications, a Sashimi plot, isoforms, or a methylation difference.
+/// Changes how a track shows its data. It can set the style of a signal, a shared scale, the
+/// colors of pairs and modifications, a Sashimi plot, isoforms or a methylation difference.
 fn replot(plot: &mut Plot, change: Change) {
     match change {
         Change::Difference => plot.look.difference ^= true,
@@ -2664,8 +2667,8 @@ fn replot(plot: &mut Plot, change: Change) {
     }
 }
 
-/// Puts a track in a folder after the other tracks of the folder, or takes it out of its folder
-/// after the tracks that stay in it, so that the tracks of each folder follow each other.
+/// Puts a track at the end of a folder, or takes it out of its folder after the tracks that stay
+/// in it. The tracks of each folder then follow each other.
 pub fn file(tracks: &mut Vec<Track>, position: usize, folder: Option<String>) {
     let mut track = tracks.remove(position);
     let block = folder.as_ref().or(track.folder.as_ref());
@@ -2720,12 +2723,12 @@ fn operate(track: &mut Track, operation: Operation) {
     }
 }
 
-/// True for a track that is not in an overlay: it overlays no track, and no track overlays it.
+/// True for a track that is not in an overlay. It overlays no track, and no track overlays it.
 fn alone(tracks: &[Track], track: &Track) -> bool {
     track.over.is_none() && !tracks.iter().any(|other| other.over == Some(track.id))
 }
 
-/// Compares a signal track with another signal track, or stops: its lane shows the log2 ratio of
+/// Compares a signal track with another signal track, or stops. Its lane shows the log2 ratio of
 /// their values until another operation is chosen. A track in an overlay cannot compare.
 fn compare(tracks: &mut [Track], position: usize, other: Option<u64>) {
     let Some(other) = other else {
@@ -2826,8 +2829,8 @@ pub fn is_gwas_name(name: &str) -> bool {
     stem.contains(".glm.") || stem.ends_with(".regenie") || stem.ends_with(".sumstats")
 }
 
-/// True for GWAS summary statistics: by the name of the file, or by a header line that names
-/// the chromosome, the position and the p-value. For a file on the web, this reads its first
+/// True for GWAS summary statistics, by the name of the file or by a header line. The header line
+/// names the chromosome, the position and the p-value. For a file on the web, this reads its first
 /// lines.
 pub fn is_gwas(location: &Location, name: &str) -> bool {
     if is_gwas_name(name) {
@@ -2848,7 +2851,7 @@ pub fn has_index(location: &Location) -> bool {
         .any(|suffix| location.with_suffix(suffix).open().is_ok())
 }
 
-/// True for Hi-C files: the `.hic` files of Juicer, and cooler files (`.cool`, `.mcool`).
+/// True for Hi-C files, which are the `.hic` files of Juicer and cooler files (`.cool`, `.mcool`).
 pub fn is_hic(name: &str) -> bool {
     Path::new(name)
         .extension()
@@ -2932,7 +2935,7 @@ pub fn head(location: &Location, count: usize) -> Vec<String> {
     reader.lines().take(count).map_while(Result::ok).collect()
 }
 
-/// True for a loop list in a text file, as Juicer and `HiCCUPS` write it: its first line is a
+/// True for a loop list in a text file, as Juicer and `HiCCUPS` write it. Its first line is a
 /// header such as `chr1 x1 x2 chr2 y1 y2 color o`.
 pub fn is_loop_list(location: &Location) -> bool {
     inner_extension(&location.name(), &["txt"])
@@ -3021,7 +3024,7 @@ pub fn motif_sites(
     }
 }
 
-/// True for the files of DNA motifs: by their names, or by their first lines for the text files
+/// True for the files of DNA motifs, by their names, or by their first lines for the text files
 /// of JASPAR.
 pub fn is_motifs(location: &Location) -> bool {
     let name = location.name();
@@ -3029,9 +3032,8 @@ pub fn is_motifs(location: &Location) -> bool {
         || (inner_extension(&name, &["txt"]) && genie_formats::motifs::sniff(&head(location, 4)))
 }
 
-/// A track that genie makes from the bases of the reference, with no file.
-/// A depth ratio track on an assembly, with a name and a key that starts with `ratio::KEY` and
-/// keeps two ratio tracks apart in a session, as `depth ratio 7`.
+/// A depth ratio track on an assembly, with no file and a name such as `depth ratio 7`. Its key
+/// starts with `ratio::KEY` and keeps two ratio tracks apart in a session.
 pub fn depth_ratio(assembly: &Assembly, name: &str, key: String) -> Source {
     let contigs = assembly
         .contigs()
@@ -3046,6 +3048,7 @@ pub fn depth_ratio(assembly: &Assembly, name: &str, key: String) -> Source {
     }
 }
 
+/// A track that genie makes from the bases of the reference, with no file.
 pub fn make(made: Made, reference: Arc<crate::reference::Reference>) -> Source {
     let (location, name) = (Location::Made(made.key()), made.name());
     let gc = matches!(made, Made::Gc(_));
@@ -3251,8 +3254,8 @@ pub const LD_LIMIT: usize = 1_000;
 /// The word of sessions for the LD of all samples.
 pub const ALL_SAMPLES: &str = "all";
 
-/// The key of the samples of the LD of a track in its options: 0 for all samples, and a hash
-/// of the name of a group.
+/// The key of the samples of the LD of a track in its options. It is 0 for all samples, and a
+/// hash of the name of a group.
 pub fn ld_key(group: Option<&str>) -> u64 {
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
     group.map_or(0, |name| {
@@ -3286,7 +3289,7 @@ pub const REVIEW: &str = "Review";
 /// The name of the field of the review note of a variant.
 pub const REVIEW_NOTE: &str = "Review note";
 
-/// The rules of a filter with the labels of the fields of a track: a rule that names an INFO key
+/// The rules of a filter with the labels of the fields of a track. A rule that names an INFO key
 /// of a variant file, as `EUR_AF`, takes the label of the field of that key.
 pub fn labeled_rules(source: &Source, rules: &[fields::Rule]) -> Vec<fields::Rule> {
     let infos = match &source.format {
@@ -3386,9 +3389,9 @@ pub fn load(
     load_kept(source, contig, region, options, scope, reference)
 }
 
-/// How to load a region: the step of the summaries, whether to load the records or their
-/// density, the filter, the length of the contig, the phased SNVs that give haplotypes to
-/// reads, in the order of their places, and the cell type of each barcode.
+/// How to load a region. It has the step of the summaries, whether to load the records or their
+/// density, the filter and the length of the contig. It also has the phased SNVs that give
+/// haplotypes to reads, in the order of their places, and the cell type of each barcode.
 #[derive(Debug, Clone, Copy)]
 pub struct Scope<'a> {
     pub step: u64,
@@ -3404,8 +3407,8 @@ pub struct Scope<'a> {
 /// How far out of a region of reads genie reads the phased SNVs, for reads that reach out of it.
 const PHASE_MARGIN: u64 = 100_000;
 
-/// The phased SNVs that give haplotypes to the reads of a read track: a variant track, its name
-/// of the contig in view, and a sample.
+/// The phased SNVs that give haplotypes to the reads of a read track. They come from a variant
+/// track, its name of the contig in view, and a sample.
 #[derive(Debug, Clone)]
 pub struct Phasing {
     pub source: Arc<Source>,
@@ -3457,7 +3460,8 @@ impl Phasing {
 }
 
 /// The sample of a variant track whose phased SNVs give haplotypes to the reads of a read
-/// track: the first sample with the name of a sample of the reads (SM of @RG), else the first.
+/// track. It is the first sample with the name of a sample of the reads (SM of @RG), else the
+/// first sample.
 pub fn phase_sample(reads: &Source, variants: &Source) -> usize {
     variants
         .samples()
@@ -3466,8 +3470,8 @@ pub fn phase_sample(reads: &Source, variants: &Source) -> usize {
         .unwrap_or(0)
 }
 
-/// True for a track whose phased SNVs can give haplotypes to reads: a variant track with
-/// samples, without a lift.
+/// True for a track whose phased SNVs can give haplotypes to reads. It must be a variant track
+/// with samples, without a lift.
 pub fn can_phase(track: &Track) -> bool {
     track.source.has_variants() && track.lift.is_none() && !track.source.samples().is_empty()
 }
@@ -3559,8 +3563,8 @@ pub fn association_fields(source: &Source, association: &Association) -> Vec<Fie
     }
 }
 
-/// The rules of the filter of a track, the trios that give its variants their Inheritance
-/// field, and the review marks that give their Review fields.
+/// The rules of the filter of a track, and the trios that give its variants their Inheritance
+/// field. The review marks give their Review fields.
 pub type Keep<'a> = (&'a [Rule], &'a [Trio], &'a Reviews);
 
 pub fn neighbor(
@@ -4389,7 +4393,7 @@ mod tests {
         assert_eq!(names(Some("geneName")), ["ENSG01", "ENSG02", "ENSG03"]);
     }
 
-    /// A plain VCF file, then the same file with bgzip and a tabix index: the B-allele
+    /// A plain VCF file, then the same file with bgzip and a tabix index. The B-allele
     /// frequencies of a sample load with the variants or with their density.
     #[test]
     fn variant_tracks_load_the_b_allele_frequency_of_a_sample() {
@@ -5639,7 +5643,7 @@ ORIGIN
         assert!(!genes.has_junctions());
     }
 
-    /// A view shows the junctions with the most reads when a file has very many in view.
+    /// A view shows the junctions with the most reads when a file has many junctions in view.
     #[test]
     fn crowded_views_keep_the_junctions_with_the_most_reads() {
         use std::fmt::Write as _;
@@ -6240,7 +6244,7 @@ ORIGIN
     }
 
     /// The ratio of the depths of reads.bam and pairs.bam on chr1. A wide view takes the depths
-    /// from the indexes, with the segments of the whole contig; a view of 1 Mb or less counts the
+    /// from the indexes, with the segments of the whole contig. A view of 1 Mb or less counts the
     /// reads in bins of 4 pixels, and 500 bases at least.
     #[test]
     fn depth_ratios_compare_two_read_files() {
@@ -6330,7 +6334,7 @@ ORIGIN
         assert_eq!(tracks[1].options.depths, None);
     }
 
-    /// The reads of pairs.bam (samples A and B) and a plain VCF with the samples X and B, whose
+    /// The reads of pairs.bam (samples A and B) and a plain VCF with the samples X and B. The
     /// phased SNVs of B have the bases of a read without an HP tag on haplotype 2.
     #[test]
     fn reads_without_hp_tags_take_the_haplotype_of_the_phased_snvs_of_a_variant_track() {
@@ -6594,7 +6598,7 @@ ORIGIN
         assert_eq!(track.slot.wanted, Some((0, region(0, 300))));
     }
 
-    /// When a read track shows pairs, the two mates of a pair share a row, and the pair takes the
+    /// When a read track shows pairs, the two mates of a pair share a row. The pair takes the
     /// room from the start of one mate to the end of the other.
     #[test]
     fn pairs_put_the_two_mates_of_a_pair_on_one_row() {

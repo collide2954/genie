@@ -34,7 +34,7 @@ const LINK_HEIGHT: f32 = 22.6;
 const SEPARATOR_HEIGHT: f32 = 8.0;
 const SWATCHES_HEIGHT: f32 = 24.0;
 /// The kind items of a track without modes, swatches or jumps to the next feature, each with its
-/// separator: the items that every track menu has.
+/// separator. Every track menu has these items.
 const PLAIN_HEIGHT: f32 =
     FEATURES_HEIGHT - 5.0 * LINK_HEIGHT - 3.0 * SEPARATOR_HEIGHT - SWATCHES_HEIGHT;
 /// The jumps to the next and the previous feature, with their separator.
@@ -161,7 +161,8 @@ pub struct Section {
     pub items: Vec<(String, Message)>,
     /// The places in `items` of the chosen items.
     pub chosen: Vec<usize>,
-    /// The places in `items` of the items that show indented: the choices of the item over them.
+    /// The places in `items` of the items that show indented. They are the choices of the item
+    /// over them.
     pub indented: Vec<usize>,
 }
 
@@ -350,8 +351,8 @@ pub fn modification_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
         .collect()
 }
 
-/// The range of a depth ratio track, typed in a box: the log2 ratios from minus the number to
-/// the number. The default range goes back to ±2.
+/// The range of a depth ratio track, typed in a box. It holds the log2 ratios from minus the
+/// number to the number. The default range goes back to ±2.
 pub fn ratio_range<'a>(track: &Track, range: Option<&(String, String)>) -> Column<'a, Message> {
     let id = track.id;
     let max = range.map_or("", |(_, max)| max.as_str());
@@ -507,8 +508,8 @@ pub fn methyl_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
     items
 }
 
-/// True when the read menu offers the methylation difference of the groups of reads: the reads
-/// show their modifications and are in groups.
+/// True when the read menu offers the methylation difference of the groups of reads. The reads
+/// must show their modifications and be in groups.
 fn compares_groups(track: &Track) -> bool {
     track.plot.look.mods && track.options.group != Grouping::None
 }
@@ -754,7 +755,7 @@ fn window_items<'a>(id: u64, window: u64) -> Vec<Element<'a, Message>> {
     ]
 }
 
-/// The range of a segment track: the log2 values that get the full blue and red.
+/// The range of a segment track, as the log2 values that get the full blue and red.
 pub fn segment_items<'a>(track: &Track, range: Option<&(String, String)>) -> Column<'a, Message> {
     let id = track.id;
     column![
@@ -872,8 +873,8 @@ fn read_items<'a>(track: &Track, place: &Place) -> Vec<Element<'a, Message>> {
 /// frequencies.
 const FRACTION_SAMPLES: usize = 8;
 
-/// The samples that a menu lists, for example for the lane of B-allele frequencies: up to
-/// `FRACTION_SAMPLES` around the sample that shows.
+/// The samples that a menu lists, for example for the lane of B-allele frequencies. It lists up
+/// to `FRACTION_SAMPLES` around the sample that shows.
 pub fn sample_choices(count: usize, shown: usize) -> std::ops::Range<usize> {
     let start = shown
         .saturating_sub(FRACTION_SAMPLES / 2)
@@ -881,8 +882,8 @@ pub fn sample_choices(count: usize, shown: usize) -> std::ops::Range<usize> {
     start..(start + FRACTION_SAMPLES).min(count)
 }
 
-/// The number of the items of the lane of B-allele frequencies in the menu of a variant track:
-/// the item that adds or removes the lane, and the samples while it shows.
+/// The number of the items of the lane of B-allele frequencies in the menu of a variant track.
+/// They are the item that adds or removes the lane, and the samples while it shows.
 fn fraction_rows(track: &Track) -> usize {
     let count = track.source.samples().len();
     match track.options.baf {
@@ -892,8 +893,8 @@ fn fraction_rows(track: &Track) -> usize {
     }
 }
 
-/// The item that adds or removes the lane of B-allele frequencies of a variant track and,
-/// while the lane shows, the samples that it can show.
+/// The item that adds or removes the lane of B-allele frequencies of a variant track. While the
+/// lane shows, the samples that it can show come after it.
 fn fraction_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
     let samples = track.source.samples();
     if samples.is_empty() {
@@ -918,8 +919,8 @@ fn fraction_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
 /// The most groups of samples that the menu of a variant track lists for its LD.
 const LD_GROUPS: usize = 12;
 
-/// The number of the items of the LD lane in the menu of a variant track: the item that adds
-/// or removes the lane and, while it shows, all samples and the groups of the samples.
+/// The number of the items of the LD lane in the menu of a variant track. They are the item that
+/// adds or removes the lane and, while it shows, all samples and the groups of the samples.
 fn ld_rows(track: &Track) -> usize {
     if track.source.samples().len() < 2 {
         return 0;
@@ -932,8 +933,8 @@ fn ld_rows(track: &Track) -> usize {
     }
 }
 
-/// The item that adds or removes the LD lane of a variant track and, while the lane shows and
-/// the samples are in groups, the samples whose LD it shows: all samples or one group.
+/// The item that adds or removes the LD lane of a variant track. While the lane shows and the
+/// samples are in groups, items choose the samples whose LD it shows, all samples or one group.
 fn ld_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
     if track.source.samples().len() < 2 {
         return Vec::new();
@@ -984,9 +985,9 @@ fn tag_items(track: &Track) -> usize {
         + usize::from(track.cells.is_some())
 }
 
-/// The items of the kind of a track: its modes, the style of a signal, the normalizations of a
-/// Hi-C map, the columns of a table, the range of a copy number track, or the lane of B-allele
-/// frequencies of a variant track.
+/// The items of the kind of a track. They are its modes, the style of a signal or the
+/// normalizations of a Hi-C map. Other items are the columns of a table, the range of a copy
+/// number track, and the B-allele frequency lane of a variant track.
 fn kind_items<'a>(
     track: &Track,
     mode: Mode,
@@ -1130,8 +1131,8 @@ pub fn view<'a>(
     sized(content, place.at, place.window, (width, size))
 }
 
-/// The items at the top of the track menu: the settings dialog, and the variant table of a
-/// variant track.
+/// The items at the top of the track menu, which are the settings dialog and the variant table
+/// of a variant track.
 fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     let id = track.id;
     let settings = item("Track settings…", Message::TrackSettings(id), false, true);
@@ -1206,7 +1207,7 @@ fn threshold_row<'a>(id: u64, p: f64) -> Element<'a, Message> {
         .into()
 }
 
-/// Whether genie can review the variants of a track: a variant track without a lift.
+/// Whether genie can review the variants of a track. It can for a variant track without a lift.
 pub fn can_review(track: &Track) -> bool {
     track.source.has_variants() && track.lift.is_none()
 }

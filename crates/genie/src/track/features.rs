@@ -40,7 +40,7 @@ pub enum FeatureFile {
     /// The sites of the motifs of a motif file in the reference.
     Motifs(MotifFile),
     /// The protein domains of a file on the transcripts of the other feature tracks. Its data
-    /// comes from those tracks, not from a load.
+    /// comes from those tracks, and the track loads nothing.
     Domains(DomainFile),
 }
 
@@ -94,12 +94,12 @@ impl FeatureFile {
             Self::BigBed { index } => index.names(),
             Self::Made(file) => file.contigs(),
             Self::Motifs(file) => file.contigs(),
-            // A domain file has no contigs: its track has all contigs of the assembly.
+            // A domain file has no contigs, so its track has all contigs of the assembly.
             Self::Domains(_) => &[],
         }
     }
 
-    /// The widest view that shows data: all views when the file can give a density.
+    /// The widest view that shows data. All views show data when the file can give a density.
     pub fn span(&self) -> u64 {
         match self {
             Self::Indexed { index, .. } if !index.has_counts() => FEATURE_SPAN,

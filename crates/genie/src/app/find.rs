@@ -79,7 +79,7 @@ enum Step {
     Scan(Query, usize, u64),
 }
 
-/// What the bar finds: bases, or the PCR products of two primers.
+/// What the bar finds, which is bases or the PCR products of two primers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Query {
     Bases(Pattern),
@@ -685,7 +685,7 @@ impl Genie {
         (words, false)
     }
 
-    /// The fields of the bar: the bases, or the forward and the reverse primer.
+    /// The fields of the bar, for the bases or for the forward and the reverse primer.
     fn find_fields(finder: &Finder) -> Element<'_, Message> {
         let field = |placeholder: &str, value: &str, width: f32| {
             text_input(placeholder, value)

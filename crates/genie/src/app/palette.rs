@@ -19,8 +19,8 @@ use super::{
     arranging_words,
 };
 
-/// The actions that need no open genome: open files, hubs and assemblies, keys, settings and
-/// updates.
+/// The actions that need no open genome. They open files, hubs and assemblies, and show the keys,
+/// the settings and the updates.
 fn general_actions() -> Vec<Action> {
     vec![
         Action::new("Open file…", keys('O'), Message::Command(Command::Open)),
@@ -101,8 +101,8 @@ fn read_actions(track: &Track) -> Vec<Action> {
     actions
 }
 
-/// The actions that compare the splicing of a read track with each other read track, or stop
-/// the comparison with the track that it compares with.
+/// The actions that compare the splicing of a read track with each other read track. Another
+/// action stops the comparison.
 fn splice_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
     if !track.source.has_reads() || track.lift.is_some() {
         return Vec::new();
@@ -174,7 +174,7 @@ fn tracks_actions(session: &Session) -> Vec<Action> {
 }
 
 /// The actions that compare the depth of a read track with each other read track in a ratio
-/// track, or remove the ratio track when it is open.
+/// track. When the ratio track is open, an action removes it.
 fn depth_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
     if !track.source.has_reads() || track.lift.is_some() {
         return Vec::new();
@@ -197,8 +197,8 @@ fn depth_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
         .collect()
 }
 
-/// The actions of the cell table of a track: open one, take the cell types of each of its
-/// columns, group the reads by cell type, and forget the table.
+/// The actions of the cell table of a track. They open a table, take the cell types of each of
+/// its columns, group the reads by cell type, and forget the table.
 fn cell_actions(track: &Track) -> Vec<Action> {
     let (id, name) = (track.id, track.name.as_str());
     let cell = move |celling| Message::Cells(celling);
@@ -224,7 +224,7 @@ fn cell_actions(track: &Track) -> Vec<Action> {
 }
 
 /// The actions that give haplotypes to the reads without HP tags of a read track from the
-/// phased SNVs of each variant track, and that stop the phase.
+/// phased SNVs of each variant track. Another action stops the phase.
 fn phase_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
     if !track.source.has_reads() || track.lift.is_some() {
         return Vec::new();
@@ -249,8 +249,8 @@ fn phase_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
     actions
 }
 
-/// The actions that show a view of a track: its variant table, its dot plot, its DMR table or
-/// its isoform table.
+/// The actions that show a view of a track, such as its variant table, its dot plot, its DMR
+/// table or its isoform table.
 fn view_actions(track: &Track) -> Vec<Action> {
     let (id, name) = (track.id, track.name.as_str());
     let views = [
@@ -334,7 +334,7 @@ fn ld_actions(track: &Track) -> Vec<Action> {
     actions
 }
 
-/// The actions of the bases of the reference: find a sequence, BLAT a sequence and design
+/// The actions of the bases of the reference, which find a sequence, BLAT a sequence and design
 /// primers.
 fn sequence_actions() -> [Action; 3] {
     [
@@ -368,8 +368,8 @@ fn made_additions() -> [Action; 5] {
     ]
 }
 
-/// The actions of a track made from the reference: the windows of GC, or its enzymes. The
-/// actions of a motif track: its motifs and its threshold.
+/// The actions of a track made from the reference, for the windows of GC or for its enzymes. The
+/// actions of a motif track, for its motifs and its threshold.
 fn made_actions(track: &Track) -> Vec<Action> {
     let (id, name) = (track.id, track.name.as_str());
     if track.source.motifs().is_some() {

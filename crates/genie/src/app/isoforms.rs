@@ -1,5 +1,5 @@
-//! The isoform table of a read track under the tracks: the isoforms in view with their reads,
-//! also for each group of the reads, and how their junctions compare with the open
+//! The isoform table of a read track under the tracks. It lists the isoforms in view with their
+//! reads, also for each group of the reads, and how their junctions compare with the open
 //! transcripts.
 
 use std::cmp::Ordering;
@@ -50,7 +50,7 @@ pub enum Isoforming {
     Close,
     /// Shows the isoforms that have too few reads for a row of the lane too, or hides them.
     All,
-    /// Sorts the rows by a column: up, then down, then the most reads first again.
+    /// Sorts the rows by a column, first up, then down, then the most reads first again.
     Sort(usize),
     /// Goes to the isoform of a row.
     Go(usize),
@@ -70,8 +70,8 @@ pub(super) struct IsoformTable {
     found: Option<(Key, Result<Found, &'static str>)>,
 }
 
-/// What the rows of a table come from: the view, the switches of the table and the data of the
-/// tracks in the first panel.
+/// What the rows of a table come from. These are the view, the switches of the table and the data
+/// of the tracks in the first panel.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
     contig: usize,
@@ -81,9 +81,9 @@ struct Key {
     inputs: Vec<usize>,
 }
 
-/// The isoforms in view: the contig, the names of the columns of the groups, whether a p
-/// column compares two groups, the rows in their order, and the number of isoforms that the
-/// table does not show because they have too few reads for a row of the lane.
+/// The isoforms in view, with the contig, the names of the columns of the groups, and whether a p
+/// column compares two groups. It has the rows in their order. It also counts the isoforms that
+/// the table does not show because they have too few reads for a row of the lane.
 #[derive(Debug, Clone)]
 struct Found {
     contig: usize,
@@ -93,7 +93,7 @@ struct Found {
     hidden: usize,
 }
 
-/// A row of the table: an isoform in view.
+/// A row of the table, which is an isoform in view.
 #[derive(Debug, Clone)]
 struct Line {
     name: String,
@@ -159,8 +159,8 @@ fn add_counts(totals: &mut Vec<(GroupKey, usize)>, counts: &[(GroupKey, usize)])
     }
 }
 
-/// The rows of the isoforms in view of a pile, with the isoforms that have too few reads for a
-/// row of the lane when `all` is on, in the order of a column.
+/// The rows of the isoforms in view of a pile, in the order of a column. When `all` is on, the
+/// rows also have the isoforms with too few reads for a row of the lane.
 fn table_rows(session: &Session, pile: &Pile, (all, sort): (bool, Option<(usize, bool)>)) -> Found {
     let (contig, viewport) = session.frame(0);
     let shown = view::isoforms_in_view(session, 0, pile, (contig, viewport.visible()));
@@ -258,7 +258,7 @@ fn table_rows(session: &Session, pile: &Pile, (all, sort): (bool, Option<(usize,
     }
 }
 
-/// The order of two rows by a column: a column of the table, of a group, or p.
+/// The order of two rows by a column of the table, by a column of a group, or by p.
 fn compare(a: &Line, b: &Line, column: usize) -> Ordering {
     match column {
         0 => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
@@ -327,8 +327,8 @@ fn strand_text(strand: Strand) -> &'static str {
     }
 }
 
-/// The rows as BED12 lines: the ID as the name, the reads up to 1,000 as the score, and the
-/// exons as the blocks.
+/// The rows as BED12 lines, with the ID as the name, the reads up to 1,000 as the score, and
+/// the exons as the blocks.
 fn bed(contig: &str, rows: &[Line]) -> String {
     let mut text = String::new();
     for line in rows {
@@ -356,8 +356,8 @@ fn quoted(value: &str) -> String {
     value.replace('"', "'")
 }
 
-/// The rows as GTF lines: a transcript line and the exon lines of each isoform, with its gene,
-/// its ID, its reads and its kind. The exons count from the 5' end.
+/// The rows as GTF lines, with a transcript line and the exon lines of each isoform. The lines
+/// have its gene, its ID, its reads and its kind. The exons count from the 5' end.
 fn gtf(contig: &str, rows: &[Line]) -> String {
     let mut text = String::new();
     for line in rows {
@@ -395,9 +395,9 @@ fn gtf(contig: &str, rows: &[Line]) -> String {
     text
 }
 
-/// The rows as text with a tab between the cells and a header line: the columns of the table
-/// with the place in four columns, the shares from 0 to 1, and the reads and the share of each
-/// group in two columns.
+/// The rows as text with a tab between the cells and a header line. The columns are those of the
+/// table, with the place in four columns and the shares from 0 to 1. The reads and the share of
+/// each group are in two columns.
 fn tsv(contig: &str, found: &Found) -> String {
     let mut text =
         String::from("Name\tKind\tChrom\tStart\tEnd\tStrand\tReads\tShare\tExons\tLength");
@@ -595,7 +595,7 @@ impl Genie {
     }
 }
 
-/// The bar of the table: its name, the number of isoforms, Show all, Export and close.
+/// The bar of the table, with its name, the number of isoforms, Show all, Export and close.
 fn bar<'a>(table: &IsoformTable, name: &str, found: Option<&Found>) -> Element<'a, Message> {
     let count = found.map_or(0, |found| found.rows.len());
     let mut words = match count {
@@ -644,7 +644,7 @@ fn percent(share: f64) -> String {
     format!("{:.1} %", share * 100.0)
 }
 
-/// The cells of a row: the columns of the table, of the groups, and p.
+/// The cells of a row, for the columns of the table, the columns of the groups, and p.
 fn cell_texts(contig: &str, line: &Line) -> Vec<String> {
     let mut cells = vec![
         line.name.clone(),

@@ -8,7 +8,7 @@ use genie_formats::tabix;
 use super::{Loaded, tabix_index};
 use crate::location::Location;
 
-/// What a table track shows: a column of numbers as a signal, or the rows as features.
+/// What a table track shows, which is a column of numbers as a signal, or the rows as features.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pick {
     /// The last column of numbers, or the rows when no column holds numbers.
@@ -87,8 +87,8 @@ impl ColumnFile {
         Ok(Loaded::features(region, features))
     }
 
-    /// The fields of a row for its card: each column with its name, except the columns of the
-    /// place of the row.
+    /// The fields of a row for its card, with each column and its name. The columns of the place
+    /// of the row do not show.
     pub fn fields(&self, row: &str) -> Vec<Field> {
         row.split('\t')
             .enumerate()

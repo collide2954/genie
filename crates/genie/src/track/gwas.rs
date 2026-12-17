@@ -27,7 +27,7 @@ const LEVELS: f32 = 20.0;
 /// The positions and the -log10 p of the rows of one contig, in the order of their positions.
 type Rows = Vec<(u32, f32)>;
 
-/// GWAS summary statistics: a file with a tabix index, or a whole file in memory.
+/// GWAS summary statistics, from a file with a tabix index or from a whole file in memory.
 #[derive(Debug)]
 pub enum GwasFile {
     Indexed {
@@ -121,8 +121,8 @@ impl GwasFile {
         }
     }
 
-    /// The widest view that shows the rows: all views, except for a file with an index on the
-    /// web.
+    /// The widest view that shows the rows. All views show them, except for a file with an index
+    /// on the web.
     pub fn span(&self) -> u64 {
         match self {
             Self::Indexed { remote: true, .. } => WEB_SPAN,
@@ -191,8 +191,8 @@ impl GwasFile {
     }
 }
 
-/// The rows of `KEPT` or more, and one row of each cell of the others: a part of the region and
-/// a step of the -log10 p. A region with few rows keeps them all.
+/// The rows of `KEPT` or more, and one row of each cell of the others. A cell is a part of the
+/// region and a step of the -log10 p. A region with few rows keeps them all.
 fn thin(found: Vec<Association>, region: Region) -> Vec<Association> {
     if found.len() as u64 <= CELLS * 4 {
         return found;
