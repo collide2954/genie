@@ -1,0 +1,460 @@
+//! The colors of genie in the light and the dark look. The app and the web viewer paint each
+//! `Paint` of a scene with these colors, so that the two look the same.
+#![expect(clippy::unreadable_literal)]
+
+use genie_core::Strand;
+
+use crate::scene::{Allele, Hue, Paint, Shade};
+
+const FADED: f32 = 0.35;
+const HALF: f32 = 0.5;
+const PAIR: f32 = 0.85;
+const PLAIN: f32 = 0.6;
+const MARK_FLOOR: f32 = 0.25;
+
+/// A color with red, green, blue and alpha parts from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rgba {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Rgba {
+    /// The color with the red, green and blue parts of 0xRRGGBB and this alpha.
+    pub const fn hex(rgb: u32, a: f32) -> Self {
+        Self {
+            r: ((rgb >> 16) & 0xFF) as f32 / 255.0,
+            g: ((rgb >> 8) & 0xFF) as f32 / 255.0,
+            b: (rgb & 0xFF) as f32 / 255.0,
+            a,
+        }
+    }
+
+    /// The color with these red, green and blue parts from 0 to 255.
+    pub fn rgb8([red, green, blue]: [u8; 3]) -> Self {
+        Self {
+            r: f32::from(red) / 255.0,
+            g: f32::from(green) / 255.0,
+            b: f32::from(blue) / 255.0,
+            a: 1.0,
+        }
+    }
+
+    /// The same color with its alpha times `factor`.
+    #[must_use]
+    pub fn scale_alpha(self, factor: f32) -> Self {
+        Self {
+            a: self.a * factor,
+            ..self
+        }
+    }
+
+    /// The color at `share` of the way from this color to `to`.
+    #[must_use]
+    pub fn blend(self, to: Self, share: f32) -> Self {
+        let step = |a: f32, b: f32| a * (1.0 - share) + b * share;
+        Self {
+            r: step(self.r, to.r),
+            g: step(self.g, to.g),
+            b: step(self.b, to.b),
+            a: step(self.a, to.a),
+        }
+    }
+}
+
+/// The colors of the parts of the app around the data, as the background and the text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tokens {
+    pub canvas: Rgba,
+    pub surface: Rgba,
+    pub bar: Rgba,
+    pub line: Rgba,
+    pub text: Rgba,
+    pub muted: Rgba,
+    pub accent: Rgba,
+    pub accent_soft: Rgba,
+    pub on_accent: Rgba,
+    pub field: Rgba,
+}
+
+pub const LIGHT: Tokens = Tokens {
+    canvas: Rgba::hex(0xF8F8F8, 1.0),
+    surface: Rgba::hex(0xFFFFFF, 1.0),
+    bar: Rgba::hex(0xF8F8F8, 1.0),
+    line: Rgba::hex(0xE5E5E5, 1.0),
+    text: Rgba::hex(0x2B2B2B, 1.0),
+    muted: Rgba::hex(0x6E6E6E, 1.0),
+    accent: Rgba::hex(0x2B2B2B, 1.0),
+    accent_soft: Rgba::hex(0x000000, 0.08),
+    on_accent: Rgba::hex(0xFFFFFF, 1.0),
+    field: Rgba::hex(0xFFFFFF, 1.0),
+};
+
+pub const DARK: Tokens = Tokens {
+    canvas: Rgba::hex(0x181818, 1.0),
+    surface: Rgba::hex(0x1F1F1F, 1.0),
+    bar: Rgba::hex(0x181818, 1.0),
+    line: Rgba::hex(0x2B2B2B, 1.0),
+    text: Rgba::hex(0xCCCCCC, 1.0),
+    muted: Rgba::hex(0x9D9D9D, 1.0),
+    accent: Rgba::hex(0xCCCCCC, 1.0),
+    accent_soft: Rgba::hex(0xFFFFFF, 0.10),
+    on_accent: Rgba::hex(0x181818, 1.0),
+    field: Rgba::hex(0x313131, 1.0),
+};
+
+/// The colors of the data, as the bases, the hues of tracks and the strands of reads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DataColors {
+    pub bases: [Rgba; 5],
+    pub on_bases: [Rgba; 5],
+    pub hues: [Rgba; 5],
+    /// The colors of the most common values of a sample field, most common first.
+    pub categories: [Rgba; 8],
+    pub strands: [Rgba; 2],
+    pub coverage: Rgba,
+    pub insertion: Rgba,
+    /// The color of the length of a long insertion on the insertion color.
+    pub on_insertion: Rgba,
+    pub codons: [Rgba; 2],
+}
+
+const ON_BASES: [Rgba; 5] = [
+    Rgba::hex(0x1A1A1A, 1.0),
+    Rgba::hex(0xFFFFFF, 1.0),
+    Rgba::hex(0x1A1A1A, 1.0),
+    Rgba::hex(0x1A1A1A, 1.0),
+    Rgba::hex(0x1A1A1A, 1.0),
+];
+
+pub const LIGHT_DATA: DataColors = DataColors {
+    bases: [
+        Rgba::hex(0x009E73, 1.0),
+        Rgba::hex(0x0072B2, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xD55E00, 1.0),
+        Rgba::hex(0x8C8C8C, 1.0),
+    ],
+    on_bases: ON_BASES,
+    hues: [
+        Rgba::hex(0x0072B2, 1.0),
+        Rgba::hex(0x009E73, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xD55E00, 1.0),
+        Rgba::hex(0xCC79A7, 1.0),
+    ],
+    categories: [
+        Rgba::hex(0x0072B2, 1.0),
+        Rgba::hex(0x009E73, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xD55E00, 1.0),
+        Rgba::hex(0xCC79A7, 1.0),
+        Rgba::hex(0x56B4E9, 1.0),
+        Rgba::hex(0xF0E442, 1.0),
+        Rgba::hex(0x1A1A1A, 1.0),
+    ],
+    strands: [Rgba::hex(0xBACBE3, 1.0), Rgba::hex(0xE5BEC4, 1.0)],
+    coverage: Rgba::hex(0xB0B0B0, 1.0),
+    insertion: Rgba::hex(0x7B3FA0, 1.0),
+    on_insertion: Rgba::hex(0xFFFFFF, 1.0),
+    codons: [Rgba::hex(0xE3E3E3, 1.0), Rgba::hex(0xD2D2D2, 1.0)],
+};
+
+pub const DARK_DATA: DataColors = DataColors {
+    bases: [
+        Rgba::hex(0x1AAE84, 1.0),
+        Rgba::hex(0x2E86C9, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xE06A1A, 1.0),
+        Rgba::hex(0x7A7A7A, 1.0),
+    ],
+    on_bases: ON_BASES,
+    hues: [
+        Rgba::hex(0x56B4E9, 1.0),
+        Rgba::hex(0x1AAE84, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xE06A1A, 1.0),
+        Rgba::hex(0xD58CB6, 1.0),
+    ],
+    categories: [
+        Rgba::hex(0x56B4E9, 1.0),
+        Rgba::hex(0x1AAE84, 1.0),
+        Rgba::hex(0xE69F00, 1.0),
+        Rgba::hex(0xE06A1A, 1.0),
+        Rgba::hex(0xD58CB6, 1.0),
+        Rgba::hex(0x0072B2, 1.0),
+        Rgba::hex(0xF0E442, 1.0),
+        Rgba::hex(0xE8E8E8, 1.0),
+    ],
+    strands: [Rgba::hex(0x405873, 1.0), Rgba::hex(0x6E4850, 1.0)],
+    coverage: Rgba::hex(0x5E5E5E, 1.0),
+    insertion: Rgba::hex(0xB784E0, 1.0),
+    on_insertion: Rgba::hex(0x1A1A1A, 1.0),
+    codons: [Rgba::hex(0x3A3A3A, 1.0), Rgba::hex(0x2D2D2D, 1.0)],
+};
+
+/// The colors of the light look, or of the dark look.
+pub fn look(dark: bool) -> (&'static Tokens, &'static DataColors) {
+    if dark {
+        (&DARK, &DARK_DATA)
+    } else {
+        (&LIGHT, &LIGHT_DATA)
+    }
+}
+
+/// The color of a paint in a look.
+pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
+    match paint {
+        Paint::Allele(allele, shade) => {
+            let color = match allele {
+                Allele::Base(base) => data.bases[base as usize],
+                Allele::Insertion => data.insertion,
+                Allele::Deletion => tokens.muted,
+                Allele::Duplication => data.hues[Hue::Vermillion as usize],
+                Allele::Inversion => data.hues[Hue::Green as usize],
+                Allele::Other => tokens.text,
+            };
+            match shade {
+                Shade::Full => color,
+                Shade::Half => color.scale_alpha(HALF),
+                Shade::Faded => color.scale_alpha(FADED),
+            }
+        }
+        Paint::HomRef => data.codons[1],
+        Paint::Base(base) => data.bases[base as usize],
+        Paint::OnBase(base) => data.on_bases[base as usize],
+        Paint::Faded(base) => data.bases[base as usize].scale_alpha(FADED),
+        Paint::Hue(hue) => data.hues[hue as usize],
+        Paint::Tint(hue) => data.hues[hue as usize].scale_alpha(FADED),
+        Paint::Pair(hue) => data.hues[hue as usize].scale_alpha(PAIR),
+        Paint::Rgb(rgb) => Rgba::rgb8(rgb),
+        Paint::Strand(Strand::Reverse) => data.strands[1],
+        Paint::Strand(Strand::Forward | Strand::Unknown) => data.strands[0],
+        Paint::Faint(Strand::Reverse) => data.strands[1].scale_alpha(FADED),
+        Paint::Faint(Strand::Forward | Strand::Unknown) => data.strands[0].scale_alpha(FADED),
+        Paint::Plain(shade) => data.coverage.scale_alpha(match shade {
+            Shade::Full => PLAIN,
+            Shade::Half => PLAIN * HALF,
+            Shade::Faded => PLAIN * FADED,
+        }),
+        Paint::Modified(chance) => {
+            let share = (f32::from(chance) + 0.5) / 256.0;
+            let hue = if share >= 0.5 {
+                Hue::Vermillion
+            } else {
+                Hue::Blue
+            };
+            let strength = (2.0 * share - 1.0).abs();
+            data.hues[hue as usize].scale_alpha(MARK_FLOOR + (1.0 - MARK_FLOOR) * strength)
+        }
+        Paint::Change(share) => {
+            let hue = if share < 0 {
+                Hue::Blue
+            } else {
+                Hue::Vermillion
+            };
+            let strength = f32::from(share.unsigned_abs().min(100)) / 100.0;
+            tokens.line.blend(data.hues[hue as usize], strength)
+        }
+        Paint::Coverage => data.coverage,
+        Paint::Insertion => data.insertion,
+        Paint::OnInsertion => data.on_insertion,
+        Paint::Codon(even) => data.codons[usize::from(!even)],
+        Paint::Text => tokens.text,
+        Paint::Muted => tokens.muted,
+        Paint::Line => tokens.line,
+        Paint::Accent => tokens.accent,
+        Paint::Selection => tokens.accent_soft,
+        Paint::Stain(ink) => tokens
+            .line
+            .blend(tokens.text, f32::from(ink.min(100)) / 100.0),
+        Paint::Category(place) => data.categories[usize::from(place) % data.categories.len()],
+        Paint::Level(level) => tokens.line.blend(
+            data.hues[Hue::Blue as usize],
+            f32::from(level.min(100)) / 100.0,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use genie_core::Strand;
+
+    use super::{DARK, DARK_DATA, LIGHT, LIGHT_DATA, Rgba, color, look};
+    use crate::scene::{Base, Hue, Paint, Shade};
+
+    #[test]
+    fn hex_colors_have_their_parts() {
+        let color = Rgba::hex(0x336699, 0.5);
+        assert_eq!((color.r, color.g, color.b), (0.2, 0.4, 0.6));
+        assert!((color.a - 0.5).abs() < f32::EPSILON);
+        assert_eq!(Rgba::rgb8([0x33, 0x66, 0x99]), Rgba::hex(0x336699, 1.0));
+    }
+
+    #[test]
+    fn the_look_picks_its_colors() {
+        assert_eq!(look(false), (&LIGHT, &LIGHT_DATA));
+        assert_eq!(look(true), (&DARK, &DARK_DATA));
+    }
+
+    #[test]
+    fn chrome_is_monochrome() {
+        for tokens in [LIGHT, DARK] {
+            for color in [
+                tokens.canvas,
+                tokens.surface,
+                tokens.bar,
+                tokens.line,
+                tokens.field,
+                tokens.text,
+                tokens.muted,
+                tokens.accent,
+                tokens.accent_soft,
+                tokens.on_accent,
+            ] {
+                assert!(
+                    (color.r - color.g).abs() < 1e-6 && (color.g - color.b).abs() < 1e-6,
+                    "{color:?} has a hue"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn base_paints_use_data_colors() {
+        assert_eq!(
+            color(Paint::Base(Base::G), &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.bases[2]
+        );
+        assert_eq!(
+            color(Paint::OnBase(Base::T), &DARK, &DARK_DATA),
+            DARK_DATA.on_bases[3]
+        );
+    }
+
+    #[test]
+    fn modification_paints_fade_near_one_half() {
+        let paint = |chance| color(Paint::Modified(chance), &LIGHT, &LIGHT_DATA);
+        let (sure, unsure, not) = (paint(255), paint(128), paint(0));
+        let rgb = |color: Rgba| (color.r, color.g, color.b);
+        assert_eq!(rgb(sure), rgb(LIGHT_DATA.hues[Hue::Vermillion as usize]));
+        assert_eq!(rgb(not), rgb(LIGHT_DATA.hues[Hue::Blue as usize]));
+        assert!(sure.a > 0.99 && not.a > 0.99, "{sure:?} {not:?}");
+        assert_eq!(rgb(unsure), rgb(LIGHT_DATA.hues[Hue::Vermillion as usize]));
+        assert!(unsure.a < 0.3, "{unsure:?}");
+        let plain = color(Paint::Plain(Shade::Full), &DARK, &DARK_DATA);
+        let faded = color(Paint::Plain(Shade::Faded), &DARK, &DARK_DATA);
+        assert_eq!(rgb(plain), rgb(DARK_DATA.coverage));
+        assert!(faded.a < plain.a, "{faded:?} {plain:?}");
+    }
+
+    #[test]
+    fn copy_number_changes_go_from_grey_to_blue_or_vermillion() {
+        let paint = |share| color(Paint::Change(share), &DARK, &DARK_DATA);
+        assert_eq!(paint(0), DARK.line);
+        assert_eq!(paint(-100), DARK_DATA.hues[Hue::Blue as usize]);
+        assert_eq!(paint(100), DARK_DATA.hues[Hue::Vermillion as usize]);
+        let half = paint(50);
+        let (grey, red) = (DARK.line, DARK_DATA.hues[Hue::Vermillion as usize]);
+        assert!(
+            (half.r - f32::midpoint(grey.r, red.r)).abs() < 0.001,
+            "{half:?}"
+        );
+    }
+
+    #[test]
+    fn hue_paints_use_data_colors() {
+        assert_eq!(
+            color(Paint::Hue(Hue::Blue), &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.hues[0]
+        );
+        assert_eq!(
+            color(Paint::Hue(Hue::Purple), &DARK, &DARK_DATA),
+            DARK_DATA.hues[4]
+        );
+        assert_eq!(
+            color(Paint::Tint(Hue::Green), &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.hues[1].scale_alpha(0.35)
+        );
+        assert_eq!(
+            color(Paint::Pair(Hue::Vermillion), &DARK, &DARK_DATA),
+            DARK_DATA.hues[3].scale_alpha(0.85)
+        );
+    }
+
+    #[test]
+    fn sample_paints_take_eight_colors_or_a_ramp_to_blue() {
+        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
+            assert_eq!(color(Paint::Category(0), tokens, data), data.categories[0]);
+            assert_eq!(color(Paint::Category(7), tokens, data), data.categories[7]);
+            assert_eq!(color(Paint::Category(9), tokens, data), data.categories[1]);
+            assert_eq!(color(Paint::Level(0), tokens, data), tokens.line);
+            let blue = data.hues[Hue::Blue as usize];
+            assert_eq!(color(Paint::Level(100), tokens, data), blue);
+            let half = color(Paint::Level(50), tokens, data);
+            assert!((half.b - f32::midpoint(tokens.line.b, blue.b)).abs() < 1e-6);
+            for (index, first) in data.categories.iter().enumerate() {
+                for second in &data.categories[index + 1..] {
+                    assert_ne!(first, second);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stains_blend_from_the_line_grey_to_the_text_grey() {
+        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
+            assert_eq!(color(Paint::Stain(0), tokens, data), tokens.line);
+            assert_eq!(color(Paint::Stain(100), tokens, data), tokens.text);
+            let half = color(Paint::Stain(50), tokens, data);
+            assert!((half.r - f32::midpoint(tokens.line.r, tokens.text.r)).abs() < 1e-6);
+            assert!((half.r - half.g).abs() < 0.02 && (half.g - half.b).abs() < 0.02);
+        }
+    }
+
+    #[test]
+    fn read_paints_use_data_colors() {
+        assert_eq!(
+            color(Paint::Strand(Strand::Forward), &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.strands[0]
+        );
+        assert_eq!(
+            color(Paint::Strand(Strand::Reverse), &DARK, &DARK_DATA),
+            DARK_DATA.strands[1]
+        );
+        assert_eq!(
+            color(Paint::Coverage, &DARK, &DARK_DATA),
+            DARK_DATA.coverage
+        );
+        assert_eq!(
+            color(Paint::Insertion, &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.insertion
+        );
+        assert_eq!(
+            color(Paint::Faded(Base::C), &LIGHT, &LIGHT_DATA),
+            LIGHT_DATA.bases[1].scale_alpha(0.35)
+        );
+    }
+
+    #[test]
+    fn chrome_paints_use_theme_tokens() {
+        assert_eq!(color(Paint::Text, &DARK, &DARK_DATA), DARK.text);
+        assert_eq!(color(Paint::Muted, &LIGHT, &LIGHT_DATA), LIGHT.muted);
+        assert_eq!(color(Paint::Line, &DARK, &DARK_DATA), DARK.line);
+        assert_eq!(color(Paint::Accent, &DARK, &DARK_DATA), DARK.accent);
+        assert_eq!(
+            color(Paint::Selection, &LIGHT, &LIGHT_DATA),
+            LIGHT.accent_soft
+        );
+    }
+
+    #[test]
+    fn rgb_paints_keep_their_color() {
+        assert_eq!(
+            color(Paint::Rgb([255, 0, 0]), &DARK, &DARK_DATA),
+            Rgba::hex(0xFF0000, 1.0)
+        );
+    }
+}

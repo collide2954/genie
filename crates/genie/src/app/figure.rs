@@ -5,7 +5,7 @@ use iced::theme::Base;
 
 use crate::scene::{CHIP, CHIP_EDGE};
 use crate::svg::{self, Face, Part, Svg};
-use crate::theme::{DataColors, Tokens, data, tokens};
+use crate::theme::{DataColors, Look, Tokens, data, look, tokens};
 use crate::track::Track;
 
 use super::export::{
@@ -27,6 +27,8 @@ struct Page<'a> {
     /// The left edge and the width of each panel.
     panels: Vec<(f32, f32)>,
     colors: (&'a Tokens, &'a DataColors),
+    /// The same colors in the palette of genie-render, which the scenes paint with.
+    look: Look,
 }
 
 impl Page<'_> {
@@ -61,7 +63,7 @@ impl Page<'_> {
     }
 
     fn draw(&mut self, primitives: &[Primitive], at: (f32, f32)) {
-        svg::draw(&mut self.svg, primitives, at, self.colors);
+        svg::draw(&mut self.svg, primitives, at, self.look);
     }
 
     fn draw_in(&mut self, panel: usize, (y, height): (f32, f32), parts: &[(&[Primitive], f32)]) {
@@ -251,6 +253,7 @@ impl Genie {
             width: self.width,
             panels,
             colors: (tokens(&theme), data(&theme)),
+            look: look(&theme),
         };
         let mut y = page.head(session);
         let padding = self.settings.density.padding();

@@ -6,7 +6,7 @@ use iced::{Color, Pixels, Renderer, Size, alignment};
 
 use crate::font;
 use crate::scene::{CHIP, CHIP_LINE, CHIP_PADDING, color};
-use crate::theme::{DataColors, Tokens};
+use crate::theme::{Look, ice};
 
 const UI: &str = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO: &str = "'JetBrains Mono', Consolas, Menlo, monospace";
@@ -226,12 +226,7 @@ impl Svg {
     }
 }
 
-pub fn draw(
-    svg: &mut Svg,
-    primitives: &[Primitive],
-    (left, top): (f32, f32),
-    (tokens, data): (&Tokens, &DataColors),
-) {
+pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), look: Look) {
     for primitive in primitives {
         match primitive {
             Primitive::Rect {
@@ -240,13 +235,7 @@ pub fn draw(
                 width,
                 height,
                 paint,
-            } => svg.rect(
-                left + x,
-                top + y,
-                *width,
-                *height,
-                color(*paint, tokens, data),
-            ),
+            } => svg.rect(left + x, top + y, *width, *height, color(*paint, look)),
             Primitive::Text {
                 x,
                 y,
@@ -260,7 +249,7 @@ pub fn draw(
                 content,
                 *size,
                 Face::from(*font),
-                color(*paint, tokens, data),
+                color(*paint, look),
                 *align,
             ),
             Primitive::Chevron {
@@ -273,7 +262,7 @@ pub fn draw(
                 let reach = if *forward { size / 2.0 } else { -size / 2.0 };
                 let (x, y) = (left + x, top + y);
                 let points = [(x - reach, y - size), (x + reach, y), (x - reach, y + size)];
-                svg.stroke(&points, color(*paint, tokens, data), 1.0);
+                svg.stroke(&points, color(*paint, look), 1.0);
             }
             Primitive::Label {
                 x,
@@ -296,8 +285,8 @@ pub fn draw(
                     width + 2.0 * CHIP_PADDING,
                     height,
                 );
-                svg.rounded(chip, 3.0, tokens.canvas.scale_alpha(CHIP));
-                svg.text((x, y), content, *size, Face::Ui, tokens.muted, *align);
+                svg.rounded(chip, 3.0, ice(look.0.canvas).scale_alpha(CHIP));
+                svg.text((x, y), content, *size, Face::Ui, ice(look.0.muted), *align);
             }
             Primitive::Arc {
                 from,
@@ -311,7 +300,7 @@ pub fn draw(
                     .into_iter()
                     .map(|(x, y)| (left + x, top + y))
                     .collect();
-                svg.stroke(&points, color(*paint, tokens, data), *width);
+                svg.stroke(&points, color(*paint, look), *width);
             }
             Primitive::Line {
                 from,
@@ -320,11 +309,11 @@ pub fn draw(
                 paint,
             } => {
                 let points = [(left + from.0, top + from.1), (left + to.0, top + to.1)];
-                svg.stroke(&points, color(*paint, tokens, data), *width);
+                svg.stroke(&points, color(*paint, look), *width);
             }
             Primitive::Ribbon { corners, paint } => {
                 let points = corners.map(|(x, y)| (left + x, top + y));
-                svg.polygon(&points, color(*paint, tokens, data));
+                svg.polygon(&points, color(*paint, look));
             }
         }
     }
@@ -361,7 +350,7 @@ mod tests {
     use iced::Color;
 
     use super::{Face, Svg, draw};
-    use crate::theme::{LIGHT, LIGHT_DATA};
+    use genie_render::palette;
 
     #[test]
     fn shapes_and_text_become_svg_elements() {
@@ -479,7 +468,7 @@ mod tests {
                 align: Align::Start,
             },
         ];
-        draw(&mut svg, &primitives, (0.0, 10.0), (&LIGHT, &LIGHT_DATA));
+        draw(&mut svg, &primitives, (0.0, 10.0), palette::look(false));
         let text = svg.finish(50.0, Color::WHITE);
         assert!(
             text.contains("<rect x=\"1\" y=\"12\" width=\"3\" height=\"4\""),
@@ -506,7 +495,7 @@ mod tests {
             width: 2.0,
             paint: Paint::Muted,
         }];
-        draw(&mut svg, &primitives, (0.0, 10.0), (&LIGHT, &LIGHT_DATA));
+        draw(&mut svg, &primitives, (0.0, 10.0), palette::look(false));
         let text = svg.finish(50.0, Color::WHITE);
         assert!(text.contains("<polyline points=\"10,40 "), "{text}");
         assert!(text.contains(" 30,20 "), "{text}");

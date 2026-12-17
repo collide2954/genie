@@ -1,10 +1,8 @@
-#![expect(clippy::unreadable_literal)]
-
 use std::sync::LazyLock;
 
+use genie_render::palette::{self, Rgba};
 use iced::theme::{Mode, Palette};
-use iced::{Color, Theme, color};
-
+use iced::{Color, Theme};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Appearance {
     #[default]
@@ -31,6 +29,7 @@ impl Appearance {
     }
 }
 
+/// The colors of the parts of the app around the data, as iced colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tokens {
     pub canvas: Color,
@@ -45,32 +44,27 @@ pub struct Tokens {
     pub field: Color,
 }
 
-pub const LIGHT: Tokens = Tokens {
-    canvas: color!(0xF8F8F8),
-    surface: color!(0xFFFFFF),
-    bar: color!(0xF8F8F8),
-    line: color!(0xE5E5E5),
-    text: color!(0x2B2B2B),
-    muted: color!(0x6E6E6E),
-    accent: color!(0x2B2B2B),
-    accent_soft: color!(0x000000, 0.08),
-    on_accent: color!(0xFFFFFF),
-    field: color!(0xFFFFFF),
-};
+impl Tokens {
+    const fn of(tokens: &palette::Tokens) -> Self {
+        Self {
+            canvas: ice(tokens.canvas),
+            surface: ice(tokens.surface),
+            bar: ice(tokens.bar),
+            line: ice(tokens.line),
+            text: ice(tokens.text),
+            muted: ice(tokens.muted),
+            accent: ice(tokens.accent),
+            accent_soft: ice(tokens.accent_soft),
+            on_accent: ice(tokens.on_accent),
+            field: ice(tokens.field),
+        }
+    }
+}
 
-pub const DARK: Tokens = Tokens {
-    canvas: color!(0x181818),
-    surface: color!(0x1F1F1F),
-    bar: color!(0x181818),
-    line: color!(0x2B2B2B),
-    text: color!(0xCCCCCC),
-    muted: color!(0x9D9D9D),
-    accent: color!(0xCCCCCC),
-    accent_soft: color!(0xFFFFFF, 0.10),
-    on_accent: color!(0x181818),
-    field: color!(0x313131),
-};
+pub const LIGHT: Tokens = Tokens::of(&palette::LIGHT);
+pub const DARK: Tokens = Tokens::of(&palette::DARK);
 
+/// The colors of the data, as iced colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DataColors {
     pub bases: [Color; 5],
@@ -86,79 +80,52 @@ pub struct DataColors {
     pub codons: [Color; 2],
 }
 
-const ON_BASES: [Color; 5] = [
-    color!(0x1A1A1A),
-    color!(0xFFFFFF),
-    color!(0x1A1A1A),
-    color!(0x1A1A1A),
-    color!(0x1A1A1A),
-];
+impl DataColors {
+    const fn of(data: &palette::DataColors) -> Self {
+        Self {
+            bases: ices(data.bases),
+            on_bases: ices(data.on_bases),
+            hues: ices(data.hues),
+            categories: ices(data.categories),
+            strands: ices(data.strands),
+            coverage: ice(data.coverage),
+            insertion: ice(data.insertion),
+            on_insertion: ice(data.on_insertion),
+            codons: ices(data.codons),
+        }
+    }
+}
 
-pub const LIGHT_DATA: DataColors = DataColors {
-    bases: [
-        color!(0x009E73),
-        color!(0x0072B2),
-        color!(0xE69F00),
-        color!(0xD55E00),
-        color!(0x8C8C8C),
-    ],
-    on_bases: ON_BASES,
-    hues: [
-        color!(0x0072B2),
-        color!(0x009E73),
-        color!(0xE69F00),
-        color!(0xD55E00),
-        color!(0xCC79A7),
-    ],
-    categories: [
-        color!(0x0072B2),
-        color!(0x009E73),
-        color!(0xE69F00),
-        color!(0xD55E00),
-        color!(0xCC79A7),
-        color!(0x56B4E9),
-        color!(0xF0E442),
-        color!(0x1A1A1A),
-    ],
-    strands: [color!(0xBACBE3), color!(0xE5BEC4)],
-    coverage: color!(0xB0B0B0),
-    insertion: color!(0x7B3FA0),
-    on_insertion: color!(0xFFFFFF),
-    codons: [color!(0xE3E3E3), color!(0xD2D2D2)],
-};
+pub const LIGHT_DATA: DataColors = DataColors::of(&palette::LIGHT_DATA);
+pub const DARK_DATA: DataColors = DataColors::of(&palette::DARK_DATA);
 
-pub const DARK_DATA: DataColors = DataColors {
-    bases: [
-        color!(0x1AAE84),
-        color!(0x2E86C9),
-        color!(0xE69F00),
-        color!(0xE06A1A),
-        color!(0x7A7A7A),
-    ],
-    on_bases: ON_BASES,
-    hues: [
-        color!(0x56B4E9),
-        color!(0x1AAE84),
-        color!(0xE69F00),
-        color!(0xE06A1A),
-        color!(0xD58CB6),
-    ],
-    categories: [
-        color!(0x56B4E9),
-        color!(0x1AAE84),
-        color!(0xE69F00),
-        color!(0xE06A1A),
-        color!(0xD58CB6),
-        color!(0x0072B2),
-        color!(0xF0E442),
-        color!(0xE8E8E8),
-    ],
-    strands: [color!(0x405873), color!(0x6E4850)],
-    coverage: color!(0x5E5E5E),
-    insertion: color!(0xB784E0),
-    on_insertion: color!(0x1A1A1A),
-    codons: [color!(0x3A3A3A), color!(0x2D2D2D)],
-};
+/// The colors of a look in the palette of genie-render, which the scenes paint with.
+pub type Look = (&'static palette::Tokens, &'static palette::DataColors);
+
+/// The iced color of a color of the palette.
+pub const fn ice(color: Rgba) -> Color {
+    Color {
+        r: color.r,
+        g: color.g,
+        b: color.b,
+        a: color.a,
+    }
+}
+
+const fn ices<const N: usize>(colors: [Rgba; N]) -> [Color; N] {
+    let mut ices = [Color::TRANSPARENT; N];
+    let mut index = 0;
+    while index < N {
+        ices[index] = ice(colors[index]);
+        index += 1;
+    }
+    ices
+}
+
+/// The palette colors of the look of a theme.
+pub fn look(theme: &Theme) -> Look {
+    palette::look(theme.extended_palette().is_dark)
+}
 
 pub fn data(theme: &Theme) -> &'static DataColors {
     if theme.extended_palette().is_dark {
@@ -204,7 +171,10 @@ fn build(name: &'static str, tokens: &Tokens) -> Theme {
 mod tests {
     use iced::theme::Mode;
 
-    use super::{Appearance, DARK, LIGHT, dark, light, tokens};
+    use genie_render::palette;
+    use iced::color;
+
+    use super::{Appearance, DARK, DARK_DATA, LIGHT, LIGHT_DATA, dark, light, look, tokens};
 
     #[test]
     fn themes_report_their_mode() {
@@ -219,26 +189,20 @@ mod tests {
     }
 
     #[test]
-    fn chrome_is_monochrome() {
-        for tokens in [LIGHT, DARK] {
-            for color in [
-                tokens.canvas,
-                tokens.surface,
-                tokens.bar,
-                tokens.line,
-                tokens.field,
-                tokens.text,
-                tokens.muted,
-                tokens.accent,
-                tokens.accent_soft,
-                tokens.on_accent,
-            ] {
-                assert!(
-                    (color.r - color.g).abs() < 1e-6 && (color.g - color.b).abs() < 1e-6,
-                    "{color:?} has a hue"
-                );
-            }
-        }
+    fn the_look_follows_the_theme() {
+        assert_eq!(look(&light()), (&palette::LIGHT, &palette::LIGHT_DATA));
+        assert_eq!(look(&dark()), (&palette::DARK, &palette::DARK_DATA));
+    }
+
+    /// The colors come from the palette of genie-render and keep their values as iced colors.
+    #[test]
+    #[expect(clippy::unreadable_literal)]
+    fn tokens_keep_their_colors() {
+        assert_eq!(LIGHT.canvas, color!(0xF8F8F8));
+        assert_eq!(DARK.accent_soft, color!(0xFFFFFF, 0.10));
+        assert_eq!(LIGHT_DATA.bases[0], color!(0x009E73));
+        assert_eq!(DARK_DATA.categories[7], color!(0xE8E8E8));
+        assert_eq!(DARK_DATA.codons[1], color!(0x2D2D2D));
     }
 
     #[test]

@@ -1,5 +1,5 @@
-use genie_core::Strand;
-use genie_render::scene::{Align, Allele, Font, Hue, Paint, Primitive, Shade};
+use genie_render::palette;
+use genie_render::scene::{Align, Font, Paint, Primitive};
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
@@ -13,17 +13,12 @@ use iced::{
 };
 
 use crate::font;
-use crate::theme::{DataColors, Tokens, data, tokens};
+use crate::theme::{Look, Tokens, ice, look, tokens};
 
 pub const CHIP: f32 = 0.85;
 const GLYPH_REACH: f32 = 0.7;
 
 const CLICK_SLOP: f32 = 3.0;
-const FADED: f32 = 0.35;
-const HALF: f32 = 0.5;
-const PAIR: f32 = 0.85;
-const PLAIN: f32 = 0.6;
-const MARK_FLOOR: f32 = 0.25;
 pub const CHIP_PADDING: f32 = 4.0;
 pub const CHIP_EDGE: f32 = genie_render::scene::LABEL_INSET - CHIP_PADDING;
 pub const CHIP_LINE: f32 = 1.3;
@@ -143,86 +138,9 @@ impl<'a, Message: Clone + 'a> From<Scene<'a, Message>> for Element<'a, Message> 
     }
 }
 
-pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Color {
-    match paint {
-        Paint::Allele(allele, shade) => {
-            let color = match allele {
-                Allele::Base(base) => data.bases[base as usize],
-                Allele::Insertion => data.insertion,
-                Allele::Deletion => tokens.muted,
-                Allele::Duplication => data.hues[Hue::Vermillion as usize],
-                Allele::Inversion => data.hues[Hue::Green as usize],
-                Allele::Other => tokens.text,
-            };
-            match shade {
-                Shade::Full => color,
-                Shade::Half => color.scale_alpha(HALF),
-                Shade::Faded => color.scale_alpha(FADED),
-            }
-        }
-        Paint::HomRef => data.codons[1],
-        Paint::Base(base) => data.bases[base as usize],
-        Paint::OnBase(base) => data.on_bases[base as usize],
-        Paint::Faded(base) => data.bases[base as usize].scale_alpha(FADED),
-        Paint::Hue(hue) => data.hues[hue as usize],
-        Paint::Tint(hue) => data.hues[hue as usize].scale_alpha(FADED),
-        Paint::Pair(hue) => data.hues[hue as usize].scale_alpha(PAIR),
-        Paint::Rgb([red, green, blue]) => Color::from_rgb8(red, green, blue),
-        Paint::Strand(Strand::Reverse) => data.strands[1],
-        Paint::Strand(Strand::Forward | Strand::Unknown) => data.strands[0],
-        Paint::Faint(Strand::Reverse) => data.strands[1].scale_alpha(FADED),
-        Paint::Faint(Strand::Forward | Strand::Unknown) => data.strands[0].scale_alpha(FADED),
-        Paint::Plain(shade) => data.coverage.scale_alpha(match shade {
-            Shade::Full => PLAIN,
-            Shade::Half => PLAIN * HALF,
-            Shade::Faded => PLAIN * FADED,
-        }),
-        Paint::Modified(chance) => {
-            let share = (f32::from(chance) + 0.5) / 256.0;
-            let hue = if share >= 0.5 {
-                Hue::Vermillion
-            } else {
-                Hue::Blue
-            };
-            let strength = (2.0 * share - 1.0).abs();
-            data.hues[hue as usize].scale_alpha(MARK_FLOOR + (1.0 - MARK_FLOOR) * strength)
-        }
-        Paint::Change(share) => {
-            let hue = if share < 0 {
-                Hue::Blue
-            } else {
-                Hue::Vermillion
-            };
-            let strength = f32::from(share.unsigned_abs().min(100)) / 100.0;
-            blend(tokens.line, data.hues[hue as usize], strength)
-        }
-        Paint::Coverage => data.coverage,
-        Paint::Insertion => data.insertion,
-        Paint::OnInsertion => data.on_insertion,
-        Paint::Codon(even) => data.codons[usize::from(!even)],
-        Paint::Text => tokens.text,
-        Paint::Muted => tokens.muted,
-        Paint::Line => tokens.line,
-        Paint::Accent => tokens.accent,
-        Paint::Selection => tokens.accent_soft,
-        Paint::Stain(ink) => blend(tokens.line, tokens.text, f32::from(ink.min(100)) / 100.0),
-        Paint::Category(place) => data.categories[usize::from(place) % data.categories.len()],
-        Paint::Level(level) => blend(
-            tokens.line,
-            data.hues[Hue::Blue as usize],
-            f32::from(level.min(100)) / 100.0,
-        ),
-    }
-}
-
-fn blend(from: Color, to: Color, share: f32) -> Color {
-    let step = |a: f32, b: f32| a * (1.0 - share) + b * share;
-    Color {
-        r: step(from.r, to.r),
-        g: step(from.g, to.g),
-        b: step(from.b, to.b),
-        a: step(from.a, to.a),
-    }
+/// The color of a paint in a look of the palette.
+pub fn color(paint: Paint, (tokens, data): Look) -> Color {
+    ice(palette::color(paint, tokens, data))
 }
 
 fn typeface(font: Font) -> iced::Font {
@@ -334,7 +252,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
         let Some(shown) = visible(bounds, viewport) else {
             return;
         };
-        let (tokens, data) = (tokens(theme), data(theme));
+        let (tokens, look) = (tokens(theme), look(theme));
         renderer.with_layer(shown, |renderer| {
             let mut marks: Option<Frame> = None;
             for primitive in &self.primitives {
@@ -342,7 +260,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                     Primitive::Chevron { .. } | Primitive::Arc { .. } | Primitive::Line { .. } => {
                         let frame =
                             marks.get_or_insert_with(|| Frame::with_bounds(renderer, bounds));
-                        stroke_mark(frame, primitive, bounds, (tokens, data));
+                        stroke_mark(frame, primitive, bounds, look);
                     }
                     Primitive::Ribbon { corners, paint } => {
                         let frame =
@@ -355,7 +273,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                             }
                             builder.close();
                         });
-                        frame.fill(&path, color(*paint, tokens, data));
+                        frame.fill(&path, color(*paint, look));
                     }
                     Primitive::Rect {
                         x,
@@ -373,7 +291,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                             },
                             ..Quad::default()
                         },
-                        color(*paint, tokens, data),
+                        color(*paint, look),
                     ),
                     Primitive::Text {
                         x,
@@ -400,7 +318,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                             wrapping: text::Wrapping::None,
                         },
                         Point::new(bounds.x + x, bounds.y + y),
-                        color(*paint, tokens, data),
+                        color(*paint, look),
                         text_clip(bounds, *x, content.chars().count() as f32 * size, *align),
                     ),
                     Primitive::Label {
@@ -432,12 +350,7 @@ fn visible(bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
     bounds.intersection(viewport)
 }
 
-fn stroke_mark(
-    frame: &mut Frame,
-    primitive: &Primitive,
-    bounds: Rectangle,
-    (tokens, data): (&Tokens, &DataColors),
-) {
+fn stroke_mark(frame: &mut Frame, primitive: &Primitive, bounds: Rectangle, look: Look) {
     let (path, width, paint) = match primitive {
         Primitive::Chevron {
             x,
@@ -488,7 +401,7 @@ fn stroke_mark(
         _ => return,
     };
     let stroke = Stroke::default()
-        .with_color(color(paint, tokens, data))
+        .with_color(color(paint, look))
         .with_width(width)
         .with_line_cap(LineCap::Round)
         .with_line_join(LineJoin::Round);
@@ -568,14 +481,27 @@ fn label(
 
 #[cfg(test)]
 mod tests {
-    use genie_core::Strand;
-    use genie_render::scene::{Base, Hue, Paint, Shade};
+    use genie_render::scene::{Base, Hue, Paint};
     use iced::widget::container;
     use iced::{Element, Event, Point, Settings, mouse};
     use iced_test::{Simulator, selector, simulator};
 
     use super::{Pointer, color, view};
-    use crate::theme::{DARK, DARK_DATA, LIGHT, LIGHT_DATA};
+    use crate::theme::{DARK, DARK_DATA, LIGHT_DATA, dark, light, look};
+
+    /// The scenes paint with the colors of the palette of genie-render, in the look of the theme.
+    #[test]
+    fn paints_take_the_colors_of_the_palette() {
+        assert_eq!(color(Paint::Text, look(&dark())), DARK.text);
+        assert_eq!(
+            color(Paint::Base(Base::G), look(&light())),
+            LIGHT_DATA.bases[2]
+        );
+        assert_eq!(
+            color(Paint::Tint(Hue::Green), look(&dark())),
+            DARK_DATA.hues[1].scale_alpha(0.35)
+        );
+    }
 
     #[test]
     fn text_stays_inside_its_scene_in_images() {
@@ -600,34 +526,6 @@ mod tests {
         assert_eq!(dark, 0);
     }
 
-    #[test]
-    fn base_paints_use_data_colors() {
-        assert_eq!(
-            color(Paint::Base(Base::G), &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.bases[2]
-        );
-        assert_eq!(
-            color(Paint::OnBase(Base::T), &DARK, &DARK_DATA),
-            DARK_DATA.on_bases[3]
-        );
-    }
-
-    #[test]
-    fn modification_paints_fade_near_one_half() {
-        let paint = |chance| color(Paint::Modified(chance), &LIGHT, &LIGHT_DATA);
-        let (sure, unsure, not) = (paint(255), paint(128), paint(0));
-        let rgb = |color: iced::Color| (color.r, color.g, color.b);
-        assert_eq!(rgb(sure), rgb(LIGHT_DATA.hues[Hue::Vermillion as usize]));
-        assert_eq!(rgb(not), rgb(LIGHT_DATA.hues[Hue::Blue as usize]));
-        assert!(sure.a > 0.99 && not.a > 0.99, "{sure:?} {not:?}");
-        assert_eq!(rgb(unsure), rgb(LIGHT_DATA.hues[Hue::Vermillion as usize]));
-        assert!(unsure.a < 0.3, "{unsure:?}");
-        let plain = color(Paint::Plain(Shade::Full), &DARK, &DARK_DATA);
-        let faded = color(Paint::Plain(Shade::Faded), &DARK, &DARK_DATA);
-        assert_eq!(rgb(plain), rgb(DARK_DATA.coverage));
-        assert!(faded.a < plain.a, "{faded:?} {plain:?}");
-    }
-
     /// A tall lane in a scroll area draws only the part that the scroll area shows. It then does
     /// not paint over a table under the tracks.
     #[test]
@@ -649,106 +547,6 @@ mod tests {
             ..viewport
         };
         assert_eq!(super::visible(bounds, &below), None);
-    }
-
-    #[test]
-    fn copy_number_changes_go_from_grey_to_blue_or_vermillion() {
-        let paint = |share| color(Paint::Change(share), &DARK, &DARK_DATA);
-        assert_eq!(paint(0), DARK.line);
-        assert_eq!(paint(-100), DARK_DATA.hues[Hue::Blue as usize]);
-        assert_eq!(paint(100), DARK_DATA.hues[Hue::Vermillion as usize]);
-        let half = paint(50);
-        let (grey, red) = (DARK.line, DARK_DATA.hues[Hue::Vermillion as usize]);
-        assert!(
-            (half.r - f32::midpoint(grey.r, red.r)).abs() < 0.001,
-            "{half:?}"
-        );
-    }
-
-    #[test]
-    fn hue_paints_use_data_colors() {
-        assert_eq!(
-            color(Paint::Hue(Hue::Blue), &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.hues[0]
-        );
-        assert_eq!(
-            color(Paint::Hue(Hue::Purple), &DARK, &DARK_DATA),
-            DARK_DATA.hues[4]
-        );
-        assert_eq!(
-            color(Paint::Tint(Hue::Green), &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.hues[1].scale_alpha(0.35)
-        );
-        assert_eq!(
-            color(Paint::Pair(Hue::Vermillion), &DARK, &DARK_DATA),
-            DARK_DATA.hues[3].scale_alpha(0.85)
-        );
-    }
-
-    #[test]
-    fn sample_paints_take_eight_colors_or_a_ramp_to_blue() {
-        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
-            assert_eq!(color(Paint::Category(0), tokens, data), data.categories[0]);
-            assert_eq!(color(Paint::Category(7), tokens, data), data.categories[7]);
-            assert_eq!(color(Paint::Category(9), tokens, data), data.categories[1]);
-            assert_eq!(color(Paint::Level(0), tokens, data), tokens.line);
-            let blue = data.hues[Hue::Blue as usize];
-            assert_eq!(color(Paint::Level(100), tokens, data), blue);
-            let half = color(Paint::Level(50), tokens, data);
-            assert!((half.b - f32::midpoint(tokens.line.b, blue.b)).abs() < 1e-6);
-            for (index, first) in data.categories.iter().enumerate() {
-                for second in &data.categories[index + 1..] {
-                    assert_ne!(first, second);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn stains_blend_from_the_line_grey_to_the_text_grey() {
-        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
-            assert_eq!(color(Paint::Stain(0), tokens, data), tokens.line);
-            assert_eq!(color(Paint::Stain(100), tokens, data), tokens.text);
-            let half = color(Paint::Stain(50), tokens, data);
-            assert!((half.r - f32::midpoint(tokens.line.r, tokens.text.r)).abs() < 1e-6);
-            assert!((half.r - half.g).abs() < 0.02 && (half.g - half.b).abs() < 0.02);
-        }
-    }
-
-    #[test]
-    fn read_paints_use_data_colors() {
-        assert_eq!(
-            color(Paint::Strand(Strand::Forward), &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.strands[0]
-        );
-        assert_eq!(
-            color(Paint::Strand(Strand::Reverse), &DARK, &DARK_DATA),
-            DARK_DATA.strands[1]
-        );
-        assert_eq!(
-            color(Paint::Coverage, &DARK, &DARK_DATA),
-            DARK_DATA.coverage
-        );
-        assert_eq!(
-            color(Paint::Insertion, &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.insertion
-        );
-        assert_eq!(
-            color(Paint::Faded(Base::C), &LIGHT, &LIGHT_DATA),
-            LIGHT_DATA.bases[1].scale_alpha(0.35)
-        );
-    }
-
-    #[test]
-    fn chrome_paints_use_theme_tokens() {
-        assert_eq!(color(Paint::Text, &DARK, &DARK_DATA), DARK.text);
-        assert_eq!(color(Paint::Muted, &LIGHT, &LIGHT_DATA), LIGHT.muted);
-        assert_eq!(color(Paint::Line, &DARK, &DARK_DATA), DARK.line);
-        assert_eq!(color(Paint::Accent, &DARK, &DARK_DATA), DARK.accent);
-        assert_eq!(
-            color(Paint::Selection, &LIGHT, &LIGHT_DATA),
-            LIGHT.accent_soft
-        );
     }
 
     #[test]
