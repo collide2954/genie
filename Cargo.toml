@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 genie-core = { path = "crates/genie-core" }
-genie-formats = { path = "crates/genie-formats" }
+genie-formats = { path = "crates/genie-formats", default-features = false }
 genie-render = { path = "crates/genie-render" }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "x11", "wayland", "canvas", "advanced"] }
 iced_test = "0.14"

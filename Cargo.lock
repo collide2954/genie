@@ -882,6 +882,7 @@ name = "genie-web"
 version = "0.3.1"
 dependencies = [
  "genie-core",
+ "genie-formats",
  "genie-render",
 ]
 

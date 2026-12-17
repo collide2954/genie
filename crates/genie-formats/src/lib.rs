@@ -15,6 +15,7 @@ pub mod budget;
 pub mod chain;
 pub mod columns;
 pub mod contigs;
+#[cfg(feature = "net")]
 pub mod cool;
 pub mod cram;
 pub mod crc;
@@ -30,6 +31,7 @@ pub mod genark;
 pub mod genbank;
 pub mod genepred;
 pub mod gff;
+#[cfg(feature = "net")]
 pub mod gnomad;
 pub mod gtf;
 pub mod gwas;
@@ -37,6 +39,7 @@ pub mod gzi;
 pub mod gzip;
 pub mod hdf5;
 pub mod hic;
+#[cfg(feature = "net")]
 pub mod http;
 pub mod hub;
 pub mod icon;
@@ -48,6 +51,7 @@ pub mod motifs;
 pub mod paf;
 pub mod png;
 pub mod psl;
+#[cfg(feature = "net")]
 pub mod remote;
 pub mod samples;
 pub mod seg;
@@ -63,5 +67,6 @@ pub mod vcf;
 pub use error::{Error, Reason};
 
 #[cfg(test)]
+#[cfg(feature = "net")]
 #[path = "../tests/support/server.rs"]
 mod server;

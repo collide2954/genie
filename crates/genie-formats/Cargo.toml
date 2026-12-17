@@ -9,14 +9,23 @@ publish.workspace = true
 [dependencies]
 genie-core.workspace = true
 miniz_oxide.workspace = true
-rustls.workspace = true
-rustls-platform-verifier.workspace = true
+rustls = { workspace = true, optional = true }
+rustls-platform-verifier = { workspace = true, optional = true }
 vstd.workspace = true
 
 [features]
+default = ["net"]
+# The HTTP client and the readers of files on web servers. The web viewer builds without them,
+# because its page gives the data.
+net = ["dep:rustls", "dep:rustls-platform-verifier"]
 # A range cache, a request log and a byte cap for work with real data from the web, such as the
 # clips of the website. Only the tests of genie turn it on.
-net-budget = []
+net-budget = ["net"]
+
+# The tests of reads over HTTP need the HTTP client.
+[[test]]
+name = "remote"
+required-features = ["net"]
 
 [lints]
 workspace = true

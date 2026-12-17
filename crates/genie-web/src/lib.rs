@@ -1,6 +1,7 @@
 //! The web viewer of genie. The script `js/genie.js` loads this crate as a WASM module in a web
 //! page and draws what the module gives on a canvas.
 
+pub mod data;
 mod exports;
 
 /// The version of genie. The script of the viewer must have the same version.
