@@ -14,8 +14,8 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
-    Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Plotting, Ranging,
-    Renaming, Reviewing, Sampling, Splicing, Tabling,
+    Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking, Plotting,
+    Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
 };
 use crate::chrome::keys;
 use crate::icon::{self, Icon};
@@ -201,7 +201,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         + if track.source.has_reads() {
             let splices = f32::from(u8::from(track.plot.splicing.is_some()));
             (2.0 + splices) * LINK_HEIGHT
-        } else if track.source.has_fragments() {
+        } else if track.source.has_fragments() || track.source.has_species() {
             LINK_HEIGHT
         } else {
             0.0
@@ -1095,6 +1095,10 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     if track.source.has_reads() || track.source.has_fragments() {
         let pick = Message::Cells(Celling::Pick(id));
         items = items.push(item("Cell types…", pick, false, true));
+    }
+    if track.source.has_species() {
+        let open = Message::Species(Picking::Open(id));
+        items = items.push(item("Species…", open, false, true));
     }
     if has_enzymes(track) {
         let open = Message::Made(Making::Enzymes(Some(id)));

@@ -68,6 +68,7 @@ mod review;
 mod samples;
 mod sessions;
 pub mod snapshot;
+mod species;
 mod splices;
 mod table;
 mod track_list;
@@ -96,6 +97,7 @@ use orders::Answer;
 pub(crate) use primers::Priming;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
+pub(crate) use species::Picking;
 pub(crate) use splices::Splicing;
 pub(crate) use table::Tabling;
 pub(crate) use track_list::Listing;
@@ -192,6 +194,8 @@ pub struct Genie {
     enzymes: made::Enzymes,
     /// The dialog of the motifs of a motif file, when it is open.
     motif_dialog: Option<motifs::MotifDialog>,
+    /// The list of the species of a multiple alignment, when it is open.
+    species_dialog: Option<species::SpeciesDialog>,
     /// The dialog of primer design and its work.
     primers: Option<primers::PrimerDialog>,
     /// The review of the variants of a track.
@@ -218,6 +222,8 @@ enum Popup {
     Enzymes,
     /// The dialog of the motifs of a motif file.
     Motifs,
+    /// The list of the species of a multiple alignment.
+    Species,
     /// The dialog of primer design.
     Primers,
 }
@@ -306,6 +312,7 @@ impl Default for Genie {
             gnomad: gnomad::Lookups::default(),
             enzymes: made::Enzymes::default(),
             motif_dialog: None,
+            species_dialog: None,
             primers: None,
             review: None,
         }
@@ -847,6 +854,8 @@ pub enum Message {
     Made(Making),
     /// Picks the motifs of a motif track, or changes its threshold.
     Motifs(Motifing),
+    /// Picks the species of a track of a multiple alignment.
+    Species(Picking),
     /// Designs primers around a target.
     Primers(Priming),
     /// Reviews the variants of a track.
@@ -1225,6 +1234,7 @@ impl Genie {
             Message::Blat(blatting) => return self.blatting(blatting),
             Message::Made(making) => return self.making(making),
             Message::Motifs(motifing) => return self.motifing(motifing),
+            Message::Species(picking) => return self.picking(picking),
             Message::Primers(priming) => return self.priming(priming),
             Message::Review(reviewing) => return self.reviewing(reviewing),
             Message::Depth(first, second) => return self.compare_depths(first, second),

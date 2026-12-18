@@ -15,7 +15,7 @@ use genie_core::grouped;
 use super::hubs::Hubbing;
 use super::{
     Arranging, Assembling, Blatting, Celling, Genie, Lifting, Making, Message, Motifing, Paletting,
-    Popup, Ranging, Regions, Renaming, Sampling, Session, Splicing, Tabling, Updating,
+    Picking, Popup, Ranging, Regions, Renaming, Sampling, Session, Splicing, Tabling, Updating,
     arranging_words,
 };
 
@@ -369,9 +369,14 @@ fn made_additions() -> [Action; 5] {
 }
 
 /// The actions of a track made from the reference, for the windows of GC or for its enzymes. The
-/// actions of a motif track, for its motifs and its threshold.
+/// actions of a motif track, for its motifs and its threshold. The action of a track of other
+/// species, for its species.
 fn made_actions(track: &Track) -> Vec<Action> {
     let (id, name) = (track.id, track.name.as_str());
+    if track.source.has_species() {
+        let open = Message::Species(Picking::Open(id));
+        return vec![Action::new("Choose the species…", name, open)];
+    }
     if track.source.motifs().is_some() {
         let mut actions = vec![Action::new(
             "Change the motifs…",

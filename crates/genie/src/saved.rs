@@ -105,6 +105,8 @@ pub struct SavedTrack {
     pub depths: Option<(usize, usize)>,
     /// The place of the read track that a read track compares its splicing with.
     pub splice_with: Option<usize>,
+    /// The picked species of a track of a multiple alignment, by their names in its file.
+    pub species: Option<Vec<String>>,
 }
 
 impl SavedTrack {
@@ -136,6 +138,7 @@ impl SavedTrack {
             cells: None,
             depths: None,
             splice_with: None,
+            species: None,
         }
     }
 }
@@ -332,6 +335,13 @@ fn motif_entries(motifs: Option<&(Vec<String>, f64)>) -> Vec<(&'static str, Stri
     vec![("motifs", picked), ("p", p.to_string())]
 }
 
+/// The picked species of a track of a multiple alignment, as `species = panTro6 mm39`.
+fn species(section: &Section) -> Option<Vec<String>> {
+    let names = section.value("species")?.split_whitespace();
+    let names: Vec<String> = names.map(str::to_owned).collect();
+    (!names.is_empty()).then_some(names)
+}
+
 /// The picked motifs of a motif track and its threshold of p: `motifs = all` for all motifs.
 fn motif_picks(section: &Section) -> Option<(Vec<String>, f64)> {
     let ids = section
@@ -424,6 +434,7 @@ fn saved_track(section: &Section, base: &Path) -> Option<SavedTrack> {
             .map(|(table, column)| (read(table, base), column.to_owned())),
         depths: depths(section),
         splice_with: splice_with(section),
+        species: species(section),
     })
 }
 
@@ -532,6 +543,9 @@ fn track_entries(track: &SavedTrack, base: &Path) -> Vec<(&'static str, String)>
         entries.push(("folder", folder.clone()));
     }
     entries.extend(motif_entries(track.motifs.as_ref()));
+    if let Some(names) = &track.species {
+        entries.push(("species", names.join(" ")));
+    }
     entries.extend(option_entries(track.options));
     entries.extend(plot_entries(&track.plot));
     if let Some(name) = &track.modification {
@@ -1062,6 +1076,19 @@ mod tests {
         assert!(text.contains("motifs = all"), "{text}");
         assert_eq!(Saved::parse(&text, &base()), Ok(motifs));
         assert!(!saved().text(&base()).contains("motifs ="));
+    }
+
+    #[test]
+    fn species_tracks_keep_their_picked_species() {
+        let mut species = saved();
+        species.tracks[0].species = Some(vec!["panTro6".to_owned(), "mm39".to_owned()]);
+        let text = species.text(&base());
+        assert!(text.contains("species = panTro6 mm39\n"), "{text}");
+        assert_eq!(Saved::parse(&text, &base()), Ok(species));
+        assert!(!saved().text(&base()).contains("species"));
+        let text = "[session]\nreference = ref.fa\n[track]\nfile = a.maf\nspecies = \n";
+        let parsed = Saved::parse(text, &base()).unwrap();
+        assert_eq!(parsed.tracks[0].species, None);
     }
 
     #[test]

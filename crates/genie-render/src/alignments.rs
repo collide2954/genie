@@ -665,10 +665,9 @@ pub(crate) fn insertion_marks(
     (boxes, lengths)
 }
 
-/// The insertion of a read under a point, with its place on the reference and its length.
-pub fn insertion_hit(viewport: Viewport, read: &Read, x: f32) -> Option<(u64, u32)> {
-    read.parts
-        .insertions
+/// The insertion under a point, with its place on the reference and its length.
+pub fn insertion_hit(viewport: Viewport, insertions: &[(u64, u32)], x: f32) -> Option<(u64, u32)> {
+    insertions
         .iter()
         .filter_map(|&(position, length)| {
             let distance = (viewport.to_px(position as f64) as f32 - x).abs();
@@ -1530,7 +1529,7 @@ mod tests {
         let far = reads(view(0, 10_000));
         assert_eq!(labels(&far).len(), 1);
         assert_eq!(marks(&far), 1);
-        let at = |x| insertion_hit(view(0, 100), &long, x);
+        let at = |x| insertion_hit(view(0, 100), &long.parts.insertions, x);
         assert_eq!(at(15.5), Some((15, 12)));
         assert_eq!(at(20.5), Some((20, 2)));
         assert_eq!(at(40.0), None);

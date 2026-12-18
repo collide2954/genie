@@ -245,17 +245,31 @@ impl Order {
 
     /// Adds the species of loaded data, with what its blocks tell of the order.
     pub fn learn(&mut self, comparison: &Comparison) {
-        let mut places = Vec::with_capacity(comparison.lanes.len());
-        for lane in &comparison.lanes {
-            let known = self.names.iter().position(|name| *name == lane.species);
+        let lanes = comparison.lanes.iter();
+        self.add(lanes.map(|lane| lane.species.as_str()), &comparison.pairs);
+    }
+
+    /// Adds species in the order of a list, such as the species of a session before its data.
+    pub fn expect(&mut self, names: &[String]) {
+        let pairs = (1..names.len()).map(|place| (place - 1, place)).collect();
+        self.add(names.iter().map(String::as_str), &pairs);
+    }
+
+    /// Adds species, with the places of two of them that follow each other.
+    fn add<'a>(&mut self, species: impl Iterator<Item = &'a str>, pairs: &HashSet<(usize, usize)>) {
+        let mut places = Vec::new();
+        for species in species {
+            let known = self.names.iter().position(|name| name == species);
             places.push(known.unwrap_or(self.names.len()));
             if known.is_none() {
-                self.names.push(lane.species.clone());
+                self.names.push(species.to_owned());
             }
         }
-        let found = comparison.pairs.iter();
-        self.pairs
-            .extend(found.map(|(first, second)| (places[*first], places[*second])));
+        self.pairs.extend(
+            pairs
+                .iter()
+                .map(|(first, second)| (places[*first], places[*second])),
+        );
         let order = sorted(self.names.len(), &self.pairs);
         self.pairs = moved(&self.pairs, &order);
         let mut names = std::mem::take(&mut self.names);
@@ -941,18 +955,36 @@ mod tests {
         assert_eq!(order.names(), ["loxAfr3", "monDom5", "galGal6"]);
     }
 
-    /// Learns the species of blocks, where a word has a letter for each species of a block.
+    /// Learns the species of a block, where a word has a letter for each species.
+    fn learn(order: &mut Order, word: &str) {
+        let species: Vec<String> = word.chars().map(String::from).collect();
+        let block = Block {
+            reference: human(0, "AC"),
+            others: species.iter().map(|name| other(name, 0, "AC")).collect(),
+        };
+        order.learn(&built((0, 2), 1, &[block]));
+    }
+
     fn learned(words: &[&str]) -> String {
         let mut order = Order::default();
         for word in words {
-            let species: Vec<String> = word.chars().map(String::from).collect();
-            let block = Block {
-                reference: human(0, "AC"),
-                others: species.iter().map(|name| other(name, 0, "AC")).collect(),
-            };
-            order.learn(&built((0, 2), 1, &[block]));
+            learn(&mut order, word);
         }
         order.names().concat()
+    }
+
+    /// The species that a session expects keep their places when blocks come without them.
+    #[test]
+    fn expected_species_keep_their_places() {
+        let mut order = Order::default();
+        let names: Vec<String> = "ABCD".chars().map(String::from).collect();
+        order.expect(&names);
+        assert_eq!(order.names(), names);
+        learn(&mut order, "AXD");
+        assert_eq!(order.names().concat(), "ABCXD");
+        order.expect(&[]);
+        order.expect(&names[..1]);
+        assert_eq!(order.names().concat(), "ABCXD");
     }
 
     #[test]

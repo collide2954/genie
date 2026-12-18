@@ -569,7 +569,9 @@ impl Genie {
                 cell_detail(viewport, lanes, (x, y - genie_render::cells::HEADER))?
             }
             Content::Ratio(found) => ratio_detail(track, found, viewport, (x, y))?,
-            Content::Species(_) => return None,
+            Content::Species(found) => {
+                super::species::detail(track, found, (viewport, mode), (x, y))?
+            }
         };
         let mut fields = detail_fields(track, contig, &detail, file_fields);
         add_repeat_fields(session, panel, &detail, &mut fields);
@@ -1399,7 +1401,8 @@ fn detail_fields(
         | Detail::Match { .. }
         | Detail::Product { .. }
         | Detail::Segment { .. }
-        | Detail::Contact(_) => Vec::new(),
+        | Detail::Contact(_)
+        | Detail::Species { .. } => Vec::new(),
     }
 }
 
@@ -1506,7 +1509,8 @@ fn read_detail(
     let slot = track.slot(panel);
     let (rows, groups, y) = (slot.rows(pile), &pile.groups, y - pile.arc_height());
     let index = alignments::hit(viewport, &pile.reads, rows, groups, mode, x, y)?;
-    let insertion = alignments::insertion_hit(viewport, &pile.reads[index], x);
+    let insertions = &pile.reads[index].parts.insertions;
+    let insertion = alignments::insertion_hit(viewport, insertions, x);
     let read = pile.reads[index].alignment.clone();
     let names = track.source.contigs();
     let own = track.contigs[contig]
@@ -1751,6 +1755,7 @@ fn apply_saved(track: &mut Track, found: &SavedTrack) -> Option<Location> {
     track.set_modification(found.modification.clone());
     track.reviews = Arc::new(found.reviews.clone());
     track.set_normalization(found.normalization.as_deref());
+    track.species.pick(found.species.clone());
     track.declared.clone_from(&found.declared);
     track.choice.clone_from(&found.choice);
     found

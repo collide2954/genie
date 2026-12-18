@@ -189,6 +189,7 @@ impl Genie {
                 .options
                 .depths
                 .and_then(|(first, second)| Some((place(first)?, place(second)?))),
+            species: track.species.picked().map(<[String]>::to_vec),
         }
     }
 

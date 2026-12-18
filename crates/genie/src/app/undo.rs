@@ -44,6 +44,7 @@ struct Kept {
     reviews: Arc<Reviews>,
     ld_group: Option<String>,
     lead: Option<u64>,
+    species: Option<Vec<String>>,
 }
 
 impl PartialEq for Kept {
@@ -55,7 +56,8 @@ impl PartialEq for Kept {
         lifts
             && Arc::ptr_eq(&self.source, &other.source)
             && (Arc::ptr_eq(&self.reviews, &other.reviews) || self.reviews == other.reviews)
-            && (&self.ld_group, self.lead) == (&other.ld_group, other.lead)
+            && (&self.ld_group, self.lead, &self.species)
+                == (&other.ld_group, other.lead, &other.species)
             && (
                 self.id,
                 &self.name,
@@ -112,6 +114,7 @@ impl Kept {
             reviews: Arc::clone(&track.reviews),
             ld_group: track.ld_group.clone(),
             lead: track.lead,
+            species: track.species.picked().map(<[String]>::to_vec),
         }
     }
 
@@ -147,6 +150,7 @@ impl Kept {
         track.reviews = self.reviews;
         track.ld_group = self.ld_group;
         track.lead = self.lead;
+        track.species.pick(self.species);
         track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
         track.forget_kept();
         track.forget();
@@ -222,6 +226,7 @@ fn records(message: &Message) -> bool {
         | Message::Folder(..)
         | Message::Made(..)
         | Message::Motifs(..)
+        | Message::Species(..)
         | Message::Review(..)
         | Message::Depth(..)
         | Message::RepeatGroup

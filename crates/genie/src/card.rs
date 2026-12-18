@@ -141,6 +141,13 @@ pub enum Detail {
         /// The name of the variant in its row, for example its rsID.
         name: String,
     },
+    /// What a species of a multiple alignment has on a part of the reference. It has the name of
+    /// the species and the lines of the card.
+    Species {
+        name: String,
+        span: Region,
+        lines: Vec<String>,
+    },
 }
 
 /// The gnomAD part of an open variant card.
@@ -752,6 +759,7 @@ fn content(detail: &Detail) -> (String, Region, Vec<String>) {
         } => (sample.clone(), segment.span, segment_lines(segment, column)),
         Detail::Contact(pair) => contact_content(pair),
         Detail::Association { association, name } => association_content(association, name),
+        Detail::Species { name, span, lines } => (name.clone(), *span, lines.clone()),
     }
 }
 
