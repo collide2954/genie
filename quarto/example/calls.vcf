@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##INFO=<ID=IMPACT,Number=1,Type=String,Description="Impact of the change">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr17	1040	var1	T	C	.	PASS	AF=0.01;IMPACT=HIGH
+chr17	1058	var2	C	T	.	PASS	AF=0.02;IMPACT=LOW
+chr17	1076	var3	A	G	.	PASS	AF=0.03;IMPACT=MODERATE
+chr17	1094	var4	C	T	.	PASS	AF=0.04;IMPACT=LOW
+chr17	1112	var5	T	C	.	PASS	AF=0.05;IMPACT=MODIFIER
+chr17	1130	var6	G	A	.	PASS	AF=0.06;IMPACT=HIGH
+chr17	1148	var7	A	G	.	PASS	AF=0.07;IMPACT=LOW
+chr17	1166	var8	G	A	.	PASS	AF=0.08;IMPACT=MODERATE

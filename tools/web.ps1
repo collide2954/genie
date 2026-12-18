@@ -9,7 +9,9 @@ The script builds the WASM module of crates/genie-web and puts these files in ta
 genie.wasm is the module. genie.js is the script that loads the module and gives the genie
 object. genie-wasm.js holds the module in base64. A page that opens from a file needs it, because
 the browser does not let such a page fetch genie.wasm. genie-quarto.js opens the viewers that the
-Quarto extension puts in a page. SHA256SUMS holds the SHA-256 checksums of the files.
+Quarto extension puts in a page. genie-quarto-VERSION.zip is the Quarto extension, with these
+scripts and the licenses. target/web/quarto has the extension and its example document.
+SHA256SUMS holds the SHA-256 checksums of the files.
 
 With -Test, Chrome or Edge opens each page of crates/genie-web/js/test from a file, with no
 window. The script asks the browser for the result of the page through the DevTools protocol on
@@ -75,6 +77,11 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
         '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         "--user-data-dir=$Data", '--remote-debugging-port=0', ([Uri]$Page).AbsoluteUri
     )
+    # Linux machines of CI services often do not let Chrome make its sandbox. The pages of the
+    # tests come from this repository.
+    if ($env:CI -and (Get-Variable IsLinux -ValueOnly -ErrorAction SilentlyContinue)) {
+        $arguments = @('--no-sandbox') + $arguments
+    }
     $process = Start-Process -FilePath $Browser -ArgumentList $arguments -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $out 'browser-out.log') `
         -RedirectStandardError (Join-Path $out 'browser.log')
@@ -132,6 +139,49 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
     }
 }
 
+# Puts the Quarto extension in target/web/quarto, with the scripts of the viewer and the licenses,
+# and zips its folder _extensions/genie, as quarto add wants it. The files of the zip have one
+# fixed time, so the same files give the same zip. Gives the name of the zip.
+function Build-Quarto([string]$Version) {
+    $quarto = Join-Path $out 'quarto'
+    if (Test-Path $quarto) {
+        Remove-Item -Recurse -Force $quarto
+    }
+    Copy-Item -Recurse (Join-Path $root 'quarto') $quarto
+    $extension = Join-Path $quarto '_extensions/genie'
+    foreach ($name in 'genie.js', 'genie-wasm.js', 'genie-quarto.js') {
+        Copy-Item (Join-Path $out $name) $extension
+    }
+    Copy-Item (Join-Path $root 'LICENSE') $extension
+    Get-ChildItem (Join-Path $root 'crates/genie-web/fonts') -Filter '*-OFL.txt' |
+        Copy-Item -Destination $extension
+    $name = "genie-quarto-$Version.zip"
+    $zip = Join-Path $out $name
+    if (Test-Path $zip) {
+        Remove-Item -Force $zip
+    }
+    Add-Type -AssemblyName System.IO.Compression
+    $stream = [IO.File]::Open($zip, [IO.FileMode]::CreateNew)
+    $archive = New-Object IO.Compression.ZipArchive($stream, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem $extension -File | Sort-Object Name) {
+            $entry = $archive.CreateEntry("_extensions/genie/$($file.Name)", [IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = New-Object DateTimeOffset(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            $writer = $entry.Open()
+            try {
+                $writer.Write($bytes, 0, $bytes.Length)
+            } finally {
+                $writer.Dispose()
+            }
+        }
+    } finally {
+        $archive.Dispose()
+        $stream.Dispose()
+    }
+    return $name
+}
+
 Push-Location $root
 try {
     cargo build -p genie-web --target wasm32-unknown-unknown --profile web --locked
@@ -146,13 +196,16 @@ try {
     $utf8 = New-Object Text.UTF8Encoding($false)
     $base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $out 'genie.wasm')))
     [IO.File]::WriteAllText((Join-Path $out 'genie-wasm.js'), "window.genieWasm = '$base64';`n", $utf8)
+    $version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version = "(.+)"$' |
+        Select-Object -First 1).Matches[0].Groups[1].Value
+    $files += Build-Quarto $version
     $sums = foreach ($name in $files) {
         $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $out $name)).Hash.ToLowerInvariant()
         "$hash  $name"
     }
     [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS'), ($sums -join "`n") + "`n", $utf8)
     foreach ($name in $files) {
-        '{0,-14} {1,12:N0} bytes' -f $name, (Get-Item (Join-Path $out $name)).Length
+        '{0,-24} {1,12:N0} bytes' -f $name, (Get-Item (Join-Path $out $name)).Length
     }
     if (-not $Test) {
         return

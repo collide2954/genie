@@ -1,0 +1,15 @@
+{
+  "reference": {"name": "chr17", "start": 1001, "path": "piece.fa"},
+  "title": "geneA",
+  "label": "example",
+  "tracks": [
+    {"name": "genes.bed", "path": "genes.bed"},
+    {
+      "name": "calls.vcf",
+      "path": "calls.vcf",
+      "fields": ["AF", "IMPACT"],
+      "colorBy": "IMPACT",
+      "colorTable": {"HIGH": "vermillion", "MODERATE": "orange", "LOW": "green", "MODIFIER": "blue"}
+    }
+  ]
+}

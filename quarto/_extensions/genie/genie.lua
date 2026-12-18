@@ -1,0 +1,94 @@
+-- The genie shortcode shows the page of a genie web viewer from a JSON file of options, as in
+--
+--   {{< genie brca1.json >}}
+--
+-- An HTML page gets the viewer with the data of its files in the page, so the page works
+-- without a server. Other formats, such as PDF, get a PNG image of the same page from genie-cli,
+-- which must be on the PATH. The path of the JSON file is relative to the document, and the paths
+-- in the options are relative to the JSON file.
+
+local VERSION = "0.3.1"
+local count = 0
+
+-- Gives the bytes of a file.
+local function read(path)
+  local file, problem = io.open(path, "rb")
+  if not file then
+    error("genie cannot read " .. path .. ". " .. tostring(problem))
+  end
+  local bytes = file:read("a")
+  file:close()
+  return bytes
+end
+
+-- Gives a data URL with the bytes of a file.
+local function data_url(path)
+  return "data:application/octet-stream;base64," .. quarto.base64.encode(read(path))
+end
+
+-- Puts the data of the files that the options name in the options, as data URLs.
+local function embed(options, folder)
+  local reference = options.reference
+  if type(reference) == "table" and reference.path then
+    reference.sequence = data_url(pandoc.path.join({ folder, reference.path }))
+    reference.path = nil
+  end
+  for _, track in ipairs(options.tracks or {}) do
+    if track.path then
+      track.data = data_url(pandoc.path.join({ folder, track.path }))
+      track.path = nil
+    end
+  end
+  return options
+end
+
+-- The viewer for an HTML page. The script genie-quarto.js opens it when it comes into view.
+local function viewer(file)
+  quarto.doc.add_html_dependency({
+    name = "genie",
+    version = VERSION,
+    scripts = { "genie-wasm.js", "genie.js", "genie-quarto.js" },
+  })
+  local options = embed(quarto.json.decode(read(file)), pandoc.path.directory(file))
+  count = count + 1
+  local id = "genie-" .. count
+  -- Text such as "</script>" in the JSON can end the script element early, so the JSON writes
+  -- each "<" as "\u003c". The character "<" can occur only in JSON strings.
+  local json = quarto.json.encode(options):gsub("<", "\\u003c")
+  return pandoc.RawBlock(
+    "html",
+    '<div class="genie-figure" id="' .. id .. '"></div>\n'
+      .. '<script type="application/json" data-genie="' .. id .. '">' .. json .. "</script>"
+  )
+end
+
+-- The PNG image for other formats. genie-cli draws it in the folder genie-images beside the
+-- document. The name of the image comes from the path of the JSON file, so two JSON files with
+-- the same name in different folders give different images. An example is example-brca1.png
+-- for example/brca1.json.
+local function image(name, file, folder)
+  local images = pandoc.path.join({ folder, "genie-images" })
+  pandoc.system.make_directory(images, true)
+  local stem = pandoc.path.split_extension(name):gsub("[/\\:]", "-")
+  local output = pandoc.path.join({ images, stem .. ".png" })
+  local ok, problem = pcall(pandoc.pipe, "genie-cli", { "image", file, output }, "")
+  if not ok then
+    error("genie-cli cannot draw the image of " .. name .. ". " .. tostring(problem))
+  end
+  return pandoc.Para({ pandoc.Image({}, "genie-images/" .. stem .. ".png") })
+end
+
+return {
+  ["genie"] = function(args)
+    local name = pandoc.utils.stringify(args[1] or "")
+    if name == "" then
+      error("The genie shortcode needs a JSON file of options, as in {{< genie brca1.json >}}.")
+    end
+    local folder = pandoc.path.directory(quarto.doc.input_file)
+    local file = pandoc.path.join({ folder, name })
+    if quarto.doc.is_format("html:js") then
+      return viewer(file)
+    end
+    return image(name, file, folder)
+  end,
+}

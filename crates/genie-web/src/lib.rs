@@ -24,4 +24,20 @@ mod tests {
             "js/genie.js must set VERSION to {VERSION}"
         );
     }
+
+    /// The Quarto extension names its version twice. Quarto puts the scripts in a folder with the
+    /// version in its name.
+    #[test]
+    fn the_quarto_extension_has_the_version_of_the_crate() {
+        let manifest = include_str!("../../../quarto/_extensions/genie/_extension.yml");
+        assert!(
+            manifest.contains(&format!("\nversion: {VERSION}\n")),
+            "quarto/_extensions/genie/_extension.yml must have the version {VERSION}"
+        );
+        let shortcode = include_str!("../../../quarto/_extensions/genie/genie.lua");
+        assert!(
+            shortcode.contains(&format!("local VERSION = \"{VERSION}\"")),
+            "quarto/_extensions/genie/genie.lua must set VERSION to {VERSION}"
+        );
+    }
 }

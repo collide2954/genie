@@ -1,0 +1,8 @@
+---
+title: genie in Quarto
+---
+
+The viewer shows 240 bases of chr17, a transcript and eight variants. The data is not real.
+Each variant has the color of its IMPACT value.
+
+{{< genie example/locus.json >}}
