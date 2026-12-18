@@ -140,7 +140,7 @@ fn run(request: &Request) -> Result<Vec<String>, String> {
 }
 
 /// The page of a viewer as an image at twice its size, as the images of the app are.
-fn png(viewer: &mut Viewer, dark: bool) -> Option<Image> {
+pub(crate) fn png(viewer: &mut Viewer, dark: bool) -> Option<Image> {
     let picture = viewer.picture(dark, svg::width);
     let theme = if dark { theme::dark() } else { theme::light() };
     let element: Element<'_, ()> = Drawing::new(&picture).into();

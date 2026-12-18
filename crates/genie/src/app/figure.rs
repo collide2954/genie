@@ -1,6 +1,8 @@
 //! The SVG figure of the view. genie-render draws the page, from the parts of the session.
 
 use genie_render::figure::{self, BASE_HEIGHT, Caption, Header, Lane, Page, Ruler};
+#[cfg(test)]
+use genie_render::svg::Picture;
 use genie_render::{bands, sequence, translation};
 
 use crate::svg;
@@ -13,9 +15,25 @@ use super::{Genie, Session, whole};
 
 impl Genie {
     pub(super) fn figure(&self, session: &Session) -> String {
+        let (page, height) = self.page(session, false);
+        page.finish(height)
+    }
+
+    /// The figure as marks, as the web viewer gives its page. A test compares the two.
+    #[cfg(test)]
+    pub(super) fn figure_marks(&self, session: &Session) -> Picture {
+        let (page, height) = self.page(session, true);
+        page.picture(height)
+    }
+
+    /// The page of the figure and its height. A page that records keeps its marks.
+    fn page(&self, session: &Session, record: bool) -> (Page, f32) {
         let look = look(&self.theme());
         let widths = session.widths(self.width);
         let mut page = Page::new(self.width, &widths, look, svg::width);
+        if record {
+            page.record();
+        }
         let panels = 0..widths.len();
         let single = one_caption(session);
         let (reference, locus) = (session.reference.label(), session.locus());
@@ -71,7 +89,7 @@ impl Genie {
         {
             y = page.lane(y, padding, &lane(session, track, look));
         }
-        page.finish(y)
+        (page, y)
     }
 }
 

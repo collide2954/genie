@@ -417,8 +417,13 @@ mod tests {
     use genie_core::Region;
     use genie_formats::features::Entry;
 
-    use super::{Request, USAGE, image_names, run};
+    use genie_web::viewer::Viewer;
+
+    use super::{Genie, Message, Request, USAGE, image_names, run};
+    use crate::saved::Saved;
     use crate::scratch::Scratch;
+    use crate::theme::Appearance;
+    use crate::{export, font, svg};
 
     /// The index of the 1,000 bases of the test reference, so that the tests make no index in
     /// the cache folder of this computer.
@@ -688,5 +693,89 @@ mod tests {
             ..request
         };
         assert!(run(&request, &mut |_| {}).is_err());
+    }
+    /// The variants of the page that the app and the web viewer both draw.
+    const CALLS: &str = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+        chr1\t150\trs1\tA\tG\t.\tPASS\t.\nchr1\t250\trs2\tC\tT\t.\tPASS\t.\n\
+        chr1\t330\trs3\tG\tA\t.\tPASS\t.\n";
+
+    /// The options of the web viewer for the page of the session in the test.
+    const PAGE: &str = r#"{"reference": {"name": "chr1", "path": "ref.fa"}, "width": 800,
+        "title": "geneA", "label": "ref.fa", "locus": "chr1:51-450",
+        "tracks": [{"name": "genes.bed", "path": "genes.bed"},
+            {"name": "calls.vcf", "path": "calls.vcf"}]}"#;
+
+    /// The most pixels in a thousand that can differ between the PNG of the app and the PNG of
+    /// the web viewer. The caption of the app puts its text up to a pixel away from the text of
+    /// the page. Nothing else differs.
+    const TEXT_PIXELS: usize = 5;
+
+    /// The web viewer draws the page of the app. Both draw one page from the same files, in the
+    /// light and the dark look. The two pages have the same marks. The app draws its PNG with its
+    /// own widgets. That PNG differs from the PNG of the web viewer only in a few pixels of text.
+    #[test]
+    fn the_web_viewer_draws_the_page_of_the_app() {
+        font::load();
+        let scratch = Scratch::new("parity");
+        let bases = "ACGT".repeat(250);
+        scratch.file("ref.fa", format!(">chr1\n{bases}\n"));
+        scratch.file("ref.fa.fai", FAI);
+        scratch.file(
+            "genes.bed",
+            "chr1\t100\t400\tgeneA\t0\t+\t150\t350\t0\t2\t100,100,\t0,200,\n",
+        );
+        scratch.file("calls.vcf", CALLS);
+        let session = scratch.file(
+            "work.genie",
+            "[session]\nreference = ref.fa\nlocus = chr1:1-1000\n[track]\nfile = genes.bed\n\
+             [track]\nfile = calls.vcf\n",
+        );
+        let folder = session.parent().unwrap().to_owned();
+        let read = |name: &str| fs::read(folder.join(name)).map_err(|error| error.to_string());
+        for dark in [false, true] {
+            let mut genie = Genie::default();
+            genie.settings.motion = false;
+            genie.settings.appearance = if dark {
+                Appearance::Dark
+            } else {
+                Appearance::Light
+            };
+            genie
+                .open_now(Saved::load(&session).unwrap(), &mut |_| {})
+                .unwrap();
+            let _ = genie.update(Message::Resized(800.0));
+            genie.on_session(|session| session.figure.title = "geneA".to_owned());
+            genie.visit(&entry("geneA", "chr1", 50, 450)).unwrap();
+            let shown = genie.session.as_ref().unwrap();
+            let mut viewer = Viewer::from_page(PAGE, &read).unwrap();
+            let (ours, theirs) = (genie.figure_marks(shown), viewer.picture(dark, svg::width));
+            assert_eq!(
+                (ours.width, ours.height, ours.background),
+                (theirs.width, theirs.height, theirs.background)
+            );
+            let first = ours
+                .marks
+                .iter()
+                .zip(&theirs.marks)
+                .position(|(a, b)| a != b);
+            let differ = first.map(|at| (&ours.marks[at], &theirs.marks[at]));
+            assert_eq!(differ, None, "the first mark that differs, dark {dark}");
+            assert_eq!(ours.marks.len(), theirs.marks.len(), "dark {dark}");
+            let app =
+                export::render(genie.export_view(shown), genie.width, &genie.theme()).unwrap();
+            let web = crate::image::png(&mut viewer, dark).unwrap();
+            assert_eq!((app.width, app.height), (web.width, web.height));
+            let far = app
+                .rgba
+                .chunks(4)
+                .zip(web.rgba.chunks(4))
+                .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 32))
+                .count();
+            let all = app.rgba.len() / 4;
+            assert!(
+                far * 1000 <= all * TEXT_PIXELS,
+                "{far} of {all} pixels differ, dark {dark}"
+            );
+        }
     }
 }
