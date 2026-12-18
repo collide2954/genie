@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use genie_core::{Feature, Region, Strand, Viewport};
 
+use crate::figure;
 use crate::scene::{Align, Font, Hue, Paint, Primitive};
 
 pub const LIMIT: usize = 10;
@@ -26,6 +27,13 @@ pub enum Mode {
     Squished,
     Collapsed,
 }
+
+/// The names of the modes in sessions and in the options of web pages.
+pub const MODES: [(&str, Mode); 3] = [
+    ("expanded", Mode::Expanded),
+    ("squished", Mode::Squished),
+    ("collapsed", Mode::Collapsed),
+];
 
 struct Shape {
     row: f32,
@@ -234,6 +242,26 @@ pub fn more_rows(rows: usize, mode: Mode) -> Option<Primitive> {
     })
 }
 
+/// The shape of a lane of features in their rows and a mode. A collapsed lane has one row. A
+/// lane shows at most [`MOST_ROWS`] rows, and a note under them counts the others.
+#[must_use]
+pub fn shape(rows: usize, mode: Mode) -> figure::Shape {
+    let rows = if mode == Mode::Collapsed {
+        1
+    } else {
+        rows.max(1)
+    };
+    let shown = rows.min(MOST_ROWS);
+    let note = if rows > shown { NOTE_HEIGHT } else { 0.0 };
+    let row_height = mode.row_height();
+    figure::Shape {
+        height: shown as f32 * row_height + note,
+        rows: shown,
+        fixed: 0.0,
+        row_height,
+    }
+}
+
 #[derive(Default)]
 struct Columns(Vec<i64>);
 
@@ -318,7 +346,8 @@ fn chevrons(
 mod tests {
     use genie_core::{Feature, Region, Strand, Viewport};
 
-    use super::{LIMIT, MOST_ROWS, Mode, NOTE_HEIGHT, hit, more_rows, scene};
+    use super::{LIMIT, MOST_ROWS, Mode, NOTE_HEIGHT, hit, more_rows, scene, shape};
+    use crate::figure::Shape;
     use crate::scene::{Hue, Paint, Primitive};
 
     fn region(start: u64, end: u64) -> Region {
@@ -361,6 +390,23 @@ mod tests {
             scene(wide, &wider, &[0], Mode::Squished, Hue::Green, true).len(),
             1
         );
+    }
+
+    #[test]
+    fn lanes_have_their_rows_up_to_the_most_rows() {
+        assert_eq!(shape(3, Mode::Expanded).height, 60.0);
+        assert_eq!(shape(3, Mode::Squished).height, 18.0);
+        let collapsed = Shape {
+            height: 20.0,
+            rows: 1,
+            fixed: 0.0,
+            row_height: 20.0,
+        };
+        assert_eq!(shape(3, Mode::Collapsed), collapsed);
+        assert_eq!(shape(0, Mode::Expanded).rows, 1);
+        let long = shape(MOST_ROWS + 5, Mode::Squished);
+        let height = MOST_ROWS as f32 * Mode::Squished.row_height() + NOTE_HEIGHT;
+        assert_eq!((long.rows, long.height), (MOST_ROWS, height));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use genie_formats::http::Url;
 use genie_formats::ini::{self, Document, Section};
 
 use genie_render::alignments::Look;
-use genie_render::features::Mode;
+use genie_render::features::{MODES, Mode};
 use genie_render::scene::Hue;
 use genie_render::signal::{Operation, Scale, Style};
 
@@ -22,11 +22,6 @@ use crate::track::{
 };
 
 pub const EXTENSION: &str = "genie";
-const MODES: [(&str, Mode); 3] = [
-    ("expanded", Mode::Expanded),
-    ("squished", Mode::Squished),
-    ("collapsed", Mode::Collapsed),
-];
 const GROUPS: [(&str, Grouping); 3] = [
     ("phase", Grouping::Phase),
     ("strand", Grouping::Strand),

@@ -7,6 +7,7 @@ use genie_core::isoform::Isoform;
 use genie_core::pileup::sort_rows;
 use genie_core::{Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
+use genie_render::figure::Shape;
 use genie_render::scene::{Hue, Paint, Primitive};
 use genie_render::{
     alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
@@ -2004,33 +2005,6 @@ fn track_buttons<'a>(id: u64) -> Element<'a, Message> {
     .into()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Shape {
-    pub(super) height: f32,
-    rows: usize,
-    fixed: f32,
-    row_height: f32,
-}
-
-impl Shape {
-    const fn plain(height: f32) -> Self {
-        Self {
-            height,
-            rows: 0,
-            fixed: height,
-            row_height: 0.0,
-        }
-    }
-
-    pub(super) fn hidden(self, height: f32) -> usize {
-        if self.row_height <= 0.0 {
-            return 0;
-        }
-        let shown = ((height - self.fixed).max(0.0) / self.row_height).floor() as usize;
-        self.rows.saturating_sub(shown)
-    }
-}
-
 pub(super) fn shapes(session: &Session, track: &Track, repack: bool) -> (Vec<Shape>, Shape) {
     let shapes: Vec<Shape> = (0..session.count())
         .map(|panel| shape(session, track, panel, repack))
@@ -2105,23 +2079,11 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             let rows = if mode == features::Mode::Collapsed {
                 1
             } else if repack {
-                annotation.packed(viewport.visible()).1.max(1)
+                annotation.packed(viewport.visible()).1
             } else {
-                annotation.count.max(1)
+                annotation.count
             };
-            let row_height = mode.row_height();
-            let shown = rows.min(features::MOST_ROWS);
-            let note = if rows > shown {
-                features::NOTE_HEIGHT
-            } else {
-                0.0
-            };
-            Shape {
-                height: shown as f32 * row_height + note,
-                rows: shown,
-                fixed: 0.0,
-                row_height,
-            }
+            features::shape(rows, mode)
         }
         Some(Content::Variants(calls)) => {
             let arcs = variants::breakend_height(&calls.variants) + review_strip(track);

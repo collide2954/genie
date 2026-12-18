@@ -1,9 +1,9 @@
+use genie_render::figure::MIN_HEIGHT;
 use genie_render::signal;
 use iced::Element;
 
 use crate::track_dialog::{self, Draft};
 
-use super::tracks::MIN_HEIGHT;
 use super::{Drafting, Genie, Message, Popup};
 
 impl Genie {

@@ -11,6 +11,7 @@ use genie_core::variant::{Call, Variant};
 use genie_core::{Region, Span, Target, Viewport};
 use genie_formats::fields::Field;
 use genie_render::features::Mode;
+use genie_render::figure::MIN_HEIGHT;
 use genie_render::samples::Rows;
 use genie_render::{
     alignments, contacts, features, fractions, links, manhattan, sashimi, segments, signal,
@@ -49,7 +50,6 @@ use super::{
 pub(super) const TRACK_NAME: &str = "track-name";
 const BAD_RANGE: &str = "Type two numbers, with the maximum larger than the minimum.";
 const BAD_RATIO_RANGE: &str = "Type a number larger than 0.";
-pub(super) const MIN_HEIGHT: f32 = 10.0;
 const GRAB: f32 = 8.0;
 pub(super) const NO_REFERENCE: &str = "Open a reference sequence before you add tracks.";
 const NO_CACHE: &str = "genie cannot find a cache folder for the genome files.";

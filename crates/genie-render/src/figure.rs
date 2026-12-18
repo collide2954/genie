@@ -82,6 +82,40 @@ pub struct Lane<'a> {
     pub hidden: usize,
 }
 
+/// The least height of a lane that somebody sets.
+pub const MIN_HEIGHT: f32 = 10.0;
+
+/// The size of the data of a lane in a panel. A fixed part comes first, then rows of one height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    pub height: f32,
+    pub rows: usize,
+    pub fixed: f32,
+    pub row_height: f32,
+}
+
+impl Shape {
+    /// The shape of data without rows.
+    pub const fn plain(height: f32) -> Self {
+        Self {
+            height,
+            rows: 0,
+            fixed: height,
+            row_height: 0.0,
+        }
+    }
+
+    /// The number of rows that a lane of this height does not show.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn hidden(self, height: f32) -> usize {
+        if self.row_height <= 0.0 {
+            return 0;
+        }
+        let shown = ((height - self.fixed).max(0.0) / self.row_height).floor() as usize;
+        self.rows.saturating_sub(shown)
+    }
+}
+
 pub struct Page {
     svg: Svg,
     width: f32,
@@ -345,7 +379,21 @@ mod tests {
     use crate::scene::{Hue, Paint, Primitive};
     use crate::svg::{Face, Mark};
 
-    use super::{Body, Caption, Header, Lane, Page, Ruler};
+    use super::{Body, Caption, Header, Lane, Page, Ruler, Shape};
+
+    #[test]
+    fn shapes_count_the_rows_that_a_height_hides() {
+        let shape = Shape {
+            height: 70.0,
+            rows: 3,
+            fixed: 10.0,
+            row_height: 20.0,
+        };
+        assert_eq!(shape.hidden(70.0), 0);
+        assert_eq!(shape.hidden(35.0), 2);
+        assert_eq!(shape.hidden(5.0), 3);
+        assert_eq!(Shape::plain(20.0).hidden(5.0), 0);
+    }
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
         content.chars().count() as f32 * size * 0.6

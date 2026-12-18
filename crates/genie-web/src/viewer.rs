@@ -10,7 +10,7 @@ use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, fields};
 use genie_render::card::{annotations, feature_words, variant_words};
 use genie_render::features::{self, Mode};
-use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, Page, Ruler};
+use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
 use genie_render::palette;
 use genie_render::samples::Rows;
 use genie_render::scene::Hue;
@@ -61,6 +61,18 @@ pub struct Track {
     pub fields: Option<Vec<String>>,
     /// The place of the color of the value of each variant, when an INFO key colors the sites.
     pub values: Option<Vec<Option<u8>>>,
+    /// The mode of the rows of the track. Without one, the track takes the mode that fits its
+    /// rows, as in the app.
+    pub mode: Option<Mode>,
+    /// The height of the lane of the track. Without one, the lane fits its data.
+    pub height: Option<f32>,
+}
+
+impl Track {
+    /// The mode of the features of the track for their rows in view.
+    fn feature_mode(&self, rows: usize) -> Mode {
+        self.mode.unwrap_or_else(|| Mode::fit(rows)).shown(rows)
+    }
 }
 
 pub struct Viewer {
@@ -199,13 +211,14 @@ impl Viewer {
             .and_then(Json::text)
             .unwrap_or_else(|| kind_of(&name));
         if kind.is_empty() {
-            return Err(format!("The track needs a type, {}.", listed("or")));
+            return Err(format!("The track needs a type, {}.", listed(&TYPES, "or")));
         }
         let fields = named(options)?;
         if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take fields.".to_owned());
         }
         let coloring = coloring(options)?;
+        let (mode, height) = (mode_of(options)?, height_of(options)?);
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
@@ -220,7 +233,7 @@ impl Viewer {
             _ => {
                 return Err(format!(
                     "genie cannot show tracks of type \"{kind}\". It shows {}.",
-                    listed("and")
+                    listed(&TYPES, "and")
                 ));
             }
         };
@@ -240,6 +253,8 @@ impl Viewer {
             hue,
             fields,
             values,
+            mode,
+            height,
         });
         Ok(())
     }
@@ -318,13 +333,14 @@ impl Viewer {
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
         for track in &self.tracks {
-            let (height, body, hidden) = self.lane(track);
+            let (shape, body) = self.lane(track);
+            let height = track.height.unwrap_or(shape.height);
             lanes.push((y + PADDING, height));
             let lane = Lane {
                 names: vec![(track.name.as_str(), muted)],
                 height,
                 bodies: vec![body],
-                hidden,
+                hidden: shape.hidden(height),
             };
             y = page.lane(y, PADDING, &lane);
         }
@@ -332,24 +348,17 @@ impl Viewer {
         (page, y)
     }
 
-    /// The height of the lane of a track, what it shows and the number of rows that do not show.
-    fn lane(&self, track: &Track) -> (f32, Body, usize) {
+    /// The shape of the data of a track, and what the data shows.
+    fn lane(&self, track: &Track) -> (Shape, Body) {
         let viewport = self.viewport;
         match &track.data {
             Data::Features(found) => {
                 let (rows, count) = packed(found, viewport.visible());
-                let mode = Mode::fit(count).shown(count);
-                let shown = count.clamp(1, features::MOST_ROWS);
-                let note = if count > shown {
-                    features::NOTE_HEIGHT
-                } else {
-                    0.0
-                };
-                let height = shown as f32 * mode.row_height() + note;
+                let mode = track.feature_mode(count);
                 let mut primitives =
                     features::scene(viewport, found, &rows, mode, track.hue, false);
                 primitives.extend(features::more_rows(count, mode));
-                (height, Body::Scene(primitives), count.saturating_sub(shown))
+                (features::shape(count, mode), Body::Scene(primitives))
             }
             Data::Variants {
                 variants: found, ..
@@ -361,7 +370,7 @@ impl Viewer {
                     }
                     None => variants::scene(viewport, found, Mode::Expanded, &rows),
                 };
-                (variants::SITE_HEIGHT, Body::Scene(primitives), 0)
+                (Shape::plain(variants::SITE_HEIGHT), Body::Scene(primitives))
             }
         }
     }
@@ -380,7 +389,7 @@ impl Viewer {
         match &track.data {
             Data::Features(found) => {
                 let (rows, count) = packed(found, viewport.visible());
-                let mode = Mode::fit(count).shown(count);
+                let mode = track.feature_mode(count);
                 let feature = &found[features::hit(viewport, found, &rows, mode, x, y - top)?];
                 let (title, lines) = feature_words(feature);
                 Some(Card {
@@ -570,11 +579,42 @@ fn bases(text: &str) -> Result<Vec<u8>, String> {
     Ok(bases)
 }
 
-/// The types of the viewer in words, as "bed or vcf" with the word "or".
-fn listed(word: &str) -> String {
-    match TYPES.split_last() {
+/// Names in a list, as "bed or vcf" with the word "or".
+fn listed(names: &[&str], word: &str) -> String {
+    match names.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} {word} {last}", rest.join(", ")),
-        _ => TYPES.concat(),
+        _ => names.concat(),
+    }
+}
+
+/// The mode of a track from its options, by the names of the modes in sessions.
+fn mode_of(options: &Json) -> Result<Option<Mode>, String> {
+    let Some(value) = options.get("mode") else {
+        return Ok(None);
+    };
+    let name = value.text().unwrap_or_default();
+    features::MODES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(&name))
+        .map(|&(_, mode)| Some(mode))
+        .ok_or_else(|| {
+            let names: Vec<&str> = features::MODES.iter().map(|&(known, _)| known).collect();
+            format!(
+                "\"{name}\" is not a mode. The modes are {}.",
+                listed(&names, "and")
+            )
+        })
+}
+
+/// The height of the lane of a track from its options. A lane is at least as high as in the app.
+#[allow(clippy::cast_possible_truncation)]
+fn height_of(options: &Json) -> Result<Option<f32>, String> {
+    match options.get("height") {
+        None => Ok(None),
+        Some(Json::Number(height)) if height.is_finite() => {
+            Ok(Some((*height as f32).max(MIN_HEIGHT)))
+        }
+        Some(_) => Err("The height of a track must be a number of pixels.".to_owned()),
     }
 }
 
@@ -848,7 +888,7 @@ mod tests {
 
     /// The paints of the sites in the lane of a track.
     fn site_paints(viewer: &Viewer, track: usize) -> Vec<Paint> {
-        let (_, body, _) = viewer.lane(&viewer.tracks[track]);
+        let (_, body) = viewer.lane(&viewer.tracks[track]);
         let Body::Scene(primitives) = body else {
             return Vec::new();
         };
@@ -945,6 +985,78 @@ mod tests {
             let options = format!(r#"{{"name": "a.{kind}"}}"#);
             viewer.add(&options, text.as_bytes()).unwrap();
         }
+    }
+
+    /// Three features that overlap, so that they need three rows.
+    const STACKED: &str = "chr17\t1010\t1100\tA\nchr17\t1020\t1110\tB\nchr17\t1030\t1120\tC\n";
+
+    /// The height of the lane of the first track, after the viewer draws its page.
+    fn lane_height(viewer: &mut Viewer) -> f32 {
+        viewer.picture(false, estimate);
+        viewer.lanes[0].1
+    }
+
+    #[test]
+    fn tracks_take_the_mode_and_the_height_of_their_options() {
+        let cases = [
+            (r#"{"name": "a.bed"}"#, 60.0),
+            (r#"{"name": "a.bed", "mode": "squished"}"#, 18.0),
+            (r#"{"name": "a.bed", "mode": "collapsed"}"#, 20.0),
+            (r#"{"name": "a.bed", "mode": "Expanded"}"#, 60.0),
+            (r#"{"name": "a.bed", "height": 30}"#, 30.0),
+            (r#"{"name": "a.bed", "height": 2}"#, 10.0),
+        ];
+        for (options, height) in cases {
+            let mut viewer = viewer();
+            viewer.add(options, STACKED.as_bytes()).unwrap();
+            assert_eq!(lane_height(&mut viewer), height, "{options}");
+        }
+        let mut short = viewer();
+        short
+            .add(r#"{"name": "a.bed", "height": 30}"#, STACKED.as_bytes())
+            .unwrap();
+        let picture = short.picture(false, estimate);
+        let note = |mark: &Mark| matches!(mark, Mark::Text { content, .. } if content == "+2 rows");
+        assert!(picture.marks.iter().any(note), "{:?}", picture.marks);
+        let mut sites = viewer();
+        sites
+            .add(r#"{"name": "a.vcf", "height": 40}"#, VCF.as_bytes())
+            .unwrap();
+        assert_eq!(lane_height(&mut sites), 40.0);
+    }
+
+    #[test]
+    fn a_collapsed_track_gives_the_cards_of_its_one_row() {
+        let mut viewer = viewer();
+        viewer
+            .add(
+                r#"{"name": "a.bed", "mode": "collapsed"}"#,
+                STACKED.as_bytes(),
+            )
+            .unwrap();
+        lane_height(&mut viewer);
+        let top = viewer.lanes[0].0;
+        // Position 1,115 is only in feature C, which is in the third row when the rows expand.
+        let card = viewer.card_at(229.0, top + 10.0).map(|card| card.title);
+        assert_eq!(card.as_deref(), Some("C"));
+    }
+
+    #[test]
+    fn modes_and_heights_need_known_values() {
+        let mut viewer = viewer();
+        let error = viewer
+            .add(r#"{"name": "a.bed", "mode": "tall"}"#, b"")
+            .err()
+            .unwrap_or_default();
+        assert_eq!(
+            error,
+            "\"tall\" is not a mode. The modes are expanded, squished and collapsed."
+        );
+        let error = viewer
+            .add(r#"{"name": "a.bed", "height": "big"}"#, b"")
+            .err()
+            .unwrap_or_default();
+        assert_eq!(error, "The height of a track must be a number of pixels.");
     }
 
     #[test]
