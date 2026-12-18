@@ -144,7 +144,7 @@ fn run(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark]
             } => {
                 let text = Text {
                     content: content.clone(),
-                    bounds: page.size(),
+                    bounds: crate::scene::one_line(page.height),
                     size: Pixels(*size),
                     line_height: text::LineHeight::Relative(1.0),
                     font: svg::font(*face),
@@ -260,6 +260,33 @@ mod tests {
         ]);
         assert_eq!(pixel(&image, 4, 10), [0xD5, 0x5E, 0x00]);
         assert_eq!(pixel(&image, 30, 10), [0, 0, 0]);
+    }
+
+    /// A text that is wider than the page stays on one line, as in the SVG picture and in the web
+    /// viewer. The edges of the page cut it.
+    #[test]
+    fn long_text_stays_on_one_line() {
+        crate::font::load();
+        let picture = Picture {
+            width: 100.0,
+            height: 40.0,
+            background: WHITE,
+            marks: vec![Mark::Text {
+                at: (50.0, 10.0),
+                content: "one two three four five six seven eight nine ten".to_owned(),
+                size: 12.0,
+                face: genie_render::svg::Face::Ui,
+                color: BLACK,
+                align: genie_render::scene::Align::Center,
+            }],
+        };
+        let element: Element<'_, ()> = Drawing::new(&picture).into();
+        let image = export::render(element, 100.0, &theme::light()).unwrap();
+        let under = (36..image.height)
+            .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+            .filter(|&(x, y)| pixel(&image, x, y)[0] < 200)
+            .count();
+        assert_eq!(under, 0);
     }
 
     #[test]

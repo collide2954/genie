@@ -119,6 +119,7 @@
 </ul>
 <h3 id="fixes">Fixes</h3>
 <ul>
+<li>A name or a text that is wider than its lane stays on one line in the app and in PNG images. The edges of the lane cut it, as in SVG images and the web viewer. Before, a long name of a feature broke into two lines, and the next lane cut the second line.</li>
 <li>The colors of a Hi-C map come from the contacts 2 bins or more from the diagonal. So far contacts show also when the diagonal is much higher. <b>Full color at</b> in the track menu takes a count of your own, and sessions keep it.</li>
 <li>A 2bit file on the web opens with the contig sizes of the <code>.chrom.sizes</code> file beside it, as at UCSC. Before, genie read the length of each contig from the 2bit file: about 10 MB in 100 requests for hg38.</li>
 <li>A feature track shows at most 100 rows. An expanded track with more rows shows squished, and a line counts the other rows, as &quot;242 more rows · zoom in or filter&quot;. Before, a track with many sites on one place, such as the JASPAR track of UCSC, could be thousands of points tall.</li>

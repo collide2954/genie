@@ -20,6 +20,14 @@ pub use genie_render::scene::{CHIP, CHIP_EDGE, CHIP_LINE, CHIP_PADDING};
 const GLYPH_REACH: f32 = 0.7;
 const CLICK_SLOP: f32 = 3.0;
 
+/// The bounds of a text that must stay on one line. The text cache of iced 0.14 breaks the lines
+/// at the width of the bounds, also with `Wrapping::None`. A text with no limit to its width stays
+/// on one line, as in the SVG pictures and the web viewer. The clip of the text still cuts it at
+/// the edges of its area.
+pub fn one_line(height: f32) -> Size {
+    Size::new(f32::INFINITY, height)
+}
+
 type Handler<'a, Message> = Box<dyn Fn(f32) -> Message + 'a>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -301,7 +309,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                     } => renderer.fill_text(
                         Text {
                             content: content.to_string(),
-                            bounds: bounds.size(),
+                            bounds: one_line(bounds.height),
                             size: Pixels(*size),
                             line_height: text::LineHeight::Relative(1.0),
                             font: typeface(*font),
@@ -438,7 +446,7 @@ fn label(
     };
     let text = |content| Text {
         content,
-        bounds: bounds.size(),
+        bounds: one_line(bounds.height),
         size: Pixels(size),
         line_height: text::LineHeight::Relative(1.0),
         font: typeface(Font::Ui),
@@ -521,6 +529,41 @@ mod tests {
             .filter(|&at| image.rgba[at] < 200)
             .count();
         assert_eq!(dark, 0);
+    }
+
+    /// A text that is wider than its scene stays on one line, as in the pictures of genie-render
+    /// and in the web viewer. A label with a chip does the same.
+    #[test]
+    fn long_text_stays_on_one_line() {
+        crate::font::load();
+        let content = "one two three four five six seven eight nine ten";
+        for primitive in [
+            genie_render::scene::Primitive::Text {
+                x: 50.0,
+                y: 10.0,
+                content: std::borrow::Cow::Borrowed(content),
+                size: 12.0,
+                paint: Paint::Text,
+                font: genie_render::scene::Font::Ui,
+                align: genie_render::scene::Align::Center,
+            },
+            genie_render::scene::Primitive::Label {
+                x: 50.0,
+                y: 10.0,
+                content: std::borrow::Cow::Borrowed(content),
+                size: 12.0,
+                align: genie_render::scene::Align::Center,
+            },
+        ] {
+            let scene = container(view::<()>(vec![primitive], 40.0)).width(100);
+            let image = crate::export::render(scene.into(), 100.0, &light()).unwrap();
+            let width = image.width as usize;
+            let under = (36..image.height as usize)
+                .flat_map(|y| (0..width).map(move |x| (y * width + x) * 4))
+                .filter(|&at| image.rgba[at] < 200)
+                .count();
+            assert_eq!(under, 0);
+        }
     }
 
     /// A tall lane in a scroll area draws only the part that the scroll area shows. It then does
