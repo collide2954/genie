@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A viewer mounts, moves, zooms, changes its theme and closes</title>
+</head>
+<body>
+<div id="view" style="width: 600px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const element = document.getElementById('view');
+  const loci = [];
+  // Waits until the viewer has drawn the changes of the last step.
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const root = () => element.firstElementChild.shadowRoot;
+  const start = (locus) => Number(locus.split(':')[1].split('-')[0].replace(/,/g, ''));
+  const size = (locus) => {
+    const [first, last] = locus.split(':')[1].split('-').map((place) => Number(place.replace(/,/g, '')));
+    return last - first + 1;
+  };
+
+  // A data URL of the gzip copy of a text.
+  function gzip(text) {
+    const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Response(stream).arrayBuffer().then((buffer) => {
+      let binary = '';
+      new Uint8Array(buffer).forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      return 'data:application/gzip;base64,' + btoa(binary);
+    });
+  }
+
+  function pointer(type, x, id) {
+    const event = new PointerEvent(type, {
+      pointerId: id || 1, clientX: x, clientY: 40, button: 0, bubbles: true, isPrimary: true,
+    });
+    element.firstElementChild.dispatchEvent(event);
+  }
+
+  function wheel(deltaY, more) {
+    const event = new WheelEvent('wheel', Object.assign({
+      deltaY: deltaY, deltaMode: 0, clientX: 300, clientY: 40, bubbles: true, cancelable: true,
+    }, more));
+    element.firstElementChild.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  const vcf = '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n' +
+    'chr17\t1100\trs1\tA\tG\t.\tPASS\t.\n';
+  let viewer = null;
+  gzip(vcf).then((address) => {
+    viewer = genie.mount(element, {
+      reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+      tracks: [
+        { name: 'genes.bed', data: 'chr17\t1010\t1150\tBRCA1-201\t0\t-\n' },
+        { name: 'calls.vcf.gz', data: address, color: 'vermillion' },
+      ],
+      title: 'BRCA1',
+      onLocus: (locus) => loci.push(locus),
+    });
+    check.equal('the locus is empty before the viewer is ready', viewer.locus(), '');
+    return viewer.ready;
+  }).then((ready) => {
+    check.truthy('ready gives the handle', ready === viewer);
+    const svg = root().querySelector('svg');
+    check.truthy('the page is an SVG', svg, 'no svg');
+    check.equal('the page is as wide as the element', svg && svg.getAttribute('width'), '600');
+    const text = root().innerHTML;
+    check.truthy('the page shows the features', text.includes('>BRCA1-201<'), 'no BRCA1-201');
+    check.truthy('the page shows the gzip track', text.includes('>calls.vcf.gz<'), 'no calls.vcf.gz');
+    check.equal('the view shows the whole reference', viewer.locus(), 'chr17:1,001-1,200');
+    check.equal('the page hears of the first locus', loci.join(' '), 'chr17:1,001-1,200');
+    check.truthy('the fonts of genie are ready', document.fonts.check('600 12px "genie Inter"'));
+    check.truthy('the mono fonts of genie are ready', document.fonts.check('700 12px "genie JetBrains Mono"'));
+    return viewer.goto('chr17:1,051-1,100');
+  }).then(frame).then(() => {
+    check.equal('goto shows the locus', viewer.locus(), 'chr17:1,051-1,100');
+    check.equal('the page hears of the new locus', loci[loci.length - 1], 'chr17:1,051-1,100');
+    pointer('pointerdown', 300);
+    pointer('pointermove', 420);
+    pointer('pointerup', 420);
+    return frame();
+  }).then(() => {
+    check.equal('a drag to the right shows earlier bases', start(viewer.locus()), 1041);
+    const before = viewer.locus();
+    check.truthy('a plain wheel scrolls the page', !wheel(100), 'the viewer took the wheel');
+    check.equal('a plain wheel does not zoom', viewer.locus(), before);
+    check.truthy('a plain wheel shows the hint', root().querySelector('.hint.shown'), 'no hint');
+    check.truthy('Ctrl and the wheel zoom', wheel(-500, { ctrlKey: true }), 'the page scrolled');
+    return frame();
+  }).then(() => {
+    check.truthy('Ctrl and the wheel up zoom in', size(viewer.locus()) < 50, viewer.locus());
+    const focused = element.firstElementChild;
+    const was = start(viewer.locus());
+    focused.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    return frame().then(() => {
+      check.truthy('the right arrow shows later bases', start(viewer.locus()) > was, viewer.locus());
+      viewer.setTheme('dark');
+      return frame();
+    });
+  }).then(() => {
+    check.truthy('the dark theme draws a dark page', root().innerHTML.includes('#181818'), 'no #181818');
+    let fault = '';
+    try {
+      viewer.setTheme('blue');
+    } catch (error) {
+      fault = error.message;
+    }
+    check.equal('a theme must be light or dark', fault, 'The theme must be light or dark.');
+    viewer.destroy();
+    check.equal('destroy takes the viewer out of the page', element.children.length, 0);
+    check.equal('a closed viewer has no locus', viewer.locus(), '');
+    const again = genie.mount(element, { reference: { name: '1', sequence: 'ACGTACGTACGTACGTACGT' } });
+    return again.ready;
+  }).then((again) => {
+    check.equal('a new viewer mounts in the same element', again.locus(), '1:1-20');
+    again.destroy();
+  }).catch((error) => {
+    check.fail('the viewer works', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

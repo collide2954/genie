@@ -12,8 +12,8 @@ the browser does not let such a page fetch genie.wasm. SHA256SUMS holds the SHA-
 the three files.
 
 With -Test, Chrome or Edge opens each page of crates/genie-web/js/test from a file, with no
-window. The script then reads the result that each page shows. Set GENIE_BROWSER to use another
-browser program.
+window. The script asks the browser for the result of the page through the DevTools protocol on
+127.0.0.1 until the page shows PASS or FAIL. Set GENIE_BROWSER to use another browser program.
 
 .EXAMPLE
 tools/web.ps1 -Test
@@ -43,22 +43,93 @@ function Find-Browser {
     throw 'The tests need Chrome or Edge. Set GENIE_BROWSER to the browser program.'
 }
 
-# Opens a test page with no window and gives what <pre id="result"> shows at the end.
+# Sends one command over the DevTools protocol to a page or to the browser, and gives the answer.
+function Send-DevTools([string]$Address, [string]$Method, [hashtable]$Arguments) {
+    $socket = New-Object Net.WebSockets.ClientWebSocket
+    $none = [Threading.CancellationToken]::None
+    try {
+        $socket.ConnectAsync([Uri]$Address, $none).Wait()
+        $command = @{ id = 1; method = $Method; params = $Arguments } | ConvertTo-Json -Compress
+        $bytes = [ArraySegment[byte]]::new([Text.Encoding]::UTF8.GetBytes($command))
+        $socket.SendAsync($bytes, [Net.WebSockets.WebSocketMessageType]::Text, $true, $none).Wait()
+        $buffer = New-Object byte[] 65536
+        $answer = New-Object IO.MemoryStream
+        do {
+            $received = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $none).Result
+            $answer.Write($buffer, 0, $received.Count)
+        } while (-not $received.EndOfMessage)
+        return [Text.Encoding]::UTF8.GetString($answer.ToArray()) | ConvertFrom-Json
+    } finally {
+        $socket.Dispose()
+    }
+}
+
+# Opens a test page with no window and gives what <pre id="result"> shows when it starts with PASS
+# or FAIL. The wait is in real time, because the module compiles and the fonts load on other
+# threads of the browser.
 function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
-    $dom = Join-Path $out 'dom.html'
-    $errors = Join-Path $out 'browser.log'
+    if (Test-Path $Data) {
+        Remove-Item -Recurse -Force $Data
+    }
     $arguments = @(
         '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-        "--user-data-dir=$Data", '--virtual-time-budget=10000', '--dump-dom',
-        ([Uri]$Page).AbsoluteUri
+        "--user-data-dir=$Data", '--remote-debugging-port=0', ([Uri]$Page).AbsoluteUri
     )
-    $process = Start-Process -FilePath $Browser -ArgumentList $arguments -NoNewWindow -Wait `
-        -PassThru -RedirectStandardOutput $dom -RedirectStandardError $errors
-    $text = [IO.File]::ReadAllText($dom)
-    if ($text -match '<pre id="result">([\s\S]*?)</pre>') {
-        return [Net.WebUtility]::HtmlDecode($Matches[1])
+    $process = Start-Process -FilePath $Browser -ArgumentList $arguments -NoNewWindow -PassThru `
+        -RedirectStandardOutput (Join-Path $out 'browser-out.log') `
+        -RedirectStandardError (Join-Path $out 'browser.log')
+    $ports = Join-Path $Data 'DevToolsActivePort'
+    $browser = $null
+    try {
+        $deadline = [DateTime]::Now.AddSeconds(30)
+        while ([DateTime]::Now -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+            if (-not $browser) {
+                if (-not (Test-Path $ports)) {
+                    continue
+                }
+                $lines = @(Get-Content $ports)
+                if ($lines.Count -lt 2) {
+                    continue
+                }
+                $base = "127.0.0.1:$($lines[0])"
+                $browser = "ws://$base$($lines[1])"
+            }
+            $expression = "(document.getElementById('result') || {}).textContent || ''"
+            try {
+                # PowerShell 5.1 gives the list as one object. Its variable gives the tabs one by
+                # one to the pipe.
+                $tabs = Invoke-RestMethod "http://$base/json/list"
+                $tab = $tabs | Where-Object { $_.type -eq 'page' -and $_.url -like 'file:*' } |
+                    Select-Object -First 1
+                if (-not $tab) {
+                    continue
+                }
+                $answer = Send-DevTools $tab.webSocketDebuggerUrl 'Runtime.evaluate' @{
+                    expression = $expression; returnByValue = $true
+                }
+            } catch {
+                # The browser is not ready for the question yet.
+                continue
+            }
+            $text = [string]$answer.result.result.value
+            if ($text -match '^(PASS|FAIL)') {
+                return $text
+            }
+        }
+        return "FAIL`nnot ok the page shows no result in 30 seconds"
+    } finally {
+        if ($browser) {
+            try {
+                Send-DevTools $browser 'Browser.close' @{} | Out-Null
+            } catch {
+                # The browser closes before it answers.
+            }
+        }
+        if (-not $process.WaitForExit(10000)) {
+            Stop-Process -Id $process.Id -Force
+        }
     }
-    return "FAIL`nnot ok the page shows no result (exit code $($process.ExitCode))"
 }
 
 Push-Location $root

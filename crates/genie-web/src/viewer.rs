@@ -61,6 +61,13 @@ impl Viewer {
     /// A viewer from the options of a page, in JSON. The reference has a name, the position of its
     /// first base from 1, as in a locus, and its sequence.
     pub fn open(options: &str) -> Result<Self, String> {
+        Self::open_with(options, None)
+    }
+
+    /// A viewer from the options of a page and the bytes of the sequence of the reference. The
+    /// bytes are plain or gzip, and they hold letters or one FASTA record. They take the place of
+    /// a sequence in the options.
+    pub fn open_with(options: &str, sequence: Option<&[u8]>) -> Result<Self, String> {
         let options =
             json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
         let reference = options
@@ -77,11 +84,14 @@ impl Viewer {
                 return Err("The start of the reference is not a position from 1.".to_owned());
             }
         };
-        let bases = reference
-            .get("sequence")
-            .and_then(Json::text)
-            .ok_or("The reference has no sequence.")?
-            .into_bytes();
+        let text = match sequence {
+            Some(bytes) => data::text(bytes)?,
+            None => reference
+                .get("sequence")
+                .and_then(Json::text)
+                .ok_or("The reference has no sequence.")?,
+        };
+        let bases = bases(&text)?;
         if bases.is_empty() {
             return Err("The sequence of the reference is empty.".to_owned());
         }
@@ -255,6 +265,28 @@ fn packed(features: &[Feature], visible: Region) -> (Vec<usize>, usize) {
     (rows, count)
 }
 
+/// The bases of a sequence in text, as letters or as one FASTA record. Line ends and spaces do not
+/// count.
+fn bases(text: &str) -> Result<Vec<u8>, String> {
+    let letters = match text.trim_start().strip_prefix('>') {
+        Some(record) => record.split_once('\n').map_or("", |(_, lines)| lines),
+        None => text,
+    };
+    if letters.lines().any(|line| line.starts_with('>')) {
+        return Err("The sequence has more than one FASTA record.".to_owned());
+    }
+    let mut bases = Vec::with_capacity(letters.len());
+    for letter in letters.chars().filter(|letter| !letter.is_whitespace()) {
+        if !letter.is_ascii_alphabetic() {
+            return Err(format!(
+                "The sequence has a character that is not a base: {letter}"
+            ));
+        }
+        bases.push(letter as u8);
+    }
+    Ok(bases)
+}
+
 /// The type of a track from the name of its file, such as genes.bed.gz.
 fn kind_of(name: &str) -> String {
     let name = name.to_ascii_lowercase();
@@ -336,6 +368,36 @@ mod tests {
             ),
         ] {
             let found = Viewer::open(options).err().unwrap_or_default();
+            assert!(found.starts_with(error), "{found}");
+        }
+    }
+
+    #[test]
+    fn the_sequence_can_come_as_bytes_in_letters_or_fasta() {
+        let options = r#"{"reference": {"name": "chr2", "start": 11}, "width": 400}"#;
+        let fasta = b">chr2 a piece\r\nACGTACGTAC\r\nGTACGTACGT\r\n";
+        let viewer = Viewer::open_with(options, Some(fasta)).unwrap();
+        assert_eq!(viewer.reference.bases, b"ACGTACGTACGTACGTACGT");
+        assert_eq!(viewer.locus(), "chr2:11-30");
+        let viewer = Viewer::open_with(options, Some(b"acgtn\nACGTN")).unwrap();
+        assert_eq!(viewer.reference.bases, b"acgtnACGTN");
+        let options = r#"{"reference": {"name": "chr2", "sequence": "AC GT\nAC"}}"#;
+        assert_eq!(Viewer::open(options).unwrap().reference.bases, b"ACGTAC");
+        for (bytes, error) in [
+            (
+                &b">a\nAC\n>b\nGT\n"[..],
+                "The sequence has more than one FASTA record.",
+            ),
+            (
+                b"ACGT1",
+                "The sequence has a character that is not a base: 1",
+            ),
+            (b">a\n\n", "The sequence of the reference is empty."),
+            (&[0x1F, 0x8B, 0], "The gzip data cannot be read."),
+        ] {
+            let found = Viewer::open_with(options, Some(bytes))
+                .err()
+                .unwrap_or_default();
             assert!(found.starts_with(error), "{found}");
         }
     }

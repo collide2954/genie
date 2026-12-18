@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A viewer with a fault shows it and rejects ready</title>
+</head>
+<body>
+<div id="view" style="width: 400px"></div>
+<div id="track" style="width: 400px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const shown = (id) => {
+    const fault = document.getElementById(id).firstElementChild.shadowRoot.querySelector('.fault');
+    return fault ? fault.textContent : '';
+  };
+
+  let mounted = '';
+  try {
+    genie.mount(null, {});
+  } catch (error) {
+    mounted = error.message;
+  }
+  check.equal('a viewer needs an element', mounted, 'genie.mount needs an element of the page.');
+
+  const viewer = genie.mount(document.getElementById('view'), {});
+  const track = genie.mount(document.getElementById('track'), {
+    reference: { name: 'chr1', sequence: 'ACGT' },
+    tracks: [{ name: 'reads.bam', data: 'x' }],
+  });
+  viewer.ready.then(() => {
+    check.fail('ready rejects', 'the viewer opened');
+  }, (error) => {
+    check.equal('ready rejects with the fault', error.message, 'The options have no reference.');
+    check.equal('the viewer shows the fault', shown('view'), 'The options have no reference.');
+    return track.ready.then(() => {
+      check.fail('a bad track rejects', 'the viewer opened');
+    }, (error) => {
+      check.truthy('a bad track gives its fault', error.message.startsWith('genie cannot show tracks of type "bam"'), error.message);
+      check.truthy('the viewer shows the fault of the track', shown('track').startsWith('genie cannot show'), shown('track'));
+      check.equal('a viewer with a fault has no locus', track.locus(), '');
+    });
+  }).catch((error) => {
+    check.fail('the faults show', error);
+  }).then(check.done);
+</script>
+</body>
+</html>
