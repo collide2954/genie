@@ -3,8 +3,10 @@
 
 use genie_core::variant::Variant;
 use genie_core::{Feature, Locus, Region, Span, Viewport};
+use genie_formats::bed;
 use genie_formats::json::{self, Json};
-use genie_formats::vcf::Header;
+use genie_formats::vcf::{self, Header};
+use genie_render::card::{annotations, feature_words, variant_words};
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, Page, Ruler};
 use genie_render::palette;
@@ -13,6 +15,7 @@ use genie_render::scene::Hue;
 use genie_render::svg::Measure;
 use genie_render::{rows, sequence, variants};
 
+use crate::card::Card;
 use crate::data;
 
 /// The space above and under the data of a lane, as in the compact layout of the app.
@@ -44,6 +47,8 @@ pub struct Track {
     pub name: String,
     pub data: Data,
     pub hue: Hue,
+    /// The INFO keys that the cards of a VCF track show. With none, its cards show all fields.
+    pub fields: Option<Vec<String>>,
 }
 
 pub struct Viewer {
@@ -55,6 +60,9 @@ pub struct Viewer {
     label: Option<String>,
     /// False when the page has no caption.
     caption: bool,
+    /// The top of the data of each track and its height, in pixels from the top of the page, as
+    /// the page was last drawn.
+    lanes: Vec<(f32, f32)>,
 }
 
 impl Viewer {
@@ -112,6 +120,7 @@ impl Viewer {
             title: options.get("title").and_then(Json::text),
             label: options.get("label").and_then(Json::text),
             caption: !matches!(options.get("caption"), Some(Json::Bool(false))),
+            lanes: Vec::new(),
         };
         if let Some(locus) = options.get("locus").and_then(Json::text) {
             viewer.goto(&locus)?;
@@ -131,6 +140,10 @@ impl Viewer {
         if kind.is_empty() {
             return Err("The track needs a type, bed or vcf.".to_owned());
         }
+        let fields = named(&options)?;
+        if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
+            return Err("Only VCF tracks take fields.".to_owned());
+        }
         let text = data::text(bytes)?;
         let contig = &self.reference.name;
         let data = match kind.to_ascii_lowercase().as_str() {
@@ -149,7 +162,12 @@ impl Viewer {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| format!("\"{color}\" is not a color. The colors are blue, green, orange, vermillion and purple."))?,
         };
-        self.tracks.push(Track { name, data, hue });
+        self.tracks.push(Track {
+            name,
+            data,
+            hue,
+            fields,
+        });
         Ok(())
     }
 
@@ -179,15 +197,12 @@ impl Viewer {
 
     /// The locus of the view, such as chr17:43,044,295-43,125,483.
     pub fn locus(&self) -> String {
-        Locus {
-            name: self.reference.name.clone(),
-            span: Span::Region(self.viewport.visible()),
-        }
-        .to_string()
+        locus(&self.reference.name, self.viewport.visible())
     }
 
-    /// The page of the viewer as SVG, in the light or the dark look.
-    pub fn page(&self, dark: bool, measure: Measure) -> String {
+    /// The page of the viewer as SVG, in the light or the dark look. The viewer keeps where its
+    /// tracks are on the page, for their cards.
+    pub fn page(&mut self, dark: bool, measure: Measure) -> String {
         let look = palette::look(dark);
         let width = self.viewport.width() as f32;
         let mut page = Page::new(width, &[width], look, measure);
@@ -206,8 +221,10 @@ impl Viewer {
         let bases = sequence::scene(self.viewport, piece, BASE_HEIGHT, false);
         y = page.sequence(y, PADDING, &[(bases, Vec::new())], 0);
         let muted = look.0.muted;
+        let mut lanes = Vec::with_capacity(self.tracks.len());
         for track in &self.tracks {
             let (height, body, hidden) = self.lane(track);
+            lanes.push((y + PADDING, height));
             let lane = Lane {
                 names: vec![(track.name.as_str(), muted)],
                 height,
@@ -216,6 +233,7 @@ impl Viewer {
             };
             y = page.lane(y, PADDING, &lane);
         }
+        self.lanes = lanes;
         page.finish(y)
     }
 
@@ -246,6 +264,88 @@ impl Viewer {
             }
         }
     }
+
+    /// The card of the feature or the variant at a point of the page, as the page was last drawn.
+    /// The point is in pixels from the top left corner of the page.
+    pub fn card_at(&self, x: f32, y: f32) -> Option<Card> {
+        let place = self
+            .lanes
+            .iter()
+            .position(|&(top, height)| y >= top && y < top + height)?;
+        let (top, _) = self.lanes[place];
+        let track = self.tracks.get(place)?;
+        let viewport = self.viewport;
+        let contig = &self.reference.name;
+        match &track.data {
+            Data::Features(found) => {
+                let (rows, count) = packed(found, viewport.visible());
+                let mode = Mode::fit(count).shown(count);
+                let feature = &found[features::hit(viewport, found, &rows, mode, x, y - top)?];
+                let (title, lines) = feature_words(feature);
+                Some(Card {
+                    title,
+                    locus: locus(contig, feature.span()),
+                    lines,
+                    notes: Vec::new(),
+                    others: None,
+                    fields: bed::fields(feature.extra()),
+                })
+            }
+            Data::Variants {
+                header,
+                variants: found,
+            } => {
+                let rows = Rows::default();
+                let (index, _) = variants::hit(viewport, found, Mode::Expanded, &rows, x, y - top)?;
+                let variant = &found[index];
+                let (title, change) = variant_words(variant);
+                let (notes, others) = annotations(variant);
+                let fields = if let Some(keys) = &track.fields {
+                    vcf::named_fields(&variant.info, &header.infos, keys)
+                } else {
+                    let mut all = vcf::site_fields(variant);
+                    all.extend(vcf::info_fields(variant, &header.infos));
+                    all
+                };
+                Some(Card {
+                    title,
+                    locus: locus(contig, variant.span),
+                    lines: change.into_iter().collect(),
+                    notes,
+                    others,
+                    fields,
+                })
+            }
+        }
+    }
+}
+
+/// A region of a contig as a locus, such as chr17:43,044,295-43,125,483.
+fn locus(contig: &str, region: Region) -> String {
+    Locus {
+        name: contig.to_owned(),
+        span: Span::Region(region),
+    }
+    .to_string()
+}
+
+/// The INFO keys that the options of a track name for its cards.
+fn named(options: &Json) -> Result<Option<Vec<String>>, String> {
+    const WRONG: &str = "The fields of a track must be a list of INFO keys.";
+    let Some(fields) = options.get("fields") else {
+        return Ok(None);
+    };
+    let keys = fields.list().ok_or(WRONG)?;
+    keys.iter()
+        .map(|key| {
+            if let Json::Text(key) = key {
+                Ok(key.clone())
+            } else {
+                Err(WRONG.to_owned())
+            }
+        })
+        .collect::<Result<Vec<String>, String>>()
+        .map(Some)
 }
 
 /// The rows of the features in view, packed for the view, and the number of rows.
@@ -312,6 +412,7 @@ mod tests {
     use genie_render::svg::Face;
 
     use super::Viewer;
+    use crate::card::Card;
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
         content.chars().count() as f32 * size * 0.6
@@ -430,6 +531,83 @@ mod tests {
             assert!(svg.contains(text), "{text}\n{svg}");
         }
         assert!(viewer.page(true, estimate).contains("fill=\"#181818\""));
+    }
+
+    const VCF: &str = "##fileformat=VCFv4.2\n\
+        ##INFO=<ID=AF,Number=A,Type=Float,Description=\"Allele frequency\">\n\
+        ##INFO=<ID=IMPACT,Number=1,Type=String,Description=\"Impact of the change\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+        chr17\t1005\trs1\tA\tG\t.\tPASS\tAF=0.5;IMPACT=HIGH\n";
+
+    fn pairs(card: &Card) -> Vec<(&str, &str)> {
+        card.fields
+            .iter()
+            .map(|field| (field.label.as_str(), field.value.as_str()))
+            .collect()
+    }
+
+    /// The card at a point has the words of the card of the app. A VCF track can name the INFO
+    /// keys of its cards.
+    #[test]
+    fn cards_show_the_feature_or_the_variant_at_a_point() {
+        let mut viewer = viewer();
+        let bed = b"chr17\t1002\t1012\tBRCA1-201\t0\t-\n";
+        viewer.add(r#"{"name": "genes.bed"}"#, bed).unwrap();
+        viewer
+            .add(r#"{"name": "calls.vcf"}"#, VCF.as_bytes())
+            .unwrap();
+        let picked = r#"{"name": "picked.vcf", "fields": ["IMPACT", "XX", "AF"]}"#;
+        viewer.add(picked, VCF.as_bytes()).unwrap();
+        assert_eq!(viewer.card_at(10.0, 100.0), None);
+        viewer.page(false, estimate);
+        let top = |track: usize| viewer.lanes[track].0 + 2.0;
+        let gene = viewer.card_at(10.0, top(0)).unwrap();
+        assert_eq!(gene.title, "BRCA1-201");
+        assert_eq!(gene.locus, "chr17:1,003-1,012");
+        assert_eq!(gene.lines, ["10 bp · reverse strand"]);
+        let site = viewer.card_at(9.0, top(1)).unwrap();
+        assert_eq!(site.title, "rs1");
+        assert_eq!(site.locus, "chr17:1,005-1,005");
+        assert_eq!(site.lines, ["A > G"]);
+        assert_eq!(
+            pairs(&site),
+            [
+                ("Filter", "PASS"),
+                ("Allele frequency", "0.5"),
+                ("Impact of the change", "HIGH"),
+            ]
+        );
+        let site = viewer.card_at(9.0, top(2)).unwrap();
+        assert_eq!(
+            pairs(&site),
+            [
+                ("Impact of the change", "HIGH"),
+                ("Allele frequency", "0.5")
+            ]
+        );
+        assert_eq!(viewer.card_at(300.0, top(1)), None);
+        assert_eq!(viewer.card_at(9.0, 0.0), None);
+    }
+
+    #[test]
+    fn only_vcf_tracks_name_fields() {
+        let mut viewer = viewer();
+        for (options, error) in [
+            (
+                r#"{"name": "a.bed", "fields": ["AF"]}"#,
+                "Only VCF tracks take fields.",
+            ),
+            (
+                r#"{"name": "a.vcf", "fields": "AF"}"#,
+                "The fields of a track must be a list of INFO keys.",
+            ),
+            (
+                r#"{"name": "a.vcf", "fields": ["AF", 1]}"#,
+                "The fields of a track must be a list of INFO keys.",
+            ),
+        ] {
+            assert_eq!(viewer.add(options, b"").err().unwrap_or_default(), error);
+        }
     }
 
     #[test]

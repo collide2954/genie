@@ -173,6 +173,23 @@ pub extern "C" fn genie_locus(viewer: u32) -> bool {
     })
 }
 
+/// Puts the card at a point of the last page of a viewer in the outbox, as JSON. It is the card of
+/// the feature or the variant at the point, or null when nothing is there. The point is in pixels
+/// from the top left corner of the page. A kept card has all its fields in full.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_card(viewer: u32, x: f32, y: f32, kept: bool) -> bool {
+    step(viewer, |viewer| {
+        if !(x.is_finite() && y.is_finite()) {
+            return Err("The point of a card must be a number of pixels.".to_owned());
+        }
+        let card = viewer
+            .card_at(x, y)
+            .map_or_else(|| "null".to_owned(), |card| card.json(kept));
+        answer(card.as_bytes());
+        Ok(())
+    })
+}
+
 /// Puts the font of a face in the outbox, by the number of the face. Gives false for a number
 /// with no font.
 #[unsafe(no_mangle)]
@@ -253,9 +270,9 @@ fn answer(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::{
-        INBOX, OUTBOX, genie_add, genie_close, genie_draw, genie_font, genie_goto, genie_inbox,
-        genie_locus, genie_open, genie_outbox_length, genie_pan, genie_size, genie_version,
-        genie_zoom,
+        INBOX, OUTBOX, genie_add, genie_card, genie_close, genie_draw, genie_font, genie_goto,
+        genie_inbox, genie_locus, genie_open, genie_outbox_length, genie_pan, genie_size,
+        genie_version, genie_zoom,
     };
 
     const OPTIONS: &str = r#"{"reference": {"name": "chr17", "start": 1001}, "width": 400}"#;
@@ -381,6 +398,34 @@ mod tests {
         assert_eq!(locus(viewer), "chr17:1,001-1,200");
     }
 
+    /// The card at a point of the last page is JSON, or null where no feature or variant is.
+    #[test]
+    fn cards_come_as_json() {
+        let viewer = open();
+        send(&[
+            br#"{"name": "genes.bed"}"#,
+            b"chr17\t1002\t1012\tBRCA1-201\n",
+        ]);
+        assert!(genie_add(viewer), "{}", outbox());
+        assert!(genie_card(viewer, 10.0, 0.0, false));
+        assert_eq!(outbox(), "null");
+        assert!(genie_draw(viewer, false));
+        let cards: Vec<String> = (0..200)
+            .filter_map(|y| {
+                assert!(genie_card(viewer, 10.0, y as f32, true));
+                Some(outbox()).filter(|card| card != "null")
+            })
+            .collect();
+        assert_ne!(cards.len(), 0);
+        assert!(
+            cards
+                .iter()
+                .all(|card| card.starts_with("{\"title\":\"BRCA1-201\"")),
+            "{cards:?}"
+        );
+        assert!(!genie_card(viewer, f32::NAN, 1.0, false));
+        assert_eq!(outbox(), "The point of a card must be a number of pixels.");
+    }
     #[test]
     fn the_fonts_are_in_the_outbox() {
         assert!(genie_font(3));
