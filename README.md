@@ -175,7 +175,7 @@ A CRAM file keeps the bases of a read as differences from a reference. genie use
 
 genie reads CRAM 3.0 and 3.1 files with gzip, rANS and rANS Nx16 compression. Most archives and samtools use these by default. genie does not read the arithmetic coder, fqzcomp and the name tokenizer of CRAM 3.1, or bzip2 and lzma blocks. The `small` and `archive` profiles of samtools use them.
 
-genie shows reads when the view is 30 kb or less. It hides QC-fail and secondary reads. By default, it also hides duplicate reads and soft clips, and it keeps 100 reads for each 50 bp.
+genie shows reads when the view is 30 kb or less. The settings have this limit, and you can set it to 500 kb or less. genie hides QC-fail and secondary reads. By default, it also hides duplicate reads and soft clips. It keeps 100 reads for each 50 bp, and fewer reads when the view is wider than 65 kb.
 
 To prepare a large VCF track:
 
@@ -402,7 +402,7 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 - Right-click the sequence to show the reverse strand and 3 or 6 reading frames.
 - Drag a track name to move the track.
 - Drag the bottom edge of a track to set its height. Double-click the edge to show all rows again.
-- If a track has more than 200,000 shapes to draw in the view, it shows "There is too much to draw here. Zoom in." in place of the data.
+- If a track has more than 200,000 shapes to draw in the view, it shows "There is too much to draw here. Zoom in." in place of the data. A track with too many reads keeps its coverage.
 
 ### Tracks panel
 
@@ -895,6 +895,12 @@ The sections of the settings window for these kinds show the same choices, so yo
 
 | Setting | What it does | First value |
 | --- | --- | --- |
+| Widest view | genie loads reads when the view is this wide or less | 30 kb |
+| Coverage height | The height of the coverage over the reads | 36 px |
+| Colors in the coverage | The share of other bases from which the coverage shows the colors of the bases | 20 % |
+| Row height | The height of an expanded row of reads | 10 px |
+| Squished height | The height of a squished row of reads | 3 px |
+| Shortest indel | Insertions and deletions that are shorter do not show | 1 bp |
 | Rows | How a new track shows its reads | Automatic |
 | Groups | What a new track puts its reads in groups by | None |
 | Lowest MAPQ | A new track hides the reads with a lower MAPQ | 0 |

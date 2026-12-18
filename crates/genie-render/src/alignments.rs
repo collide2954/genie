@@ -7,6 +7,7 @@ use genie_core::pileup::{Coverage, Junction, Read};
 use genie_core::{Region, Strand, Viewport};
 
 use crate::features::Mode;
+use crate::ruler::MONO_ADVANCE;
 use crate::scene::{Align, Base, Font, Hue, LABEL_INSET, Paint, Primitive, Shade};
 
 pub const COVERAGE_HEIGHT: f32 = 36.0;
@@ -17,11 +18,11 @@ pub const GROUP_GAP: f32 = 14.0;
 
 const GROUP_SIZE: f32 = 10.0;
 
-const VARIANT: f32 = 0.2;
 const FADED_BELOW: u8 = 20;
 const GAPS_FROM: f64 = 6.0;
 const LETTERS_FROM: f64 = 8.0;
-const LETTER_SIZE: f32 = 8.0;
+/// The smallest and the largest size of the letters of bases that differ from the reference.
+const LETTERS: (f32, f32) = (8.0, 12.0);
 const RANGE_SIZE: f32 = 10.0;
 const REACH: f32 = 2.0;
 const BASES: [Base; 5] = [Base::A, Base::C, Base::G, Base::T, Base::N];
@@ -34,22 +35,70 @@ pub fn fit(rows: usize) -> Mode {
     }
 }
 
-pub fn row_height(mode: Mode) -> f32 {
-    shape(mode).0
+/// The sizes of the coverage and of the rows of reads, and the small parts that do not show. The
+/// first values are the look of genie without settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sizes {
+    /// The height of the coverage.
+    pub coverage: f32,
+    /// The least share of other bases that colors a place of the coverage.
+    pub share: f32,
+    /// The height of an expanded row.
+    pub row: f32,
+    /// The height of a squished row.
+    pub squished: f32,
+    /// The length of the shortest insertions and deletions that show.
+    pub indel: u32,
 }
 
-fn shape(mode: Mode) -> (f32, f32, f32) {
-    match mode {
-        Mode::Squished => (3.0, 0.0, 2.0),
-        Mode::Expanded | Mode::Collapsed => (10.0, 1.0, 8.0),
+impl Default for Sizes {
+    fn default() -> Self {
+        Self {
+            coverage: COVERAGE_HEIGHT,
+            share: 0.2,
+            row: 10.0,
+            squished: 3.0,
+            indel: 1,
+        }
     }
+}
+
+impl Sizes {
+    pub fn row_height(self, mode: Mode) -> f32 {
+        self.shape(mode).0
+    }
+
+    /// The height of a row in a mode, the space over its reads, and the height of its reads.
+    fn shape(self, mode: Mode) -> (f32, f32, f32) {
+        match mode {
+            Mode::Squished => (self.squished, 0.0, (self.squished - 1.0).max(1.0)),
+            Mode::Expanded | Mode::Collapsed => (self.row, 1.0, (self.row - 2.0).max(1.0)),
+        }
+    }
+
+    /// The insertions of a read that are long enough to show.
+    pub fn insertions(self, read: &Read) -> Cow<'_, [(u64, u32)]> {
+        let all = &read.parts.insertions;
+        let shows = |(_, length): &(u64, u32)| *length >= self.indel;
+        if all.iter().all(shows) {
+            Cow::Borrowed(all)
+        } else {
+            Cow::Owned(all.iter().copied().filter(shows).collect())
+        }
+    }
+}
+
+/// The size of the letters of bases in a cell of a width and a height, when the letters fit.
+fn letter_size(width: f32, height: f32) -> Option<f32> {
+    let (least, most) = LETTERS;
+    (height >= least).then(|| (height - 2.0).min(width / MONO_ADVANCE).clamp(least, most))
 }
 
 pub fn coverage(
     viewport: Viewport,
     coverage: &Coverage,
     reference: impl Fn(u64) -> Option<u8>,
-    height: f32,
+    sizes: Sizes,
 ) -> Vec<Primitive> {
     let Some(shown) = viewport.visible().intersection(coverage.region()) else {
         return Vec::new();
@@ -63,6 +112,7 @@ pub fn coverage(
     if max == 0 {
         return Vec::new();
     }
+    let height = sizes.coverage;
     let usable = height - 1.0;
     let scale = |count: u32| count as f32 / max as f32 * usable;
     let pixels = 1.0 / viewport.scale();
@@ -100,7 +150,7 @@ pub fn coverage(
         let counts = coverage.counts(at)?;
         let depth: u32 = counts.iter().sum();
         let own = counts[bucket(reference(at)?)?];
-        (depth > 0 && (depth - own) as f32 / depth as f32 >= VARIANT).then_some(counts)
+        (depth > 0 && (depth - own) as f32 / depth as f32 >= sizes.share).then_some(counts)
     };
     if pixels >= 1.0 {
         for at in positions {
@@ -268,10 +318,6 @@ pub fn site_at(viewport: Viewport, sites: &[Site], x: f32) -> Option<Site> {
             .find(|site| viewport.to_px(site.position as f64).floor() as i64 == column)
     };
     found.copied()
-}
-
-pub fn height(count: usize, groups: &[(usize, String)], mode: Mode) -> f32 {
-    count as f32 * row_height(mode) + groups.len() as f32 * GROUP_GAP
 }
 
 fn bands(row: usize, groups: &[(usize, String)]) -> f32 {
@@ -488,7 +534,7 @@ enum Tagged {
 }
 
 /// The colored cells of the bases of a read that differ from the reference, and their letters
-/// when `letters` is true.
+/// when `letters` is true and the letters fit.
 fn mismatches(
     viewport: Viewport,
     read: &Read,
@@ -496,6 +542,7 @@ fn mismatches(
     letters: bool,
 ) -> (Vec<Primitive>, Vec<Primitive>) {
     let cell = cell(1.0 / viewport.scale());
+    let letters = letter_size(cell, size).filter(|_| letters);
     let (mut cells, mut marks) = (Vec::new(), Vec::new());
     for mismatch in read.parts.mismatches.iter().chain(&read.parts.clips) {
         let base = Base::from_byte(mismatch.base);
@@ -512,12 +559,12 @@ fn mismatches(
             height: size,
             paint,
         });
-        if letters {
+        if let Some(letters) = letters {
             marks.push(Primitive::Text {
                 x: x + cell / 2.0,
                 y: top + size / 2.0,
                 content: Cow::Owned(char::from(mismatch.base).to_string()),
-                size: LETTER_SIZE,
+                size: letters,
                 paint: Paint::OnBase(base),
                 font: Font::MonoStrong,
                 align: Align::Center,
@@ -608,6 +655,7 @@ pub fn reads(
     mode: Mode,
     look: Look,
 ) -> Vec<Primitive> {
+    let mode = (mode, Sizes::default());
     painted(viewport, reads, rows, groups, mode, (look, &[], false))
 }
 
@@ -688,9 +736,8 @@ fn mate_lines(
     reads: &[Read],
     rows: &[usize],
     groups: &[(usize, String)],
-    mode: Mode,
+    (row_height, offset, size): (f32, f32, f32),
 ) -> Vec<Primitive> {
-    let (row_height, offset, size) = shape(mode);
     let mut found: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
     for (index, (read, &row)) in reads.iter().zip(rows).enumerate() {
         found
@@ -739,10 +786,11 @@ pub fn painted(
     reads: &[Read],
     rows: &[usize],
     groups: &[(usize, String)],
-    mode: Mode,
+    (mode, sizes): (Mode, Sizes),
     (look, hues, mates): (Look, &[Option<Hue>], bool),
 ) -> Vec<Primitive> {
-    let (row_height, offset, size) = shape(mode);
+    let shape = sizes.shape(mode);
+    let (row_height, offset, size) = shape;
     let visible = viewport.visible();
     let width = viewport.width() as f32;
     let pixels = 1.0 / viewport.scale();
@@ -760,7 +808,7 @@ pub fn painted(
         }
     };
     let mut primitives = if mates {
-        mate_lines(viewport, reads, rows, groups, mode)
+        mate_lines(viewport, reads, rows, groups, shape)
     } else {
         Vec::new()
     };
@@ -783,11 +831,12 @@ pub fn painted(
             paint: Paint::Text,
         }));
         for (gap, kind) in &read.parts.gaps {
-            let paint = match kind {
-                Gap::Deletion => Paint::Text,
-                Gap::Skip => Paint::Muted,
-            };
-            primitives.push(bar(*gap, top + size / 2.0 - 0.5, 1.0, paint));
+            let middle = top + size / 2.0 - 0.5;
+            primitives.push(match kind {
+                Gap::Deletion if gap.len() < u64::from(sizes.indel) => bar(*gap, top, size, tint),
+                Gap::Deletion => bar(*gap, middle, 1.0, Paint::Text),
+                Gap::Skip => bar(*gap, middle, 1.0, Paint::Muted),
+            });
         }
         if look.mods {
             primitives.extend(modified(viewport, read, (top, size)));
@@ -795,9 +844,10 @@ pub fn painted(
         let (bases, letters) = mismatches(viewport, read, (top, size), letters);
         primitives.extend(bases);
         marks.extend(letters);
-        let labels = mode == Mode::Expanded;
-        let insertions = &read.parts.insertions;
-        let (boxes, lengths) = insertion_marks(viewport, insertions, (top, size), (labels, pixels));
+        let labels = mode == Mode::Expanded && size >= INSERTION_SIZE;
+        let insertions = sizes.insertions(read);
+        let (boxes, lengths) =
+            insertion_marks(viewport, &insertions, (top, size), (labels, pixels));
         primitives.extend(boxes);
         marks.extend(lengths);
     }
@@ -821,11 +871,10 @@ pub fn hit(
     reads: &[Read],
     rows: &[usize],
     groups: &[(usize, String)],
-    mode: Mode,
-    x: f32,
-    y: f32,
+    (mode, sizes): (Mode, Sizes),
+    (x, y): (f32, f32),
 ) -> Option<usize> {
-    let row = row_at(y, row_height(mode), groups)?;
+    let row = row_at(y, sizes.row_height(mode), groups)?;
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
     reads
         .iter()
@@ -869,9 +918,9 @@ mod tests {
     use genie_core::methylation::Site;
 
     use super::{
-        ArcLook, JUNCTION_HEIGHT, LIMIT, Look, arc_hit, arc_hit_in, arcs, arcs_in, arcs_looked,
-        coverage, fit, hit, insertion_hit, methylation, methylation_height, methylation_hit,
-        painted, reads,
+        ArcLook, COVERAGE_HEIGHT, JUNCTION_HEIGHT, LIMIT, Look, Sizes, arc_hit, arc_hit_in, arcs,
+        arcs_in, arcs_looked, coverage, fit, hit, insertion_hit, methylation, methylation_height,
+        methylation_hit, painted, reads,
     };
     use crate::features::Mode;
     use crate::scene::{Align, Base, Hue, Paint, Primitive, Shade};
@@ -948,6 +997,19 @@ mod tests {
         difference: false,
     };
 
+    /// The first sizes, with coverage of a height.
+    fn high(coverage: f32) -> Sizes {
+        Sizes {
+            coverage,
+            ..Sizes::default()
+        }
+    }
+
+    /// Expanded rows with the first sizes.
+    fn expanded() -> (Mode, Sizes) {
+        (Mode::Expanded, Sizes::default())
+    }
+
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
     }
@@ -1014,7 +1076,7 @@ mod tests {
         for start in [10, 10, 30, 30, 30, 30] {
             pile.add(&alignment(start, 0, vec![(Op::Match, 10)], &[b'A'; 10]));
         }
-        let primitives = coverage(view(0, 100), &pile, |_| Some(b'A'), 41.0);
+        let primitives = coverage(view(0, 100), &pile, |_| Some(b'A'), high(41.0));
         let bars = rects(&primitives);
         assert_eq!(bars.len(), 20);
         assert_eq!(bars[0], ([10.0, 21.0, 1.0, 20.0], Paint::Coverage));
@@ -1032,7 +1094,7 @@ mod tests {
         for base in *b"AAAAAAAAAG" {
             pile.add(&alignment(60, 0, vec![(Op::Match, 1)], &[base]));
         }
-        let bars = rects(&coverage(view(0, 100), &pile, |_| Some(b'A'), 41.0));
+        let bars = rects(&coverage(view(0, 100), &pile, |_| Some(b'A'), high(41.0)));
         assert_eq!(
             bars,
             [
@@ -1048,7 +1110,7 @@ mod tests {
         let mut pile = Coverage::new(region(0, 1_000));
         pile.add(&alignment(0, 0, vec![(Op::Match, 5)], &[b'A'; 5]));
         pile.add(&alignment(3, 0, vec![(Op::Match, 5)], &[b'A'; 5]));
-        let bars = rects(&coverage(view(0, 1_000), &pile, |_| Some(b'A'), 41.0));
+        let bars = rects(&coverage(view(0, 1_000), &pile, |_| Some(b'A'), high(41.0)));
         assert_eq!(bars, [([0.0, 1.0, 1.0, 40.0], Paint::Coverage)]);
     }
 
@@ -1086,23 +1148,11 @@ mod tests {
                 ("Haplotype 2".to_owned(), 4.0, 31.0),
             ]
         );
-        let at = |y| {
-            hit(
-                view(0, 100),
-                &shown,
-                &rows,
-                &groups,
-                Mode::Expanded,
-                15.0,
-                y,
-            )
-        };
+        let at = |y| hit(view(0, 100), &shown, &rows, &groups, expanded(), (15.0, y));
         assert_eq!(at(20.0), Some(0));
         assert_eq!(at(43.0), Some(1));
         assert_eq!(at(5.0), None);
         assert_eq!(at(30.0), None);
-        let height = super::height(2, &groups, Mode::Expanded);
-        assert!((height - 48.0).abs() < f32::EPSILON, "{height}");
     }
 
     #[test]
@@ -1205,7 +1255,7 @@ mod tests {
         let reads = [mate(10), mate(60), single];
         let lines = |mates: bool, rows: &[usize]| {
             let look = (Look::default(), &[] as &[Option<Hue>], mates);
-            let primitives = painted(view(0, 100), &reads, rows, &[], Mode::Expanded, look);
+            let primitives = painted(view(0, 100), &reads, rows, &[], expanded(), look);
             rects(&primitives)
                 .into_iter()
                 .filter(|(_, paint)| *paint == Paint::Muted)
@@ -1423,7 +1473,7 @@ mod tests {
             &shown,
             &[0, 1, 2],
             &[],
-            Mode::Expanded,
+            expanded(),
             (PAIRS, &hues, false),
         ));
         let paints: Vec<Paint> = found.into_iter().map(|(_, paint)| paint).collect();
@@ -1592,19 +1642,104 @@ mod tests {
             read(10, 0, vec![(Op::Match, 10)], &[b'A'; 10]),
             read(40, 0, vec![(Op::Match, 10)], &[b'A'; 10]),
         ];
-        let rows = [0, 1];
-        assert_eq!(
-            hit(view(0, 100), &pair, &rows, &[], Mode::Expanded, 15.0, 5.0),
-            Some(0)
-        );
-        assert_eq!(
-            hit(view(0, 100), &pair, &rows, &[], Mode::Expanded, 45.0, 15.0),
-            Some(1)
-        );
-        assert_eq!(
-            hit(view(0, 100), &pair, &rows, &[], Mode::Expanded, 45.0, 5.0),
-            None
-        );
+        let at = |sizes: Sizes, x, y| {
+            let mode = (Mode::Expanded, sizes);
+            hit(view(0, 100), &pair, &[0, 1], &[], mode, (x, y))
+        };
+        let first = Sizes::default();
+        assert_eq!(at(first, 15.0, 5.0), Some(0));
+        assert_eq!(at(first, 45.0, 15.0), Some(1));
+        assert_eq!(at(first, 45.0, 5.0), None);
+        let tall = Sizes { row: 20.0, ..first };
+        assert_eq!(at(tall, 15.0, 15.0), Some(0));
+        assert_eq!(at(tall, 45.0, 25.0), Some(1));
+    }
+
+    /// The bars, the letters and the marks of one read with a base that differs, an insertion of
+    /// two bases and a deletion of three.
+    fn drawn(mode: Mode, sizes: Sizes) -> Vec<Primitive> {
+        let cigar = vec![
+            (Op::Match, 4),
+            (Op::Insertion, 2),
+            (Op::Match, 2),
+            (Op::Deletion, 3),
+            (Op::Match, 1),
+        ];
+        let read = read(0, 0, cigar, b"AGAAAAAAA");
+        let look = (PAIRS, &[] as &[Option<Hue>], false);
+        painted(view(0, 10), &[read], &[0], &[], (mode, sizes), look)
+    }
+
+    #[test]
+    fn sizes_give_the_height_of_rows_and_of_their_letters() {
+        let letters = |primitives: &[Primitive]| -> Vec<f32> {
+            primitives
+                .iter()
+                .filter_map(|primitive| match primitive {
+                    Primitive::Text { size, .. } => Some(*size),
+                    _ => None,
+                })
+                .collect()
+        };
+        let first = Sizes::default();
+        let bar = |primitives: &[Primitive]| rects(primitives)[0].0;
+        let plain = drawn(Mode::Expanded, first);
+        assert_eq!(bar(&plain), [0.0, 1.0, 60.0, 8.0]);
+        assert_eq!(letters(&plain), [8.0]);
+        let tall = drawn(Mode::Expanded, Sizes { row: 15.0, ..first });
+        assert_eq!(bar(&tall), [0.0, 1.0, 60.0, 13.0]);
+        assert_eq!(letters(&tall), [11.0]);
+        let low = drawn(Mode::Expanded, Sizes { row: 6.0, ..first });
+        assert_eq!(bar(&low), [0.0, 1.0, 60.0, 4.0]);
+        assert_eq!(letters(&low), [], "the letters do not fit in the row");
+        let squished = Sizes {
+            squished: 5.0,
+            ..first
+        };
+        let shown = drawn(Mode::Squished, squished);
+        assert_eq!(bar(&shown), [0.0, 0.0, 60.0, 4.0]);
+        let heights = [Mode::Expanded, Mode::Squished].map(|mode| squished.row_height(mode));
+        assert_eq!(heights, [10.0, 5.0]);
+    }
+
+    #[test]
+    fn short_insertions_and_deletions_do_not_show() {
+        let found = |indel| {
+            let sizes = Sizes {
+                indel,
+                ..Sizes::default()
+            };
+            let shown = rects(&drawn(Mode::Expanded, sizes));
+            let has = |wanted| shown.iter().any(|(_, paint)| *paint == wanted);
+            let whole = ([60.0, 1.0, 30.0, 8.0], Paint::Strand(Strand::Forward));
+            (
+                has(Paint::Insertion),
+                has(Paint::Text),
+                shown.contains(&whole),
+            )
+        };
+        assert_eq!(found(1), (true, true, false));
+        assert_eq!(found(3), (false, true, false));
+        assert_eq!(found(4), (false, false, true), "the read looks whole");
+    }
+
+    #[test]
+    fn the_share_of_other_bases_that_colors_the_coverage_is_a_choice() {
+        let mut pile = Coverage::new(region(0, 100));
+        for base in *b"AAAAAAAGGG" {
+            pile.add(&alignment(50, 0, vec![(Op::Match, 1)], &[base]));
+        }
+        let colored = |share| {
+            let sizes = Sizes {
+                share,
+                ..Sizes::default()
+            };
+            let bars = rects(&coverage(view(0, 100), &pile, |_| Some(b'A'), sizes));
+            bars.len() == 2
+        };
+        assert!(colored(0.2) && colored(0.3));
+        assert!(!colored(0.35));
+        assert!((Sizes::default().coverage - COVERAGE_HEIGHT).abs() < f32::EPSILON);
     }
 
     fn clipped(start: u64, cigar: Vec<(Op, u32)>, bases: &[u8]) -> Read {
@@ -1639,9 +1774,7 @@ mod tests {
         ));
         assert!(found.contains(&([97.0, 1.0, 1.0, 8.0], Paint::Base(Base::G))));
         let read = clipped(50, vec![(Op::SoftClip, 10), (Op::Match, 4)], &[b'C'; 14]);
-        assert_eq!(
-            hit(view(0, 100), &[read], &[0], &[], Mode::Expanded, 42.0, 5.0),
-            Some(0)
-        );
+        let found = hit(view(0, 100), &[read], &[0], &[], expanded(), (42.0, 5.0));
+        assert_eq!(found, Some(0));
     }
 }

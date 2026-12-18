@@ -712,7 +712,7 @@ impl Genie {
         let length = viewport.length();
         let wanted = visible.expand(visible.len(), length);
         let step = track::step(viewport.scale());
-        let reference = &session.reference;
+        let (reference, drawing) = (&session.reference, session.drawing);
         let hidden: Vec<u64> = session
             .tracks
             .iter()
@@ -737,7 +737,7 @@ impl Genie {
             .iter_mut()
             .filter(|track| only.is_none_or(|id| track.id == id) && !track.source.has_domains())
             .filter(|track| !track.hidden && track.over.is_none_or(|base| !hidden.contains(&base)))
-            .filter(|track| track.needs_at(panel, contig, visible, step))
+            .filter(|track| track.needs_within(panel, contig, visible, step, drawing.span(track)))
             .filter_map(|track| {
                 let name = track.contigs[contig].clone()?;
                 track.slot_mut(panel).wanted = Some((contig, wanted));
@@ -1435,6 +1435,7 @@ fn pile_detail(
     if let Some(lanes) = pile.cells.as_ref().filter(|_| track.plot.cells) {
         return cell_detail(viewport, lanes, (x, y));
     }
+    let mode = (mode, session.drawing.reads);
     let detail = read_detail(track, panel, contig, pile, viewport, mode, (x, y))?;
     Some(splice_detail(session, track, panel, detail))
 }
@@ -1479,7 +1480,7 @@ fn read_detail(
     contig: usize,
     pile: &Pile,
     viewport: Viewport,
-    mode: Mode,
+    mode: (Mode, alignments::Sizes),
     (x, y): (f32, f32),
 ) -> Option<Detail> {
     let (keys, lanes) = track.methylation_lanes(pile);
@@ -1512,9 +1513,9 @@ fn read_detail(
     }
     let slot = track.slot(panel);
     let (rows, groups, y) = (slot.rows(pile), &pile.groups, y - pile.arc_height());
-    let index = alignments::hit(viewport, &pile.reads, rows, groups, mode, x, y)?;
-    let insertions = &pile.reads[index].parts.insertions;
-    let insertion = alignments::insertion_hit(viewport, insertions, x);
+    let index = alignments::hit(viewport, &pile.reads, rows, groups, mode, (x, y))?;
+    let insertions = mode.1.insertions(&pile.reads[index]);
+    let insertion = alignments::insertion_hit(viewport, &insertions, x);
     let read = pile.reads[index].alignment.clone();
     let names = track.source.contigs();
     let own = track.contigs[contig]

@@ -8,7 +8,7 @@ use genie_core::pileup::sort_rows;
 use genie_core::{Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
 use genie_render::figure::Shape;
-use genie_render::scene::{Hue, Paint, Primitive};
+use genie_render::scene::{Align, Font, Hue, Paint, Primitive};
 use genie_render::{
     alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
     ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
@@ -60,6 +60,8 @@ const SPECIES_HINT: &str = "Zoom in to see the species";
 pub(super) const DROP_HINT: &str = "Drop the file to open it";
 pub(super) const ZOOM_HINT: &str = "Zoom in to see the features";
 const CROWDED_HINT: &str = "There is too much to draw here. Zoom in.";
+const CROWDED_READS: &str = "There are too many reads to draw here. Zoom in.";
+const HINT_SIZE: f32 = 11.0;
 const FILTER_HINT: &str = "Zoom in to use the filter";
 const DRAW_LIMIT: usize = 200_000;
 const SPECIES_WIDTH: f32 = 72.0;
@@ -786,8 +788,9 @@ pub(super) enum Body {
     Hint(String),
     Space(f32),
     Scene(Vec<Primitive>, f32),
+    /// The coverage of reads and the reads under it, each with its height.
     Reads {
-        coverage: Vec<Primitive>,
+        coverage: (Vec<Primitive>, f32),
         reads: Option<(Vec<Primitive>, f32)>,
     },
 }
@@ -824,7 +827,7 @@ fn track_body<'a>(
             interactive(primitives, height).into()
         }
         Body::Reads { coverage, reads } => {
-            let mut body = column![scene::view(coverage, alignments::COVERAGE_HEIGHT)].spacing(1);
+            let mut body = column![scene::view(coverage.0, coverage.1)].spacing(1);
             if let Some((primitives, height)) = reads {
                 body = body.push(interactive(primitives, height));
             }
@@ -924,18 +927,41 @@ pub(super) fn body(
     shape: Shape,
     repack: bool,
 ) -> Body {
+    let width = session.view(panel).1.width() as f32;
     let body = drawing(session, track, panel, shape, repack);
-    let count = match &body {
-        Body::Scene(primitives, _) => primitives.len(),
-        Body::Reads { coverage, reads } => {
-            coverage.len() + reads.as_ref().map_or(0, |(primitives, _)| primitives.len())
+    limited(body, width, DRAW_LIMIT)
+}
+
+/// A body with no more marks than a limit, so that each frame is fast. Reads that are too many
+/// leave a line of text under their coverage.
+pub(super) fn limited(body: Body, width: f32, limit: usize) -> Body {
+    match body {
+        Body::Scene(primitives, _) if primitives.len() > limit => {
+            Body::Hint(CROWDED_HINT.to_owned())
         }
-        Body::Hint(_) | Body::Space(_) => 0,
-    };
-    if count > DRAW_LIMIT {
-        return Body::Hint(CROWDED_HINT.to_owned());
+        Body::Reads { coverage, .. } if coverage.0.len() > limit => {
+            Body::Hint(CROWDED_HINT.to_owned())
+        }
+        Body::Reads {
+            coverage,
+            reads: Some((reads, height)),
+        } if coverage.0.len() + reads.len() > limit => {
+            let hint = Primitive::Text {
+                x: width / 2.0,
+                y: EMPTY_HEIGHT / 2.0,
+                content: CROWDED_READS.into(),
+                size: HINT_SIZE,
+                paint: Paint::Muted,
+                font: Font::Ui,
+                align: Align::Center,
+            };
+            Body::Reads {
+                coverage,
+                reads: Some((vec![hint], height)),
+            }
+        }
+        body => body,
     }
-    body
 }
 
 /// The bars or lines of a signal track, with the tracks that overlay it.
@@ -978,7 +1004,7 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
     if let Some(error) = &slot.error {
         return Body::Hint(error.clone());
     }
-    if viewport.visible().len() > track.source.span() {
+    if viewport.visible().len() > session.drawing.span(track) {
         let words = if track.source.has_reads() {
             READ_HINT
         } else if track.source.has_variants() {
@@ -1305,6 +1331,14 @@ fn fraction_lane(session: &Session, track: &Track, panel: usize, data: &Loaded) 
     fractions::lane(viewport, data.fractions.as_deref(), track.hue, &label)
 }
 
+/// The coverage of reads and its height.
+fn coverage(session: &Session, viewport: Viewport, pile: &Pile) -> (Vec<Primitive>, f32) {
+    let sizes = session.drawing.reads;
+    let base = |at| pile.base(at);
+    let primitives = alignments::coverage(viewport, &pile.coverage, base, sizes);
+    (primitives, sizes.coverage)
+}
+
 /// The coverage and the reads of a read track, or its Sashimi plot.
 fn reads_body(
     session: &Session,
@@ -1330,18 +1364,13 @@ fn reads_body(
         return cell_body(session, panel, pile, lanes);
     }
     let mode = track.mode_at(panel, contig);
-    let coverage = alignments::coverage(
-        viewport,
-        &pile.coverage,
-        |at| pile.base(at),
-        alignments::COVERAGE_HEIGHT,
-    );
-    let height = shape.height - alignments::COVERAGE_HEIGHT - 1.0;
+    let coverage = coverage(session, viewport, pile);
+    let height = shape.height - coverage.1 - 1.0;
     let shown = mode != features::Mode::Collapsed
         || !pile.junctions.is_empty()
         || lanes_height(track, pile) > 0.0;
     let reads = shown.then(|| {
-        let place = (panel, viewport, mode);
+        let place = (panel, viewport, (mode, session.drawing.reads));
         (read_lane(track, place, pile, &looks, repack), height)
     });
     Body::Reads { coverage, reads }
@@ -1713,12 +1742,7 @@ pub(super) fn isoforms(session: &Session, panel: usize, pile: &Pile) -> Isoforms
 /// The coverage of a read track and the lanes of its cell types under it.
 fn cell_body(session: &Session, panel: usize, pile: &Pile, lanes: &track::CellLanes) -> Body {
     let (_, viewport) = session.view(panel);
-    let coverage = alignments::coverage(
-        viewport,
-        &pile.coverage,
-        |at| pile.base(at),
-        alignments::COVERAGE_HEIGHT,
-    );
+    let coverage = coverage(session, viewport, pile);
     let primitives = genie_render::cells::scene(viewport, &lanes.depths, &lanes.lanes);
     let height = genie_render::cells::height(lanes.lanes.len());
     Body::Reads {
@@ -1730,12 +1754,7 @@ fn cell_body(session: &Session, panel: usize, pile: &Pile, lanes: &track::CellLa
 /// The coverage of a read track and its isoforms under it, each as a transcript with its reads.
 fn isoform_body(session: &Session, track: &Track, panel: usize, pile: &Pile) -> Body {
     let (_, viewport) = session.view(panel);
-    let coverage = alignments::coverage(
-        viewport,
-        &pile.coverage,
-        |at| pile.base(at),
-        alignments::COVERAGE_HEIGHT,
-    );
+    let coverage = coverage(session, viewport, pile);
     let shown = isoforms(session, panel, pile);
     let mode = features::Mode::Expanded;
     let mut primitives = features::scene(
@@ -1751,11 +1770,11 @@ fn isoform_body(session: &Session, track: &Track, panel: usize, pile: &Pile) -> 
         primitives.push(Primitive::Text {
             x: 4.0,
             y: rows + OTHERS_HEIGHT / 2.0,
-            content: std::borrow::Cow::Owned(shown.others),
+            content: shown.others.into(),
             size: 10.0,
-            paint: genie_render::scene::Paint::Muted,
-            font: genie_render::scene::Font::Ui,
-            align: genie_render::scene::Align::Start,
+            paint: Paint::Muted,
+            font: Font::Ui,
+            align: Align::Start,
         });
     }
     Body::Reads {
@@ -1806,7 +1825,7 @@ fn manhattan_body(
 /// difference, and its reads.
 fn read_lane(
     track: &Track,
-    (panel, viewport, mode): (usize, Viewport, features::Mode),
+    (panel, viewport, mode): (usize, Viewport, (features::Mode, alignments::Sizes)),
     pile: &Pile,
     looks: &[Option<alignments::ArcLook>],
     repack: bool,
@@ -1823,7 +1842,7 @@ fn read_lane(
     let height = alignments::JUNCTION_HEIGHT;
     let arcs = alignments::arcs_looked(viewport, &pile.junctions, height, looks);
     lane.extend(arcs.into_iter().map(|primitive| primitive.lowered(above)));
-    if mode == features::Mode::Collapsed {
+    if mode.0 == features::Mode::Collapsed {
         return lane;
     }
     let slot = track.slot(panel);
@@ -2037,23 +2056,23 @@ fn read_shape(
     pile: &Pile,
 ) -> Shape {
     let (_, viewport) = session.view(panel);
+    let sizes = session.drawing.reads;
+    let below = |height: f32| Shape::plain(sizes.coverage + 1.0 + height);
     if track.plot.sashimi {
         return Shape::plain(sashimi::HEIGHT);
     }
     if track.plot.isoforms {
-        let isoforms = isoforms_height(session, panel, pile);
-        return Shape::plain(alignments::COVERAGE_HEIGHT + 1.0 + isoforms);
+        return below(isoforms_height(session, panel, pile));
     }
     if let Some(cells) = pile.cells.as_ref().filter(|_| track.plot.cells) {
-        let lanes = genie_render::cells::height(cells.lanes.len());
-        return Shape::plain(alignments::COVERAGE_HEIGHT + 1.0 + lanes);
+        return below(genie_render::cells::height(cells.lanes.len()));
     }
     if mode == features::Mode::Collapsed {
         let above = lanes_height(track, pile) + pile.arc_height();
         return if above > 0.0 {
-            Shape::plain(alignments::COVERAGE_HEIGHT + 1.0 + above)
+            below(above)
         } else {
-            Shape::plain(alignments::COVERAGE_HEIGHT)
+            Shape::plain(sizes.coverage)
         };
     }
     let (count, groups) = if repack {
@@ -2063,8 +2082,8 @@ fn read_shape(
         (pile.count, pile.groups.len())
     };
     let count = count.max(1);
-    let row_height = alignments::row_height(mode);
-    let fixed = alignments::COVERAGE_HEIGHT
+    let row_height = sizes.row_height(mode);
+    let fixed = sizes.coverage
         + 1.0
         + lanes_height(track, pile)
         + pile.arc_height()
@@ -2096,7 +2115,7 @@ fn species_shape(track: &Track, mode: features::Mode) -> Shape {
 fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape {
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
-    if slot.error.is_some() || viewport.visible().len() > track.source.span() {
+    if slot.error.is_some() || viewport.visible().len() > session.drawing.span(track) {
         return Shape::plain(EMPTY_HEIGHT);
     }
     let mode = track.mode_at(panel, contig);
@@ -2725,7 +2744,7 @@ pub(super) fn panel_label<'a>(session: &Session, panel: usize) -> Element<'a, Me
 }
 
 fn hint<'a>(message: String) -> Element<'a, Message> {
-    container(text(message).size(11).style(style::muted))
+    container(text(message).size(HINT_SIZE).style(style::muted))
         .center_x(Length::Fill)
         .height(EMPTY_HEIGHT)
         .align_y(Alignment::Center)

@@ -74,6 +74,9 @@ pub use variants::VariantFile;
 const FEATURE_SPAN: u64 = 10_000_000;
 const WINDOW: u64 = 50;
 const DEPTH: usize = 100;
+/// The most reads that genie keeps of a region when it down-samples. This limits the memory of
+/// wide regions of deep data.
+const MOST_READS: u64 = 400_000;
 const READ_GAP: u64 = 2;
 pub const PLAIN_LIMIT: u64 = 50 << 20;
 const SEARCH: u64 = 1 << 20;
@@ -1472,10 +1475,16 @@ pub struct Gather {
     lanes: Option<CellLanes>,
 }
 
+/// The number of reads that genie keeps of each window of a region when it down-samples.
+fn kept_reads(region: Region) -> usize {
+    let each = MOST_READS * WINDOW / region.len().max(1);
+    usize::try_from(each).unwrap_or(DEPTH).clamp(1, DEPTH)
+}
+
 impl Gather {
     pub fn new(region: Region, contig: usize, options: Options) -> Self {
         let limit = if options.downsample {
-            DEPTH
+            kept_reads(region)
         } else {
             usize::MAX
         };
@@ -2449,7 +2458,16 @@ impl Track {
         }
     }
 
-    pub fn needs_at(&self, panel: usize, contig: usize, visible: Region, step: u64) -> bool {
+    /// Whether a panel needs new data of the track for a view. A view that is wider than `span`
+    /// shows no data.
+    pub fn needs_within(
+        &self,
+        panel: usize,
+        contig: usize,
+        visible: Region,
+        step: u64,
+        span: u64,
+    ) -> bool {
         let slot = self.slot(panel);
         let covers = |(wanted, region): (usize, Region)| {
             wanted == contig && region.start() <= visible.start() && visible.end() <= region.end()
@@ -2464,9 +2482,15 @@ impl Track {
             .filter(|data| data.options == self.options && data.step() <= step && fits(data))
             .map(|data| (contig, data.region));
         self.contigs.get(contig).is_some_and(Option::is_some)
-            && visible.len() <= self.source.span()
+            && visible.len() <= span
             && !loaded.is_some_and(covers)
             && !slot.wanted.is_some_and(covers)
+    }
+
+    /// Whether a panel needs new data for a view, with the widest view of the source.
+    #[cfg(test)]
+    pub fn needs_at(&self, panel: usize, contig: usize, visible: Region, step: u64) -> bool {
+        self.needs_within(panel, contig, visible, step, self.source.span())
     }
 
     pub fn accept_at(
@@ -4264,6 +4288,13 @@ mod tests {
             .map(|junction| junction.strand)
             .collect();
         assert_eq!(strands, [Strand::Forward, Strand::Reverse]);
+    }
+
+    #[test]
+    fn wide_regions_keep_fewer_reads_of_each_window() {
+        let kept = |length| super::kept_reads(region(0, length));
+        assert_eq!([kept(1), kept(90_000), kept(200_000)], [100, 100, 100]);
+        assert_eq!([kept(1_500_000), kept(100_000_000)], [13, 1]);
     }
 
     fn piled(region: Region, alignments: Vec<Alignment>, options: Options) -> Loaded {

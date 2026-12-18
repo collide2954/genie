@@ -266,9 +266,10 @@ impl<'a> View<'a> {
     }
 
     /// The settings at the right side, which are the rows of the section or of the search. The
-    /// rows of a search have the name of their section over them.
+    /// rows of a search have the name of their section over them. A section with settings of all
+    /// tracks and settings of new tracks has a heading over each part.
     fn settings(&self) -> Column<'a, Message> {
-        let heading = |group: Group| text(group.label()).size(11).style(style::muted);
+        let heading = |words: &'static str| text(words).size(11).style(style::muted);
         let mut rows = Column::new().spacing(10);
         if self.is_search() {
             let found = found(&self.state.query);
@@ -278,14 +279,25 @@ impl<'a> View<'a> {
             let mut last = None;
             for setting in found {
                 if last != Some(setting.group) {
-                    rows = rows.push(heading(setting.group));
+                    rows = rows.push(heading(setting.group.label()));
                     last = Some(setting.group);
                 }
                 rows = rows.push(self.setting(setting));
             }
             return rows;
         }
-        rows.extend(self.state.group.rows().map(|setting| self.setting(setting)))
+        let (new, all): (Vec<&'static Row>, Vec<&'static Row>) = self
+            .state
+            .group
+            .rows()
+            .partition(|setting| setting.entry.is_some());
+        let parted = !new.is_empty() && !all.is_empty();
+        for (words, part) in [("All tracks", all), ("New tracks", new)] {
+            rows = rows
+                .push(parted.then(|| heading(words)))
+                .extend(part.into_iter().map(|setting| self.setting(setting)));
+        }
+        rows
     }
 
     fn is_search(&self) -> bool {

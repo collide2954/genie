@@ -29,6 +29,7 @@ use crate::recent::{self, Hubs, Recent};
 use crate::reference::Reference;
 use crate::saved::{Saved, SavedTrack};
 use crate::scene::Pointer;
+use crate::settings::drawing::Drawing;
 use crate::settings::{self, Settings};
 use crate::shortcuts::{self, Command};
 use crate::theme;
@@ -397,6 +398,8 @@ struct Session {
     steps: undo::Steps,
     /// The dot plot of a PAF track, which shows in place of the tracks.
     plot: Option<Box<dotplot::DotPlot>>,
+    /// The settings for the tracks.
+    drawing: Drawing,
 }
 
 #[derive(Debug)]
@@ -450,6 +453,7 @@ impl Session {
             figure: Figure::default(),
             steps: undo::Steps::default(),
             plot: None,
+            drawing: Drawing::default(),
         }
     }
 
@@ -1147,7 +1151,10 @@ impl Genie {
             *sidebar = Sidebar::default();
         }
         self.forget_matches();
-        self.session = Some(Session::new(reference, self.width));
+        self.session = Some(Session {
+            drawing: Drawing::of(&self.settings),
+            ..Session::new(reference, self.width)
+        });
         self.resume();
         let samples = self
             .restoring
@@ -5433,6 +5440,86 @@ ORIGIN
         }
         let loaded = Loaded::reads(gather, vec![b'A'; 1_000], 0);
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
+    }
+
+    #[test]
+    fn the_settings_give_the_sizes_of_the_reads() {
+        let mut genie = with_reads();
+        let sizes = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            let (shapes, _) = super::view::shapes(session, &session.tracks[0], false);
+            (shapes[0].fixed, shapes[0].row_height)
+        };
+        assert_eq!(sizes(&genie), (37.0, 10.0));
+        let low = Message::TrackHovered(0, 0, Some(over(15.0, 14.0)));
+        let _ = genie.update(low.clone());
+        assert!(genie.hover.is_none(), "the pointer is under the row");
+        for (key, value) in [("coverage-height", "60"), ("read-height", "16")] {
+            let set = super::Preferring::Set(key, value.to_owned());
+            let _ = genie.update(Message::Preferences(set));
+        }
+        assert_eq!(sizes(&genie), (61.0, 16.0));
+        let _ = genie.update(low);
+        assert!(genie.hover.is_some(), "the pointer is in the taller row");
+        let drawing = genie.session.as_ref().unwrap().drawing;
+        let _ = genie.update(Message::Opened(Ok(reference())));
+        let session = genie.session.as_ref().unwrap();
+        assert_eq!(session.drawing, drawing, "a new reference keeps the sizes");
+    }
+
+    #[test]
+    fn the_widest_view_that_loads_reads_is_a_setting() {
+        let records = vec![FaiRecord {
+            name: "chr1".to_owned(),
+            length: 50_000_000,
+            offset: 6,
+            line_bases: 60,
+            line_width: 61,
+        }];
+        let reference = Reference::fasta(PathBuf::from("big.fa"), records).unwrap();
+        let mut genie = Genie::default();
+        genie.settings.motion = false;
+        let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
+        let _ = genie.update(Message::TrackOpened(Ok(read_source("reads.bam"))));
+        go(&mut genie, "chr1:100,001-200,000");
+        let loads = |genie: &Genie| last(genie).slot.wanted.is_some();
+        assert!(shows(&genie, "Zoom in to see the reads") && !loads(&genie));
+        let set = super::Preferring::Set("read-span", "100".to_owned());
+        let _ = genie.update(Message::Preferences(set));
+        assert!(!shows(&genie, "Zoom in to see the reads") && loads(&genie));
+    }
+
+    #[test]
+    fn reads_that_are_too_many_to_draw_keep_their_coverage() {
+        use super::view::{Body, limited};
+        use genie_render::scene::Primitive;
+        let bars = |count: usize| {
+            let bar = Primitive::Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+                paint: Paint::Coverage,
+            };
+            vec![bar; count]
+        };
+        let body = |coverage, reads| Body::Reads {
+            coverage: (bars(coverage), 36.0),
+            reads: Some((bars(reads), 90.0)),
+        };
+        let reads = |body| match limited(body, 100.0, 10) {
+            Body::Reads {
+                coverage: (coverage, _),
+                reads: Some((reads, height)),
+            } => Some((coverage.len(), reads.len(), height)),
+            _ => None,
+        };
+        assert_eq!(reads(body(4, 6)), Some((4, 6, 90.0)));
+        assert_eq!(reads(body(4, 7)), Some((4, 1, 90.0)), "a line of text");
+        assert_eq!(reads(body(11, 0)), None);
+        let scene = |count| limited(Body::Scene(bars(count), 20.0), 100.0, 10);
+        assert!(matches!(scene(10), Body::Scene(..)));
+        assert!(matches!(scene(11), Body::Hint(_)));
     }
 
     #[test]

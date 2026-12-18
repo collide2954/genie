@@ -10,7 +10,8 @@ use iced::{Element, Task};
 
 use crate::paths::{self, file_name};
 use crate::settings::Settings;
-use crate::settings::rows::{Group, find};
+use crate::settings::drawing::Drawing;
+use crate::settings::rows::{GNOMAD, GTEX, Group, find};
 use crate::settings::starts::TrackKind;
 use crate::settings::window::{Note, SEARCH, View};
 
@@ -218,18 +219,27 @@ impl Genie {
         if self.settings == before {
             return Task::none();
         }
-        let save = self.save_settings();
+        let mut tasks = vec![self.save_settings(), self.redraw()];
         let service = |key| {
             let value = |settings| find(key).map(|row| row.value(settings));
             value(&self.settings) != value(&before)
         };
-        if [crate::settings::rows::GNOMAD, crate::settings::rows::GTEX]
-            .into_iter()
-            .any(service)
-        {
-            return Task::batch([save, self.ask_services()]);
+        if [GNOMAD, GTEX].into_iter().any(service) {
+            tasks.push(self.ask_services());
         }
-        save
+        Task::batch(tasks)
+    }
+
+    /// Brings the settings of the tracks to the open session. A wider limit for reads can need
+    /// new data.
+    fn redraw(&mut self) -> Task<Message> {
+        let drawing = Drawing::of(&self.settings);
+        match &mut self.session {
+            Some(session) if session.drawing != drawing => session.drawing = drawing,
+            _ => return Task::none(),
+        }
+        self.hover = None;
+        self.fetch_features()
     }
 
     pub(super) fn save_settings(&self) -> Task<Message> {
@@ -430,6 +440,16 @@ mod tests {
         assert!(shows(&genie, "Saved the settings in mine.ini."));
         let text = std::fs::read_to_string(path).unwrap();
         assert_eq!(Settings::parse(&text), genie.settings);
+    }
+
+    #[test]
+    fn a_section_with_two_kinds_of_settings_has_headings() {
+        let mut genie = opened();
+        assert!(!shows(&genie, "All tracks") && !shows(&genie, "New tracks"));
+        ask(&mut genie, Preferring::Show(Group::Reads));
+        assert!(shows(&genie, "All tracks") && shows(&genie, "New tracks"));
+        ask(&mut genie, Preferring::Show(Group::Genes));
+        assert!(!shows(&genie, "All tracks") && !shows(&genie, "New tracks"));
     }
 
     #[test]

@@ -8,6 +8,7 @@ use genie_formats::ini::{self, Document, Section};
 
 use crate::theme::Appearance;
 
+pub mod drawing;
 pub mod rows;
 pub mod starts;
 pub mod window;
@@ -62,6 +63,36 @@ impl Density {
     }
 }
 
+/// The settings of the reads of all tracks. Heights are in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadSettings {
+    /// The widest view that loads reads, in kb.
+    pub span: u16,
+    /// The height of the coverage.
+    pub coverage: u16,
+    /// The least share of other bases that colors a place of the coverage, in percent.
+    pub share: u16,
+    /// The height of an expanded row.
+    pub row: u16,
+    /// The height of a squished row.
+    pub squished: u16,
+    /// The length of the shortest insertions and deletions that show.
+    pub indel: u16,
+}
+
+impl Default for ReadSettings {
+    fn default() -> Self {
+        Self {
+            span: 30,
+            coverage: 36,
+            share: 20,
+            row: 10,
+            squished: 3,
+            indel: 1,
+        }
+    }
+}
+
 /// The settings of genie. Each field has a row in [`rows::ROWS`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -72,6 +103,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub port: bool,
     pub tips: bool,
+    pub reads: ReadSettings,
     /// True when an open card asks gnomAD for the frequencies of its variant or the constraint
     /// of its gene. It sends the place and the alleles of the variant, or the name of the gene,
     /// so it is off at first.
@@ -94,6 +126,7 @@ impl Default for Settings {
             appearance: Appearance::System,
             port: true,
             tips: true,
+            reads: ReadSettings::default(),
             gnomad: false,
             gtex: false,
             updates: true,
@@ -255,7 +288,7 @@ mod tests {
 
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
-    use super::{Density, NO_SETTINGS, Saves, Settings, size_text};
+    use super::{Density, NO_SETTINGS, ReadSettings, Saves, Settings, size_text};
     use crate::recent::Recent;
     use crate::scratch::Scratch;
     use crate::theme::Appearance;
@@ -268,6 +301,14 @@ mod tests {
             appearance: Appearance::Dark,
             port: false,
             tips: false,
+            reads: ReadSettings {
+                span: 100,
+                coverage: 50,
+                share: 10,
+                row: 14,
+                squished: 4,
+                indel: 5,
+            },
             gnomad: true,
             gtex: true,
             updates: false,

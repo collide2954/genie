@@ -6,7 +6,7 @@ use genie_core::Viewport;
 use crate::palette::{Look, Rgba};
 use crate::scene::{Align, CHIP, CHIP_EDGE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
-use crate::{alignments, ruler, translation};
+use crate::{ruler, translation};
 
 /// The height of the first line of a figure, with its title, its reference and its locus.
 pub const CAPTION_HEIGHT: f32 = 22.0;
@@ -63,9 +63,9 @@ pub enum Body {
     Hint(String),
     Space,
     Scene(Vec<Primitive>),
-    /// The coverage of reads, and the reads under it.
+    /// The coverage of reads with its height, and the reads under it.
     Reads {
-        coverage: Vec<Primitive>,
+        coverage: (Vec<Primitive>, f32),
         reads: Option<Vec<Primitive>>,
     },
 }
@@ -275,11 +275,13 @@ impl Page {
                 ),
                 Body::Space => {}
                 Body::Scene(primitives) => self.draw(primitives, (x, top)),
-                Body::Reads { coverage, reads } => {
+                Body::Reads {
+                    coverage: (coverage, height),
+                    reads,
+                } => {
                     self.draw(coverage, (x, top));
                     if let Some(primitives) = reads {
-                        let below = top + alignments::COVERAGE_HEIGHT + 1.0;
-                        self.draw(primitives, (x, below));
+                        self.draw(primitives, (x, top + height + 1.0));
                     }
                 }
             }

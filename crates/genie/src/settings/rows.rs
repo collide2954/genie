@@ -53,6 +53,12 @@ impl Group {
     pub fn rows(self) -> impl Iterator<Item = &'static Row> {
         ROWS.iter().filter(move |row| row.group == self)
     }
+
+    /// True for the section of a kind of tracks.
+    fn has_tracks(self) -> bool {
+        use Group::{Contacts, Genes, Reads, Signals, Variants};
+        matches!(self, Reads | Genes | Signals | Variants | Contacts)
+    }
 }
 
 /// The numbers that a setting takes, with the step of its buttons and its unit.
@@ -158,14 +164,14 @@ type Write = fn(&mut Settings, &str) -> bool;
 
 /// How a row reads and writes a field of the settings.
 macro_rules! field {
-    ($name:ident) => {
+    ($($name:ident).+) => {
         (
-            |settings: &Settings| Value::text(&settings.$name),
+            |settings: &Settings| Value::text(&settings.$($name).+),
             |settings: &mut Settings, text: &str| {
                 let value = Value::read(text);
                 let known = value.is_some();
                 if let Some(value) = value {
-                    settings.$name = value;
+                    settings.$($name).+ = value;
                 }
                 known
             },
@@ -325,6 +331,60 @@ pub const ROWS: &[Row] = &[
         ),
         Kind::Switch,
         field!(tips),
+    ),
+    row(
+        "read-span",
+        Group::Reads,
+        (
+            "Widest view",
+            "genie loads reads when the view is this wide or less.",
+        ),
+        number(1, 500, 10, "kb"),
+        field!(reads.span),
+    ),
+    row(
+        "coverage-height",
+        Group::Reads,
+        (
+            "Coverage height",
+            "The height of the coverage over the reads.",
+        ),
+        number(16, 200, 4, "px"),
+        field!(reads.coverage),
+    ),
+    row(
+        "coverage-share",
+        Group::Reads,
+        (
+            "Colors in the coverage",
+            "The share of other bases from which the coverage shows the colors of the bases.",
+        ),
+        number(1, 50, 5, "%"),
+        field!(reads.share),
+    ),
+    row(
+        "read-height",
+        Group::Reads,
+        ("Row height", "The height of an expanded row of reads."),
+        number(4, 24, 1, "px"),
+        field!(reads.row),
+    ),
+    row(
+        "squished-height",
+        Group::Reads,
+        ("Squished height", "The height of a squished row of reads."),
+        number(2, 8, 1, "px"),
+        field!(reads.squished),
+    ),
+    row(
+        "indel-length",
+        Group::Reads,
+        (
+            "Shortest indel",
+            "Insertions and deletions that are shorter do not show.",
+        ),
+        number(1, 1_000, 5, "bp"),
+        field!(reads.indel),
     ),
     start!(Reads "mode" = "auto", "Rows", "How a new track shows its reads.", MODES),
     start!(
@@ -514,12 +574,13 @@ impl Row {
         self.value(settings) != self.value(&Settings::default())
     }
 
-    /// The label, with the section for a setting of new tracks, because the kinds of tracks
-    /// share their labels.
+    /// The label, with the section for a setting of a kind of tracks, because the kinds share
+    /// their labels.
     pub fn name(&self) -> String {
-        match self.entry {
-            Some(_) => format!("{} ({})", self.label, self.group.label()),
-            None => self.label.to_owned(),
+        if self.group.has_tracks() {
+            format!("{} ({})", self.label, self.group.label())
+        } else {
+            self.label.to_owned()
         }
     }
 
@@ -674,7 +735,9 @@ mod tests {
         assert_eq!(rest.value(&settings), "");
         assert_eq!(settings.starts.value(reads, "mapq"), Some("10"));
         assert_eq!(rest.name(), "Other settings (Reads)");
-        assert_eq!(find("tips").map(Row::name).as_deref(), Some("Tips"));
+        let name = |key| find(key).map(Row::name);
+        assert_eq!(name("tips").as_deref(), Some("Tips"));
+        assert_eq!(name("read-height").as_deref(), Some("Row height (Reads)"));
     }
 
     #[test]

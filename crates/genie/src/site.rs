@@ -284,6 +284,45 @@ fn starts_block(line: &str) -> bool {
         || numbered(line).is_some()
 }
 
+/// Whether a line is an item of a list at a depth. The items of a list inside an item have two
+/// more spaces.
+fn is_item(line: &str, depth: usize) -> bool {
+    line.strip_prefix("  ".repeat(depth).as_str())
+        .is_some_and(|line| line.starts_with("- ") || numbered(line).is_some())
+}
+
+/// The HTML of the list that starts at a line, and the line after the list.
+fn list(
+    lines: &[&str],
+    mut at: usize,
+    depth: usize,
+    href: &dyn Fn(&str) -> String,
+) -> (String, usize) {
+    let inset = "  ".repeat(depth);
+    let ordered = !lines[at][inset.len()..].starts_with("- ");
+    let tag = if ordered { "ol" } else { "ul" };
+    let mut html = format!("<{tag}>\n");
+    while let Some(item) = lines.get(at).and_then(|line| {
+        let line = line.strip_prefix(inset.as_str())?;
+        if ordered {
+            numbered(line)
+        } else {
+            line.strip_prefix("- ")
+        }
+    }) {
+        let _ = write!(html, "<li>{}", inline(item, href));
+        at += 1;
+        if lines.get(at).is_some_and(|line| is_item(line, depth + 1)) {
+            let (inner, next) = list(lines, at, depth + 1, href);
+            let _ = write!(html, "\n{inner}");
+            at = next;
+        }
+        html.push_str("</li>\n");
+    }
+    let _ = writeln!(html, "</{tag}>");
+    (html, at)
+}
+
 /// Markdown blocks, which are headings with ids, paragraphs, lists, tables and code blocks.
 /// `heading` can give the HTML of a heading of a level and a text.
 fn markdown(
@@ -339,23 +378,10 @@ fn markdown(
                 html.push_str("</tr>\n");
             }
             html.push_str("</tbody></table></div>\n");
-        } else if line.starts_with("- ") || numbered(line).is_some() {
-            let ordered = numbered(line).is_some();
-            let tag = if ordered { "ol" } else { "ul" };
-            let _ = writeln!(html, "<{tag}>");
-            while at < lines.len() {
-                let item = if ordered {
-                    numbered(lines[at])
-                } else {
-                    lines[at].strip_prefix("- ")
-                };
-                let Some(item) = item else {
-                    break;
-                };
-                let _ = writeln!(html, "<li>{}</li>", inline(item, href));
-                at += 1;
-            }
-            let _ = writeln!(html, "</{tag}>");
+        } else if is_item(line, 0) {
+            let (made, next) = list(&lines, at, 0, href);
+            html.push_str(&made);
+            at = next;
         } else {
             let mut words = Vec::new();
             while at < lines.len() && !lines[at].trim().is_empty() && !starts_block(lines[at]) {
@@ -853,6 +879,16 @@ mod tests {
         assert_eq!(
             plain("## A\n\n**B** `c` [d](e) | f |\n```\ng\n```"),
             "A B c d f g"
+        );
+    }
+
+    #[test]
+    fn a_list_can_have_lists_inside_its_items() {
+        let link = |target: &str| target.to_owned();
+        let html = markdown("- a\n  - b\n  - c\n- d\n\ne\n", &link, &|_, _| None);
+        assert_eq!(
+            html,
+            "<ul>\n<li>a\n<ul>\n<li>b</li>\n<li>c</li>\n</ul>\n</li>\n<li>d</li>\n</ul>\n<p>e</p>\n"
         );
     }
 
