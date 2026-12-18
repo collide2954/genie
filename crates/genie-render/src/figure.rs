@@ -5,7 +5,7 @@ use genie_core::Viewport;
 
 use crate::palette::{Look, Rgba};
 use crate::scene::{Align, CHIP, CHIP_EDGE, Primitive};
-use crate::svg::{Face, Measure, Part, Svg, draw};
+use crate::svg::{Face, Fonts, Measure, Part, Svg, draw};
 use crate::{alignments, ruler, translation};
 
 /// The height of the first line of a figure, with its title, its reference and its locus.
@@ -274,6 +274,13 @@ impl Page {
     /// The SVG text of the page, which ends at this height.
     pub fn finish(self, height: f32) -> String {
         self.svg.finish(height, self.look.0.canvas)
+    }
+
+    /// The SVG text of the page with the fonts of its text, for pictures that other programs
+    /// show.
+    pub fn finish_with_fonts(self, height: f32, fonts: Fonts) -> String {
+        self.svg
+            .finish_with_fonts(height, self.look.0.canvas, fonts)
     }
 
     fn hairline(&mut self, y: f32) {

@@ -21,6 +21,9 @@ pub enum Face {
 }
 
 impl Face {
+    /// The faces, in the order of their numbers.
+    const ALL: [Self; 4] = [Self::Ui, Self::UiStrong, Self::Mono, Self::MonoStrong];
+
     fn attributes(self) -> (&'static str, &'static str) {
         match self {
             Self::Ui => (UI, ""),
@@ -28,6 +31,20 @@ impl Face {
             Self::Mono => (MONO, ""),
             Self::MonoStrong => (MONO, " font-weight=\"700\""),
         }
+    }
+
+    /// The family and the weight of the font of the face.
+    fn font(self) -> (&'static str, u16) {
+        match self {
+            Self::Ui => ("Inter", 400),
+            Self::UiStrong => ("Inter", 600),
+            Self::Mono => ("JetBrains Mono", 400),
+            Self::MonoStrong => ("JetBrains Mono", 700),
+        }
+    }
+
+    fn number(self) -> usize {
+        self as usize
     }
 }
 
@@ -48,11 +65,17 @@ pub type Part<'a> = (&'a str, Face, Rgba, f32);
 /// the web viewer asks the browser.
 pub type Measure = fn(&str, f32, Face) -> f32;
 
+/// Gives the WOFF file of the font of a face. A picture can hold the fonts of its text, so other
+/// programs show the text in the fonts of genie.
+pub type Fonts = fn(Face) -> &'static [u8];
+
 pub struct Svg {
     width: f32,
     body: String,
     clips: usize,
     measure: Measure,
+    /// The faces that the text uses, by their numbers.
+    faces: [bool; 4],
 }
 
 impl Svg {
@@ -62,6 +85,7 @@ impl Svg {
             body: String::new(),
             clips: 0,
             measure,
+            faces: [false; 4],
         }
     }
 
@@ -127,6 +151,7 @@ impl Svg {
             number(size)
         );
         for (index, (content, face, color, part)) in parts.iter().enumerate() {
+            self.faces[face.number()] = true;
             let shift = if index == 0 {
                 String::new()
             } else {
@@ -153,6 +178,7 @@ impl Svg {
         color: Rgba,
         align: Align,
     ) {
+        self.faces[face.number()] = true;
         let (family, weight) = face.attributes();
         let anchor = match align {
             Align::Start => "",
@@ -204,13 +230,62 @@ impl Svg {
     }
 
     pub fn finish(self, height: f32, background: Rgba) -> String {
+        self.write(height, background, "")
+    }
+
+    /// The SVG text with the fonts of the faces that its text uses.
+    pub fn finish_with_fonts(self, height: f32, background: Rgba, fonts: Fonts) -> String {
+        let mut style = String::new();
+        for face in Face::ALL
+            .into_iter()
+            .filter(|face| self.faces[face.number()])
+        {
+            let (family, weight) = face.font();
+            let _ = write!(
+                style,
+                "@font-face{{font-family:\"{family}\";font-weight:{weight};src:url(data:font/woff;base64,{}) format(\"woff\")}}",
+                base64(fonts(face))
+            );
+        }
+        let defs = if style.is_empty() {
+            style
+        } else {
+            format!("<defs><style>{style}</style></defs>\n")
+        };
+        self.write(height, background, &defs)
+    }
+
+    fn write(self, height: f32, background: Rgba, defs: &str) -> String {
         let (width, height) = (number(self.width), number(height));
         format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n<rect width=\"100%\" height=\"100%\"{}/>\n{}</svg>\n",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n{defs}<rect width=\"100%\" height=\"100%\"{}/>\n{}</svg>\n",
             fill(background),
             self.body
         )
     }
+}
+
+/// The base64 text of bytes, as in RFC 4648.
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let group = chunk
+            .iter()
+            .enumerate()
+            .fold(0_u32, |group, (index, byte)| {
+                group | (u32::from(*byte) << (16 - 8 * index))
+            });
+        for place in 0..4 {
+            if place <= chunk.len() {
+                let letter = (group >> (18 - 6 * place)) & 63;
+                text.push(char::from(LETTERS[letter as usize]));
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
 }
 
 /// Writes primitives with their top left corner at a point.
@@ -339,7 +414,7 @@ mod tests {
     use crate::palette::{self, Rgba};
     use crate::scene::{Align, Hue, Paint, Primitive};
 
-    use super::{Face, Svg, draw};
+    use super::{Face, Svg, base64, draw};
 
     const BLACK: Rgba = Rgba::hex(0x00_00_00, 1.0);
     const WHITE: Rgba = Rgba::hex(0xFF_FF_FF, 1.0);
@@ -347,6 +422,52 @@ mod tests {
     /// A width of a text that is near enough for tests.
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
         content.chars().count() as f32 * size * 0.6
+    }
+
+    /// A font file for each face, with other bytes for each.
+    fn woff(face: Face) -> &'static [u8] {
+        match face {
+            Face::Ui => b"ui",
+            Face::UiStrong => b"strong",
+            Face::Mono => b"mono",
+            Face::MonoStrong => b"mono strong",
+        }
+    }
+
+    #[test]
+    fn pictures_hold_the_fonts_of_their_text() {
+        let mut svg = Svg::new(100.0, estimate);
+        let parts = [
+            ("Title", Face::UiStrong, BLACK, 12.0),
+            ("chr1:1-10", Face::Mono, BLACK, 11.0),
+        ];
+        svg.spans((8.0, 11.0), 11.0, &parts, 6.0);
+        svg.text((1.0, 30.0), "BRCA1", 11.0, Face::Ui, BLACK, Align::Start);
+        let text = svg.finish_with_fonts(40.0, WHITE, woff);
+        let rule = |family: &str, weight: u16, data: &str| {
+            format!(
+                "@font-face{{font-family:\"{family}\";font-weight:{weight};src:url(data:font/woff;base64,{data}) format(\"woff\")}}"
+            )
+        };
+        let style = format!(
+            "<defs><style>{}{}{}</style></defs>",
+            rule("Inter", 400, "dWk="),
+            rule("Inter", 600, "c3Ryb25n"),
+            rule("JetBrains Mono", 400, "bW9ubw=="),
+        );
+        assert!(text.contains(&style), "{text}");
+        let empty = Svg::new(100.0, estimate).finish_with_fonts(10.0, WHITE, woff);
+        assert!(!empty.contains("<defs>"), "{empty}");
+    }
+
+    #[test]
+    fn base64_has_four_letters_for_three_bytes() {
+        let encoded: Vec<String> = ["", "f", "fo", "foo", "foobar"]
+            .into_iter()
+            .map(|text| base64(text.as_bytes()))
+            .collect();
+        assert_eq!(encoded, ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYmFy"]);
+        assert_eq!(base64(&[0xFB, 0xFF]), "+/8=");
     }
 
     #[test]
