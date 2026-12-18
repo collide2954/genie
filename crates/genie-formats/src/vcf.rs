@@ -84,6 +84,57 @@ pub fn fields(info: &str, infos: &[(String, String)]) -> Vec<Field> {
     found
 }
 
+/// The quality and the filter of a variant. They are the first fields of its card.
+pub fn site_fields(variant: &Variant) -> Vec<Field> {
+    let mut found = Vec::new();
+    if let Some(quality) = variant.quality {
+        found.push(Field {
+            label: "Quality".to_owned(),
+            value: quality.to_string(),
+        });
+    }
+    if fields::shown(&variant.filter) {
+        found.push(Field {
+            label: "Filter".to_owned(),
+            value: variant.filter.clone(),
+        });
+    }
+    found
+}
+
+/// The fields of the annotations and of the INFO column of a variant. They are the last fields of
+/// its card.
+pub fn info_fields(variant: &Variant, infos: &[(String, String)]) -> Vec<Field> {
+    let mut found: Vec<Field> = variant
+        .annotations
+        .fields
+        .iter()
+        .map(|(label, value)| Field {
+            label: label.clone(),
+            value: value.clone(),
+        })
+        .collect();
+    found.extend(fields(&variant.info, infos));
+    found
+}
+
+/// The fields of the INFO keys that a page names, in the order of the keys. A key that the INFO
+/// column does not have, or that has no value, gives no field.
+pub fn named_fields(info: &str, infos: &[(String, String)], keys: &[String]) -> Vec<Field> {
+    let entries: Vec<(&str, &str)> = info
+        .split(';')
+        .map(|entry| entry.split_once('=').unwrap_or((entry, "yes")))
+        .collect();
+    keys.iter()
+        .filter_map(|key| {
+            let (_, value) = entries.iter().find(|(name, _)| name == key)?;
+            fields::shown(value).then(|| Field {
+                label: info_label(key, infos).unwrap_or_else(|| key.clone()),
+                value: fields::plain(value),
+            })
+        })
+        .collect()
+}
 fn info_line(line: &str) -> Option<(String, String)> {
     let body = line.strip_prefix("##INFO=<")?;
     let id = body
@@ -539,8 +590,9 @@ mod tests {
     use genie_core::variant::{Call, Sv};
 
     use super::{
-        extent, fields, fraction, fractions, header, info_label, names, parse, phased,
-        phased_sites, query, read_fractions, read_phased, read_table, reviewed,
+        extent, fields, fraction, fractions, header, info_fields, info_label, named_fields, names,
+        parse, phased, phased_sites, query, read_fractions, read_phased, read_table, reviewed,
+        site_fields,
     };
     use crate::bgzf::Bgzf;
     use crate::bgzf::tests::{block, file};
@@ -660,6 +712,50 @@ mod tests {
         );
     }
 
+    fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(label, value)| ((*label).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    /// The card of a variant shows its quality and filter, then the fields of its annotations and
+    /// its INFO column. A page can name the INFO keys that its cards show.
+    #[test]
+    fn variants_give_their_site_info_and_named_fields() {
+        let line = "chr1\t100\trs1\tA\tG\t50.5\tq10\tDP=14;AF=0.5;DB;XX=.";
+        let (_, mut variant) = parse(line, &[]).unwrap().unwrap();
+        variant.annotations.fields = vec![("Impact".to_owned(), "HIGH".to_owned())];
+        let infos = vec![
+            ("DP".to_owned(), "Total depth".to_owned()),
+            ("AF".to_owned(), "Allele frequency".to_owned()),
+        ];
+        assert_eq!(
+            pairs(site_fields(&variant)),
+            owned(&[("Quality", "50.5"), ("Filter", "q10")])
+        );
+        assert_eq!(
+            pairs(info_fields(&variant, &infos)),
+            owned(&[
+                ("Impact", "HIGH"),
+                ("Total depth", "14"),
+                ("Allele frequency", "0.5"),
+                ("DB", "yes"),
+            ])
+        );
+        let keys = ["AF", "YY", "XX", "DB", "DP"].map(str::to_owned);
+        assert_eq!(
+            pairs(named_fields(&variant.info, &infos, &keys)),
+            owned(&[
+                ("Allele frequency", "0.5"),
+                ("DB", "yes"),
+                ("Total depth", "14")
+            ])
+        );
+        variant.quality = None;
+        variant.filter = ".".to_owned();
+        assert_eq!(site_fields(&variant), []);
+    }
     fn pairs(fields: Vec<Field>) -> Vec<(String, String)> {
         fields
             .into_iter()

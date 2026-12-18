@@ -3333,18 +3333,7 @@ pub fn variant_fields(
             });
         }
     }
-    if let Some(quality) = variant.quality {
-        found.push(Field {
-            label: "Quality".to_owned(),
-            value: quality.to_string(),
-        });
-    }
-    if fields::shown(&variant.filter) {
-        found.push(Field {
-            label: "Filter".to_owned(),
-            value: variant.filter.clone(),
-        });
-    }
+    found.extend(vcf::site_fields(variant));
     let biallelic = variant.alternates.len() <= 1;
     let inheritance = trio::words(&variant.calls, trios, biallelic);
     if !inheritance.is_empty() {
@@ -3353,17 +3342,7 @@ pub fn variant_fields(
             value: inheritance.join(", "),
         });
     }
-    found.extend(
-        variant
-            .annotations
-            .fields
-            .iter()
-            .map(|(label, value)| Field {
-                label: label.clone(),
-                value: value.clone(),
-            }),
-    );
-    found.extend(vcf::fields(&variant.info, file.infos()));
+    found.extend(vcf::info_fields(variant, file.infos()));
     found
 }
 
