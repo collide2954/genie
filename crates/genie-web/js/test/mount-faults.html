@@ -7,6 +7,7 @@
 <body>
 <div id="view" style="width: 400px"></div>
 <div id="track" style="width: 400px"></div>
+<div id="colors" style="width: 400px"></div>
 <pre id="result">waiting</pre>
 <script src="check.js"></script>
 <script src="../genie-wasm.js"></script>
@@ -30,6 +31,10 @@
     reference: { name: 'chr1', sequence: 'ACGT' },
     tracks: [{ name: 'reads.bam', data: 'x' }],
   });
+  const colors = genie.mount(document.getElementById('colors'), {
+    reference: { name: 'chr1', sequence: 'ACGT' },
+    tracks: [{ name: 'calls.vcf', data: '', colorBy: 'IMPACT', colorTable: { HIGH: 'red' } }],
+  });
   viewer.ready.then(() => {
     check.fail('ready rejects', 'the viewer opened');
   }, (error) => {
@@ -41,6 +46,11 @@
       check.truthy('a bad track gives its fault', error.message.startsWith('genie cannot show tracks of type "bam"'), error.message);
       check.truthy('the viewer shows the fault of the track', shown('track').startsWith('genie cannot show'), shown('track'));
       check.equal('a viewer with a fault has no locus', track.locus(), '');
+      return colors.ready.then(() => {
+        check.fail('a bad color rejects', 'the viewer opened');
+      }, (fault) => {
+        check.truthy('the colors of a track reach the module', fault.message.startsWith('"red" is not a color.'), fault.message);
+      });
     });
   }).catch((error) => {
     check.fail('the faults show', error);

@@ -1,11 +1,13 @@
 //! A viewer of a web page. It has a piece of a reference, a view of it and its tracks. Its page
 //! is the figure page of the app.
 
+use std::collections::HashMap;
+
 use genie_core::variant::Variant;
 use genie_core::{Feature, Locus, Region, Span, Viewport};
-use genie_formats::bed;
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
+use genie_formats::{bed, fields};
 use genie_render::card::{annotations, feature_words, variant_words};
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, Page, Ruler};
@@ -20,6 +22,11 @@ use crate::data;
 
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
+/// The number of the colors of sample values, which color the most common values of a key.
+const VALUE_COLORS: usize = 8;
+
+/// The INFO key that colors the sites of a track, and the hues that its options name for values.
+type Coloring = (String, Option<Vec<(String, u8)>>);
 
 /// The piece of a contig that a viewer shows.
 pub struct Reference {
@@ -49,6 +56,8 @@ pub struct Track {
     pub hue: Hue,
     /// The INFO keys that the cards of a VCF track show. With none, its cards show all fields.
     pub fields: Option<Vec<String>>,
+    /// The place of the color of the value of each variant, when an INFO key colors the sites.
+    pub values: Option<Vec<Option<u8>>>,
 }
 
 pub struct Viewer {
@@ -144,6 +153,10 @@ impl Viewer {
         if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take fields.".to_owned());
         }
+        let coloring = coloring(&options)?;
+        if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
+            return Err("Only VCF tracks take colorBy.".to_owned());
+        }
         let text = data::text(bytes)?;
         let contig = &self.reference.name;
         let data = match kind.to_ascii_lowercase().as_str() {
@@ -160,13 +173,20 @@ impl Viewer {
         };
         let hue = match options.get("color").and_then(Json::text) {
             None => Hue::Blue,
-            Some(color) => hue(&color).ok_or_else(|| format!("\"{color}\" is not a color. The colors are blue, green, orange, vermillion and purple."))?,
+            Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
+        };
+        let values = match (coloring, &data) {
+            (Some((key, table)), Data::Variants { variants, .. }) => {
+                Some(values_of(variants, &key, table.as_deref()))
+            }
+            _ => None,
         };
         self.tracks.push(Track {
             name,
             data,
             hue,
             fields,
+            values,
         });
         Ok(())
     }
@@ -259,7 +279,13 @@ impl Viewer {
             Data::Variants {
                 variants: found, ..
             } => {
-                let primitives = variants::scene(viewport, found, Mode::Expanded, &Rows::default());
+                let rows = Rows::default();
+                let primitives = match &track.values {
+                    Some(values) => {
+                        variants::colored(viewport, found, Mode::Expanded, &rows, values)
+                    }
+                    None => variants::scene(viewport, found, Mode::Expanded, &rows),
+                };
                 (variants::SITE_HEIGHT, Body::Scene(primitives), 0)
             }
         }
@@ -348,6 +374,88 @@ fn named(options: &Json) -> Result<Option<Vec<String>>, String> {
         .map(Some)
 }
 
+/// The coloring that the options of a track give, if any.
+fn coloring(options: &Json) -> Result<Option<Coloring>, String> {
+    const WRONG: &str = "The colorTable of a track must give a color for each value.";
+    let table = options.get("colorTable");
+    let Some(key) = options.get("colorBy") else {
+        return match table {
+            Some(_) => Err("A colorTable needs a colorBy.".to_owned()),
+            None => Ok(None),
+        };
+    };
+    let Json::Text(key) = key else {
+        return Err("The colorBy of a track must be an INFO key.".to_owned());
+    };
+    let table = match table {
+        None => None,
+        Some(Json::Object(entries)) => Some(
+            entries
+                .iter()
+                .map(|(value, color)| {
+                    let Json::Text(name) = color else {
+                        return Err(WRONG.to_owned());
+                    };
+                    let hue = hue(name).ok_or_else(|| not_a_color(name))?;
+                    Ok((value.clone(), hue as u8))
+                })
+                .collect::<Result<Vec<(String, u8)>, String>>()?,
+        ),
+        Some(_) => return Err(WRONG.to_owned()),
+    };
+    Ok(Some((key.clone(), table)))
+}
+
+/// The place of the color of the value of an INFO key for each variant. With a table, a value
+/// takes the hue that the table names, and other values have no color. Without a table, the most
+/// common values take the colors of sample values, the most common first.
+fn values_of(variants: &[Variant], key: &str, table: Option<&[(String, u8)]>) -> Vec<Option<u8>> {
+    let found: Vec<Option<&str>> = variants
+        .iter()
+        .map(|variant| info_value(&variant.info, key))
+        .collect();
+    let places: HashMap<&str, u8> = if let Some(table) = table {
+        table
+            .iter()
+            .map(|(value, place)| (value.as_str(), *place))
+            .collect()
+    } else {
+        let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
+        for (index, value) in found.iter().enumerate() {
+            if let Some(value) = value {
+                counts.entry(value).or_insert((0, index)).0 += 1;
+            }
+        }
+        let mut ranked: Vec<(&str, (usize, usize))> = counts.into_iter().collect();
+        ranked.sort_by(|(_, (count, first)), (_, (other, later))| {
+            other.cmp(count).then(first.cmp(later))
+        });
+        ranked
+            .into_iter()
+            .take(VALUE_COLORS)
+            .enumerate()
+            .map(|(place, (value, _))| (value, place as u8))
+            .collect()
+    };
+    found
+        .iter()
+        .map(|value| value.and_then(|value| places.get(value).copied()))
+        .collect()
+}
+
+/// The value of an INFO key, or nothing when the key is not there or has no value. A flag has
+/// the value yes, as in cards.
+fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
+    info.split(';')
+        .map(|entry| entry.split_once('=').unwrap_or((entry, "yes")))
+        .find(|(name, _)| *name == key)
+        .map(|(_, value)| value)
+        .filter(|value| fields::shown(value))
+}
+
+fn not_a_color(name: &str) -> String {
+    format!("\"{name}\" is not a color. The colors are blue, green, orange, vermillion and purple.")
+}
 /// The rows of the features in view, packed for the view, and the number of rows.
 fn packed(features: &[Feature], visible: Region) -> (Vec<usize>, usize) {
     let shown: Vec<usize> = (0..features.len())
@@ -409,6 +517,8 @@ fn hue(name: &str) -> Option<Hue> {
 #[cfg(test)]
 mod tests {
     use genie_core::Region;
+    use genie_render::figure::Body;
+    use genie_render::scene::{Paint, Primitive, Shade};
     use genie_render::svg::Face;
 
     use super::Viewer;
@@ -604,6 +714,93 @@ mod tests {
             (
                 r#"{"name": "a.vcf", "fields": ["AF", 1]}"#,
                 "The fields of a track must be a list of INFO keys.",
+            ),
+        ] {
+            assert_eq!(viewer.add(options, b"").err().unwrap_or_default(), error);
+        }
+    }
+
+    /// The paints of the sites in the lane of a track.
+    fn site_paints(viewer: &Viewer, track: usize) -> Vec<Paint> {
+        let (_, body, _) = viewer.lane(&viewer.tracks[track]);
+        let Body::Scene(primitives) = body else {
+            return Vec::new();
+        };
+        primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Rect { paint, .. } => Some(*paint),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A VCF track can color its sites by the values of an INFO key. A table names the hues of
+    /// some values. Without one, the most common values take the colors of sample values.
+    #[test]
+    fn an_info_key_can_color_the_sites() {
+        let vcf = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+            chr17\t1005\trs1\tA\tG\t.\tPASS\tIMPACT=HIGH\n\
+            chr17\t1010\trs2\tA\tG\t.\tPASS\tDP=3;IMPACT=LOW\n\
+            chr17\t1015\trs3\tA\tG\t.\tq10\tIMPACT=LOW\n\
+            chr17\t1020\trs4\tA\tG\t.\tPASS\tIMPACT=.\n";
+        let mut viewer = viewer();
+        let table =
+            r#"{"name": "a.vcf", "colorBy": "IMPACT", "colorTable": {"HIGH": "vermillion"}}"#;
+        viewer.add(table, vcf.as_bytes()).unwrap();
+        viewer
+            .add(r#"{"name": "b.vcf", "colorBy": "IMPACT"}"#, vcf.as_bytes())
+            .unwrap();
+        viewer.add(r#"{"name": "c.vcf"}"#, vcf.as_bytes()).unwrap();
+        let value = |place, shade| Paint::Value(place, shade);
+        assert_eq!(
+            site_paints(&viewer, 0),
+            [
+                value(Some(3), Shade::Full),
+                value(None, Shade::Full),
+                value(None, Shade::Faded),
+                value(None, Shade::Full),
+            ]
+        );
+        assert_eq!(
+            site_paints(&viewer, 1),
+            [
+                value(Some(1), Shade::Full),
+                value(Some(0), Shade::Full),
+                value(Some(0), Shade::Faded),
+                value(None, Shade::Full),
+            ]
+        );
+        assert!(
+            site_paints(&viewer, 2)
+                .iter()
+                .all(|paint| matches!(paint, Paint::Allele(..)))
+        );
+    }
+
+    #[test]
+    fn colors_by_a_key_need_a_vcf_track_and_known_hues() {
+        let mut viewer = viewer();
+        for (options, error) in [
+            (
+                r#"{"name": "a.bed", "colorBy": "IMPACT"}"#,
+                "Only VCF tracks take colorBy.",
+            ),
+            (
+                r#"{"name": "a.vcf", "colorTable": {"HIGH": "blue"}}"#,
+                "A colorTable needs a colorBy.",
+            ),
+            (
+                r#"{"name": "a.vcf", "colorBy": 1}"#,
+                "The colorBy of a track must be an INFO key.",
+            ),
+            (
+                r#"{"name": "a.vcf", "colorBy": "IMPACT", "colorTable": ["HIGH"]}"#,
+                "The colorTable of a track must give a color for each value.",
+            ),
+            (
+                r#"{"name": "a.vcf", "colorBy": "IMPACT", "colorTable": {"HIGH": "red"}}"#,
+                "\"red\" is not a color. The colors are blue, green, orange, vermillion and purple.",
             ),
         ] {
             assert_eq!(viewer.add(options, b"").err().unwrap_or_default(), error);
