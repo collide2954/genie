@@ -1,10 +1,10 @@
 use iced::widget::{Column, button, center, column, container, opaque, row, space, text};
 use iced::{Alignment, Element, Length};
 
-use crate::app::Message;
+use crate::app::{Message, Preferring};
 use crate::chrome::{self, keys, modifier, shift_keys};
 use crate::icon::{self, Icon};
-use crate::settings::Setting;
+use crate::settings::rows::TIPS;
 use crate::shortcuts::Command;
 use crate::{font, style};
 
@@ -24,7 +24,10 @@ pub fn strip<'a>() -> Element<'a, Message> {
             .height(16)
             .padding(0)
             .style(style::ghost)
-            .on_press(Message::SettingChanged(Setting::Tips(false))),
+            .on_press(Message::Preferences(Preferring::Set(
+                TIPS,
+                "off".to_owned(),
+            ))),
     )
     .id("tips-close");
     row![
@@ -123,6 +126,7 @@ pub fn groups() -> [Group; 6] {
             "Help",
             vec![
                 (keys('K'), "Find an action"),
+                (keys(','), "Open the settings"),
                 ("F1".to_owned(), "Show this list"),
                 ("Escape".to_owned(), "Close menus and cards"),
             ],

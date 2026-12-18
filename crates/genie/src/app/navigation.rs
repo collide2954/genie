@@ -107,6 +107,7 @@ impl Genie {
                 Task::none()
             }
             Command::Step(forward) => self.step_review(forward),
+            Command::Settings => self.toggle_settings(),
             Command::Diagnostics => {
                 if cfg!(debug_assertions) {
                     self.diagnostics = !self.diagnostics;

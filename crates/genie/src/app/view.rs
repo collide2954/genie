@@ -32,7 +32,6 @@ use crate::menu::{self, Place, Section};
 use crate::navigator::Navigator;
 use crate::reading;
 use crate::recent::Entry;
-use crate::settings;
 use crate::theme::{Appearance, tokens};
 use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
@@ -225,23 +224,12 @@ impl Genie {
         if progress.is_some() || notice.is_some() {
             layers = layers.push(toasts(progress, notice));
         }
-        let panel = || {
-            (self.popup == Some(Popup::Settings)).then(|| {
-                let inset = chrome::settings_inset(Controls::CURRENT);
-                let updates = settings::Updates {
-                    automatic: self.checks.automatic,
-                    line: self.version_line(),
-                    download: matches!(self.release, crate::update::State::Available(_)),
-                };
-                settings::panel(self.settings, inset, self.store(), updates)
-            })
-        };
+
         if let Some(menu) = self
             .track_menu()
             .or_else(|| self.reading_menu())
             .or_else(|| self.copy_menu())
             .or_else(|| self.folder_menu())
-            .or_else(panel)
             .or_else(|| self.address_view())
             .or_else(|| self.genome_menu())
             .or_else(|| self.catalog_menu())
@@ -282,7 +270,8 @@ impl Genie {
 
     /// The open dialog, if one is open.
     fn dialog(&self) -> Option<Element<'_, Message>> {
-        self.track_dialog()
+        self.settings_window()
+            .or_else(|| self.track_dialog())
             .or_else(|| self.export_dialog())
             .or_else(|| self.assembly_dialog())
             .or_else(|| self.blat_dialog())

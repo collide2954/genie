@@ -29,7 +29,7 @@ use crate::recent::{self, Hubs, Recent};
 use crate::reference::Reference;
 use crate::saved::{Saved, SavedTrack};
 use crate::scene::Pointer;
-use crate::settings::{Setting, Settings};
+use crate::settings::{self, Settings};
 use crate::shortcuts::{self, Command};
 use crate::theme;
 use crate::tiles::{Key, Tiles};
@@ -63,6 +63,7 @@ mod navigation;
 mod offline;
 mod orders;
 mod palette;
+mod preferences;
 mod primers;
 mod regions;
 mod review;
@@ -96,6 +97,7 @@ pub(crate) use lift::Lifting;
 pub(crate) use made::{Making, additions};
 pub(crate) use motifs::Motifing;
 use orders::Answer;
+pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
@@ -113,6 +115,10 @@ const LAST: &str = "last.genie";
 #[derive(Debug)]
 pub struct Genie {
     settings: Settings,
+    /// The order of the saves of the settings.
+    saves: Arc<settings::Saves>,
+    /// What the settings window shows.
+    preferences: settings::window::State,
     popup: Option<Popup>,
     system: Mode,
     status: Status,
@@ -242,6 +248,8 @@ impl Default for Genie {
     fn default() -> Self {
         Self {
             settings: Settings::default(),
+            saves: Arc::default(),
+            preferences: settings::window::State::default(),
             popup: None,
             system: Mode::default(),
             status: Status::default(),
@@ -807,7 +815,8 @@ pub enum Message {
     SequenceMenu(Point),
     SequenceChanged(reading::Change),
     ToggleSettings,
-    SettingChanged(Setting),
+    /// Changes, resets, exports or imports settings.
+    Preferences(Preferring),
     Lane(u64, Lane),
     RestoreLast,
     Strip(Option<Pointer>),
@@ -1079,7 +1088,7 @@ impl Genie {
             })
             .collect();
         let open = genie.launch(files);
-        let check = if genie.checks.due(update::now()) {
+        let check = if genie.settings.updates && genie.checks.due(update::now()) {
             genie.check_updates(false)
         } else {
             Task::none()
@@ -1278,7 +1287,7 @@ impl Genie {
             Message::Rename(renaming) => return self.rename(renaming),
             Message::Range(id, ranging) => self.range(id, ranging),
             Message::Panel(panel, paneling) => return self.panel(panel, paneling),
-            Message::SettingChanged(setting) => return self.change_setting(setting),
+            Message::Preferences(preferring) => return self.preferring(preferring),
             Message::WindowResized(size) => self.window = size,
             Message::Pan(panel, dx) => return self.pan(panel, dx),
             Message::Zoom(panel, factor, anchor) => return self.zoom(panel, factor, anchor),
@@ -1573,7 +1582,7 @@ mod tests {
     use crate::saved::SavedTrack;
     use crate::scene::Pointer;
     use crate::scratch::Scratch;
-    use crate::settings::{Density, Setting};
+    use crate::settings::Density;
     use crate::shortcuts::Command;
     use crate::theme::Appearance;
     use crate::tiles::Key;
@@ -3419,7 +3428,7 @@ ORIGIN
         let mut genie = opened();
         assert!(shows(&genie, &tips));
         let closed = click_id(&genie, "tips-close");
-        let hide = Message::SettingChanged(Setting::Tips(false));
+        let hide = Message::Preferences(super::Preferring::Set("tips", "off".to_owned()));
         assert!(closed.contains(&hide), "{closed:?}");
         let _ = genie.update(hide);
         assert!(!genie.settings.tips);
@@ -3449,7 +3458,7 @@ ORIGIN
             ("Save session", Message::Command(Command::SaveSession)),
             ("Export image…", Message::Command(Command::Export)),
             ("Keys and mouse…", Message::Command(Command::Help)),
-            ("Settings", Message::ToggleSettings),
+            ("Settings…", Message::ToggleSettings),
             (
                 "Check for updates…",
                 Message::Update(super::Updating::Check),
@@ -4120,49 +4129,6 @@ ORIGIN
         let _ = genie.update(Message::Command(Command::Zoom(2.0)));
         settle(&mut genie);
         assert!(shows(&genie, "chr1:251-750"));
-    }
-
-    #[test]
-    fn the_gear_opens_settings_that_apply_at_once() {
-        let mut genie = opened();
-        let _ = genie.update(Message::ToggleSettings);
-        assert!(shows(&genie, "UI scale"));
-        assert!(shows(&genie, "100 %"));
-        let _ = genie.update(Message::SettingChanged(Setting::Scale(1)));
-        assert_eq!(genie.settings.scale, 110);
-        assert!(shows(&genie, "110 %"));
-        let density = Setting::Density(Density::Comfortable);
-        let _ = genie.update(Message::SettingChanged(density));
-        let _ = genie.update(Message::SettingChanged(Setting::Motion(false)));
-        assert_eq!(genie.settings.density, Density::Comfortable);
-        assert!(!genie.settings.motion);
-        assert!(shows(&genie, "UI scale"));
-        let _ = genie.update(Message::Command(Command::Dismiss));
-        assert!(!shows(&genie, "UI scale"));
-    }
-
-    #[test]
-    fn the_settings_panel_names_the_version() {
-        let mut genie = opened();
-        let _ = genie.update(Message::ToggleSettings);
-        let version = format!("genie {}", env!("CARGO_PKG_VERSION"));
-        assert!(shows(&genie, &version), "{version}");
-        assert!(!shows(&genie, &format!("{version} · Apache-2.0")));
-    }
-
-    #[test]
-    fn settings_panel_sits_under_the_gear() {
-        let mut genie = opened();
-        let _ = genie.update(Message::ToggleSettings);
-        let mut ui = simulator(genie.view());
-        let gear = ui.find(selector::id("settings")).unwrap().bounds();
-        let panel = ui.find(selector::id("settings-panel")).unwrap().bounds();
-        let edge = gear.x + gear.width;
-        assert!(
-            (panel.x + panel.width - edge).abs() < 1.0,
-            "{panel:?} {gear:?}"
-        );
-        assert!(panel.y >= gear.y + gear.height);
     }
 
     #[test]
@@ -9621,6 +9587,8 @@ ORIGIN
     fn the_settings_show_the_cache_and_clear_it() {
         let (mut genie, _scratch, work) = preparing_genie("app-cache");
         let _ = genie.update(Message::ToggleSettings);
+        let files = super::Preferring::Show(crate::settings::rows::Group::Files);
+        let _ = genie.update(Message::Preferences(files));
         let _ = genie.update(Message::Cache(Caching::Measured(2_048)));
         assert!(shows(&genie, "2 KB"));
         let _ = genie.update(Message::Cache(Caching::Cleared(2_048)));

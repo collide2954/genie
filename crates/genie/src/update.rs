@@ -36,26 +36,16 @@ pub enum State {
     Failed,
 }
 
-/// Whether genie checks for updates at start, and when it last checked, in seconds since 1970.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// When genie last checked for updates, in seconds since 1970.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Checks {
-    pub automatic: bool,
     pub checked: u64,
 }
 
-impl Default for Checks {
-    fn default() -> Self {
-        Self {
-            automatic: true,
-            checked: 0,
-        }
-    }
-}
-
 impl Checks {
-    /// True when genie checks at start and its last check is a day old or more.
+    /// True when the last check is a day old or more.
     pub fn due(self, now: u64) -> bool {
-        self.automatic && now.saturating_sub(self.checked) >= DAY
+        now.saturating_sub(self.checked) >= DAY
     }
 
     pub fn parse(text: &str) -> Self {
@@ -67,7 +57,6 @@ impl Checks {
             return Self::default();
         };
         Self {
-            automatic: section.value("check") != Some("off"),
             checked: section
                 .value("checked")
                 .and_then(|text| text.parse().ok())
@@ -76,13 +65,9 @@ impl Checks {
     }
 
     fn section(self) -> Section {
-        let check = if self.automatic { "on" } else { "off" };
         Section {
             name: SECTION.to_owned(),
-            entries: vec![
-                ("check".to_owned(), check.to_owned()),
-                ("checked".to_owned(), self.checked.to_string()),
-            ],
+            entries: vec![("checked".to_owned(), self.checked.to_string())],
         }
     }
 
@@ -205,24 +190,15 @@ mod tests {
     }
 
     #[test]
-    fn checks_are_due_once_a_day_when_they_are_on() {
-        let checks = Checks {
-            automatic: true,
-            checked: 1_000,
-        };
+    fn checks_are_due_once_a_day() {
+        let checks = Checks { checked: 1_000 };
         assert!(!checks.due(1_000 + DAY - 1));
         assert!(checks.due(1_000 + DAY));
         assert!(Checks::default().due(1_700_000_000));
-        let off = Checks {
-            automatic: false,
-            ..checks
-        };
-        assert!(!off.due(1_000 + 2 * DAY));
         let text = genie_formats::ini::write(&genie_formats::ini::Document {
-            sections: vec![off.section()],
+            sections: vec![checks.section()],
         });
-        assert!(text.contains("check = off"), "{text}");
-        assert_eq!(Checks::parse(&text), off);
+        assert_eq!(Checks::parse(&text), checks);
         assert_eq!(Checks::parse("not ini"), Checks::default());
     }
 

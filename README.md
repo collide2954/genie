@@ -149,7 +149,7 @@ If a track file has an index next to it (`.tbi`, `.csi`, `.bai` or `.crai`), gen
 
 While genie prepares a file, the track shows the step and the progress, for example "Sorting genes.gtf.gz… 45 %". The track shows its data when the work is complete. To stop the work, click × on the track.
 
-genie keeps the copies and indexes until you clear them. The settings panel shows the space that they use. Click **Clear** to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.
+genie keeps the copies and indexes until you clear them. **Cache** in the [settings](#settings) shows the space that they use. Click **Clear** to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.
 
 You can also prepare files yourself, for example to use them in other programs. To prepare a BED track:
 
@@ -864,7 +864,40 @@ with socket.create_connection(("127.0.0.1", 60151)) as connection:
 
 ## Settings
 
-The gear button opens the settings: UI scale (90 % to 150 %), density, motion and the port for [commands from other programs](#commands-from-other-programs). genie keeps the settings and the theme in its configuration folder.
+The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sections are at its left. Each change shows at once.
+
+- Type words in **Find a setting…** to find a setting in all sections.
+- A round arrow at the right of a setting shows that you changed it. Click the arrow to get the first value again.
+- **Reset this section** gives all settings of a section their first values. **Undo** brings your values back.
+- **Export…** saves all settings in one text file. **Import…** takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs and no UCSC API key.
+
+genie keeps the settings in the file `settings.ini` of its configuration folder. The folder is `%APPDATA%\genie` on Windows, `~/Library/Application Support/genie` on macOS, and `~/.config/genie` on Linux.
+
+### Look
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Theme | The colors of the window | System |
+| UI scale | The size of everything in the window | 100 % |
+| Density | The space over and under the data of a track | Compact |
+| Motion | The view glides when you move and zoom with the keys | On |
+| Tips | The line under the tracks with the main mouse actions | On |
+
+### Start and files
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Cache | The size of the indexes and copies that genie keeps | – |
+
+### Web services
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| gnomAD | An open card asks gnomAD about its variant or its gene | Off |
+| GTEx | An open card asks GTEx where its gene is active | Off |
+| Commands | Programs on this computer control genie through port 60151 | On |
+| Updates | genie asks GitHub for a newer release at the start, once a day | On |
+| Version | The version that you use now | – |
 
 ## Updates
 

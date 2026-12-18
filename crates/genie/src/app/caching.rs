@@ -6,18 +6,9 @@ use crate::location::Location;
 use crate::prepare;
 use crate::settings::{self, Store};
 
-use super::{Caching, Genie, Message, Popup};
+use super::{Caching, Genie, Message};
 
 impl Genie {
-    pub(super) fn toggle_settings(&mut self) -> Task<Message> {
-        self.toggle(Popup::Settings);
-        if self.popup == Some(Popup::Settings) {
-            self.measure()
-        } else {
-            Task::none()
-        }
-    }
-
     pub(super) fn caching(&mut self, event: Caching) -> Task<Message> {
         match event {
             Caching::Measured(size) => {
@@ -59,7 +50,7 @@ impl Genie {
         }
     }
 
-    fn measure(&self) -> Task<Message> {
+    pub(super) fn measure(&self) -> Task<Message> {
         let Some(cache) = self.cache.clone() else {
             return Task::none();
         };

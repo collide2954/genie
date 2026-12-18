@@ -40,6 +40,8 @@ pub enum Icon {
     Eye,
     /// A hidden track.
     EyeOff,
+    /// An arrow that goes back around a circle.
+    Reset,
 }
 
 enum Shape {
@@ -144,6 +146,7 @@ impl Icon {
             Self::List => LIST,
             Self::Eye => EYE,
             Self::EyeOff => EYE_OFF,
+            Self::Reset => RESET,
         }
     }
 }
@@ -180,6 +183,12 @@ const EYE_OFF: &[Shape] = &[
     LIDS,
     Shape::Circle([12.0, 12.0], 3.0),
     Shape::Line([3.0, 3.0], [21.0, 21.0]),
+];
+
+const RESET: &[Shape] = &[
+    Shape::Arc([12.0, 12.0], 9.0, -135.0, 160.0),
+    Shape::Line([5.64, 5.64], [2.0, 9.5]),
+    Shape::Polyline(&[[2.0, 4.0], [2.0, 9.5], [7.5, 9.5]]),
 ];
 
 const MORE: &[Shape] = &[
@@ -335,7 +344,7 @@ impl<Message> canvas::Program<Message> for Program {
 mod tests {
     use super::{Icon, Shape};
 
-    const ICONS: [Icon; 22] = [
+    const ICONS: [Icon; 23] = [
         Icon::Down,
         Icon::Help,
         Icon::More,
@@ -358,6 +367,7 @@ mod tests {
         Icon::Open,
         Icon::Camera,
         Icon::Gear,
+        Icon::Reset,
     ];
 
     fn bounds(shape: &Shape) -> [f32; 4] {

@@ -12,7 +12,6 @@ use iced::Task;
 use super::gnomad::genome_of;
 use super::{Genie, Message};
 use crate::card::{Card, Detail, Gnomad, Gtex};
-use crate::settings::Setting;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gening {
@@ -113,7 +112,7 @@ impl Genie {
     pub(super) fn gening(&mut self, gening: Gening) -> Task<Message> {
         match gening {
             Gening::TurnOn => {
-                self.settings = self.settings.apply(Setting::Gtex(true));
+                self.settings.gtex = true;
                 return Task::batch([self.save_settings(), self.ask_services()]);
             }
             Gening::Constraint(genome, gene, answer) => {
@@ -469,8 +468,8 @@ mod tests {
             (&shown.gnomad, &shown.gtex),
             (&Gnomad::Asking, &Gtex::Asking)
         );
-        let off = crate::settings::Setting::Gtex(false);
-        let _ = genie.update(Message::SettingChanged(off));
+        let off = crate::app::Preferring::Set(crate::settings::rows::GTEX, "off".to_owned());
+        let _ = genie.update(Message::Preferences(off));
         assert!(shows(&genie, "Ask GTEx") && shows(&genie, "gnomAD: asking…"));
     }
 

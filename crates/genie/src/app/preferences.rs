@@ -1,0 +1,429 @@
+//! What the settings window does. It changes and resets settings, and reads and writes files with
+//! all settings.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use iced::widget::operation;
+use iced::{Element, Task};
+
+use crate::paths::{self, file_name};
+use crate::settings::Settings;
+use crate::settings::rows::{Group, find};
+use crate::settings::window::{Note, SEARCH, View};
+
+use super::{Genie, Message, Popup};
+
+/// The name of the file that genie offers for exported settings.
+const FILE: &str = "genie-settings.ini";
+/// The largest file that genie reads as a file of settings, in bytes.
+const MOST: u64 = 1 << 20;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Preferring {
+    /// Shows a section.
+    Show(Group),
+    /// The words of the search.
+    Query(String),
+    /// Gives the setting with this key a value.
+    Set(&'static str, String),
+    /// The text in the number field of a setting. The setting takes it when it is in the range.
+    Draft(&'static str, String),
+    /// Ends the typing in a number field.
+    Done,
+    Reset(&'static str),
+    ResetGroup(Group),
+    /// Undoes a reset of a section or an import.
+    Restore(Box<Settings>),
+    Export,
+    ExportPicked(Option<PathBuf>),
+    Import,
+    ImportPicked(Option<PathBuf>),
+}
+
+/// A few labels as words of a sentence, or their number when there are many.
+fn named(labels: &[&str]) -> String {
+    match labels {
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} and {second}"),
+        [first, second, third] => format!("{first}, {second} and {third}"),
+        _ => format!("{} settings", labels.len()),
+    }
+}
+
+/// The text of a file of settings.
+fn read(path: &Path) -> Result<String, String> {
+    let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+    if size > MOST {
+        return Err("The file is too large for a file of settings.".to_owned());
+    }
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+impl Genie {
+    pub(super) fn toggle_settings(&mut self) -> Task<Message> {
+        self.toggle(Popup::Settings);
+        if self.popup != Some(Popup::Settings) {
+            return Task::none();
+        }
+        self.preferences.open();
+        Task::batch([operation::focus(SEARCH), self.measure()])
+    }
+
+    pub(super) fn settings_window(&self) -> Option<Element<'_, Message>> {
+        (self.popup == Some(Popup::Settings)).then(|| {
+            View {
+                settings: &self.settings,
+                state: &self.preferences,
+                store: self.store(),
+                version: self.version_line(),
+                newer: matches!(self.release, crate::update::State::Available(_)),
+                window: self.window,
+            }
+            .view()
+        })
+    }
+
+    pub(super) fn preferring(&mut self, preferring: Preferring) -> Task<Message> {
+        let state = &mut self.preferences;
+        match preferring {
+            Preferring::Query(query) => {
+                state.query = query;
+                state.draft = None;
+                Task::none()
+            }
+            Preferring::Show(group) => {
+                state.group = group;
+                state.query.clear();
+                (state.draft, state.note) = (None, None);
+                Task::none()
+            }
+            Preferring::Done => {
+                state.draft = None;
+                Task::none()
+            }
+            Preferring::Draft(key, text) => {
+                state.draft = Some((key, text.clone()));
+                state.note = None;
+                self.change_settings(|settings| {
+                    settings.set(key, &text);
+                })
+            }
+            Preferring::Set(key, text) => {
+                (state.draft, state.note) = (None, None);
+                self.change_settings(|settings| {
+                    settings.set(key, &text);
+                })
+            }
+            Preferring::Reset(key) => {
+                (state.draft, state.note) = (None, None);
+                self.change_settings(|settings| settings.reset(key))
+            }
+            Preferring::ResetGroup(group) => {
+                state.draft = None;
+                let before = Box::new(self.settings.clone());
+                self.preferences.note = Some(Note {
+                    text: format!("{} has its first settings again.", group.label()),
+                    before: Some(before),
+                });
+                self.change_settings(|settings| settings.reset_group(group))
+            }
+            Preferring::Restore(before) => {
+                (state.draft, state.note) = (None, None);
+                self.change_settings(|settings| *settings = *before)
+            }
+            Preferring::Export => Task::perform(save_as(), |path| {
+                Message::Preferences(Preferring::ExportPicked(path))
+            }),
+            Preferring::ExportPicked(path) => {
+                if let Some(path) = path {
+                    self.export_settings(&path);
+                }
+                Task::none()
+            }
+            Preferring::Import => Task::perform(open(), |path| {
+                Message::Preferences(Preferring::ImportPicked(path))
+            }),
+            Preferring::ImportPicked(path) => match path {
+                Some(path) => self.import_settings(&path),
+                None => Task::none(),
+            },
+        }
+    }
+
+    fn export_settings(&mut self, path: &Path) {
+        let name = file_name(path);
+        let text = match paths::replace(path, &self.settings.export()) {
+            Ok(()) => format!("Saved the settings in {name}."),
+            Err(error) => format!("genie cannot save {name}. {error}"),
+        };
+        self.preferences.note = Some(Note { text, before: None });
+    }
+
+    fn import_settings(&mut self, path: &Path) -> Task<Message> {
+        self.preferences.draft = None;
+        let name = file_name(path);
+        let mut settings = self.settings.clone();
+        let (text, before) = match read(path).and_then(|text| settings.import(&text)) {
+            Err(error) => (format!("genie cannot use {name}. {error}"), None),
+            Ok(labels) if labels.is_empty() => {
+                let text = format!("{name} has the settings that you use now.");
+                (text, None)
+            }
+            Ok(labels) => {
+                let mut text = format!("Took {} from {name}.", named(&labels));
+                // The services get data from the cards, so the note names the ones that are new.
+                let services = [
+                    (settings.gnomad && !self.settings.gnomad, "gnomAD"),
+                    (settings.gtex && !self.settings.gtex, "GTEx"),
+                ];
+                for (_, service) in services.iter().filter(|(new, _)| *new) {
+                    text = format!("{text} {service} is on now.");
+                }
+                (text, Some(Box::new(self.settings.clone())))
+            }
+        };
+        self.preferences.note = Some(Note { text, before });
+        self.change_settings(|current| *current = settings)
+    }
+
+    /// Changes the settings, saves them and brings the changes to the rest of genie.
+    pub(super) fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Task<Message> {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings == before {
+            return Task::none();
+        }
+        let save = self.save_settings();
+        let service = |key| {
+            let value = |settings| find(key).map(|row| row.value(settings));
+            value(&self.settings) != value(&before)
+        };
+        if [crate::settings::rows::GNOMAD, crate::settings::rows::GTEX]
+            .into_iter()
+            .any(service)
+        {
+            return Task::batch([save, self.ask_services()]);
+        }
+        save
+    }
+
+    pub(super) fn save_settings(&self) -> Task<Message> {
+        let Some(folder) = paths::config_dir() else {
+            return Task::none();
+        };
+        let (settings, saves) = (self.settings.clone(), Arc::clone(&self.saves));
+        let turn = saves.turn();
+        Task::future(async move {
+            let _ = saves.save(&settings, &folder, turn);
+        })
+        .discard()
+    }
+}
+
+async fn save_as() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Export settings")
+        .set_file_name(FILE)
+        .add_filter("Settings", &["ini"])
+        .save_file()
+        .await
+        .map(|file| file.path().to_owned())
+}
+
+async fn open() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Import settings")
+        .add_filter("Settings", &["ini"])
+        .pick_file()
+        .await
+        .map(|file| file.path().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::Size;
+    use iced_test::{selector, simulator};
+
+    use super::{Preferring, named};
+    use crate::app::{Genie, Message};
+    use crate::scratch::Scratch;
+    use crate::settings::rows::Group;
+    use crate::settings::{Density, Settings};
+    use crate::shortcuts::Command;
+    use crate::theme::Appearance;
+
+    fn shows(genie: &Genie, text: &str) -> bool {
+        simulator(genie.view()).find(text).is_ok()
+    }
+
+    fn has(genie: &Genie, id: &str) -> bool {
+        let id = iced::widget::Id::from(id.to_owned());
+        simulator(genie.view()).find(selector::id(id)).is_ok()
+    }
+
+    fn ask(genie: &mut Genie, preferring: Preferring) {
+        let _ = genie.update(Message::Preferences(preferring));
+    }
+
+    /// A genie with its settings window open.
+    fn opened() -> Genie {
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::ToggleSettings);
+        genie
+    }
+
+    /// Clicks on words of the window and sends the messages to genie.
+    fn click(genie: &mut Genie, words: &str) {
+        let mut ui = simulator(genie.view());
+        ui.click(words).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        for message in messages {
+            let _ = genie.update(message);
+        }
+    }
+
+    #[test]
+    fn the_settings_window_shows_one_section_at_a_time() {
+        let mut genie = opened();
+        for text in ["Look", "Start and files", "Web services", "UI scale"] {
+            assert!(shows(&genie, text), "{text}");
+        }
+        assert!(!shows(&genie, "gnomAD"));
+        click(&mut genie, "Web services");
+        assert!(shows(&genie, "gnomAD") && !shows(&genie, "UI scale"));
+        let _ = genie.update(Message::ToggleSettings);
+        assert!(!shows(&genie, "gnomAD"));
+        let _ = genie.update(Message::ToggleSettings);
+        assert!(shows(&genie, "gnomAD"), "genie keeps the section");
+        let _ = genie.update(Message::Command(Command::Dismiss));
+        assert!(!shows(&genie, "gnomAD"));
+    }
+
+    #[test]
+    fn settings_apply_at_once() {
+        let mut genie = opened();
+        click(&mut genie, "Dark");
+        click(&mut genie, "Comfortable");
+        click(&mut genie, "+");
+        assert_eq!(genie.settings.appearance, Appearance::Dark);
+        assert_eq!(genie.settings.density, Density::Comfortable);
+        assert_eq!(genie.settings.scale, 110);
+        assert!((genie.scale_factor() - 1.1).abs() < 1e-6);
+        assert!(shows(&genie, "UI scale"), "the window stays open");
+    }
+
+    #[test]
+    fn a_search_shows_the_settings_of_all_sections() {
+        let mut genie = opened();
+        ask(&mut genie, Preferring::Query("the of".to_owned()));
+        assert!(shows(&genie, "Theme") && shows(&genie, "Cache"));
+        ask(&mut genie, Preferring::Query("gtex".to_owned()));
+        assert!(shows(&genie, "GTEx") && !shows(&genie, "Theme"));
+        ask(&mut genie, Preferring::Query("zebra".to_owned()));
+        assert!(shows(&genie, "Nothing found"));
+        ask(&mut genie, Preferring::Show(Group::Look));
+        assert!(shows(&genie, "Theme") && !shows(&genie, "GTEx"));
+    }
+
+    #[test]
+    fn a_typed_number_counts_when_it_is_in_its_range() {
+        let mut genie = opened();
+        let draft = |text: &str| Preferring::Draft("scale", text.to_owned());
+        ask(&mut genie, draft("1"));
+        assert_eq!(genie.settings.scale, 100);
+        assert!(shows(&genie, "Type a number from 70 to 200."));
+        ask(&mut genie, draft("125"));
+        assert_eq!(genie.settings.scale, 125);
+        assert!(!shows(&genie, "Type a number from 70 to 200."));
+        ask(&mut genie, draft("1250"));
+        ask(&mut genie, Preferring::Done);
+        assert_eq!(genie.settings.scale, 125);
+        assert!(shows(&genie, "The size of everything in the window."));
+    }
+
+    #[test]
+    fn only_changed_settings_have_a_reset() {
+        let mut genie = opened();
+        assert!(!has(&genie, "reset-scale") && !shows(&genie, "Reset this section"));
+        ask(&mut genie, Preferring::Set("scale", "150".to_owned()));
+        ask(&mut genie, Preferring::Set("theme", "dark".to_owned()));
+        assert!(has(&genie, "reset-scale") && has(&genie, "reset-theme"));
+        ask(&mut genie, Preferring::Reset("scale"));
+        assert_eq!(genie.settings.scale, 100);
+        assert_eq!(genie.settings.appearance, Appearance::Dark);
+        assert!(!has(&genie, "reset-scale"));
+    }
+
+    #[test]
+    fn a_reset_of_a_section_has_an_undo() {
+        let mut genie = opened();
+        ask(&mut genie, Preferring::Set("scale", "150".to_owned()));
+        ask(&mut genie, Preferring::Set("port", "off".to_owned()));
+        click(&mut genie, "Reset this section");
+        assert_eq!(genie.settings.scale, 100);
+        assert!(!genie.settings.port, "the other sections stay");
+        assert!(shows(&genie, "Look has its first settings again."));
+        click(&mut genie, "Undo");
+        assert_eq!(genie.settings.scale, 150);
+        assert!(!shows(&genie, "Undo"));
+    }
+
+    #[test]
+    fn an_import_names_what_it_took_and_has_an_undo() {
+        let scratch = Scratch::new("import-settings");
+        let file = |name: &str, text: &str| scratch.file(name, text);
+        let mut genie = opened();
+        let import = |path| Preferring::ImportPicked(Some(path));
+        let lab = file("lab.ini", "[settings]\nscale = 90\ngnomad = on\n");
+        ask(&mut genie, import(lab.clone()));
+        assert!(genie.settings.gnomad && genie.settings.scale == 90);
+        let note = "Took UI scale and gnomAD from lab.ini. gnomAD is on now.";
+        assert!(shows(&genie, note), "{:?}", genie.preferences.note);
+        ask(&mut genie, import(lab));
+        assert!(shows(&genie, "lab.ini has the settings that you use now."));
+        ask(&mut genie, import(file("genes.ini", "chr1 1 2\n")));
+        assert_eq!(genie.settings.scale, 90);
+        let note = genie.preferences.note.clone().unwrap();
+        assert!(note.text.starts_with("genie cannot use genes.ini."));
+        assert_eq!(note.before, None);
+        let light = file("light.ini", "[settings]\ntheme = light\n");
+        ask(&mut genie, import(light));
+        click(&mut genie, "Undo");
+        assert_eq!(genie.settings.appearance, Appearance::System);
+    }
+
+    #[test]
+    fn an_export_reads_back() {
+        let scratch = Scratch::new("export-window");
+        let path = scratch.file("mine.ini", "");
+        let mut genie = opened();
+        ask(&mut genie, Preferring::Set("scale", "120".to_owned()));
+        ask(&mut genie, Preferring::ExportPicked(Some(path.clone())));
+        assert!(shows(&genie, "Saved the settings in mine.ini."));
+        let text = std::fs::read_to_string(path).unwrap();
+        assert_eq!(Settings::parse(&text), genie.settings);
+    }
+
+    #[test]
+    fn the_window_fits_in_a_small_window_of_genie() {
+        for size in [Size::new(720.0, 480.0), Size::new(360.0, 240.0)] {
+            let mut genie = opened();
+            let _ = genie.update(Message::WindowResized(size));
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, genie.view());
+            let found = ui.find(selector::id("settings-window")).unwrap().bounds();
+            assert!(found.x >= 0.0 && found.x + found.width <= size.width);
+            assert!(found.y >= 0.0 && found.y + found.height <= size.height);
+        }
+    }
+
+    #[test]
+    fn labels_make_a_part_of_a_sentence() {
+        assert_eq!(named(&["Theme"]), "Theme");
+        assert_eq!(named(&["Theme", "Tips"]), "Theme and Tips");
+        assert_eq!(named(&["Theme", "Tips", "GTEx"]), "Theme, Tips and GTEx");
+        assert_eq!(named(&["A", "B", "C", "D"]), "4 settings");
+    }
+}

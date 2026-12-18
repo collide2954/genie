@@ -1,20 +1,23 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use genie_formats::ini::{self, Section};
-use iced::widget::{button, column, container, row, text};
-use iced::{Alignment, Element, Length, Padding};
+use genie_formats::ini::{self, Document, Section};
 
-use crate::app::{Caching, Message, Updating};
-use crate::chrome::BAR_HEIGHT;
 use crate::theme::Appearance;
-use crate::{font, style};
+
+pub mod rows;
+pub mod window;
+
+use rows::{Group, ROWS};
 
 pub const FILE: &str = "settings.ini";
 const SECTION: &str = "settings";
-pub const SCALES: [u16; 5] = [90, 100, 110, 125, 150];
+/// The first line of a file of exported settings.
+const HEADING: &str = "# The settings of genie. To use them, open the settings and click Import.";
+const NO_SETTINGS: &str = "The file has no settings of genie.";
 const KILO: u64 = 1 << 10;
 const MEGA: u64 = 1 << 20;
 const GIGA: u64 = 1 << 30;
@@ -57,18 +60,8 @@ impl Density {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Setting {
-    Scale(i8),
-    Density(Density),
-    Motion(bool),
-    Port(bool),
-    Tips(bool),
-    Gnomad(bool),
-    Gtex(bool),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The settings of genie. Each field has a row in [`rows::ROWS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Settings {
     pub scale: u16,
@@ -84,6 +77,8 @@ pub struct Settings {
     /// True when the open card of a gene asks GTEx for its expression. It sends the name of the
     /// gene, so it is off at first.
     pub gtex: bool,
+    /// True when genie asks GitHub for a newer release at the start.
+    pub updates: bool,
 }
 
 impl Default for Settings {
@@ -97,94 +92,92 @@ impl Default for Settings {
             tips: true,
             gnomad: false,
             gtex: false,
+            updates: true,
         }
     }
 }
 
 impl Settings {
+    /// The settings of a text. A setting that the text does not have, or with a bad value, gets
+    /// its default.
     pub fn parse(text: &str) -> Self {
-        let defaults = Self::default();
-        let Some(section) = ini::parse(text)
-            .ok()
-            .and_then(|document| document.section(SECTION).cloned())
-        else {
-            return defaults;
-        };
-        Self {
-            scale: section
-                .value("scale")
-                .and_then(|value| value.parse().ok())
-                .filter(|scale| SCALES.contains(scale))
-                .unwrap_or(defaults.scale),
-            density: match section.value("density") {
-                Some("comfortable") => Density::Comfortable,
-                _ => Density::Compact,
-            },
-            motion: section.value("motion") != Some("off"),
-            appearance: match section.value("theme") {
-                Some("light") => Appearance::Light,
-                Some("dark") => Appearance::Dark,
-                _ => Appearance::System,
-            },
-            port: section.value("port") != Some("off"),
-            tips: section.value("tips") != Some("off"),
-            gnomad: section.value("gnomad") == Some("on"),
-            gtex: section.value("gtex") == Some("on"),
+        let mut settings = Self::default();
+        if let Ok(document) = ini::parse(text) {
+            settings.take(&document);
+        }
+        settings
+    }
+
+    /// Takes the values of a document. The settings that it does not have stay as they are.
+    fn take(&mut self, document: &Document) {
+        // genie 0.3 had the check for updates in the section of the updates.
+        if let Some(check) = document
+            .section("updates")
+            .and_then(|section| section.value("check"))
+        {
+            self.set("updates", check);
+        }
+        for (key, value) in document
+            .section(SECTION)
+            .iter()
+            .flat_map(|section| &section.entries)
+        {
+            self.set(key, value);
         }
     }
 
-    pub fn section(self) -> Section {
-        let density = match self.density {
-            Density::Compact => "compact",
-            Density::Comfortable => "comfortable",
-        };
-        let theme = match self.appearance {
-            Appearance::System => "system",
-            Appearance::Light => "light",
-            Appearance::Dark => "dark",
-        };
-        let switch = |on: bool| if on { "on" } else { "off" }.to_owned();
+    /// Gives a setting a value. Returns false for an unknown setting or a bad value.
+    pub fn set(&mut self, key: &str, value: &str) -> bool {
+        rows::find(key).is_some_and(|row| row.set(self, value))
+    }
+
+    /// Gives a setting the value of a new genie.
+    pub fn reset(&mut self, key: &str) {
+        if let Some(row) = rows::find(key) {
+            let value = row.value(&Self::default());
+            row.set(self, &value);
+        }
+    }
+
+    pub fn reset_group(&mut self, group: Group) {
+        for row in group.rows() {
+            self.reset(row.key);
+        }
+    }
+
+    fn section(&self) -> Section {
         Section {
             name: SECTION.to_owned(),
-            entries: [
-                ("scale", self.scale.to_string()),
-                ("density", density.to_owned()),
-                ("motion", switch(self.motion)),
-                ("theme", theme.to_owned()),
-                ("port", switch(self.port)),
-                ("tips", switch(self.tips)),
-                ("gnomad", switch(self.gnomad)),
-                ("gtex", switch(self.gtex)),
-            ]
-            .map(|(key, value)| (key.to_owned(), value))
-            .to_vec(),
+            entries: ROWS
+                .iter()
+                .filter(|row| row.has_value())
+                .map(|row| (row.key.to_owned(), row.value(self)))
+                .collect(),
         }
     }
 
-    #[must_use]
-    pub fn scale_by(self, steps: i8) -> Self {
-        let at = SCALES
+    /// The text of a file with all settings. It has no recent files, no hubs and no keys of web
+    /// services.
+    pub fn export(&self) -> String {
+        let document = Document {
+            sections: vec![self.section()],
+        };
+        format!("{HEADING}\n\n{}", ini::write(&document))
+    }
+
+    /// Takes the settings of a file. Gives the labels of the settings that changed.
+    pub fn import(&mut self, text: &str) -> Result<Vec<&'static str>, String> {
+        let document = ini::parse(text).map_err(|error| error.to_string())?;
+        if document.section(SECTION).is_none() {
+            return Err(NO_SETTINGS.to_owned());
+        }
+        let before = self.clone();
+        self.take(&document);
+        Ok(ROWS
             .iter()
-            .position(|scale| *scale == self.scale)
-            .unwrap_or(1);
-        let at = at.saturating_add_signed(isize::from(steps));
-        Self {
-            scale: SCALES[at.min(SCALES.len() - 1)],
-            ..self
-        }
-    }
-
-    #[must_use]
-    pub fn apply(self, setting: Setting) -> Self {
-        match setting {
-            Setting::Scale(steps) => self.scale_by(steps),
-            Setting::Density(density) => Self { density, ..self },
-            Setting::Motion(motion) => Self { motion, ..self },
-            Setting::Port(port) => Self { port, ..self },
-            Setting::Tips(tips) => Self { tips, ..self },
-            Setting::Gnomad(gnomad) => Self { gnomad, ..self },
-            Setting::Gtex(gtex) => Self { gtex, ..self },
-        }
+            .filter(|row| row.value(self) != row.value(&before))
+            .map(|row| row.label)
+            .collect())
     }
 
     pub fn load(folder: &Path) -> Self {
@@ -193,148 +186,34 @@ impl Settings {
             .unwrap_or_default()
     }
 
-    pub fn save(self, folder: &Path) -> io::Result<()> {
+    pub fn save(&self, folder: &Path) -> io::Result<()> {
         store(folder, self.section())
     }
 }
 
-/// The switch for checks at start with a Check now button, and the version line with a
-/// Download button when a newer release exists.
-fn update_rows<'a>(updates: Updates) -> (Element<'a, Message>, Element<'a, Message>) {
-    let switch = |label: &'a str, on: bool| {
-        button(text(label).size(12))
-            .padding([3, 8])
-            .style(if updates.automatic == on {
-                style::chosen
-            } else {
-                style::ghost
-            })
-            .on_press(Message::Update(Updating::Automatic(on)))
-    };
-    let checks = row![
-        switch("On", true),
-        switch("Off", false),
-        button(text("Check now").size(12))
-            .padding([3, 8])
-            .style(style::ghost)
-            .on_press(Message::Update(Updating::Check)),
-    ]
-    .spacing(2);
-    let version = row![text(updates.line).size(11).style(style::muted)]
-        .push(updates.download.then(|| {
-            button(text("Download").size(11))
-                .padding([1, 6])
-                .style(style::primary)
-                .on_press(Message::Update(Updating::Open))
-        }))
-        .spacing(6)
-        .align_y(Alignment::Center);
-    (checks.into(), version.into())
+/// The order of the saves of the settings. The saves run on other threads, so an older one can
+/// come after a newer one. It then does nothing.
+#[derive(Debug, Default)]
+pub struct Saves {
+    next: AtomicU64,
+    newest: Mutex<u64>,
 }
 
-/// What the settings panel shows about updates.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Updates {
-    pub automatic: bool,
-    /// The version of genie and what genie knows about a newer release.
-    pub line: String,
-    /// True when a newer release exists.
-    pub download: bool,
-}
+impl Saves {
+    /// The number of the next save.
+    pub fn turn(&self) -> u64 {
+        self.next.fetch_add(1, Ordering::Relaxed)
+    }
 
-pub fn panel<'a>(
-    settings: Settings,
-    inset: f32,
-    store: Store,
-    updates: Updates,
-) -> Element<'a, Message> {
-    let choice = |label: &'a str, setting: Setting, chosen: bool| -> Element<'a, Message> {
-        button(text(label).size(12))
-            .padding([3, 8])
-            .style(if chosen { style::chosen } else { style::ghost })
-            .on_press(Message::SettingChanged(setting))
-            .into()
-    };
-    let step = |label: &'a str, steps: i8| {
-        button(text(label).size(12))
-            .padding([3, 8])
-            .style(style::ghost)
-            .on_press(Message::SettingChanged(Setting::Scale(steps)))
-    };
-    let line = |label: &'a str, control: Element<'a, Message>| {
-        row![text(label).size(12).width(72).style(style::muted), control]
-            .spacing(8)
-            .align_y(Alignment::Center)
-    };
-    let scale = row![
-        step("−", -1),
-        text(format!("{} %", settings.scale))
-            .size(12)
-            .font(font::MONO)
-            .width(48)
-            .align_x(Alignment::Center),
-        step("+", 1),
-    ]
-    .align_y(Alignment::Center);
-    let density = row![
-        choice(
-            "Compact",
-            Setting::Density(Density::Compact),
-            settings.density == Density::Compact
-        ),
-        choice(
-            "Comfortable",
-            Setting::Density(Density::Comfortable),
-            settings.density == Density::Comfortable
-        ),
-    ]
-    .spacing(2);
-    let switch = |make: fn(bool) -> Setting, on: bool| {
-        row![
-            choice("On", make(true), on),
-            choice("Off", make(false), !on)
-        ]
-        .spacing(2)
-    };
-    let cache = row![
-        text(store.size.map_or_else(|| "…".to_owned(), size_text))
-            .size(12)
-            .font(font::MONO)
-            .width(56),
-        button(text("Clear").size(12))
-            .padding([3, 8])
-            .style(style::ghost)
-            .on_press_maybe(store.can_clear.then_some(Message::Cache(Caching::Clear))),
-    ]
-    .spacing(2)
-    .align_y(Alignment::Center);
-    let (checks, version) = update_rows(updates);
-    let content = column![
-        text("Settings").font(font::UI_STRONG).size(12),
-        line("UI scale", scale.into()),
-        line("Density", density.into()),
-        line("Motion", switch(Setting::Motion, settings.motion).into()),
-        line("Commands", switch(Setting::Port, settings.port).into()),
-        line("gnomAD", switch(Setting::Gnomad, settings.gnomad).into()),
-        line("GTEx", switch(Setting::Gtex, settings.gtex).into()),
-        line("Cache", cache.into()),
-        line("Updates", checks),
-        version,
-    ]
-    .spacing(8);
-    let card = container(content)
-        .id("settings-panel")
-        .padding(10)
-        .style(style::menu);
-    container(card)
-        .width(Length::Fill)
-        .align_right(Length::Fill)
-        .padding(Padding {
-            top: BAR_HEIGHT + 4.0,
-            right: inset,
-            ..Padding::ZERO
-        })
-        .into()
+    /// Saves the settings, when no save with a later number is done.
+    pub fn save(&self, settings: &Settings, folder: &Path, turn: u64) -> io::Result<()> {
+        let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
+        if turn < *newest {
+            return Ok(());
+        }
+        *newest = turn;
+        settings.save(folder)
+    }
 }
 
 pub fn store(folder: &Path, section: Section) -> io::Result<()> {
@@ -355,22 +234,16 @@ pub fn store(folder: &Path, section: Section) -> io::Result<()> {
 mod tests {
     use std::path::PathBuf;
 
-    use genie_formats::ini::{self, Document};
+    use genie_formats::ini;
 
-    use super::{Density, Setting, Settings, size_text};
+    use super::rows::Group;
+    use super::{Density, NO_SETTINGS, Saves, Settings, size_text};
     use crate::recent::Recent;
     use crate::scratch::Scratch;
     use crate::theme::Appearance;
 
-    fn text(settings: Settings) -> String {
-        ini::write(&Document {
-            sections: vec![settings.section()],
-        })
-    }
-
-    #[test]
-    fn settings_read_back_what_they_write() {
-        let settings = Settings {
+    fn changed() -> Settings {
+        Settings {
             scale: 125,
             density: Density::Comfortable,
             motion: false,
@@ -379,23 +252,117 @@ mod tests {
             tips: false,
             gnomad: true,
             gtex: true,
-        };
-        assert_eq!(Settings::parse(&text(settings)), settings);
+            updates: false,
+        }
+    }
+
+    #[test]
+    fn settings_read_back_what_they_write() {
+        assert_eq!(Settings::parse(&changed().export()), changed());
         assert!(Settings::default().port);
         assert!(Settings::default().tips);
         assert!(
             !Settings::default().gnomad && !Settings::default().gtex,
             "the web services wait until they are turned on"
         );
-        let hidden = Settings::default().apply(Setting::Tips(false));
-        assert!(!hidden.tips);
     }
 
     #[test]
     fn missing_or_bad_values_fall_back() {
         assert_eq!(Settings::parse("not ini"), Settings::default());
-        let settings = Settings::parse("[settings]\nscale = 300\ntheme = pink\n");
+        let settings = Settings::parse("[settings]\nscale = 300\ntheme = pink\nzebra = 1\n");
         assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn the_update_switch_of_genie_0_3_stays_off() {
+        let old = "[settings]\nscale = 110\n\n[updates]\ncheck = off\nchecked = 12\n";
+        let settings = Settings::parse(old);
+        assert!(!settings.updates);
+        assert_eq!(settings.scale, 110);
+        let newer = format!("{old}\n[settings]\nupdates = on\n");
+        assert!(!Settings::parse(&newer).updates, "the first section counts");
+        let on = "[updates]\ncheck = off\n[settings]\nupdates = on\n";
+        assert!(Settings::parse(on).updates);
+    }
+
+    #[test]
+    fn a_reset_brings_back_one_setting_or_a_section() {
+        let mut settings = changed();
+        settings.reset("scale");
+        assert_eq!(
+            settings,
+            Settings {
+                scale: 100,
+                ..changed()
+            }
+        );
+        settings.reset_group(Group::Web);
+        assert!(settings.port && settings.updates && !settings.gnomad);
+        assert!(!settings.tips, "the other sections stay");
+        settings.reset_group(Group::Look);
+        settings.reset_group(Group::Files);
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn an_import_takes_the_settings_of_the_file_and_leaves_the_rest() {
+        let mut settings = changed();
+        let text = "[settings]\nscale = 90\ntheme = dark\ntips = on\n";
+        assert_eq!(settings.import(text), Ok(vec!["UI scale", "Tips"]));
+        let wanted = Settings {
+            scale: 90,
+            tips: true,
+            ..changed()
+        };
+        assert_eq!(settings, wanted);
+        assert_eq!(settings.import(text), Ok(Vec::new()));
+        for bad in ["[recent]\nfile = /data/a.fa\n", "", "chr1 1 2\n"] {
+            assert!(settings.import(bad).is_err(), "{bad}");
+        }
+        assert_eq!(settings.import(""), Err(NO_SETTINGS.to_owned()));
+        assert_eq!(settings, wanted);
+    }
+
+    /// The settings file also has the recent files, the hubs and the API key of UCSC. An export
+    /// is for other people too, so it has the settings alone.
+    #[test]
+    fn an_export_has_no_keys_and_no_recent_files() {
+        let scratch = Scratch::new("export-settings");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        let mut recent = Recent::default();
+        recent.add(PathBuf::from("/data/private.fa").into());
+        recent.save(&folder).unwrap();
+        let key = ini::Section {
+            name: "ucsc".to_owned(),
+            entries: vec![("key".to_owned(), "0123secret".to_owned())],
+        };
+        super::store(&folder, key).unwrap();
+        changed().save(&folder).unwrap();
+        let text = Settings::load(&folder).export();
+        assert!(!text.contains("private") && !text.contains("secret"));
+        let document = ini::parse(&text).unwrap();
+        let names: Vec<&str> = document
+            .sections
+            .iter()
+            .map(|section| section.name.as_str())
+            .collect();
+        assert_eq!(names, ["settings"]);
+        assert!(text.starts_with("# The settings of genie."), "{text}");
+    }
+
+    #[test]
+    fn an_older_save_does_not_replace_a_newer_one() {
+        let scratch = Scratch::new("settings-turns");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        let saves = Saves::default();
+        let (first, second) = (saves.turn(), saves.turn());
+        saves.save(&changed(), &folder, second).unwrap();
+        saves.save(&Settings::default(), &folder, first).unwrap();
+        assert_eq!(Settings::load(&folder), changed());
+        let third = saves.turn();
+        saves.save(&Settings::default(), &folder, third).unwrap();
+        assert_eq!(Settings::load(&folder), Settings::default());
     }
 
     #[test]
@@ -406,15 +373,6 @@ mod tests {
         assert_eq!(size_text(250 << 20), "250 MB");
         assert_eq!(size_text((3 << 30) / 2), "1.5 GB");
         assert_eq!(size_text(12 << 30), "12 GB");
-    }
-
-    #[test]
-    fn scale_steps_stop_at_the_ends() {
-        let settings = Settings::default();
-        assert_eq!(settings.scale_by(1).scale, 110);
-        assert_eq!(settings.scale_by(-1).scale, 90);
-        assert_eq!(settings.scale_by(-1).scale_by(-1).scale, 90);
-        assert_eq!(settings.scale_by(9).scale, 150);
     }
 
     #[test]

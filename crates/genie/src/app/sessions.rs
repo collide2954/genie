@@ -8,7 +8,6 @@ use crate::genome::{self, Genome};
 use crate::location::Location;
 use crate::paths::{self, file_name};
 use crate::saved::{self, Saved, SavedRegion, SavedTrack};
-use crate::settings::Setting;
 use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
 use super::{Genie, LAST, Message};
@@ -285,15 +284,6 @@ impl Genie {
         }
     }
 
-    pub(super) fn change_setting(&mut self, setting: Setting) -> Task<Message> {
-        self.settings = self.settings.apply(setting);
-        let save = self.save_settings();
-        if matches!(setting, Setting::Gnomad(_) | Setting::Gtex(_)) {
-            return Task::batch([save, self.ask_services()]);
-        }
-        save
-    }
-
     pub(super) fn save_last(&self) -> Task<Message> {
         let (Some(folder), Some(saved)) = (paths::config_dir(), self.saved()) else {
             return Task::none();
@@ -301,17 +291,6 @@ impl Genie {
         Task::future(async move {
             let _ = std::fs::create_dir_all(&folder);
             let _ = saved.save(&folder.join(LAST));
-        })
-        .discard()
-    }
-
-    pub(super) fn save_settings(&self) -> Task<Message> {
-        let Some(folder) = paths::config_dir() else {
-            return Task::none();
-        };
-        let settings = self.settings;
-        Task::future(async move {
-            let _ = settings.save(&folder);
         })
         .discard()
     }

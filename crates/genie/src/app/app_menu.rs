@@ -204,10 +204,7 @@ impl Genie {
                 Message::Command(Command::Help),
                 true,
             ))
-            .push(hover(
-                menu::item("Settings", Message::ToggleSettings, false, true),
-                false,
-            ))
+            .push(keyed("Settings…", keys(','), Message::ToggleSettings, true))
             .push(hover(
                 menu::item(
                     "Check for updates…",

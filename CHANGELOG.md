@@ -50,6 +50,11 @@
 
 - Ctrl+Z (Cmd+Z on macOS) undoes the last work on tracks and regions, for up to 100 steps. Ctrl+Y or Ctrl+Shift+Z does it again. Moves of the view stay with Back and Forward.
 
+### Settings
+
+- The gear button or Ctrl+, (Cmd+, on macOS) opens the new settings window. It has sections, and a search over all settings. Each setting and each section has a reset.
+- **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
+
 ### Genomes
 
 - **Other NCBI assemblies…** in the start view and **NCBI assembly…** in the genome menu find an assembly of UCSC GenArk. Type its species, its common name or its accession. genie then opens its hub and its genome. Open URL and Open a track hub also take an accession such as `GCF_016699485.2`. Outdated assemblies come last.

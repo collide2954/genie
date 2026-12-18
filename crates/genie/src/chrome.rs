@@ -54,14 +54,6 @@ pub const fn catalog_x(controls: Controls) -> f32 {
     inset(controls) + BRAND_WIDTH + BRAND_GAP + 2.0 * (TOOL_SIZE + TOOL_GAP)
 }
 
-pub const fn settings_inset(controls: Controls) -> f32 {
-    let buttons = match controls {
-        Controls::Native => 0.0,
-        Controls::Custom => 3.0 * WINDOW_BUTTON_WIDTH,
-    };
-    TOOL_GAP + TOOL_SIZE + END_GAP + buttons
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Controls {
     Native,
@@ -305,8 +297,10 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
             Message::Command(Command::Help),
         )
     });
-    let settings =
-        (!narrow).then(|| tool(Icon::Gear, "settings", "Settings", Message::ToggleSettings));
+    let settings = (!narrow).then(|| {
+        let words = format!("Settings ({})", keys(','));
+        tool(Icon::Gear, "settings", words, Message::ToggleSettings)
+    });
     let theme = match appearance {
         Icon::Sun => "Theme: light",
         Icon::Moon => "Theme: dark",

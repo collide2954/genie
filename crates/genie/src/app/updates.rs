@@ -12,8 +12,6 @@ pub enum Updating {
     Check,
     /// The answer of a check, and whether the user asked for it.
     Checked(bool, Result<Release, String>),
-    /// Check at start or not.
-    Automatic(bool),
     /// Open the page of the newer release.
     Open,
 }
@@ -26,10 +24,7 @@ impl Genie {
                 self.check_updates(true)
             }
             Updating::Checked(asked, result) => self.updates_checked(asked, result),
-            Updating::Automatic(automatic) => {
-                self.checks.automatic = automatic;
-                self.remember_checks()
-            }
+
             Updating::Open => match &self.release {
                 State::Available(release) => {
                     let page = release.page.clone();
@@ -97,7 +92,7 @@ impl Genie {
         .discard()
     }
 
-    /// The version line of the settings panel, with the version and what genie knows about
+    /// The version line of the settings window, with the version and what genie knows about
     /// updates.
     pub(super) fn version_line(&self) -> String {
         match &self.release {
@@ -117,7 +112,8 @@ mod tests {
     use iced_test::simulator;
 
     use super::Updating;
-    use crate::app::{Genie, Message};
+    use crate::app::{Genie, Message, Preferring};
+    use crate::settings::rows::Group;
     use crate::update::{CURRENT, Release, State};
 
     fn shows(genie: &Genie, text: &str) -> bool {
@@ -171,14 +167,14 @@ mod tests {
             &other,
             "genie cannot check for updates. The server answered 503."
         ));
-        let _ = other.update(Message::Update(Updating::Automatic(false)));
-        assert!(!other.checks.automatic);
     }
 
     #[test]
-    fn the_settings_panel_shows_the_version_and_the_update_switch() {
+    fn the_settings_window_shows_the_version_and_the_check() {
         let mut genie = Genie::default();
         let _ = genie.update(Message::ToggleSettings);
+        let web = Preferring::Show(Group::Web);
+        let _ = genie.update(Message::Preferences(web));
         assert!(shows(&genie, &format!("genie {CURRENT}")));
         let mut ui = simulator(genie.view());
         ui.click("Check now").unwrap();

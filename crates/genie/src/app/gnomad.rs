@@ -11,7 +11,6 @@ use iced::Task;
 use super::{Genie, Message};
 use crate::card::{Card, Detail, Gnomad};
 use crate::reference::Reference;
-use crate::settings::Setting;
 
 /// The most alleles of a variant that genie asks gnomAD about.
 const ALLELES: usize = 3;
@@ -150,7 +149,7 @@ impl Genie {
     pub(super) fn gnomading(&mut self, gnomading: Gnomading) -> Task<Message> {
         match gnomading {
             Gnomading::TurnOn => {
-                self.settings = self.settings.apply(Setting::Gnomad(true));
+                self.settings.gnomad = true;
                 Task::batch([self.save_settings(), self.ask_services()])
             }
             Gnomading::Answered(number, dataset, answers) => {

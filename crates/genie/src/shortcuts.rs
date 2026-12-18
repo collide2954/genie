@@ -38,6 +38,8 @@ pub enum Command {
     Mark(Verdict),
     /// Goes to the next (N) or the previous (P) variant in review.
     Step(bool),
+    /// Opens the settings window, or closes it.
+    Settings,
 }
 
 pub fn command(key: &Key, modifiers: Modifiers) -> Option<Command> {
@@ -77,6 +79,7 @@ pub fn command(key: &Key, modifiers: Modifiers) -> Option<Command> {
         }
         Key::Character("z" | "Z") if modifiers.command() => Some(Command::Undo),
         Key::Character("y" | "Y") if modifiers.command() => Some(Command::Redo),
+        Key::Character(",") if modifiers.command() => Some(Command::Settings),
         _ if modifiers.command() || modifiers.alt() => None,
         Key::Character("t" | "T") => Some(Command::Mark(Verdict::True)),
         Key::Character("f" | "F") => Some(Command::Mark(Verdict::False)),
@@ -194,6 +197,15 @@ mod tests {
         assert_eq!(command(&character("T"), shift), Some(Command::TrackList));
         assert_eq!(command(&character("t"), shift), Some(Command::TrackList));
         assert_eq!(command(&character("t"), Modifiers::COMMAND), None);
+    }
+
+    #[test]
+    fn command_comma_opens_the_settings() {
+        assert_eq!(
+            command(&character(","), Modifiers::COMMAND),
+            Some(Command::Settings)
+        );
+        assert_eq!(command(&character(","), Modifiers::empty()), None);
     }
 
     #[test]

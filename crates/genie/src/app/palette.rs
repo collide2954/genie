@@ -32,7 +32,7 @@ fn general_actions() -> Vec<Action> {
             Message::Assemblies(Assembling::Open),
         ),
         Action::new("Keys and mouse", "F1", Message::Command(Command::Help)),
-        Action::new("Settings", "", Message::ToggleSettings),
+        Action::new("Settings…", keys(','), Message::ToggleSettings),
         Action::new("Change the theme", "", Message::CycleAppearance),
         Action::new("Check for updates", "", Message::Update(Updating::Check)),
     ]

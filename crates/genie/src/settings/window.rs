@@ -1,0 +1,349 @@
+//! The settings window. It has the sections at its left and the settings of one section at its
+//! right. A search shows the settings of all sections that have its words.
+
+use iced::widget::scrollable::{Direction, Scrollbar};
+use iced::widget::{
+    Column, button, center, column, container, opaque, row, scrollable, space, text, text_input,
+    tooltip,
+};
+use iced::{Alignment, Element, Length, Size};
+
+use crate::app::{Caching, Message, Preferring, Updating};
+use crate::escape::Escape;
+use crate::icon::{self, Icon};
+use crate::theme::tokens;
+use crate::{chrome, font, style};
+
+use super::rows::{Group, Kind, Range, Row, found};
+use super::{Settings, Store, size_text};
+
+/// The ID of the search field.
+pub const SEARCH: &str = "settings-search";
+const WIDTH: f32 = 720.0;
+const HEIGHT: f32 = 520.0;
+/// The least space between the window of the settings and the edges of the window of genie.
+const MARGIN: f32 = 40.0;
+const SECTIONS: f32 = 132.0;
+const FIELD: f32 = 48.0;
+const SMALL_BUTTON: f32 = 20.0;
+
+/// A line at the bottom of the window about the last change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    pub text: String,
+    /// The settings before the change, for the Undo button.
+    pub before: Option<Box<Settings>>,
+}
+
+/// What the settings window shows. genie keeps the section when the window closes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    pub group: Group,
+    pub query: String,
+    /// The text of the number field that somebody types in, with the key of its setting.
+    pub draft: Option<(&'static str, String)>,
+    pub note: Option<Note>,
+}
+
+impl State {
+    /// Gets the window ready to open.
+    pub fn open(&mut self) {
+        *self = Self {
+            group: self.group,
+            ..Self::default()
+        };
+    }
+}
+
+pub struct View<'a> {
+    pub settings: &'a Settings,
+    pub state: &'a State,
+    pub store: Store,
+    /// The version of genie and what genie knows about a newer release.
+    pub version: String,
+    /// True when a newer release exists.
+    pub newer: bool,
+    /// The size of the window of genie.
+    pub window: Size,
+}
+
+/// The ID of the row of a setting.
+pub fn id(key: &str) -> String {
+    format!("setting-{key}")
+}
+
+fn set(key: &'static str, value: impl Into<String>) -> Message {
+    Message::Preferences(Preferring::Set(key, value.into()))
+}
+
+fn action(words: &str, message: Option<Message>) -> Element<'_, Message> {
+    button(text(words).size(12).wrapping(text::Wrapping::None))
+        .padding([3, 8])
+        .style(style::ghost)
+        .on_press_maybe(message)
+        .into()
+}
+
+fn option(words: &str, message: Message, chosen: bool) -> Element<'_, Message> {
+    button(text(words).size(12).wrapping(text::Wrapping::None))
+        .padding([3, 8])
+        .style(if chosen { style::chosen } else { style::ghost })
+        .on_press(message)
+        .into()
+}
+
+fn line<'a>(width: impl Into<Length>, height: impl Into<Length>) -> Element<'a, Message> {
+    container(space())
+        .width(width)
+        .height(height)
+        .style(|theme| container::background(tokens(theme).line))
+        .into()
+}
+
+/// The field of a number with a button at each side.
+fn number<'a>(
+    key: &'static str,
+    range: Range,
+    value: &str,
+    draft: Option<&str>,
+) -> Element<'a, Message> {
+    let current = value.parse::<u16>().unwrap_or(range.least);
+    let step = |words: &'a str, up: bool| {
+        let next = range.next(current, up);
+        action(words, next.map(|next| set(key, next.to_string())))
+    };
+    let field = text_input("", draft.unwrap_or(value))
+        .id(format!("number-{key}"))
+        .font(font::MONO)
+        .size(12)
+        .padding([2, 4])
+        .width(FIELD)
+        .align_x(Alignment::Center)
+        .style(style::locus)
+        .on_input(move |text| Message::Preferences(Preferring::Draft(key, text)))
+        .on_submit(Message::Preferences(Preferring::Done));
+    row![
+        step("−", false),
+        field,
+        text(range.unit).size(11).style(style::muted),
+        step("+", true)
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+impl<'a> View<'a> {
+    /// The text in the field of a setting, when somebody types in it.
+    fn draft(&self, setting: &Row) -> Option<&'a str> {
+        let (key, text) = self.state.draft.as_ref()?;
+        (*key == setting.key).then_some(text.as_str())
+    }
+
+    fn control(&self, setting: &'static Row) -> Element<'a, Message> {
+        let (key, value) = (setting.key, setting.value(self.settings));
+        match setting.kind {
+            Kind::Switch => row![
+                option("On", set(key, "on"), value == "on"),
+                option("Off", set(key, "off"), value == "off")
+            ]
+            .spacing(2)
+            .into(),
+            Kind::Choice(choices) => row(choices
+                .iter()
+                .map(|(word, label)| option(label, set(key, *word), value == *word)))
+            .spacing(2)
+            .into(),
+            Kind::Number(range) => number(key, range, &value, self.draft(setting)),
+            Kind::Cache => {
+                let size = self.store.size.map_or_else(|| "…".to_owned(), size_text);
+                let clear = self.store.can_clear;
+                row![
+                    text(size).size(12).font(font::MONO),
+                    action("Clear", clear.then_some(Message::Cache(Caching::Clear)))
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
+            }
+            Kind::Version => {
+                let download = self.newer.then(|| {
+                    button(text("Download").size(12))
+                        .padding([2, 8])
+                        .style(style::primary)
+                        .on_press(Message::Update(Updating::Open))
+                });
+                row![text(self.version.clone()).size(11).style(style::muted)]
+                    .push(download)
+                    .push(action("Check now", Some(Message::Update(Updating::Check))))
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .into()
+            }
+        }
+    }
+
+    /// The button that gives a changed setting its first value again. A setting with its first
+    /// value has an empty place there, so the controls stay in one column.
+    fn reset(&self, setting: &'static Row) -> Element<'a, Message> {
+        if !setting.has_value() || !setting.is_changed(self.settings) {
+            return space().width(SMALL_BUTTON).into();
+        }
+        let reset = button(icon::view(Icon::Reset, 11.0))
+            .width(SMALL_BUTTON)
+            .height(SMALL_BUTTON)
+            .padding(0)
+            .style(style::ghost)
+            .on_press(Message::Preferences(Preferring::Reset(setting.key)));
+        let reset = container(reset).id(format!("reset-{}", setting.key));
+        chrome::tip(reset, "Reset this setting", tooltip::Position::Left)
+    }
+
+    fn setting(&self, setting: &'static Row) -> Element<'a, Message> {
+        let wrong = |text: &str| !setting.set(&mut self.settings.clone(), text);
+        let about = match (setting.kind, self.draft(setting)) {
+            (Kind::Number(range), Some(text)) if wrong(text) => {
+                format!("Type a number from {} to {}.", range.least, range.most)
+            }
+            _ => setting.about.to_owned(),
+        };
+        let words = column![
+            text(setting.label).size(12),
+            text(about).size(11).style(style::muted)
+        ]
+        .spacing(1)
+        .width(Length::Fill);
+        let content = row![words, self.control(setting), self.reset(setting)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        container(content).id(id(setting.key)).into()
+    }
+
+    /// The settings at the right side, which are the rows of the section or of the search. The
+    /// rows of a search have the name of their section over them.
+    fn settings(&self) -> Column<'a, Message> {
+        let heading = |group: Group| text(group.label()).size(11).style(style::muted);
+        let mut rows = Column::new().spacing(10);
+        if self.is_search() {
+            let found = found(&self.state.query);
+            if found.is_empty() {
+                return rows.push(text("Nothing found").size(12).style(style::muted));
+            }
+            let mut last = None;
+            for setting in found {
+                if last != Some(setting.group) {
+                    rows = rows.push(heading(setting.group));
+                    last = Some(setting.group);
+                }
+                rows = rows.push(self.setting(setting));
+            }
+            return rows;
+        }
+        rows.extend(self.state.group.rows().map(|setting| self.setting(setting)))
+    }
+
+    fn is_search(&self) -> bool {
+        !self.state.query.trim().is_empty()
+    }
+
+    fn sections(&self) -> Column<'a, Message> {
+        let found = found(&self.state.query);
+        let search = self.is_search();
+        let sections = Group::ALL.map(|group| {
+            let has = found.iter().any(|setting| setting.group == group);
+            let chosen = !search && group == self.state.group;
+            button(text(group.label()).size(12))
+                .width(Length::Fill)
+                .padding([4, 8])
+                .style(if chosen { style::chosen } else { style::ghost })
+                .on_press_maybe(has.then_some(Message::Preferences(Preferring::Show(group))))
+                .into()
+        });
+        Column::new().spacing(1).extend(sections).width(SECTIONS)
+    }
+
+    fn header(&self) -> Element<'a, Message> {
+        let search = text_input("Find a setting…", &self.state.query)
+            .id(SEARCH)
+            .size(12)
+            .padding([3, 8])
+            .style(style::locus)
+            .on_input(|query| Message::Preferences(Preferring::Query(query)));
+        let close = button(icon::view(Icon::Close, 10.0))
+            .width(SMALL_BUTTON)
+            .height(SMALL_BUTTON)
+            .padding(0)
+            .style(style::ghost)
+            .on_press(Message::MenuDismissed);
+        let ask = |preferring| Some(Message::Preferences(preferring));
+        row![
+            container(text("Settings").font(font::UI_STRONG).size(13)).width(SECTIONS + 1.0),
+            search,
+            action("Import…", ask(Preferring::Import)),
+            action("Export…", ask(Preferring::Export)),
+            container(close).id("settings-close")
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// The line at the bottom, with the note about the last change at its left and the reset of
+    /// the section at its right.
+    fn footer(&self) -> Element<'a, Message> {
+        let group = self.state.group;
+        let changed = !self.is_search()
+            && group
+                .rows()
+                .any(|setting| setting.has_value() && setting.is_changed(self.settings));
+        let reset = Message::Preferences(Preferring::ResetGroup(group));
+        let note = self.state.note.as_ref().map(|note| {
+            let undo = note.before.clone().map(|before| {
+                let undo = Message::Preferences(Preferring::Restore(before));
+                action("Undo", Some(undo))
+            });
+            row![text(note.text.as_str()).size(11).style(style::muted)]
+                .push(undo)
+                .spacing(4)
+                .align_y(Alignment::Center)
+        });
+        row![]
+            .push(note)
+            .push(space::horizontal())
+            .push(changed.then(|| action("Reset this section", Some(reset))))
+            .height(22)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
+    pub fn view(&self) -> Element<'a, Message> {
+        let rows = scrollable(container(self.settings()).padding([0, 12]))
+            .direction(Direction::Vertical(
+                Scrollbar::new().width(6).scroller_width(6).margin(0),
+            ))
+            .style(style::scrollbar)
+            .height(Length::Fill);
+        let body = row![
+            container(self.sections()).padding([0, 8]),
+            line(1, Length::Fill),
+            column![rows, container(self.footer()).padding([0, 12])].spacing(6)
+        ]
+        .height(Length::Fill);
+        let card = container(
+            column![
+                container(self.header()).padding([0, 12]),
+                line(Length::Fill, 1),
+                body
+            ]
+            .spacing(10),
+        )
+        .id("settings-window")
+        .max_width(WIDTH)
+        .height((self.window.height - 2.0 * MARGIN).clamp(1.0, HEIGHT))
+        .padding([10, 0])
+        .style(style::menu);
+        center(opaque(Escape::new(card, Message::MenuDismissed)))
+            .padding([0, 8])
+            .into()
+    }
+}

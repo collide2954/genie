@@ -98,7 +98,7 @@
 <li>A file that is not sorted by position gets a sorted copy. Examples are a GTF file from GENCODE or Ensembl, and a BAM file from an aligner. genie sorts on disk, so the size of the file is not limited by memory.</li>
 </ul>
 <p>While genie prepares a file, the track shows the step and the progress, for example &quot;Sorting genes.gtf.gz… 45 %&quot;. The track shows its data when the work is complete. To stop the work, click × on the track.</p>
-<p>genie keeps the copies and indexes until you clear them. The settings panel shows the space that they use. Click <b>Clear</b> to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.</p>
+<p>genie keeps the copies and indexes until you clear them. <b>Cache</b> in the <a href="settings.html#settings">settings</a> shows the space that they use. Click <b>Clear</b> to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.</p>
 <p>You can also prepare files yourself, for example to use them in other programs. To prepare a BED track:</p>
 <pre><code>sort -k1,1 -k2,2n genes.bed | bgzip &gt; genes.bed.gz &amp;&amp; tabix -p bed genes.bed.gz</code></pre>
 <p>For GFF3 and GTF, sort by columns 1 and 4 and use <code>tabix -p gff</code>:</p>
