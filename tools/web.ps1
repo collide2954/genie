@@ -83,6 +83,17 @@ function Remove-Data([string]$Data) {
     }
 }
 
+# Gives the file URL of a page. PowerShell makes a relative URI of a path such as /home/a.html,
+# and the AbsoluteUri of a relative URI is empty. So a path that starts with / gets its URL from
+# its parts.
+function Get-FileUrl([string]$Path) {
+    if ($Path.StartsWith('/')) {
+        $parts = $Path -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }
+        return 'file://' + ($parts -join '/')
+    }
+    return ([Uri]$Path).AbsoluteUri
+}
+
 # Gives the last lines that the browser wrote to its error output, for a page with no result.
 function Get-BrowserLog {
     try {
@@ -100,7 +111,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
     Remove-Data $Data
     $arguments = @(
         '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-        "--user-data-dir=$Data", '--remote-debugging-port=0', ([Uri]$Page).AbsoluteUri
+        "--user-data-dir=$Data", '--remote-debugging-port=0', (Get-FileUrl $Page)
     )
     # Linux machines of CI services often do not let Chrome make its sandbox. The pages of the
     # tests come from this repository.
