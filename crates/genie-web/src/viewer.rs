@@ -75,6 +75,8 @@ pub struct Track {
     pub colors: bool,
     /// The rules of the filter of the track.
     pub rules: Vec<Rule>,
+    /// The label of the field whose values name the features, as in the app.
+    pub label: Option<String>,
     /// The INFO key that colors the sites, and the hues of some of its values.
     coloring: Option<Coloring>,
 }
@@ -88,7 +90,8 @@ impl Track {
                 found
                     .iter()
                     .filter_map(|feature| {
-                        fields::kept(feature, &bed::fields(feature.extra()), &self.rules, None)
+                        let found = bed::fields(feature.extra());
+                        fields::kept(feature, &found, &self.rules, self.label.as_deref())
                     })
                     .collect(),
             ),
@@ -274,6 +277,12 @@ impl Viewer {
             Some(_) => return Err("The colors of a track must be true or false.".to_owned()),
         };
         let rules = rules_of(options)?;
+        let label = match options.get("label") {
+            None => None,
+            Some(Json::Text(label)) if kind.eq_ignore_ascii_case("bed") => Some(label.clone()),
+            Some(Json::Text(_)) => return Err("Only BED tracks take label.".to_owned()),
+            Some(_) => return Err("The label of a track must be the name of a field.".to_owned()),
+        };
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
@@ -307,6 +316,7 @@ impl Viewer {
             height,
             colors,
             rules,
+            label,
             coloring,
         };
         track.derive();
@@ -1166,6 +1176,10 @@ mod tests {
         chr17\t1010\tv2\tA\tG\t.\tPASS\tAF=0.01;IMPACT=LOW\n\
         chr17\t1020\tv3\tA\tG\t.\tPASS\tAF=0.2;IMPACT=HIGH\n";
 
+    /// Two BED12 features with a 13th column that tells whether they code.
+    const CODING: &str = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n\
+        chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n";
+
     /// The names of the features or the IDs of the variants that the first track shows.
     fn shown(viewer: &Viewer) -> Vec<String> {
         match &viewer.tracks[0].data {
@@ -1204,16 +1218,43 @@ mod tests {
         let options = r#"{"name": "a.vcf", "keep": "IMPACT: HIGH", "colorBy": "IMPACT"}"#;
         colored.add(options, IMPACTS.as_bytes()).unwrap();
         assert_eq!(colored.tracks[0].values.as_ref().map(Vec::len), Some(2));
-        let bed = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n\
-            chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n";
         let mut features = viewer();
         features
             .add(
                 r#"{"name": "a.bed", "keep": "Column 13: coding"}"#,
-                bed.as_bytes(),
+                CODING.as_bytes(),
             )
             .unwrap();
         assert_eq!(shown(&features), ["A"]);
+    }
+
+    #[test]
+    fn features_take_their_names_from_the_field_of_their_label() {
+        let mut labeled = viewer();
+        labeled
+            .add(
+                r#"{"name": "a.bed", "label": "Column 13"}"#,
+                CODING.as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(shown(&labeled), ["coding", "noncoding"]);
+        let picture = labeled.picture(false, estimate);
+        let named = |mark: &Mark| matches!(mark, Mark::Text { content, .. } if content == "coding");
+        assert!(picture.marks.iter().any(named), "{:?}", picture.marks);
+        let cases = [
+            (
+                r#"{"name": "a.vcf", "label": "AF"}"#,
+                "Only BED tracks take label.",
+            ),
+            (
+                r#"{"name": "a.bed", "label": 13}"#,
+                "The label of a track must be the name of a field.",
+            ),
+        ];
+        for (options, fault) in cases {
+            let error = labeled.add(options, b"").err().unwrap_or_default();
+            assert_eq!(error, fault);
+        }
     }
 
     #[test]
