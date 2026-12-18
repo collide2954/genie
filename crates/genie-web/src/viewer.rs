@@ -20,6 +20,9 @@ use genie_render::{rows, sequence, variants};
 use crate::card::Card;
 use crate::{data, fonts};
 
+/// The types of track files that the viewer shows. A test of the app checks that each type has a
+/// format of track there.
+pub const TYPES: [&str; 2] = ["bed", "vcf"];
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
@@ -196,7 +199,7 @@ impl Viewer {
             .and_then(Json::text)
             .unwrap_or_else(|| kind_of(&name));
         if kind.is_empty() {
-            return Err("The track needs a type, bed or vcf.".to_owned());
+            return Err(format!("The track needs a type, {}.", listed("or")));
         }
         let fields = named(options)?;
         if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
@@ -216,7 +219,8 @@ impl Viewer {
             }
             _ => {
                 return Err(format!(
-                    "genie cannot show tracks of type \"{kind}\". It shows bed and vcf."
+                    "genie cannot show tracks of type \"{kind}\". It shows {}.",
+                    listed("and")
                 ));
             }
         };
@@ -566,6 +570,14 @@ fn bases(text: &str) -> Result<Vec<u8>, String> {
     Ok(bases)
 }
 
+/// The types of the viewer in words, as "bed or vcf" with the word "or".
+fn listed(word: &str) -> String {
+    match TYPES.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} {word} {last}", rest.join(", ")),
+        _ => TYPES.concat(),
+    }
+}
+
 /// The type of a track from the name of its file, such as genes.bed.gz.
 fn kind_of(name: &str) -> String {
     let name = name.to_ascii_lowercase();
@@ -592,7 +604,7 @@ mod tests {
     use genie_render::scene::{Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
 
-    use super::Viewer;
+    use super::{TYPES, Viewer};
     use crate::card::Card;
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
@@ -918,6 +930,20 @@ mod tests {
             ),
         ] {
             assert_eq!(viewer.add(options, b"").err().unwrap_or_default(), error);
+        }
+    }
+
+    #[test]
+    fn the_viewer_shows_each_of_its_types() {
+        let samples = [
+            ("bed", "chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
+            ("vcf", VCF),
+        ];
+        assert_eq!(samples.map(|(kind, _)| kind), TYPES);
+        for (kind, text) in samples {
+            let mut viewer = viewer();
+            let options = format!(r#"{{"name": "a.{kind}"}}"#);
+            viewer.add(&options, text.as_bytes()).unwrap();
         }
     }
 

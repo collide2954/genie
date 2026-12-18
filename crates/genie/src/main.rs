@@ -21,6 +21,8 @@ mod menu;
 mod motion;
 mod navigator;
 mod palette;
+#[cfg(test)]
+mod parity;
 mod paths;
 mod picture;
 mod port;

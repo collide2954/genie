@@ -1,0 +1,57 @@
+//! Tests that keep the web viewer up to date with the app. Each format of track in the app is
+//! here, with the types of file that the web viewer shows for it.
+
+use genie_web::viewer::TYPES;
+
+use crate::scratch::Scratch;
+use crate::track::{self, Format};
+
+/// The types of file that the web viewer shows for a format of the app. A format with no types
+/// shows only in the app. The match has no catch-all arm, so a new format stops the build until
+/// somebody puts it here.
+fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
+    match format {
+        Format::Features(_) => &["bed"],
+        Format::Variants(_) => &["vcf"],
+        Format::Reads(_)
+        | Format::Signal(_)
+        | Format::Links(_)
+        | Format::Segments(_)
+        | Format::Contacts(_)
+        | Format::Columns(_)
+        | Format::Gwas(_)
+        | Format::Junctions(_)
+        | Format::Fragments(_)
+        | Format::Ratio(_) => &[],
+    }
+}
+
+/// A small file of each type that the web viewer shows, in the order of its types.
+const SAMPLES: [(&str, &str); 2] = [
+    ("bed", "chr1\t100\t400\tgeneA\t0\t+\n"),
+    (
+        "vcf",
+        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+         chr1\t150\trs1\tA\tG\t.\tPASS\t.\n",
+    ),
+];
+
+/// Each type of file that the web viewer shows opens in the app, and the format that the app
+/// gives it lists the type.
+#[test]
+fn each_type_of_the_web_viewer_has_a_format_of_the_app() {
+    let kinds: Vec<&str> = SAMPLES.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(
+        kinds, TYPES,
+        "each type of the web viewer needs a sample here"
+    );
+    let scratch = Scratch::new("web-types");
+    for (kind, text) in SAMPLES {
+        let path = scratch.file(&format!("sample.{kind}"), text);
+        let source = track::open(path).unwrap_or_else(|error| panic!("{kind}: {error}"));
+        assert!(
+            shown_on_the_web(&source.format).contains(&kind),
+            "the format of a {kind} file does not list {kind}"
+        );
+    }
+}
