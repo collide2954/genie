@@ -1,12 +1,10 @@
+use genie_render::controls::{LINE, ZOOM_RATE};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse::{self, Click, ScrollDelta, click};
 use iced::advanced::widget::{self, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, overlay, renderer};
 use iced::keyboard::{self, Modifiers};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
-
-const LINE_HEIGHT: f32 = 40.0;
-const ZOOM_RATE: f32 = 0.005;
 
 type Callback<'a, Message, T> = Box<dyn Fn(T) -> Message + 'a>;
 type Pan<'a, Message> = Box<dyn Fn(usize, f32) -> Message + 'a>;
@@ -164,7 +162,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 if let Some(position) = cursor.position_over(bounds) {
                     let (dx, dy) = match *delta {
-                        ScrollDelta::Lines { x, y } => (x * LINE_HEIGHT, y * LINE_HEIGHT),
+                        ScrollDelta::Lines { x, y } => (x * LINE, y * LINE),
                         ScrollDelta::Pixels { x, y } => (x, y),
                     };
                     let at = self.locate(bounds, position.x);

@@ -23,26 +23,12 @@
   const SCALE = 2;
   // The most widths that the module keeps before it measures again.
   const WIDTHS = 20000;
-  // The pixels of a line of the wheel, and the zoom of a pixel of the wheel, as in the app.
-  const LINE = 40;
-  const ZOOM_RATE = 0.005;
-  // A step of the wheel of a browser is 100 pixels, and in the app it is 40.
-  const WHEEL_PIXEL = 0.4;
-  // The share of the view that an arrow key moves, alone and with Shift, as in the app.
-  const STEP = 0.25;
-  const PAGE = 1;
-  // The zoom of a double click and of the + and - keys, as in the app.
-  const ZOOM = 2;
+  // The pixels of a step of the wheel in a browser. In the app, a step is a line of the look.
+  // The script scales the pixels of the browser to match.
+  const BROWSER_STEP = 100;
   // How long the hint about the wheel shows, in milliseconds.
   const HINT_TIME = 1500;
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  // The cards of the app are 240 pixels wide, or 320 with fields. A card shows 12 pixels to the
-  // right of the pointer and 16 pixels under it, and 4 pixels from the edges of the window.
-  const CARD = 240;
-  const WIDE_CARD = 320;
-  const CARD_X = 12;
-  const CARD_Y = 16;
-  const EDGE = 4;
   // A press that moves fewer pixels than this is a click.
   const CLICK = 4;
   // The close icon of the app. It has lines on a grid of 24, and it shows 10 pixels wide.
@@ -53,12 +39,10 @@
 
   // The style in the shadow root of a viewer. The SVG of the module names the fonts of the app,
   // and the rules give it the fonts of genie. Rules of CSS win over the attributes of SVG. The
-  // colors are the colors of the app.
+  // module gives the sizes and the colors of the app as CSS properties, such as --surface.
   const STYLE = `
     :host { display: block; position: relative; overflow: hidden; touch-action: pan-y;
-      user-select: none; -webkit-user-select: none; cursor: grab; outline: none;
-      --surface: #ffffff; --line: #e5e5e5; --text: #2b2b2b; --muted: #6e6e6e; }
-    :host(.genie-dark) { --surface: #1f1f1f; --line: #2b2b2b; --text: #cccccc; --muted: #9d9d9d; }
+      user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
     :host(.genie-dragging) { cursor: grabbing; }
     :host(:focus-visible) { outline: 1px solid var(--muted); outline-offset: -1px; }
     svg { display: block; }
@@ -72,19 +56,19 @@
       background: var(--surface); border: 1px solid var(--line); white-space: pre-wrap; }
     .card { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex;
       flex-direction: column; gap: 2px; max-height: calc(100vh - 8px); padding: 5px 7px;
-      border: 1px solid var(--line); border-radius: 6px; color: var(--text);
-      background: var(--surface); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-      font: 11px/1.3 "genie Inter", Inter, sans-serif; overflow-wrap: anywhere;
+      border: 1px solid var(--line); border-radius: var(--radius); color: var(--text);
+      background: var(--surface); box-shadow: 0 var(--shadow-y) var(--blur) var(--shadow);
+      font: var(--text-size)/1.3 "genie Inter", Inter, sans-serif; overflow-wrap: anywhere;
       pointer-events: none; cursor: auto; }
     .card.kept { pointer-events: auto; overflow-y: auto; user-select: text;
       -webkit-user-select: text; }
-    .card .heading { display: flex; gap: 4px; align-items: center; font-size: 12px;
+    .card .heading { display: flex; gap: 4px; align-items: center; font-size: var(--title-size);
       font-weight: 600; }
     .card .heading span { flex: 1; min-width: 0; }
     .card .locus { font-family: "genie JetBrains Mono", "JetBrains Mono", monospace; }
     .card .muted, .card .locus, .card .label { color: var(--muted); }
-    .card .field { display: flex; gap: 6px; }
-    .card .label { flex: none; width: 110px; }
+    .card .field { display: flex; gap: var(--field-gap); }
+    .card .label { flex: none; width: var(--label); }
     .card .value { flex: 1; min-width: 0; }
     .card .close { display: grid; place-items: center; flex: none; width: 16px; height: 16px;
       padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: none;
@@ -167,9 +151,9 @@
 
   // Makes the element of a card from its words, in the look of the cards of the app. A kept card
   // has a button that closes it.
-  function cardOf(words, kept, close) {
+  function cardOf(look, words, kept, close) {
     const card = part('div', kept ? 'card kept' : 'card');
-    card.style.width = (words.fields.length ? WIDE_CARD : CARD) + 'px';
+    card.style.width = (words.fields.length ? look.card.wide : look.card.width) + 'px';
     const heading = part('div', 'heading');
     heading.append(part('span', null, words.title));
     if (kept) {
@@ -199,12 +183,13 @@
 
   // Puts a card next to a point of the window, as the app does. The card goes above the point
   // when it has no room under it.
-  function place(card, x, y) {
+  function place(look, card, x, y) {
+    const { x: across, y: down, edge } = look.card;
     const right = document.documentElement.clientWidth || window.innerWidth;
     const bottom = window.innerHeight;
     const height = card.offsetHeight;
-    const left = Math.max(0, Math.min(x + CARD_X, right - card.offsetWidth - EDGE));
-    const top = y + CARD_Y + height > bottom ? Math.max(0, y - height - EDGE) : y + CARD_Y;
+    const left = Math.max(0, Math.min(x + across, right - card.offsetWidth - edge));
+    const top = y + down + height > bottom ? Math.max(0, y - height - edge) : y + down;
     card.style.left = left + 'px';
     card.style.top = top + 'px';
   }
@@ -249,6 +234,13 @@
       this.context = document.createElement('canvas').getContext('2d');
       this.calls.genie_version();
       this.version = this.message();
+      // The numbers of the controls and the places of the cards of the app.
+      this.calls.genie_look();
+      this.look = JSON.parse(this.message());
+      // The rules that give the style the sizes and the colors of the app.
+      const style = this.look.style;
+      this.rules =
+        ':host { ' + style.common + ' ' + style.light + ' } :host(.genie-dark) { ' + style.dark + ' }';
     }
 
     // The bytes of the outbox. They change with the next call.
@@ -442,13 +434,13 @@
       }
       element.appendChild(this.host);
       this.root = this.host.attachShadow({ mode: 'open' });
-      const style = document.createElement('style');
-      style.textContent = STYLE;
+      this.style = document.createElement('style');
+      this.style.textContent = STYLE;
       this.page = document.createElement('div');
       this.hint = document.createElement('div');
       this.hint.className = 'hint';
       this.hint.textContent = (MAC ? 'Cmd' : 'Ctrl') + '+wheel to zoom';
-      this.root.append(style, this.page, this.hint);
+      this.root.append(this.style, this.page, this.hint);
       this.theme();
       this.ready = load(options).then((module) => this.open(module));
       this.ready.catch((fault) => this.show(fault));
@@ -468,6 +460,7 @@
         return this.handle;
       }
       this.module = module;
+      this.style.textContent = STYLE + module.rules;
       const options = this.options;
       const reference = options.reference;
       this.width = this.measured();
@@ -527,7 +520,7 @@
       host.addEventListener('pointercancel', (event) => this.release(event));
       host.addEventListener('pointerleave', () => this.unhover());
       host.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
-      host.addEventListener('dblclick', (event) => this.zoom(ZOOM, this.x(event)));
+      host.addEventListener('dblclick', (event) => this.zoom(this.module.look.zoom, this.x(event)));
       host.addEventListener('keydown', (event) => this.key(event));
       if (!(Number(this.options.width) >= 1) && typeof ResizeObserver === 'function') {
         this.observer = new ResizeObserver(() => this.resize());
@@ -618,12 +611,12 @@
         this.shown = text;
         const words = JSON.parse(text);
         if (words && key(words) !== this.keptKey) {
-          this.hovered = cardOf(words, false);
+          this.hovered = cardOf(this.module.look, words, false);
           this.root.append(this.hovered);
         }
       }
       if (this.hovered) {
-        place(this.hovered, event.clientX, event.clientY);
+        place(this.module.look, this.hovered, event.clientX, event.clientY);
       }
     }
 
@@ -647,7 +640,7 @@
       if (!words) {
         return;
       }
-      const card = cardOf(words, true, () => this.unkeep());
+      const card = cardOf(this.module.look, words, true, () => this.unkeep());
       // The kept card takes the events on it, so a press on it does not move the view.
       ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel'].forEach((type) => {
         card.addEventListener(type, (inner) => inner.stopPropagation());
@@ -656,7 +649,7 @@
       this.kept = card;
       this.keptKey = key(words);
       this.root.append(card);
-      place(card, event.clientX, event.clientY);
+      place(this.module.look, card, event.clientX, event.clientY);
       this.unhover();
     }
 
@@ -672,11 +665,12 @@
     // Zooms with Ctrl or Cmd, and moves the view when the wheel turns to the side or with Shift.
     // A plain wheel scrolls the page, and the viewer shows a hint.
     wheel(event) {
-      const lines = event.deltaMode === 1 ? LINE : event.deltaMode === 2 ? this.width : 1;
+      const look = this.module.look;
+      const lines = event.deltaMode === 1 ? look.line : event.deltaMode === 2 ? this.width : 1;
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
-        const pixels = event.deltaMode === 0 ? WHEEL_PIXEL : lines;
-        this.zoom(Math.exp(-event.deltaY * pixels * ZOOM_RATE), this.x(event));
+        const pixels = event.deltaMode === 0 ? look.line / BROWSER_STEP : lines;
+        this.zoom(Math.exp(-event.deltaY * pixels * look.zoomRate), this.x(event));
       } else if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
         event.preventDefault();
         this.pan(-event.deltaX * lines);
@@ -692,14 +686,15 @@
       if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
-      const share = event.shiftKey ? PAGE : STEP;
+      const look = this.module.look;
+      const share = event.shiftKey ? look.page : look.step;
       const moves = {
         ArrowLeft: () => this.pan(share * this.width),
         ArrowRight: () => this.pan(-share * this.width),
-        '+': () => this.zoom(ZOOM, this.width / 2),
-        '=': () => this.zoom(ZOOM, this.width / 2),
-        '-': () => this.zoom(1 / ZOOM, this.width / 2),
-        _: () => this.zoom(1 / ZOOM, this.width / 2),
+        '+': () => this.zoom(look.zoom, this.width / 2),
+        '=': () => this.zoom(look.zoom, this.width / 2),
+        '-': () => this.zoom(1 / look.zoom, this.width / 2),
+        _: () => this.zoom(1 / look.zoom, this.width / 2),
       };
       if (event.key === 'Escape' && this.kept) {
         this.unkeep();

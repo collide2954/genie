@@ -1,10 +1,7 @@
 use genie_core::review::Verdict;
+use genie_render::controls::{PAGE, STEP, ZOOM};
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
-
-const STEP: f32 = 0.25;
-const PAGE: f32 = 1.0;
-const ZOOM: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {

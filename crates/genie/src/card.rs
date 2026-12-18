@@ -10,7 +10,10 @@ use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
 pub use genie_render::card::change;
-use genie_render::card::{HOVER_FIELDS, feature_words, more, short, strand, variant_words};
+use genie_render::card::{
+    EDGE, FIELD_GAP, HOVER_FIELDS, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE, TITLE_SIZE, WIDE,
+    WIDTH, feature_words, more, short, strand, variant_words,
+};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
@@ -20,17 +23,10 @@ use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::{font, style};
 
-pub const WIDTH: f32 = 240.0;
-const WIDE: f32 = 320.0;
 const PADDING: f32 = 8.0;
 const BASE_HEIGHT: f32 = 52.0;
 const LINE_HEIGHT: f32 = 16.0;
-const OFFSET_X: f32 = 12.0;
-const OFFSET_Y: f32 = 16.0;
-const EDGE: f32 = 4.0;
 const TIP_WIDTH: f32 = 120.0;
-const LABEL_WIDTH: f32 = 110.0;
-const FIELD_GAP: f32 = 6.0;
 const CHARACTER: f32 = 6.0;
 const TITLE_CHARACTER: f32 = 7.0;
 const WRAP: text::Wrapping = text::Wrapping::WordOrGlyph;
@@ -188,16 +184,16 @@ impl Gnomad {
     fn view<'a>(&self) -> Vec<Element<'a, Message>> {
         match self {
             Self::Off => vec![
-                button(text(ASK_GNOMAD).size(11))
+                button(text(ASK_GNOMAD).size(TEXT_SIZE))
                     .padding([1, 6])
                     .style(style::ghost)
                     .on_press(Message::Gnomad(crate::app::Gnomading::TurnOn))
                     .into(),
             ],
-            Self::Asking => vec![text(ASKING).size(11).style(style::muted).into()],
+            Self::Asking => vec![text(ASKING).size(TEXT_SIZE).style(style::muted).into()],
             Self::Found { lines, groups } => lines
                 .iter()
-                .map(|line| text(line.clone()).size(11).wrapping(WRAP).into())
+                .map(|line| text(line.clone()).size(TEXT_SIZE).wrapping(WRAP).into())
                 .chain(
                     groups
                         .iter()
@@ -206,7 +202,7 @@ impl Gnomad {
                 .collect(),
             Self::Failed(reason) => vec![
                 text(reason.clone())
-                    .size(11)
+                    .size(TEXT_SIZE)
                     .style(style::muted)
                     .wrapping(WRAP)
                     .into(),
@@ -898,7 +894,7 @@ fn items<'a>(track: u64, label: &str, value: &str, sample: bool) -> Element<'a, 
     let parts: Vec<String> = fields::items(value).map(str::to_owned).collect();
     if parts.is_empty() {
         return text(value.to_owned())
-            .size(11)
+            .size(TEXT_SIZE)
             .wrapping(WRAP)
             .width(Length::Fill)
             .into();
@@ -911,7 +907,7 @@ fn items<'a>(track: u64, label: &str, value: &str, sample: bool) -> Element<'a, 
         } else {
             item.clone()
         };
-        let words = text(shown).size(11).wrapping(WRAP);
+        let words = text(shown).size(TEXT_SIZE).wrapping(WRAP);
         if item == fields::MISSING {
             cell = cell.push(words.style(style::muted));
             continue;
@@ -949,7 +945,7 @@ fn part_words(part: &Part) -> String {
 
 fn part_row<'a>(part: &Part, pinned: bool) -> Element<'a, Message> {
     let words = part_words(part);
-    let words = text(words).size(11).wrapping(WRAP);
+    let words = text(words).size(TEXT_SIZE).wrapping(WRAP);
     let cell: Element<'a, Message> = if pinned {
         let locus = format!("{}:{}", part.contig, part.start + 1);
         Context::left(words, move |_| Message::Visit(locus.clone())).into()
@@ -957,7 +953,10 @@ fn part_row<'a>(part: &Part, pinned: bool) -> Element<'a, Message> {
         words.into()
     };
     row![
-        text(PART).size(11).style(style::muted).width(LABEL_WIDTH),
+        text(PART)
+            .size(TEXT_SIZE)
+            .style(style::muted)
+            .width(LABEL_WIDTH),
         cell,
     ]
     .spacing(FIELD_GAP)
@@ -973,14 +972,14 @@ fn field_row<'a>(
     let cell = match track {
         Some(track) => items(track, &label, &value, sample),
         None => text(value)
-            .size(11)
+            .size(TEXT_SIZE)
             .wrapping(WRAP)
             .width(Length::Fill)
             .into(),
     };
     row![
         text(label)
-            .size(11)
+            .size(TEXT_SIZE)
             .style(style::muted)
             .wrapping(WRAP)
             .width(LABEL_WIDTH),
@@ -1031,7 +1030,7 @@ fn heading<'a>(
     let mut heading = row![
         text(title)
             .font(font::UI_STRONG)
-            .size(12)
+            .size(TITLE_SIZE)
             .wrapping(WRAP)
             .width(Length::Fill)
     ]
@@ -1039,7 +1038,7 @@ fn heading<'a>(
     .align_y(Align::Center);
     if pinned && mate {
         heading = heading.push(
-            button(text("View mate").size(11))
+            button(text("View mate").size(TEXT_SIZE))
                 .padding([1, 6])
                 .style(style::ghost)
                 .on_press(Message::ViewMate),
@@ -1047,7 +1046,7 @@ fn heading<'a>(
     }
     if pinned && read {
         heading = heading.push(
-            button(text("BLAT").size(11))
+            button(text("BLAT").size(TEXT_SIZE))
                 .padding([1, 6])
                 .style(style::ghost)
                 .on_press(Message::Blat(crate::app::Blatting::Read)),
@@ -1055,7 +1054,7 @@ fn heading<'a>(
     }
     if pinned && variant {
         heading = heading.push(
-            button(text("Primers").size(11))
+            button(text("Primers").size(TEXT_SIZE))
                 .padding([1, 6])
                 .style(style::ghost)
                 .on_press(Message::Primers(crate::app::Priming::Card)),
@@ -1063,7 +1062,7 @@ fn heading<'a>(
     }
     if pinned && lead {
         heading = heading.push(
-            button(text("Lead").size(11))
+            button(text("Lead").size(TEXT_SIZE))
                 .padding([1, 6])
                 .style(style::ghost)
                 .on_press(Message::Lead),
@@ -1071,7 +1070,7 @@ fn heading<'a>(
     }
     if pinned && repeat {
         heading = heading.push(
-            button(text("Group reads").size(11))
+            button(text("Group reads").size(TEXT_SIZE))
                 .padding([1, 6])
                 .style(style::ghost)
                 .on_press(Message::RepeatGroup),
@@ -1171,13 +1170,13 @@ pub fn view_with<'a>(
         heading(title, pinned, buttons(card)),
         text(locus.to_string())
             .font(font::MONO)
-            .size(11)
+            .size(TEXT_SIZE)
             .style(style::muted)
             .wrapping(WRAP),
     ]
     .extend(lines.into_iter().map(|line| {
         text(line)
-            .size(11)
+            .size(TEXT_SIZE)
             .style(style::muted)
             .wrapping(WRAP)
             .into()
@@ -1186,19 +1185,19 @@ pub fn view_with<'a>(
         card.effects
             .lines
             .iter()
-            .map(|line| text(line.clone()).size(11).wrapping(WRAP).into()),
+            .map(|line| text(line.clone()).size(TEXT_SIZE).wrapping(WRAP).into()),
     )
     .extend(
         card.effects
             .others()
-            .map(|line| text(line).size(11).style(style::muted).into()),
+            .map(|line| text(line).size(TEXT_SIZE).style(style::muted).into()),
     )
     .extend(
         notes
             .into_iter()
-            .map(|line| text(line).size(11).wrapping(WRAP).into()),
+            .map(|line| text(line).size(TEXT_SIZE).wrapping(WRAP).into()),
     )
-    .extend(others.map(|line| text(line).size(11).style(style::muted).into()))
+    .extend(others.map(|line| text(line).size(TEXT_SIZE).style(style::muted).into()))
     .extend(gnomad.map(Gnomad::view).unwrap_or_default())
     .extend(rows.into_iter().map(|(label, value, sample)| {
         field_row(pinned.then_some(card.track), label, value, sample)
@@ -1206,7 +1205,7 @@ pub fn view_with<'a>(
     .extend(parts.iter().map(|part| part_row(part, pinned)))
     .spacing(2);
     if hidden > 0 {
-        body = body.push(text(more(hidden)).size(11).style(style::muted));
+        body = body.push(text(more(hidden)).size(TEXT_SIZE).style(style::muted));
     }
     let body: Element<'a, Message> = if height > room {
         scrolled(body.into(), room - 12.0)
@@ -1231,7 +1230,7 @@ pub fn view_with<'a>(
 }
 
 pub fn tip<'a>(name: String, at: Point, window: Size) -> Element<'a, Message> {
-    let body = container(text(name).size(11))
+    let body = container(text(name).size(TEXT_SIZE))
         .padding([3, 6])
         .style(style::menu);
     let (x, align) = if at.x + OFFSET_X + TIP_WIDTH + EDGE > window.width {

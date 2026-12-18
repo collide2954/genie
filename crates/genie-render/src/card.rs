@@ -6,6 +6,24 @@ use genie_core::{Feature, Strand, grouped};
 
 /// The most fields that a card shows before somebody keeps it open.
 pub const HOVER_FIELDS: usize = 6;
+/// The width of a card.
+pub const WIDTH: f32 = 240.0;
+/// The width of a card with fields.
+pub const WIDE: f32 = 320.0;
+/// A card shows this many pixels to the right of the pointer.
+pub const OFFSET_X: f32 = 12.0;
+/// A card shows this many pixels under the pointer.
+pub const OFFSET_Y: f32 = 16.0;
+/// The least room between a card and the edges of the window.
+pub const EDGE: f32 = 4.0;
+/// The width of the label of a field.
+pub const LABEL_WIDTH: f32 = 110.0;
+/// The room between the label and the value of a field.
+pub const FIELD_GAP: f32 = 6.0;
+/// The size of the text of a card.
+pub const TEXT_SIZE: f32 = 11.0;
+/// The size of the title of a card.
+pub const TITLE_SIZE: f32 = 12.0;
 /// The most characters of a value in a card that is not kept open.
 const VALUE_LIMIT: usize = 160;
 /// An allele longer than this shows its first bases and its length.

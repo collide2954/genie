@@ -3,6 +3,7 @@ pub mod bands;
 pub mod card;
 pub mod cells;
 pub mod contacts;
+pub mod controls;
 pub mod difference;
 pub mod dotplot;
 pub mod features;

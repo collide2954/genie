@@ -270,6 +270,13 @@ pub extern "C" fn genie_version() {
     answer(crate::VERSION.as_bytes());
 }
 
+/// Puts the look of the app in the outbox, as JSON. It has the numbers of the controls, the
+/// places of the cards and the style of the script.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_look() {
+    answer(crate::look::json().as_bytes());
+}
+
 fn answer(bytes: &[u8]) {
     OUTBOX.with_borrow_mut(|outbox| {
         outbox.clear();
@@ -281,8 +288,8 @@ fn answer(bytes: &[u8]) {
 mod tests {
     use super::{
         INBOX, OUTBOX, genie_add, genie_card, genie_close, genie_draw, genie_font, genie_goto,
-        genie_inbox, genie_locus, genie_open, genie_outbox_length, genie_pan, genie_size,
-        genie_svg, genie_version, genie_zoom,
+        genie_inbox, genie_locus, genie_look, genie_open, genie_outbox_length, genie_pan,
+        genie_size, genie_svg, genie_version, genie_zoom,
     };
 
     const OPTIONS: &str = r#"{"reference": {"name": "chr17", "start": 1001}, "width": 400}"#;
@@ -474,5 +481,12 @@ mod tests {
         let version = OUTBOX.with_borrow(Clone::clone);
         assert_eq!(version, crate::VERSION.as_bytes());
         assert_eq!(genie_outbox_length(), crate::VERSION.len());
+    }
+
+    #[test]
+    fn the_look_of_the_app_goes_in_the_outbox() {
+        genie_look();
+        let look = OUTBOX.with_borrow(Clone::clone);
+        assert_eq!(look, crate::look::json().into_bytes());
     }
 }

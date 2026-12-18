@@ -5,6 +5,7 @@ pub mod card;
 pub mod data;
 mod exports;
 pub mod fonts;
+pub mod look;
 pub mod viewer;
 
 /// The version of genie. The script of the viewer must have the same version.

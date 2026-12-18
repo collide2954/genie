@@ -1,9 +1,10 @@
+use genie_render::palette::RAISED;
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{self, Rail, Scroller};
 use iced::widget::{button, container, text, text_input};
-use iced::{Border, Color, Shadow, Theme, Vector};
+use iced::{Border, Shadow, Theme, Vector};
 
-use crate::theme::{data, tokens};
+use crate::theme::{data, ice, tokens};
 
 pub fn muted(theme: &Theme) -> text::Style {
     text::Style {
@@ -96,11 +97,14 @@ pub fn menu(theme: &Theme) -> container::Style {
     container::Style {
         background: Some(tokens.surface.into()),
         text_color: Some(tokens.text),
-        border: Border::default().rounded(6).width(1).color(tokens.line),
+        border: Border::default()
+            .rounded(RAISED.radius)
+            .width(1)
+            .color(tokens.line),
         shadow: Shadow {
-            color: Color::BLACK.scale_alpha(0.18),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 12.0,
+            color: ice(RAISED.shadow),
+            offset: Vector::new(0.0, RAISED.shadow_y),
+            blur_radius: RAISED.blur,
         },
         ..container::Style::default()
     }

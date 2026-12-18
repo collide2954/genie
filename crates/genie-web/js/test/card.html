@@ -74,12 +74,15 @@
     check.truthy('the title is in the strong face of genie', /600/.test(getComputedStyle(card.querySelector('.heading')).fontWeight));
     check.truthy('the card has the font of genie', getComputedStyle(card).fontFamily.includes('genie Inter'));
     check.equal('a light card is white', getComputedStyle(card).backgroundColor, 'rgb(255, 255, 255)');
+    check.equal('the card has the corners of the app', getComputedStyle(card).borderTopLeftRadius, '6px');
+    check.equal('the card has the text size of the app', getComputedStyle(card).fontSize, '11px');
     host().dispatchEvent(new PointerEvent('pointerleave', { pointerId: 1, pointerType: 'mouse' }));
     check.equal('the card goes when the pointer leaves', cards().length, 0);
     site = find(298, 'rs1');
     check.truthy('a variant under the pointer shows its card', site >= 0, 'no card');
     check.equal('the card shows the fields that the track names', labels(hovered()).join(', '), 'Impact of the change, Allele frequency');
     check.equal('a card with fields is 320 pixels wide', hovered().style.width, '320px');
+    check.equal('a label is 110 pixels wide', getComputedStyle(hovered().querySelector('.label')).width, '110px');
     click(298, site);
     check.equal('a click keeps the card open', title(kept()), 'rs1');
     check.equal('the kept card shows in place of the hover card', cards().length, 1);

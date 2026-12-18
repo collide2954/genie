@@ -111,6 +111,26 @@ pub const DARK: Tokens = Tokens {
     field: Rgba::hex(0x313131, 1.0),
 };
 
+/// The look of a box that shows over the view, as a card or a menu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Raised {
+    /// The radius of the corners.
+    pub radius: f32,
+    /// The color of the shadow under the box.
+    pub shadow: Rgba,
+    /// The distance of the shadow under the box.
+    pub shadow_y: f32,
+    /// The blur of the shadow.
+    pub blur: f32,
+}
+
+pub const RAISED: Raised = Raised {
+    radius: 6.0,
+    shadow: Rgba::hex(0x000000, 0.18),
+    shadow_y: 4.0,
+    blur: 12.0,
+};
+
 /// The colors of the data, as the bases, the hues of tracks and the strands of reads.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DataColors {
