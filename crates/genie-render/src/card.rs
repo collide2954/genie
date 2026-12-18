@@ -1,8 +1,10 @@
 //! The words of the cards of genie. The app and the web viewer give a feature or a variant the
 //! same title, lines and fields.
 
-use genie_core::variant::{Annotation, Structure, Sv, Variant};
+use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
 use genie_core::{Feature, Strand, grouped};
+
+use crate::variants;
 
 /// The most fields that a card shows before somebody keeps it open.
 pub const HOVER_FIELDS: usize = 6;
@@ -170,6 +172,44 @@ fn annotation_line(annotation: &Annotation, allele: bool) -> String {
     parts.join(" · ")
 }
 
+/// The call of a sample in words, as "NA1 · heterozygous".
+pub fn genotype(name: &str, call: Call) -> String {
+    format!("{name} · {}", call_words(call))
+}
+
+/// A call in words, as "heterozygous".
+pub fn call_words(call: Call) -> &'static str {
+    match call {
+        Call::Missing => "no call",
+        Call::Reference => "homozygous reference",
+        Call::Het => "heterozygous",
+        Call::Alternate => "homozygous alternate",
+    }
+}
+
+/// The name of a row of samples and its call at a variant, for the card of the row. A row of one
+/// sample has the name of the sample. A row of more samples has the names of its first and last
+/// samples and their number, as "NA1 to NA9 (9 samples)". The call of a row is the strongest call
+/// of its samples.
+pub fn row_call(names: &[String], members: &[usize], variant: &Variant) -> Option<(String, Call)> {
+    let call = variants::strongest(
+        members
+            .iter()
+            .filter_map(|&sample| variant.calls.get(sample).copied()),
+    );
+    let label = match members {
+        [one] => names.get(*one)?.clone(),
+        [first, .., last] => format!(
+            "{} to {} ({} samples)",
+            names.get(*first)?,
+            names.get(*last)?,
+            members.len()
+        ),
+        [] => return None,
+    };
+    Some((label, call))
+}
+
 /// The line under the fields of a card that shows only some of them.
 pub fn more(count: usize) -> String {
     format!("+{count} fields: click to see all")
@@ -187,10 +227,13 @@ pub fn short(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use genie_core::variant::{Annotation, Annotations, Impact, Variant};
+    use genie_core::variant::{Annotation, Annotations, Call, Impact, Variant};
     use genie_core::{Feature, Region, Strand};
 
-    use super::{annotations, coding, facts, feature_words, more, short, variant_words};
+    use super::{
+        annotations, call_words, coding, facts, feature_words, genotype, more, row_call, short,
+        variant_words,
+    };
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
@@ -277,6 +320,24 @@ mod tests {
                 Some("+2 more annotations".to_owned())
             )
         );
+    }
+
+    #[test]
+    fn calls_have_words_and_rows_have_the_names_of_their_samples() {
+        assert_eq!(genotype("NA1", Call::Het), "NA1 · heterozygous");
+        assert_eq!(call_words(Call::Missing), "no call");
+        let names = ["NA1", "NA2", "NA3"].map(str::to_owned);
+        let mut variant = site("rs7");
+        variant.calls = vec![Call::Het, Call::Alternate, Call::Missing];
+        let row = |members: &[usize]| row_call(&names, members, &variant);
+        assert_eq!(row(&[0]), Some(("NA1".to_owned(), Call::Het)));
+        assert_eq!(row(&[2]), Some(("NA3".to_owned(), Call::Missing)));
+        assert_eq!(
+            row(&[0, 1, 2]),
+            Some(("NA1 to NA3 (3 samples)".to_owned(), Call::Alternate))
+        );
+        assert_eq!(row(&[]), None);
+        assert_eq!(row(&[7]), None);
     }
 
     #[test]

@@ -694,10 +694,13 @@ mod tests {
         };
         assert!(run(&request, &mut |_| {}).is_err());
     }
-    /// The variants of the page that the app and the web viewer both draw.
-    const CALLS: &str = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
-        chr1\t150\trs1\tA\tG\t.\tPASS\t.\nchr1\t250\trs2\tC\tT\t.\tPASS\t.\n\
-        chr1\t330\trs3\tG\tA\t.\tPASS\t.\n";
+    /// The variants of the page that the app and the web viewer both draw, with the calls of three
+    /// samples.
+    const CALLS: &str = "##fileformat=VCFv4.2\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\tNA3\n\
+        chr1\t150\trs1\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/0\n\
+        chr1\t250\trs2\tC\tT\t.\tPASS\t.\tGT\t./.\t0/1\t0/1\n\
+        chr1\t330\trs3\tG\tA\t.\tPASS\t.\tGT\t1/1\t0/0\t0|1\n";
 
     /// The options of the web viewer for the page of the session in the test.
     const PAGE: &str = r#"{"reference": {"name": "chr1", "path": "ref.fa"}, "width": 800,

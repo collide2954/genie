@@ -2089,18 +2089,7 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             let arcs = variants::breakend_height(&calls.variants) + review_strip(track);
             let ld = ld_height(track, panel, contig);
             let above = arcs + variants::SITE_HEIGHT + lane + ld;
-            if mode == features::Mode::Collapsed || calls.samples == 0 {
-                return Shape::plain(above);
-            }
-            let row_height = variants::row_height(mode);
-            let rows = &track.rows;
-            let fixed = above + 1.0 + rows.groups.len() as f32 * samples::GROUP_GAP;
-            Shape {
-                height: fixed + rows.len() as f32 * row_height,
-                rows: rows.len(),
-                fixed,
-                row_height,
-            }
+            variants::shape(above, mode, &track.rows)
         }
         Some(Content::Reads(pile)) => read_shape(session, track, (panel, mode, repack), pile),
         Some(Content::Segments(copies)) => {

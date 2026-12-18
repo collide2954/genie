@@ -7,8 +7,9 @@ use genie_core::variant::{Call, Kind, Structure, Sv, Variant};
 use genie_core::{Region, Viewport};
 
 use crate::features::Mode;
+use crate::figure::Shape;
 use crate::links;
-use crate::samples::Rows;
+use crate::samples::{GROUP_GAP, Rows};
 use crate::scene::{Allele, Base, Hue, Paint, Primitive, Shade};
 
 pub const SITE_HEIGHT: f32 = 12.0;
@@ -31,10 +32,28 @@ pub fn fit(samples: usize) -> Mode {
 }
 
 pub fn row_height(mode: Mode) -> f32 {
-    shape(mode).0
+    sizes(mode).0
 }
 
-fn shape(mode: Mode) -> (f32, f32, f32) {
+/// The shape of a variant lane. `above` is the height over the rows of the calls, with the sites.
+/// A line and the bands of the groups of samples come before the rows. A collapsed lane and a lane
+/// without samples have no rows.
+pub fn shape(above: f32, mode: Mode, rows: &Rows) -> Shape {
+    if mode == Mode::Collapsed || rows.is_empty() {
+        return Shape::plain(above);
+    }
+    let row_height = row_height(mode);
+    let fixed = above + 1.0 + rows.groups.len() as f32 * GROUP_GAP;
+    Shape {
+        height: fixed + rows.len() as f32 * row_height,
+        rows: rows.len(),
+        fixed,
+        row_height,
+    }
+}
+
+/// The height of a row of calls, the space above its mark and the height of the mark.
+fn sizes(mode: Mode) -> (f32, f32, f32) {
     match mode {
         Mode::Expanded => (10.0, 1.0, 8.0),
         Mode::Squished => (3.0, 0.0, 2.0),
@@ -108,7 +127,7 @@ fn sites(
     rows: &Rows,
     values: Option<&[Option<u8>]>,
 ) -> Vec<Primitive> {
-    let (row, offset, mark) = shape(mode);
+    let (row, offset, mark) = sizes(mode);
     let visible = viewport.visible();
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
     let members: &[Vec<usize>] = if mode == Mode::Collapsed {
@@ -270,7 +289,7 @@ pub fn trio_marks(
     if trios.is_empty() || mode == Mode::Collapsed {
         return Vec::new();
     }
-    let (row, offset, mark) = shape(mode);
+    let (row, offset, mark) = sizes(mode);
     let visible = viewport.visible();
     let mut primitives = Vec::new();
     for variant in variants {
@@ -461,7 +480,7 @@ pub fn hit(
     if y < SITE_HEIGHT {
         return Some((index, None));
     }
-    let (row, ..) = shape(mode);
+    let (row, ..) = sizes(mode);
     if row <= 0.0 {
         return None;
     }
@@ -480,7 +499,7 @@ mod tests {
 
     use super::{
         BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, colored, group,
-        hit, review_marks, row_height, rows_lowered, scene, trio_marks, verdict_paint,
+        hit, review_marks, row_height, rows_lowered, scene, shape, trio_marks, verdict_paint,
     };
     use crate::features::Mode;
     use crate::samples::{GROUP_GAP, Rows, STRIP};
@@ -523,6 +542,34 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A lane has the sites and a line over the rows of the calls. Each group of samples adds its
+    /// band. A collapsed lane and a lane without samples have only the sites.
+    #[test]
+    fn lanes_fit_the_rows_of_their_calls() {
+        let above = SITE_HEIGHT + 4.0;
+        let three = shape(above, Mode::Expanded, &plain(3));
+        assert_eq!(
+            (three.height, three.rows, three.fixed, three.row_height),
+            (above + 1.0 + 30.0, 3, above + 1.0, 10.0)
+        );
+        assert_eq!(shape(above, Mode::Squished, &plain(3)).height, above + 10.0);
+        assert_eq!(shape(above, Mode::Collapsed, &plain(3)).height, above);
+        assert_eq!(shape(above, Mode::Expanded, &plain(0)).height, above);
+        let group = |name: &str, first, size| Group {
+            name: name.to_owned(),
+            first,
+            size,
+        };
+        let arrangement = Arrangement {
+            order: vec![0, 1, 2],
+            groups: vec![group("AFR", 0, 1), group("EUR", 1, 2)],
+            tints: Vec::new(),
+        };
+        let grouped = shape(above, Mode::Expanded, &Rows::new(&arrangement, 1));
+        assert_eq!(grouped.fixed, above + 1.0 + 2.0 * GROUP_GAP);
+        assert_eq!(grouped.height, grouped.fixed + 30.0);
     }
 
     /// A field can color the sites in place of their changes. Each site has the color of its value,

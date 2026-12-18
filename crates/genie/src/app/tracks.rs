@@ -1164,24 +1164,8 @@ impl Genie {
 fn variant_detail(track: &Track, contig: usize, variant: Variant, line: Option<usize>) -> Detail {
     let rows = &track.rows;
     let sample = line.and_then(|line| {
-        let names = track.source.samples();
         let members = rows.members.get(line)?;
-        let call = variants::strongest(
-            members
-                .iter()
-                .filter_map(|&sample| variant.calls.get(sample).copied()),
-        );
-        let label = match members.as_slice() {
-            [one] => names.get(*one)?.clone(),
-            [first, .., last] => format!(
-                "{} to {} ({} samples)",
-                names.get(*first)?,
-                names.get(*last)?,
-                members.len()
-            ),
-            [] => return None,
-        };
-        Some((label, call))
+        genie_render::card::row_call(track.source.samples(), members, &variant)
     });
     let groups = match line {
         None => super::samples::group_lines(&track.arrangement, &variant),

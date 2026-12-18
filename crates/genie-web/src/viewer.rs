@@ -9,7 +9,7 @@ use genie_formats::fields::Rule;
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, fields};
-use genie_render::card::{annotations, feature_words, variant_words};
+use genie_render::card::{annotations, feature_words, genotype, row_call, variant_words};
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
 use genie_render::palette;
@@ -79,6 +79,8 @@ pub struct Track {
     pub label: Option<String>,
     /// The INFO key that colors the sites, and the hues of some of its values.
     coloring: Option<Coloring>,
+    /// The rows of the calls of the samples of a VCF track.
+    pub rows: Rows,
 }
 
 impl Track {
@@ -123,6 +125,11 @@ impl Track {
     /// The mode of the features of the track for their rows in view.
     fn feature_mode(&self, rows: usize) -> Mode {
         self.mode.unwrap_or_else(|| Mode::fit(rows)).shown(rows)
+    }
+
+    /// The mode of the rows of the calls of a VCF track, for its number of samples.
+    fn variant_mode(&self, samples: usize) -> Mode {
+        self.mode.unwrap_or_else(|| variants::fit(samples))
     }
 }
 
@@ -305,6 +312,13 @@ impl Viewer {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
         };
+        let rows = match &data {
+            Data::Variants { header, .. } => {
+                let samples = header.samples.len();
+                Rows::plain(samples, variants::group(samples))
+            }
+            Data::Features(_) => Rows::default(),
+        };
         let mut track = Track {
             name,
             data: data.clone(),
@@ -318,6 +332,7 @@ impl Viewer {
             rules,
             label,
             coloring,
+            rows,
         };
         track.derive();
         self.tracks.push(track);
@@ -426,16 +441,16 @@ impl Viewer {
                 (features::shape(count, mode), Body::Scene(primitives))
             }
             Data::Variants {
-                variants: found, ..
+                header,
+                variants: found,
             } => {
-                let rows = Rows::default();
+                let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
                 let primitives = match &track.values {
-                    Some(values) => {
-                        variants::colored(viewport, found, Mode::Expanded, &rows, values)
-                    }
-                    None => variants::scene(viewport, found, Mode::Expanded, &rows),
+                    Some(values) => variants::colored(viewport, found, mode, rows, values),
+                    None => variants::scene(viewport, found, mode, rows),
                 };
-                (Shape::plain(variants::SITE_HEIGHT), Body::Scene(primitives))
+                let shape = variants::shape(variants::SITE_HEIGHT, mode, rows);
+                (shape, Body::Scene(primitives))
             }
         }
     }
@@ -470,10 +485,14 @@ impl Viewer {
                 header,
                 variants: found,
             } => {
-                let rows = Rows::default();
-                let (index, _) = variants::hit(viewport, found, Mode::Expanded, &rows, x, y - top)?;
+                let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
+                let (index, line) = variants::hit(viewport, found, mode, rows, x, y - top)?;
                 let variant = &found[index];
                 let (title, change) = variant_words(variant);
+                let mut lines: Vec<String> = change.into_iter().collect();
+                let sample = line
+                    .and_then(|line| row_call(&header.samples, rows.members.get(line)?, variant));
+                lines.extend(sample.map(|(name, call)| genotype(&name, call)));
                 let (notes, others) = annotations(variant);
                 let fields = if let Some(keys) = &track.fields {
                     vcf::named_fields(&variant.info, &header.infos, keys)
@@ -485,7 +504,7 @@ impl Viewer {
                 Some(Card {
                     title,
                     locus: locus(contig, variant.span),
-                    lines: change.into_iter().collect(),
+                    lines,
                     notes,
                     others,
                     fields,
@@ -738,6 +757,7 @@ mod tests {
     use genie_render::figure::Body;
     use genie_render::scene::{Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
+    use genie_render::variants::SITE_HEIGHT;
 
     use super::{Data, TYPES, Viewer};
     use crate::card::Card;
@@ -958,6 +978,44 @@ mod tests {
         );
         assert_eq!(viewer.card_at(300.0, top(1)), None);
         assert_eq!(viewer.card_at(9.0, 0.0), None);
+    }
+
+    /// The calls of three samples at two sites.
+    const SAMPLES: &str = "##fileformat=VCFv4.2\n\
+        ##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\tNA3\n\
+        chr17\t1005\tv1\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/0\n\
+        chr17\t1009\tv2\tA\tT\t.\tPASS\t.\tGT\t./.\t0/1\t0/1\n";
+
+    /// A VCF track with samples has a row for the calls of each sample, as in the app. The mode
+    /// sets the height of the rows, and the card of a row tells the call of its sample.
+    #[test]
+    fn variant_tracks_show_a_row_for_the_calls_of_each_sample() {
+        let mut calls = viewer();
+        calls
+            .add(r#"{"name": "calls.vcf"}"#, SAMPLES.as_bytes())
+            .unwrap();
+        let (shape, _) = calls.lane(&calls.tracks[0]);
+        assert_eq!((shape.height, shape.rows), (SITE_HEIGHT + 31.0, 3));
+        let paints = site_paints(&calls, 0);
+        assert_eq!(paints.len(), 7, "{paints:?}");
+        assert!(paints.contains(&Paint::HomRef), "{paints:?}");
+        calls.page(false, estimate);
+        let top = calls.lanes[0].0;
+        let row = |index: f32| top + SITE_HEIGHT + 1.0 + index * 10.0 + 5.0;
+        let card = calls.card_at(9.0, row(1.0)).unwrap();
+        assert_eq!(card.title, "v1");
+        assert_eq!(card.lines, ["A > G", "NA2 · homozygous alternate"]);
+        let card = calls.card_at(17.0, row(0.0)).unwrap();
+        assert_eq!(card.lines, ["A > T", "NA1 · no call"]);
+        let site = calls.card_at(9.0, top + 2.0).unwrap();
+        assert_eq!(site.lines, ["A > G"]);
+        for (mode, height) in [("squished", SITE_HEIGHT + 10.0), ("collapsed", SITE_HEIGHT)] {
+            let mut moded = viewer();
+            let options = format!(r#"{{"name": "calls.vcf", "mode": "{mode}"}}"#);
+            moded.add(&options, SAMPLES.as_bytes()).unwrap();
+            assert_eq!(moded.lane(&moded.tracks[0]).0.height, height, "{mode}");
+        }
     }
 
     #[test]

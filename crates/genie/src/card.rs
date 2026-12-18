@@ -9,11 +9,11 @@ use genie_core::signal::Bin;
 use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
-pub use genie_render::card::change;
 use genie_render::card::{
     EDGE, FIELD_GAP, HOVER_FIELDS, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE, TITLE_SIZE, WIDE,
-    WIDTH, feature_words, more, short, strand, variant_words,
+    WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
+pub use genie_render::card::{call_words, change};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
@@ -363,20 +363,6 @@ fn modification_line(read: &Alignment) -> Option<String> {
         })
         .collect();
     Some(format!("Modified {}", parts.join(" · ")))
-}
-
-pub fn genotype(name: &str, call: Call) -> String {
-    format!("{name} · {}", call_words(call))
-}
-
-/// A call in words, as "heterozygous".
-pub fn call_words(call: Call) -> &'static str {
-    match call {
-        Call::Missing => "no call",
-        Call::Reference => "homozygous reference",
-        Call::Het => "heterozygous",
-        Call::Alternate => "homozygous alternate",
-    }
 }
 
 fn amount(value: f64) -> String {
@@ -1257,8 +1243,7 @@ mod tests {
     use iced_test::{selector, simulator};
 
     use super::{
-        Card, Changes, Detail, change, cigar, genotype, pair_lines, plain, read_facts,
-        signal_facts, view,
+        Card, Changes, Detail, change, cigar, pair_lines, plain, read_facts, signal_facts, view,
     };
 
     fn region(start: u64, end: u64) -> Region {
@@ -1345,7 +1330,6 @@ mod tests {
         assert_eq!(change(&snv), "A > G, T");
         let long = site(&"ACGT".repeat(10), &["A"], None, ".");
         assert_eq!(change(&long), "ACGTACGT… (40 bp) > A");
-        assert_eq!(genotype("NA1", Call::Het), "NA1 · heterozygous");
     }
 
     /// A variant with no ID shows its change as the title, and only there.
