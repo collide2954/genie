@@ -5,7 +5,7 @@ use genie_core::Viewport;
 
 use crate::palette::{Look, Rgba};
 use crate::scene::{Align, CHIP, CHIP_EDGE, Primitive};
-use crate::svg::{Face, Fonts, Measure, Part, Svg, draw};
+use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
 use crate::{alignments, ruler, translation};
 
 /// The height of the first line of a figure, with its title, its reference and its locus.
@@ -271,6 +271,16 @@ impl Page {
         bottom + 1.0
     }
 
+    /// Records the marks of the page from now on, for its picture.
+    pub fn record(&mut self) {
+        self.svg.record();
+    }
+
+    /// The page as marks, which end at this height, for programs that cannot show SVG.
+    pub fn picture(self, height: f32) -> Picture {
+        self.svg.picture(height, self.look.0.canvas)
+    }
+
     /// The SVG text of the page, which ends at this height.
     pub fn finish(self, height: f32) -> String {
         self.svg.finish(height, self.look.0.canvas)
@@ -333,7 +343,7 @@ mod tests {
 
     use crate::palette;
     use crate::scene::{Hue, Paint, Primitive};
-    use crate::svg::Face;
+    use crate::svg::{Face, Mark};
 
     use super::{Body, Caption, Header, Lane, Page, Ruler};
 
@@ -353,6 +363,33 @@ mod tests {
             height: 8.0,
             paint: Paint::Hue(Hue::Blue),
         }]
+    }
+
+    #[test]
+    fn pages_can_give_their_marks() {
+        let look = palette::look(false);
+        let mut page = Page::new(200.0, &[200.0], look, estimate);
+        page.record();
+        let y = page.caption(&Caption {
+            title: Some("BRCA1"),
+            reference: None,
+            locus: Some("chr17:1-10"),
+            scale: None,
+        });
+        let picture = page.picture(y);
+        assert_eq!(
+            (picture.width, picture.height, picture.background),
+            (200.0, y, look.0.canvas)
+        );
+        let words: Vec<&str> = picture
+            .marks
+            .iter()
+            .filter_map(|mark| match mark {
+                Mark::Text { content, .. } => Some(content.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words, ["BRCA1", "·", "chr17:1-10"]);
     }
 
     #[test]

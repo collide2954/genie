@@ -69,6 +69,51 @@ pub type Measure = fn(&str, f32, Face) -> f32;
 /// programs show the text in the fonts of genie.
 pub type Fonts = fn(Face) -> &'static [u8];
 
+/// A step of the drawing of a picture. Programs that cannot show SVG draw the marks of a picture
+/// in their order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mark {
+    /// A rectangle. The radius rounds its corners, and it is 0 for square corners.
+    Rect {
+        area: (f32, f32, f32, f32),
+        radius: f32,
+        color: Rgba,
+    },
+    /// A line of text. The point is at the middle of its height, and at its start, middle or end
+    /// by the align.
+    Text {
+        at: (f32, f32),
+        content: String,
+        size: f32,
+        face: Face,
+        color: Rgba,
+        align: Align,
+    },
+    /// A filled shape with corners at the points.
+    Polygon {
+        points: Vec<(f32, f32)>,
+        color: Rgba,
+    },
+    /// A line through the points, with round ends and joins.
+    Stroke {
+        points: Vec<(f32, f32)>,
+        color: Rgba,
+        width: f32,
+    },
+    /// The marks up to the next unclip show only in this area.
+    Clip((f32, f32, f32, f32)),
+    Unclip,
+}
+
+/// A picture as marks, with its size and the color under them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub width: f32,
+    pub height: f32,
+    pub background: Rgba,
+    pub marks: Vec<Mark>,
+}
+
 pub struct Svg {
     width: f32,
     body: String,
@@ -76,6 +121,8 @@ pub struct Svg {
     measure: Measure,
     /// The faces that the text uses, by their numbers.
     faces: [bool; 4],
+    /// The marks of the picture, when the writer records them.
+    marks: Option<Vec<Mark>>,
 }
 
 impl Svg {
@@ -86,6 +133,19 @@ impl Svg {
             clips: 0,
             measure,
             faces: [false; 4],
+            marks: None,
+        }
+    }
+
+    /// Records the marks of the picture from now on, for its picture.
+    pub fn record(&mut self) {
+        self.marks.get_or_insert_with(Vec::new);
+    }
+
+    /// Records a mark if the writer records marks.
+    fn mark(&mut self, make: impl FnOnce() -> Mark) {
+        if let Some(marks) = &mut self.marks {
+            marks.push(make());
         }
     }
 
@@ -95,6 +155,7 @@ impl Svg {
     }
 
     pub fn clip(&mut self, (x, y, width, height): (f32, f32, f32, f32)) {
+        self.mark(|| Mark::Clip((x, y, width, height)));
         self.clips += 1;
         let id = self.clips;
         let _ = writeln!(
@@ -108,10 +169,16 @@ impl Svg {
     }
 
     pub fn unclip(&mut self) {
+        self.mark(|| Mark::Unclip);
         self.body.push_str("</g>\n");
     }
 
     pub fn rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: Rgba) {
+        self.mark(|| Mark::Rect {
+            area: (x, y, width, height),
+            radius: 0.0,
+            color,
+        });
         let _ = writeln!(
             self.body,
             "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{}/>",
@@ -129,6 +196,11 @@ impl Svg {
         radius: f32,
         color: Rgba,
     ) {
+        self.mark(|| Mark::Rect {
+            area: (x, y, width, height),
+            radius,
+            color,
+        });
         let _ = writeln!(
             self.body,
             "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\"{}/>",
@@ -143,6 +215,21 @@ impl Svg {
 
     /// A line of parts on one baseline. The baseline is that of the size of the line.
     pub fn spans(&mut self, (x, center): (f32, f32), size: f32, parts: &[Part], gap: f32) {
+        if self.marks.is_some() {
+            let mut at = x;
+            for (content, face, color, part) in parts {
+                let middle = center + DROP * (size - part);
+                self.mark(|| Mark::Text {
+                    at: (at, middle),
+                    content: (*content).to_owned(),
+                    size: *part,
+                    face: *face,
+                    color: *color,
+                    align: Align::Start,
+                });
+                at += self.text_width(content, *part, *face) + gap;
+            }
+        }
         let _ = write!(
             self.body,
             "<text x=\"{}\" y=\"{}\" font-size=\"{}\">",
@@ -178,6 +265,14 @@ impl Svg {
         color: Rgba,
         align: Align,
     ) {
+        self.mark(|| Mark::Text {
+            at: (x, center),
+            content: content.to_owned(),
+            size,
+            face,
+            color,
+            align,
+        });
         self.faces[face.number()] = true;
         let (family, weight) = face.attributes();
         let anchor = match align {
@@ -198,6 +293,10 @@ impl Svg {
 
     /// A filled shape with corners at the points, in their order.
     pub fn polygon(&mut self, points: &[(f32, f32)], color: Rgba) {
+        self.mark(|| Mark::Polygon {
+            points: points.to_vec(),
+            color,
+        });
         let points: Vec<String> = points
             .iter()
             .map(|(x, y)| format!("{},{}", number(*x), number(*y)))
@@ -211,6 +310,11 @@ impl Svg {
     }
 
     pub fn stroke(&mut self, points: &[(f32, f32)], color: Rgba, width: f32) {
+        self.mark(|| Mark::Stroke {
+            points: points.to_vec(),
+            color,
+            width,
+        });
         let points: Vec<String> = points
             .iter()
             .map(|(x, y)| format!("{},{}", number(*x), number(*y)))
@@ -231,6 +335,17 @@ impl Svg {
 
     pub fn finish(self, height: f32, background: Rgba) -> String {
         self.write(height, background, "")
+    }
+
+    /// The picture as marks, which end at this height. It has no marks when the writer does not
+    /// record them.
+    pub fn picture(self, height: f32, background: Rgba) -> Picture {
+        Picture {
+            width: self.width,
+            height,
+            background,
+            marks: self.marks.unwrap_or_default(),
+        }
     }
 
     /// The SVG text with the fonts of the faces that its text uses.
@@ -414,7 +529,7 @@ mod tests {
     use crate::palette::{self, Rgba};
     use crate::scene::{Align, Hue, Paint, Primitive};
 
-    use super::{Face, Svg, base64, draw};
+    use super::{Face, Mark, Svg, base64, draw};
 
     const BLACK: Rgba = Rgba::hex(0x00_00_00, 1.0);
     const WHITE: Rgba = Rgba::hex(0xFF_FF_FF, 1.0);
@@ -458,6 +573,84 @@ mod tests {
         assert!(text.contains(&style), "{text}");
         let empty = Svg::new(100.0, estimate).finish_with_fonts(10.0, WHITE, woff);
         assert!(!empty.contains("<defs>"), "{empty}");
+    }
+
+    #[test]
+    fn pictures_keep_their_marks_in_order() {
+        let mut svg = Svg::new(100.0, estimate);
+        svg.record();
+        svg.clip((0.0, 0.0, 50.0, 20.0));
+        svg.rect(1.0, 2.0, 3.0, 4.0, BLACK);
+        svg.unclip();
+        svg.rounded((0.0, 0.0, 10.0, 13.0), 3.0, WHITE);
+        let parts = [
+            ("Title", Face::UiStrong, BLACK, 12.0),
+            ("chr1", Face::Mono, WHITE, 11.0),
+        ];
+        svg.spans((8.0, 11.0), 11.0, &parts, 6.0);
+        svg.text((5.0, 30.0), "A", 10.0, Face::Ui, BLACK, Align::Center);
+        svg.stroke(&[(0.0, 0.0), (2.0, 3.0)], BLACK, 1.5);
+        svg.polygon(&[(0.0, 0.0), (4.0, 0.0), (2.0, 3.0)], WHITE);
+        let picture = svg.picture(40.0, WHITE);
+        assert_eq!(
+            (picture.width, picture.height, picture.background),
+            (100.0, 40.0, WHITE)
+        );
+        let text = |at, content: &str, size, face, color, align| Mark::Text {
+            at,
+            content: content.to_owned(),
+            size,
+            face,
+            color,
+            align,
+        };
+        let title = estimate("Title", 12.0, Face::UiStrong);
+        assert_eq!(
+            picture.marks,
+            [
+                Mark::Clip((0.0, 0.0, 50.0, 20.0)),
+                Mark::Rect {
+                    area: (1.0, 2.0, 3.0, 4.0),
+                    radius: 0.0,
+                    color: BLACK
+                },
+                Mark::Unclip,
+                Mark::Rect {
+                    area: (0.0, 0.0, 10.0, 13.0),
+                    radius: 3.0,
+                    color: WHITE
+                },
+                text(
+                    (8.0, 11.0 - 0.36),
+                    "Title",
+                    12.0,
+                    Face::UiStrong,
+                    BLACK,
+                    Align::Start
+                ),
+                text(
+                    (8.0 + title + 6.0, 11.0),
+                    "chr1",
+                    11.0,
+                    Face::Mono,
+                    WHITE,
+                    Align::Start
+                ),
+                text((5.0, 30.0), "A", 10.0, Face::Ui, BLACK, Align::Center),
+                Mark::Stroke {
+                    points: vec![(0.0, 0.0), (2.0, 3.0)],
+                    color: BLACK,
+                    width: 1.5
+                },
+                Mark::Polygon {
+                    points: vec![(0.0, 0.0), (4.0, 0.0), (2.0, 3.0)],
+                    color: WHITE
+                },
+            ]
+        );
+        let mut plain = Svg::new(100.0, estimate);
+        plain.rect(1.0, 2.0, 3.0, 4.0, BLACK);
+        assert_eq!(plain.picture(10.0, WHITE).marks, []);
     }
 
     #[test]
