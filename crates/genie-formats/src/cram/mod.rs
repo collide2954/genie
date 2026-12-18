@@ -15,9 +15,9 @@ use std::io::{Read, Seek, SeekFrom};
 use genie_core::Region;
 use genie_core::alignment::Alignment;
 
-use self::bits::{Bytes, bad};
+use self::bits::{Bytes, LIMIT, bad};
 use self::encoding::Encoding;
-use crate::{Error, Reason, gzip};
+use crate::{Error, Reason, crc, gzip};
 
 const MAGIC: &[u8; 4] = b"CRAM";
 const DEFINITION: u64 = 26;
@@ -99,11 +99,16 @@ fn read_at(reader: &mut (impl Read + Seek), offset: u64, size: u64) -> Result<Ve
     Ok(data)
 }
 
-fn container(
-    reader: &mut (impl Read + Seek),
-    offset: u64,
-    major: u8,
-) -> Result<Option<Container>, Error> {
+/// Checks the CRC32 that comes after the first bytes of `all`, up to the place of `bytes`.
+fn check(all: &[u8], bytes: &mut Bytes) -> Result<(), Error> {
+    let end = all.len() - bytes.rest().len();
+    if crc::update(0, &all[..end]) != bytes.u32()? {
+        return Err(bad());
+    }
+    Ok(())
+}
+
+fn container(reader: &mut (impl Read + Seek), offset: u64) -> Result<Option<Container>, Error> {
     let head = read_at(reader, offset, HEAD_READ)?;
     if head.is_empty() {
         return Ok(None);
@@ -120,9 +125,7 @@ fn container(
     let landmarks = (0..bytes.size()?)
         .map(|_| u64::try_from(bytes.itf8()?).map_err(|_| bad()))
         .collect::<Result<Vec<_>, _>>()?;
-    if major >= 3 {
-        bytes.take(4)?;
-    }
+    check(&head, &mut bytes)?;
     Ok(Some(Container {
         offset,
         header: bytes.at() as u64,
@@ -135,16 +138,18 @@ fn container(
     }))
 }
 
-pub(crate) fn block(bytes: &mut Bytes, major: u8) -> Result<Block, Error> {
+/// The next block. Its data takes memory from `room`, the bytes that the blocks of a slice can
+/// still take.
+pub(crate) fn block(bytes: &mut Bytes, room: &mut usize) -> Result<Block, Error> {
+    let all = bytes.rest();
     let method = bytes.byte()?;
     let content = bytes.byte()?;
     let id = bytes.itf8()?;
     let packed = bytes.size()?;
     let raw = bytes.size()?;
     let data = bytes.take(packed)?;
-    if major >= 3 {
-        bytes.take(4)?;
-    }
+    check(all, bytes)?;
+    *room = room.checked_sub(raw).ok_or_else(bad)?;
     // A block of no bytes is empty, whatever its method, as htslib reads it. The htsjdk library
     // writes empty blocks with a codec and nothing for it to decode.
     if raw == 0 {
@@ -156,7 +161,7 @@ pub(crate) fn block(bytes: &mut Bytes, major: u8) -> Result<Block, Error> {
     }
     let data = match method {
         0 => data.to_vec(),
-        1 => gzip::inflate(data)?,
+        1 => gzip::inflate_within(data, raw)?,
         4 => rans::decode(data)?,
         5 => nx16::decode(data, Some(raw))?,
         2 | 3 => return Err(Error::Invalid(Reason::CramOldCodec)),
@@ -281,6 +286,53 @@ fn parse_header(text: &str) -> (Vec<(String, u64)>, Vec<String>) {
     (references, groups)
 }
 
+/// The container at a place of the file, with its compression header.
+fn compression_at(
+    reader: &mut (impl Read + Seek),
+    offset: u64,
+) -> Result<(Container, Compression), Error> {
+    let found = container(reader, offset)?.ok_or_else(bad)?;
+    let data = read_at(reader, found.data(), found.length)?;
+    let mut room = LIMIT;
+    let first = block(&mut Bytes::new(&data), &mut room)?;
+    if first.content != COMPRESSION_HEADER {
+        return Err(bad());
+    }
+    let header = compression(&first.data)?;
+    Ok((found, header))
+}
+
+/// The slice at a place in the data of a container, with its blocks.
+fn slice_at(
+    reader: &mut (impl Read + Seek),
+    container: &Container,
+    offset: u64,
+) -> Result<(Slice, Vec<Block>), Error> {
+    let end = container
+        .landmarks
+        .iter()
+        .copied()
+        .filter(|landmark| *landmark > offset)
+        .min()
+        .unwrap_or(container.length);
+    let data = read_at(
+        reader,
+        container.data() + offset,
+        end.saturating_sub(offset),
+    )?;
+    let mut bytes = Bytes::new(&data);
+    let mut room = LIMIT;
+    let head = block(&mut bytes, &mut room)?;
+    if head.content != SLICE_HEADER {
+        return Err(bad());
+    }
+    let slice = slice_header(&head.data)?;
+    let blocks = (0..slice.blocks)
+        .map(|_| block(&mut bytes, &mut room))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((slice, blocks))
+}
+
 impl Cram {
     pub fn read(reader: &mut (impl Read + Seek)) -> Result<Self, Error> {
         let definition = read_at(reader, 0, DEFINITION)?;
@@ -291,9 +343,10 @@ impl Cram {
         if version.0 != 3 {
             return Err(Error::Invalid(Reason::CramVersion));
         }
-        let header = container(reader, DEFINITION, version.0)?.ok_or_else(bad)?;
+        let header = container(reader, DEFINITION)?.ok_or_else(bad)?;
         let data = read_at(reader, header.data(), header.length)?;
-        let first = block(&mut Bytes::new(&data), version.0)?;
+        let mut room = LIMIT;
+        let first = block(&mut Bytes::new(&data), &mut room)?;
         if first.content != FILE_HEADER {
             return Err(bad());
         }
@@ -311,51 +364,6 @@ impl Cram {
         })
     }
 
-    fn compression_at(
-        &self,
-        reader: &mut (impl Read + Seek),
-        offset: u64,
-    ) -> Result<(Container, Compression), Error> {
-        let found = container(reader, offset, self.version.0)?.ok_or_else(bad)?;
-        let data = read_at(reader, found.data(), found.length)?;
-        let first = block(&mut Bytes::new(&data), self.version.0)?;
-        if first.content != COMPRESSION_HEADER {
-            return Err(bad());
-        }
-        let header = compression(&first.data)?;
-        Ok((found, header))
-    }
-
-    fn slice_at(
-        &self,
-        reader: &mut (impl Read + Seek),
-        container: &Container,
-        offset: u64,
-    ) -> Result<(Slice, Vec<Block>), Error> {
-        let end = container
-            .landmarks
-            .iter()
-            .copied()
-            .filter(|landmark| *landmark > offset)
-            .min()
-            .unwrap_or(container.length);
-        let data = read_at(
-            reader,
-            container.data() + offset,
-            end.saturating_sub(offset),
-        )?;
-        let mut bytes = Bytes::new(&data);
-        let head = block(&mut bytes, self.version.0)?;
-        if head.content != SLICE_HEADER {
-            return Err(bad());
-        }
-        let slice = slice_header(&head.data)?;
-        let blocks = (0..slice.blocks)
-            .map(|_| block(&mut bytes, self.version.0))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((slice, blocks))
-    }
-
     /// The reads of a reference in a region, by the slices that the index names.
     pub fn query(
         &self,
@@ -371,9 +379,9 @@ impl Cram {
         for (offset, slice) in index.slices(wanted, region) {
             let (found, compression) = match headers.entry(offset) {
                 Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => entry.insert(self.compression_at(reader, offset)?),
+                Entry::Vacant(entry) => entry.insert(compression_at(reader, offset)?),
             };
-            let (head, blocks) = self.slice_at(reader, found, slice)?;
+            let (head, blocks) = slice_at(reader, found, slice)?;
             let reads = record::decode(self, compression, &head, &blocks, Some(wanted), fetch)?;
             for (id, alignment) in reads {
                 if id == wanted && alignment.span().overlaps(region) {
@@ -392,11 +400,11 @@ impl Cram {
         mut each: impl FnMut(i32, Alignment),
     ) -> Result<(), Error> {
         let mut offset = self.first;
-        while let Some(found) = container(reader, offset, self.version.0)? {
+        while let Some(found) = container(reader, offset)? {
             if found.records > 0 {
-                let (_, compression) = self.compression_at(reader, offset)?;
+                let (_, compression) = compression_at(reader, offset)?;
                 for landmark in &found.landmarks {
-                    let (head, blocks) = self.slice_at(reader, &found, *landmark)?;
+                    let (head, blocks) = slice_at(reader, &found, *landmark)?;
                     for (id, alignment) in
                         record::decode(self, &compression, &head, &blocks, None, fetch)?
                     {
@@ -414,9 +422,9 @@ impl Cram {
     pub fn index(&self, reader: &mut (impl Read + Seek)) -> Result<Vec<u8>, Error> {
         let mut text = String::new();
         let mut offset = self.first;
-        while let Some(found) = container(reader, offset, self.version.0)? {
+        while let Some(found) = container(reader, offset)? {
             if found.records > 0 {
-                let (_, compression) = self.compression_at(reader, offset)?;
+                let (_, compression) = compression_at(reader, offset)?;
                 for (slot, landmark) in found.landmarks.iter().enumerate() {
                     let end = found
                         .landmarks
@@ -424,7 +432,7 @@ impl Cram {
                         .copied()
                         .unwrap_or(found.length);
                     let size = end.saturating_sub(*landmark);
-                    let (head, blocks) = self.slice_at(reader, &found, *landmark)?;
+                    let (head, blocks) = slice_at(reader, &found, *landmark)?;
                     let spans = if head.reference == -2 {
                         record::spans(&compression, &head, &blocks)?
                     } else if head.reference < 0 {
@@ -449,14 +457,14 @@ impl Cram {
 #[cfg(test)]
 mod tests {
     use std::fs::File;
-    use std::io::BufReader;
+    use std::io::{BufReader, Cursor};
     use std::path::{Path, PathBuf};
 
     use genie_core::Region;
     use genie_core::alignment::Alignment;
 
-    use super::bits::Bytes;
-    use super::{Cram, Fetch, block, crai, substitutions};
+    use super::bits::{Bytes, LIMIT};
+    use super::{Block, Cram, Fetch, block, crai, substitutions};
     use crate::bgzf::Bgzf;
     use crate::{Error, Reason, bai, bam, gzip};
 
@@ -598,16 +606,70 @@ mod tests {
     /// a block of no bytes as empty, whatever its method.
     #[test]
     fn empty_blocks_need_no_decoding() {
-        let crc = [0; 4];
-        // Method 4 (rANS), content 4 (external), id 7, packed size, raw size 0, data, CRC.
-        let bare = [&[4, 4, 7, 0, 0][..], &crc].concat();
-        let header = [&[4, 4, 7, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0][..], &crc].concat();
+        // Method 4 (rANS), content 4 (external), id 7, packed size, raw size 0, data.
+        let bare = sealed(&[4, 4, 7, 0, 0]);
+        let header = sealed(&[4, 4, 7, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         for bytes in [bare, header] {
-            let found = block(&mut Bytes::new(&bytes), 3).unwrap();
+            let found = alone(&bytes).unwrap();
             assert_eq!((found.content, found.id, found.data.len()), (4, 7, 0));
         }
-        let cut = [&[4, 4, 7, 2, 1, 0xAA, 0xBB][..], &crc].concat();
-        assert!(block(&mut Bytes::new(&cut), 3).is_err());
+        assert!(alone(&sealed(&[4, 4, 7, 2, 1, 0xAA, 0xBB])).is_err());
+    }
+
+    /// A block with room for the largest slice.
+    fn alone(bytes: &[u8]) -> Result<Block, Error> {
+        let mut room = LIMIT;
+        block(&mut Bytes::new(bytes), &mut room)
+    }
+
+    /// A block with its CRC32 after it, as CRAM 3 has it.
+    fn sealed(block: &[u8]) -> Vec<u8> {
+        [block, &crate::crc::update(0, block).to_le_bytes()].concat()
+    }
+
+    /// Each block takes its size from the room of its slice, before genie decodes it.
+    #[test]
+    fn blocks_stop_at_the_room_of_their_slice() {
+        let plain = sealed(&[0, 4, 7, 6, 6, 1, 2, 3, 4, 5, 6]);
+        let mut room = 10;
+        let found = block(&mut Bytes::new(&plain), &mut room).unwrap();
+        assert_eq!((found.data.as_slice(), room), (&[1, 2, 3, 4, 5, 6][..], 4));
+        assert!(block(&mut Bytes::new(&plain), &mut room).is_err());
+        // A gzip block with more data than its size says.
+        let packed = gzip::compress(&[b'A'; 5_000]);
+        let size = u8::try_from(packed.len()).unwrap();
+        let gzipped = |raw: u16| {
+            let [high, low] = raw.to_be_bytes();
+            sealed(&[&[1, 4, 7, size, 0x80 | high, low][..], &packed].concat())
+        };
+        assert_eq!(alone(&gzipped(5_000)).unwrap().data.len(), 5_000);
+        assert!(alone(&gzipped(4_000)).is_err());
+    }
+
+    /// CRAM 3 has a CRC32 for each container header and for each block. A changed bit is an
+    /// error, and no wrong read comes from it.
+    #[test]
+    fn changed_bits_give_an_error() {
+        let contigs = reference();
+        let whole = std::fs::read(data("cram30.cram")).unwrap();
+        let read = |bytes: &[u8]| -> Result<usize, Error> {
+            let mut reader = Cursor::new(bytes);
+            let cram = Cram::read(&mut reader)?;
+            let mut count = 0;
+            cram.records(&mut reader, &mut fetcher(&contigs), |_, _| count += 1)?;
+            Ok(count)
+        };
+        assert!(read(&whole).unwrap() > 0);
+        // The containers of the reads start after the one of the header. The 38 bytes of the last
+        // container hold no reads.
+        let start = Cram::read(&mut Cursor::new(&whole)).unwrap().first;
+        let (first, last) = (usize::try_from(start).unwrap(), whole.len() - 38);
+        for step in 0..40 {
+            let at = first + step * (last - first) / 40;
+            let mut changed = whole.clone();
+            changed[at] ^= 0x10;
+            assert!(read(&changed).is_err(), "byte {at}");
+        }
     }
 
     #[test]

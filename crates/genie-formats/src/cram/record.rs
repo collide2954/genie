@@ -171,7 +171,14 @@ fn tag_value(key: [u8; 3], mut value: Vec<u8>) -> Vec<u8> {
     entry
 }
 
-fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<Vec<Raw>, Error> {
+/// The records of a slice. All together, they take `room` bytes of memory or less. A read counts
+/// with its bases and its qualities, which genie builds later.
+fn raw_records(
+    header: &Compression,
+    slice: &Slice,
+    blocks: &[Block],
+    room: usize,
+) -> Result<Vec<Raw>, Error> {
     let core = blocks
         .iter()
         .find(|block| block.content == CORE)
@@ -186,6 +193,7 @@ fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<
         streams: Streams {
             core: Bits::new(core),
             external,
+            room,
         },
     };
     // Do not reserve memory for the count of the slice header. A damaged header can give 2^31
@@ -193,6 +201,7 @@ fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<
     let mut records = Vec::new();
     let mut last = slice.start;
     for index in 0..slice.records {
+        series.streams.claim(size_of::<Raw>())?;
         let flags = u16::try_from(series.int(*b"BF")?).map_err(|_| bad())?;
         let cf = series.int(*b"CF")?;
         let reference = if slice.reference == MULTIPLE {
@@ -201,9 +210,7 @@ fn raw_records(header: &Compression, slice: &Slice, blocks: &[Block]) -> Result<
             slice.reference
         };
         let length = size(series.int(*b"RL")?)?;
-        if length > LIMIT {
-            return Err(bad());
-        }
+        series.streams.claim(length.saturating_mul(2))?;
         let step = i64::from(series.int(*b"AP")?);
         let position = if header.delta {
             last += step;
@@ -264,6 +271,7 @@ fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
     for key in header.dictionary.get(line).ok_or_else(bad)? {
         let id = (i32::from(key[0]) << 16) | (i32::from(key[1]) << 8) | i32::from(key[2]);
         let encoding = header.tags.get(&id).ok_or_else(bad)?;
+        series.streams.claim(key.len() + 1)?;
         let value = encoding.bytes(&mut series.streams)?;
         record.aux.extend(tag_value(*key, value));
     }
@@ -277,6 +285,7 @@ fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
             if at > length + 1 {
                 return Err(bad());
             }
+            series.streams.claim(size_of::<(usize, Feature)>())?;
             record.features.push((at, feature(series, kind)?));
         }
         record.mapq = u8::try_from(series.int(*b"MQ")?).unwrap_or(u8::MAX);
@@ -392,7 +401,7 @@ fn push(cigar: &mut Vec<(Op, u32)>, op: Op, count: u32) {
         return;
     }
     match cigar.last_mut() {
-        Some((last, total)) if *last == op => *total += count,
+        Some((last, total)) if *last == op => *total = total.saturating_add(count),
         _ => cigar.push((op, count)),
     }
 }
@@ -561,7 +570,7 @@ pub(crate) fn spans(
     slice: &Slice,
     blocks: &[Block],
 ) -> Result<Vec<(i32, i64, i64)>, Error> {
-    let records = raw_records(header, slice, blocks)?;
+    let records = raw_records(header, slice, blocks, LIMIT)?;
     let mut runs: Vec<(i32, i64, i64)> = Vec::new();
     for raw in &records {
         let (start, end) = if raw.reference < 0 {
@@ -599,7 +608,7 @@ pub(crate) fn decode(
     only: Option<i32>,
     fetch: &mut Fetch,
 ) -> Result<Vec<(i32, Alignment)>, Error> {
-    let mut records = raw_records(header, slice, blocks)?;
+    let mut records = raw_records(header, slice, blocks, LIMIT)?;
     link_mates(&mut records)?;
     let wanted: Vec<&Raw> = records
         .iter()
@@ -666,8 +675,10 @@ mod tests {
 
     use super::super::bits::LIMIT;
     use super::super::encoding::{Encoding, Huffman};
-    use super::super::{Compression, Slice};
-    use super::raw_records;
+    use super::super::{Compression, Error, Slice};
+    use super::{Op, Raw, push, raw_records};
+
+    const ROOM: usize = 1 << 20;
 
     /// A compression header that gives each data series one value, with codes of no bits.
     fn header(values: &[([u8; 2], i32)]) -> Compression {
@@ -720,9 +731,13 @@ mod tests {
         header(&values)
     }
 
+    fn records(header: &Compression, count: usize) -> Result<Vec<Raw>, Error> {
+        raw_records(header, &slice(count), &[], ROOM)
+    }
+
     #[test]
     fn reads_take_their_length_and_features() {
-        let records = raw_records(&reads(4, Some(5)), &slice(2), &[]).unwrap();
+        let records = records(&reads(4, Some(5)), 2).unwrap();
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].length, 4);
         assert_eq!(records[0].features.len(), 1);
@@ -733,7 +748,41 @@ mod tests {
     #[test]
     fn record_counts_past_the_data_are_errors() {
         let count = usize::try_from(i32::MAX).unwrap();
-        assert!(raw_records(&header(&[]), &slice(count), &[]).is_err());
+        assert!(records(&header(&[]), count).is_err());
+    }
+
+    /// Codes of no bits take no byte of the file, so a damaged count can give any number of
+    /// reads, of bases or of features. The memory of a slice stops them.
+    #[test]
+    fn values_of_no_bits_stop_at_the_room_of_the_slice() {
+        assert_eq!(records(&reads(100, None), 100).unwrap().len(), 100);
+        assert!(records(&reads(100, None), 1 << 30).is_err());
+        assert_eq!(records(&reads(1 << 18, None), 1).unwrap().len(), 1);
+        assert!(records(&reads(1 << 18, None), 2).is_err());
+        let many = |count: i32| {
+            let mut header = reads(4, None);
+            for (key, value) in [
+                (*b"FN", count),
+                (*b"FC", i32::from(b'Q')),
+                (*b"FP", 0),
+                (*b"QS", 30),
+            ] {
+                let code = Huffman::new(&[value], &[0]).unwrap();
+                header.series.insert(key, Encoding::Huffman(code));
+            }
+            header
+        };
+        assert_eq!(records(&many(100), 1).unwrap()[0].features.len(), 100);
+        assert!(records(&many(i32::MAX), 1).is_err());
+    }
+
+    /// A damaged file can give deletions that do not fit in a CIGAR length together.
+    #[test]
+    fn cigar_lengths_stop_at_the_largest_number() {
+        let mut cigar = Vec::new();
+        push(&mut cigar, Op::Deletion, u32::MAX - 1);
+        push(&mut cigar, Op::Deletion, 5);
+        assert_eq!(cigar, [(Op::Deletion, u32::MAX)]);
     }
 
     /// Reads longer than the limit, and features after the end of their read, as a damaged file
@@ -741,8 +790,8 @@ mod tests {
     #[test]
     fn reads_past_the_limit_are_errors() {
         let past = i32::try_from(LIMIT + 1).unwrap();
-        assert!(raw_records(&reads(past, None), &slice(1), &[]).is_err());
-        assert!(raw_records(&reads(4, Some(6)), &slice(1), &[]).is_err());
-        assert!(raw_records(&reads(4, Some(i32::MAX)), &slice(1), &[]).is_err());
+        assert!(raw_records(&reads(past, None), &slice(1), &[], LIMIT).is_err());
+        assert!(records(&reads(4, Some(6)), 1).is_err());
+        assert!(records(&reads(4, Some(i32::MAX)), 1).is_err());
     }
 }

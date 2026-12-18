@@ -361,11 +361,20 @@ pub(crate) enum Encoding {
 pub(crate) struct Streams<'a> {
     pub core: Bits<'a>,
     pub external: HashMap<i32, Bytes<'a>>,
+    /// The bytes of memory that the records of the slice can still take.
+    pub room: usize,
 }
 
 impl<'a> Streams<'a> {
     fn block(&mut self, id: i32) -> Result<&mut Bytes<'a>, Error> {
         self.external.get_mut(&id).ok_or_else(bad)
+    }
+
+    /// Takes memory of `size` bytes from the room. More memory than the room is an error. Codes
+    /// can have no bits, so a damaged count can give any number of values without data.
+    pub fn claim(&mut self, size: usize) -> Result<(), Error> {
+        self.room = self.room.checked_sub(size).ok_or_else(bad)?;
+        Ok(())
     }
 }
 
@@ -375,6 +384,12 @@ fn count(bytes: &mut Bytes) -> Result<u32, Error> {
 
 impl Encoding {
     pub fn read(bytes: &mut Bytes) -> Result<Self, Error> {
+        Self::read_part(bytes, false)
+    }
+
+    /// An encoding, or the encoding of the lengths or the values `inside` a byte array. Those
+    /// are numbers, so a byte array inside a byte array is an error.
+    fn read_part(bytes: &mut Bytes, inside: bool) -> Result<Self, Error> {
         let codec = bytes.itf8()?;
         let size = bytes.size()?;
         let mut params = Bytes::new(bytes.take(size)?);
@@ -390,9 +405,9 @@ impl Encoding {
                     .collect::<Result<Vec<_>, _>>()?;
                 Self::Huffman(Huffman::new(&symbols, &lengths)?)
             }
-            4 => {
-                let length = Self::read(&mut params)?;
-                let values = Self::read(&mut params)?;
+            4 if !inside => {
+                let length = Self::read_part(&mut params, true)?;
+                let values = Self::read_part(&mut params, true)?;
                 Self::ByteArrayLen(Box::new(length), Box::new(values))
             }
             5 => Self::ByteArrayStop(params.byte()?, params.itf8()?),
@@ -437,6 +452,7 @@ impl Encoding {
         match self {
             Self::ByteArrayLen(length, values) => {
                 let length = usize::try_from(length.int(streams)?).map_err(|_| bad())?;
+                streams.claim(length)?;
                 match values.as_ref() {
                     Self::External(id) => Ok(streams.block(*id)?.take(length)?.to_vec()),
                     other => (0..length).map(|_| other.byte(streams)).collect(),
@@ -472,6 +488,7 @@ mod tests {
                 .iter()
                 .map(|(id, data)| (*id, Bytes::new(data)))
                 .collect::<HashMap<_, _>>(),
+            room: 1 << 10,
         }
     }
 
@@ -598,5 +615,39 @@ mod tests {
         assert_eq!(array.bytes(&mut lengths).unwrap(), b"xyz");
         assert!(array.bytes(&mut lengths).is_err());
         assert!(Encoding::External(9).int(&mut lengths).is_err());
+    }
+
+    /// Codes of no bits take no byte of the file, so a damaged length can give any number of
+    /// values. The room of the slice stops them.
+    #[test]
+    fn byte_arrays_stop_at_the_room_of_the_slice() {
+        let code = |value: i32| Box::new(Encoding::Huffman(Huffman::new(&[value], &[0]).unwrap()));
+        let array = |length: i32| Encoding::ByteArrayLen(code(length), code(i32::from(b'A')));
+        let mut both = streams(&[], &[]);
+        both.room = 10;
+        assert_eq!(array(6).bytes(&mut both).unwrap(), b"AAAAAA");
+        assert!(array(5).bytes(&mut both).is_err());
+        assert_eq!(array(4).bytes(&mut both).unwrap(), b"AAAA");
+        assert!(array(i32::MAX).bytes(&mut both).is_err());
+    }
+
+    /// The lengths and the values of a byte array are numbers. A damaged header can give arrays
+    /// inside arrays to so many levels that a reader of them has no stack left.
+    #[test]
+    fn byte_arrays_inside_byte_arrays_are_errors() {
+        let nested = |levels: usize| {
+            let mut bytes = vec![1, 1, 2];
+            for _ in 0..levels {
+                let size = bytes.len() + 3;
+                let mut outer = vec![4, 0xC0 | (size >> 16) as u8, (size >> 8) as u8, size as u8];
+                outer.append(&mut bytes);
+                outer.extend([1, 1, 3]);
+                bytes = outer;
+            }
+            bytes
+        };
+        assert!(Encoding::read(&mut Bytes::new(&nested(1))).is_ok());
+        assert!(Encoding::read(&mut Bytes::new(&nested(2))).is_err());
+        assert!(Encoding::read(&mut Bytes::new(&nested(20_000))).is_err());
     }
 }

@@ -11,8 +11,8 @@ pub(crate) fn bad() -> Error {
 
 verus! {
 
-/// The largest size of a block that genie decodes, and of a read, which is 2 to the power of 30
-/// bytes or bases. A larger size from a file is an error.
+/// The most memory for the blocks of a slice, and for its records, which is 2 to the power of 30
+/// bytes. A larger size from a file is an error.
 pub(crate) const LIMIT: usize = 0x4000_0000;
 
 /// The number of bytes of an ITF8 number, 1 to 5, from the 1 bits at the high end of its first

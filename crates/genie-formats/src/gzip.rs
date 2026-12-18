@@ -179,14 +179,20 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
     bytes
 }
 
-pub fn inflate(mut bytes: &[u8]) -> Result<Vec<u8>, Error> {
+pub fn inflate(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    inflate_within(bytes, usize::MAX)
+}
+
+/// The data of gzip members of `most` bytes or fewer together. More data is an error, and genie
+/// stops before it takes the memory for it.
+pub fn inflate_within(mut bytes: &[u8], most: usize) -> Result<Vec<u8>, Error> {
     if !bytes.starts_with(&MAGIC) {
         return Err(Error::Invalid(Reason::NotGzip));
     }
     let mut text = Vec::new();
     while bytes.iter().any(|byte| *byte != 0) {
         let body = header(bytes)?;
-        let (data, used) = member(body)?;
+        let (data, used) = member(body, most - text.len())?;
         let trailer = body.get(used..used + TRAILER).ok_or_else(damaged)?;
         let check = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
         let size = u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]);
@@ -224,9 +230,11 @@ fn header(bytes: &[u8]) -> Result<&[u8], Error> {
     bytes.get(at..).ok_or_else(damaged)
 }
 
-fn member(input: &[u8]) -> Result<(Vec<u8>, usize), Error> {
+fn member(input: &[u8], most: usize) -> Result<(Vec<u8>, usize), Error> {
+    // With one byte more than the limit, the output of a member at the limit has room to end.
+    let most = most.saturating_add(1);
     let mut state = Box::<DecompressorOxide>::default();
-    let mut output = vec![0; input.len().saturating_mul(4).max(1 << 10)];
+    let mut output = vec![0; input.len().saturating_mul(4).max(1 << 10).min(most)];
     let (mut read, mut written) = (0, 0);
     loop {
         let (status, used, made) = decompress(
@@ -239,11 +247,13 @@ fn member(input: &[u8]) -> Result<(Vec<u8>, usize), Error> {
         read += used;
         written += made;
         match status {
-            TINFLStatus::Done => {
+            TINFLStatus::Done if written < most => {
                 output.truncate(written);
                 return Ok((output, read));
             }
-            TINFLStatus::HasMoreOutput => output.resize(output.len() * 2, 0),
+            TINFLStatus::HasMoreOutput if output.len() < most => {
+                output.resize(output.len().saturating_mul(2).min(most), 0);
+            }
             _ => return Err(damaged()),
         }
     }
@@ -259,7 +269,7 @@ mod tests {
 
     use std::io::{Cursor, ErrorKind, Read, Write};
 
-    use super::{Reader, compress, inflate};
+    use super::{Reader, compress, inflate, inflate_within};
     use crate::bgzf::Writer;
     use crate::png::crc;
     use crate::{Error, Reason};
@@ -330,6 +340,18 @@ mod tests {
             inflate(&wrong).unwrap_err(),
             Error::Invalid(Reason::BadBlock)
         ));
+    }
+
+    #[test]
+    fn a_limit_stops_data_that_grows_past_it() {
+        let packed = compress(&vec![b'A'; 100_000]);
+        assert_eq!(inflate_within(&packed, 100_000).unwrap().len(), 100_000);
+        assert!(inflate_within(&packed, 99_999).is_err());
+        assert!(inflate_within(&packed, 0).is_err());
+        assert_eq!(inflate_within(&compress(b""), 0).unwrap(), b"");
+        let two = [packed.clone(), packed].concat();
+        assert_eq!(inflate_within(&two, 200_000).unwrap().len(), 200_000);
+        assert!(inflate_within(&two, 199_999).is_err());
     }
 
     #[test]
