@@ -309,6 +309,7 @@ fn moved(pairs: &HashSet<(usize, usize)>, order: &[usize]) -> HashSet<(usize, us
         .map(|&(first, second)| (places[first], places[second]))
         .collect()
 }
+
 /// Adds an insertion before a base of the reference. Two insertions at one place are one.
 fn insert(insertions: &mut Vec<(u64, u32)>, at: u64, count: u32) {
     match insertions.last_mut() {
@@ -568,6 +569,7 @@ impl Builder {
         }
     }
 }
+
 /// The piece of a sequence on a part of the reference, from its first base and its size there.
 fn piece(sequence: &Sequence<'_>, span: Region, (start, size): (u64, u64)) -> Piece {
     Piece {

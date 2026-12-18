@@ -569,6 +569,7 @@ impl Genie {
                 cell_detail(viewport, lanes, (x, y - genie_render::cells::HEADER))?
             }
             Content::Ratio(found) => ratio_detail(track, found, viewport, (x, y))?,
+            Content::Species(_) => return None,
         };
         let mut fields = detail_fields(track, contig, &detail, file_fields);
         add_repeat_fields(session, panel, &detail, &mut fields);
@@ -1808,6 +1809,7 @@ pub(super) async fn pick(tracks: bool) -> Option<PathBuf> {
                     "tab",
                     "paf",
                     "psl",
+                    "maf",
                     "gb",
                     "gbk",
                     "gbff",

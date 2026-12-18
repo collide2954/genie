@@ -22,7 +22,8 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
         | Format::Gwas(_)
         | Format::Junctions(_)
         | Format::Fragments(_)
-        | Format::Ratio(_) => &[],
+        | Format::Ratio(_)
+        | Format::Species(_) => &[],
     }
 }
 

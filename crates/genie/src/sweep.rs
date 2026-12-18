@@ -32,6 +32,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("genes.pred.bb", &[]),
     ("interact.bb", &[]),
     ("snps.bb", &[]),
+    ("species.bb", &[]),
     ("contacts.hic", &[]),
     ("contacts.mcool", &[]),
     ("cram.bam", &["cram.bam.bai"]),
@@ -134,6 +135,13 @@ const TEXTS: &[(&str, &str)] = &[
         "assembly.paf",
         "ctg1\t9000\t100\t2100\t-\tchr1\t5000\t100\t2100\t1900\t2000\t60\ttp:A:P\tcg:Z:900M100D1000M\n\
          ctg2\t800\t0\t800\t+\tchr2\t1000\t100\t900\t790\t800\t255\tNM:i:10\n",
+    ),
+    (
+        "species.maf",
+        "##maf version=1\n\na score=10\ns hg38.chr1 100 12 + 5000 ACGTACGTACGT\n\
+         s panTro6.chr1 200 12 + 900 ACGTACGTACGT\ns mm39.chr4 40 10 - 500 ACCTA--TACGT\n\
+         i mm39.chr4 C 0 C 0\ne galGal6.chr2 5 9 + 700 I\n\n\
+         a score=2\ns hg38.chr2 30 4 + 1000 ACGT\ns mm39.chr4 60 4 - 500 ACGT\n",
     ),
 ];
 

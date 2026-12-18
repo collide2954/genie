@@ -11,7 +11,7 @@ use genie_render::figure::Shape;
 use genie_render::scene::{Hue, Paint, Primitive};
 use genie_render::{
     alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
-    ruler, samples, sashimi, segments, sequence, signal, translation, variants,
+    ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
 };
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -57,6 +57,7 @@ const READ_HINT: &str = "Zoom in to see the reads";
 pub(super) const VARIANT_HINT: &str = "Zoom in to see the variants";
 pub(super) const SIGNAL_HINT: &str = "Zoom in to see the signal";
 pub(super) const LINK_HINT: &str = "Zoom in to see the links";
+const SPECIES_HINT: &str = "Zoom in to see the species";
 pub(super) const DROP_HINT: &str = "Drop the file to open it";
 pub(super) const ZOOM_HINT: &str = "Zoom in to see the features";
 const CROWDED_HINT: &str = "There is too much to draw here. Zoom in.";
@@ -111,6 +112,7 @@ impl Genie {
                     Some(Content::Signal(data)) => values += data.summaries.len(),
                     Some(Content::Cells(lanes)) => values += lanes.lanes.len(),
                     Some(Content::Ratio(found)) => values += found.bins.len(),
+                    Some(Content::Species(found)) => values += found.lanes.len(),
                     None => {}
                 }
             }
@@ -875,7 +877,8 @@ fn in_view(data: &Loaded, visible: Region) -> Option<usize> {
         | Content::Contacts(_)
         | Content::Associations(_)
         | Content::Cells(_)
-        | Content::Ratio(_) => None,
+        | Content::Ratio(_)
+        | Content::Species(_) => None,
     }
 }
 
@@ -982,6 +985,8 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
             SIGNAL_HINT
         } else if track.source.has_links() {
             LINK_HINT
+        } else if track.source.has_species() {
+            SPECIES_HINT
         } else {
             ZOOM_HINT
         };
@@ -1053,6 +1058,10 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
                 ratio::scene(viewport, data, range, shape.height),
                 shape.height,
             )
+        }
+        Some(Content::Species(found)) => {
+            let rows = track.species.rows(found);
+            Body::Scene(species::scene(viewport, found, &rows, mode), shape.height)
         }
         None => Body::Space(EMPTY_HEIGHT),
     }
@@ -2066,6 +2075,22 @@ fn read_shape(
     }
 }
 
+/// A row for each species that a track of a multiple alignment shows. The rows stay while the data
+/// of another place loads.
+fn species_shape(track: &Track, mode: features::Mode) -> Shape {
+    let rows = track.species.count();
+    if rows == 0 {
+        return Shape::plain(EMPTY_HEIGHT);
+    }
+    let row_height = species::row_height(mode, rows);
+    Shape {
+        height: rows as f32 * row_height,
+        rows,
+        fixed: 0.0,
+        row_height,
+    }
+}
+
 fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape {
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
@@ -2115,6 +2140,8 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             Shape::plain(genie_render::cells::HEADER + lanes)
         }
         Some(Content::Ratio(_)) => Shape::plain(track.height.unwrap_or(ratio::HEIGHT)),
+        Some(Content::Species(_)) => species_shape(track, mode),
+        None if track.source.has_species() => species_shape(track, mode),
         None if track.source.has_ratio() => Shape::plain(track.height.unwrap_or(ratio::HEIGHT)),
         None if track.source.has_signal() => Shape::plain(signal::HEIGHT),
         None if track.source.has_links() => Shape::plain(links::HEIGHT),

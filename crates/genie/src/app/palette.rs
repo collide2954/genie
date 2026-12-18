@@ -466,8 +466,7 @@ fn track_actions(track: &Track, fields: &[String]) -> Vec<Action> {
         actions.push(Action::new("Use file colors", name, change(Change::Colors)));
     }
     actions.extend(made_actions(track));
-    let own = source.made().is_none() && source.motifs().is_none();
-    if !source.has_reads() && !source.has_contacts() && own {
+    if crate::menu::can_lift(track) {
         let (words, lifting) = if track.lift.is_some() {
             ("Remove lift", Lifting::Stop(id))
         } else {

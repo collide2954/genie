@@ -524,6 +524,9 @@ fn kind_height(track: &Track) -> f32 {
         // The range and the default range, with their separator.
         let range = RANGE_ROW + LINK_HEIGHT + SEPARATOR_HEIGHT;
         PLAIN_HEIGHT + MODES_HEIGHT + range + COLORS_HEIGHT
+    } else if track.source.has_species() {
+        // The modes, in a column of their own that has one space less.
+        PLAIN_HEIGHT + MODES_HEIGHT - 1.0
     } else if track.source.has_ratio() {
         // The typed range and the default range, with their separator.
         PLAIN_HEIGHT + RANGE_ROW + LINK_HEIGHT + SEPARATOR_HEIGHT
@@ -1003,6 +1006,7 @@ pub fn view<'a>(
         && !track.source.has_contacts()
         && !track.source.has_junctions()
         && !track.source.has_ratio()
+        && !track.source.has_species()
     {
         let file = track.source.has_colors().then_some(track.plot.colors);
         content = content.extend(shown(id, shared::colors(file, track.hue), plain));
@@ -1146,10 +1150,11 @@ fn has_enzymes(track: &Track) -> bool {
 
 /// Whether genie can move the data of a track from another assembly to the assembly in view.
 /// A track made from the reference is always on the assembly in view.
-fn can_lift(track: &Track) -> bool {
+pub fn can_lift(track: &Track) -> bool {
     let source = &track.source;
     !source.has_reads()
         && !source.has_contacts()
+        && !source.has_species()
         && source.made().is_none()
         && source.motifs().is_none()
 }

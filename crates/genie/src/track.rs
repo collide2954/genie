@@ -17,6 +17,7 @@ use genie_core::review::{Key, Review, Reviews};
 use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::segment::Segment;
 use genie_core::signal::{Summary, reduce as signal_reduce};
+use genie_core::species::Comparison;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Assembly, Feature, Named, Names, Region, Strand};
@@ -48,6 +49,7 @@ pub mod ratio;
 pub(crate) mod reads;
 mod segments;
 mod signal;
+mod species;
 mod variants;
 
 pub use cells::{CellLanes, Cells, barcode};
@@ -66,6 +68,7 @@ pub use ratio::{Depths, RatioFile, Ratios};
 pub use reads::ReadFile;
 pub use segments::SegmentFile;
 pub use signal::SignalFile;
+pub use species::{Species, SpeciesFile};
 pub use variants::VariantFile;
 
 const FEATURE_SPAN: u64 = 10_000_000;
@@ -92,6 +95,8 @@ pub enum Format {
     Fragments(FragmentFile),
     /// The ratio of the depths of two read tracks, with no file of its own.
     Ratio(RatioFile),
+    /// The blocks of a multiple alignment, which have the bases of other species.
+    Species(SpeciesFile),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,12 +138,18 @@ impl Source {
             Format::Junctions(file) => file.contigs(),
             Format::Fragments(file) => file.contigs(),
             Format::Ratio(file) => file.contigs(),
+            Format::Species(file) => file.contigs(),
         }
     }
 
     /// True for the ratio of the depths of two read tracks.
     pub fn has_ratio(&self) -> bool {
         matches!(self.format, Format::Ratio(_))
+    }
+
+    /// True for a multiple alignment, which shows the bases of other species.
+    pub fn has_species(&self) -> bool {
+        matches!(self.format, Format::Species(_))
     }
 
     /// True for a fragment file of single-cell ATAC-seq.
@@ -300,6 +311,7 @@ impl Source {
             Format::Columns(_) => FEATURE_SPAN,
             Format::Gwas(file) => file.span(),
             Format::Fragments(file) => file.span(),
+            Format::Species(file) => file.span(),
         }
     }
 
@@ -1416,6 +1428,8 @@ pub enum Content {
     Cells(CellLanes),
     /// The log2 ratios of the depths of two read tracks in bins, and their segments.
     Ratio(Ratios),
+    /// The bases of other species on the reference.
+    Species(Comparison),
 }
 
 /// The splice junctions of a junction file in a region, and the fields of each for its card.
@@ -1789,7 +1803,8 @@ impl Loaded {
             | Content::Associations(_)
             | Content::Junctions(_)
             | Content::Cells(_)
-            | Content::Ratio(_) => 0,
+            | Content::Ratio(_)
+            | Content::Species(_) => 0,
         }
     }
 
@@ -1798,7 +1813,19 @@ impl Loaded {
             Content::Signal(signal) => signal.step,
             Content::Contacts(contacts) => contacts.step,
             Content::Ratio(ratios) => ratios.step,
+            Content::Species(comparison) => comparison.step,
             _ => 1,
+        }
+    }
+
+    /// The bases of other species in a region.
+    pub fn species(region: Region, comparison: Comparison) -> Self {
+        Self {
+            region,
+            options: Options::default(),
+            fractions: None,
+            ld: None,
+            content: Content::Species(comparison),
         }
     }
 
@@ -1903,6 +1930,8 @@ pub struct Track {
     pub lead: Option<u64>,
     /// The cell table that gives the barcodes of the reads or fragments their cell types.
     pub cells: Option<Cells>,
+    /// The species of a multiple alignment that the track knows, and the ones that show.
+    pub species: Species,
     pub slot: Slot,
     pub extra: Vec<Slot>,
 }
@@ -1968,6 +1997,7 @@ impl Track {
             ld_group: None,
             lead: None,
             cells: None,
+            species: Species::default(),
             slot: Slot::default(),
             extra: Vec::new(),
         }
@@ -2332,7 +2362,8 @@ impl Track {
             | Content::Contacts(_)
             | Content::Associations(_)
             | Content::Cells(_)
-            | Content::Ratio(_) => return None,
+            | Content::Ratio(_)
+            | Content::Species(_) => return None,
         };
         Some(Arc::new(Loaded {
             region: data.region,
@@ -2405,6 +2436,8 @@ impl Track {
                 genie_render::variants::fit(count)
             } else if self.source.has_segments() {
                 genie_render::segments::fit(count)
+            } else if self.source.has_species() {
+                genie_render::species::fit(self.species.count())
             } else {
                 Mode::fit(count)
             }
@@ -2453,6 +2486,11 @@ impl Track {
             .as_ref()
             .ok()
             .and_then(|data| self.derive(contig, data));
+        if let Ok(data) = &result
+            && let Content::Species(comparison) = &data.content
+        {
+            self.species.learn(comparison);
+        }
         let slot = self.slot_mut(panel);
         slot.wanted = None;
         match result {
@@ -2801,6 +2839,7 @@ pub fn is_track(location: &Location) -> bool {
         || genie_formats::junctions::Layout::of(&name).is_some()
         || genie_formats::genbank::is_name(&name)
         || domains::is_name(&name)
+        || genie_formats::maf::is_maf(&name)
         || Kind::of(&name).is_some()
 }
 
@@ -3078,6 +3117,8 @@ pub fn open_with(
         open_bbi(reading, &name, crate::catalog::label(&location.to_string()))?
     } else if is_hic(&name) {
         Format::Contacts(ContactFile::open(reading, &name)?)
+    } else if genie_formats::maf::is_maf(&name) {
+        Format::Species(SpeciesFile::open(reading, &name)?)
     } else if genie_formats::fragments::is_fragments(&name) {
         Format::Fragments(FragmentFile::open(reading, &name, index)?)
     } else if let Some(layout) = junctions::layout(reading, &name) {
@@ -3169,6 +3210,9 @@ fn open_bbi(location: &Location, name: &str, label: Option<&str>) -> Result<Form
     }
     Ok(if index.is_interact() {
         Format::Links(LinkFile::Big { index })
+    } else if index.is_maf() {
+        let remote = location.is_remote();
+        Format::Species(SpeciesFile::Big { index, remote })
     } else if index.is_bed() {
         Format::Features(FeatureFile::BigBed { index })
     } else {
@@ -3465,6 +3509,7 @@ pub fn load_kept(
         Format::Gwas(file) => file.load(location, contig, region)?,
         Format::Junctions(file) => file.load(contig, region),
         Format::Fragments(file) => file.load(location, contig, region, scope.cells)?,
+        Format::Species(file) => file.load(location, (contig, region), scope.step)?,
         Format::Ratio(file) => {
             let ratios = file.load(scope.depths, region, scope.step, &mut reference)?;
             Loaded::ratios(region, ratios)
@@ -3602,7 +3647,8 @@ fn spans(source: &Source, contig: &str, region: Region) -> Result<Vec<Region>, S
         | Format::Gwas(_)
         | Format::Junctions(_)
         | Format::Fragments(_)
-        | Format::Ratio(_) => Ok(Vec::new()),
+        | Format::Ratio(_)
+        | Format::Species(_) => Ok(Vec::new()),
     }
 }
 
@@ -3642,7 +3688,8 @@ fn kept(
         | Format::Gwas(_)
         | Format::Junctions(_)
         | Format::Fragments(_)
-        | Format::Ratio(_) => Vec::new(),
+        | Format::Ratio(_)
+        | Format::Species(_) => Vec::new(),
     })
 }
 
@@ -3688,7 +3735,8 @@ pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: Keep
         | Format::Gwas(_)
         | Format::Junctions(_)
         | Format::Fragments(_)
-        | Format::Ratio(_) => Vec::new(),
+        | Format::Ratio(_)
+        | Format::Species(_) => Vec::new(),
     };
     !passes.is_empty() && passes.iter().all(|kept| !kept)
 }
@@ -3735,7 +3783,8 @@ pub fn names(source: &Source, assembly: &Assembly, lift: Option<&Lift>) -> Resul
         | Format::Gwas(_)
         | Format::Junctions(_)
         | Format::Fragments(_)
-        | Format::Ratio(_) => {
+        | Format::Ratio(_)
+        | Format::Species(_) => {
             return Ok(Names::default());
         }
     };
@@ -3759,6 +3808,7 @@ mod tests {
         Alignment, DUPLICATE, MATE_REVERSE, Mate, Op, PAIRED, PROPER, Pairing, QC_FAIL, REVERSE,
         SECONDARY, Tags,
     };
+    use genie_core::species::Comparison;
     use genie_core::{Assembly, Contig, Feature, Names, Region, Strand};
     use genie_formats::features::Kind;
     use genie_formats::tabix;
@@ -5655,6 +5705,121 @@ ORIGIN
         track.slot.wanted = Some((0, window));
         track.accept_at(0, 0, window, Ok(Arc::new(loaded)));
         assert_eq!(track.mode_at(0, 0), Mode::Expanded);
+    }
+
+    /// Three species on 12 bases of chr1 from base 101, and a block of chr2.
+    const MAF: &str = "##maf version=1 scoring=multiz\n\n\
+        a score=10\n\
+        s hg38.chr1    100 12 + 1000 ACGTACGTACGT\n\
+        s panTro6.chr1 200 12 + 900  ACGTACGTACGT\n\
+        s mm39.chr4    40  10 - 500  ACCTA--TACGT\n\
+        e galGal6.chr2 5   9  + 700  I\n\n\
+        a score=2\n\
+        s hg38.chr2    30  4  + 800  ACGT\n\
+        s mm39.chr4    60  4  - 500  ACGT\n";
+
+    fn species_of(loaded: &Loaded) -> &Comparison {
+        let Content::Species(found) = &loaded.content else {
+            panic!("expected species");
+        };
+        found
+    }
+
+    fn lanes_of(loaded: &Loaded) -> Vec<&str> {
+        let lanes = species_of(loaded).lanes.iter();
+        lanes.map(|lane| lane.species.as_str()).collect()
+    }
+
+    #[test]
+    fn maf_files_open_as_species_tracks() {
+        let scratch = Scratch::new("track-species");
+        for name in ["/data/chr7.maf", "/data/chr7.maf.gz", "/data/chr7.MAF"] {
+            assert!(is_track(&Location::File(PathBuf::from(name))), "{name}");
+        }
+        let source = open(scratch.file("small.maf", MAF)).unwrap();
+        assert!(source.has_species() && !source.can_jump() && !source.has_features());
+        assert_eq!(source.contigs(), ["chr1", "chr2"]);
+        assert_eq!(source.span(), u64::MAX);
+        let window = region(90, 120);
+        let options = Options::default();
+        let loaded = load(&source, "chr1", window, options, 1, true, no_reference).unwrap();
+        assert_eq!(lanes_of(&loaded), ["panTro6", "mm39", "galGal6"]);
+        let found = species_of(&loaded);
+        assert_eq!((found.region, found.cell(1, 105)), (window, b'-'));
+        assert!(found.same(0, 102) && !found.same(1, 102));
+        // Wide views count the bases of bins, and a closer view then needs new data.
+        let wide = load(&source, "chr1", window, options, 4, true, no_reference).unwrap();
+        assert_eq!(species_of(&wide).step, 4);
+        let mut track = Track::new(1, Arc::new(source), &assembly());
+        track.slot.wanted = Some((0, window));
+        track.accept_at(0, 0, window, Ok(Arc::new(wide)));
+        assert!(!track.needs_at(0, 0, window, 4));
+        assert!(track.needs_at(0, 0, window, 1));
+
+        let text = "Hugo_Symbol\tChromosome\nTP53\t17\n";
+        let error = open(scratch.file("mutations.maf", text)).unwrap_err();
+        assert!(error.contains("a table of mutations"), "{error}");
+    }
+
+    #[test]
+    fn big_maf_files_open_as_species_tracks_also_from_track_hubs() {
+        let source = open(fixture("species.bb")).unwrap();
+        assert!(source.has_species() && !source.is_bigbed());
+        assert_eq!(source.contigs(), ["chr1", "chr2"]);
+        assert_eq!(source.span(), 200_000);
+        let window = region(1_000, 1_100);
+        let options = Options::default();
+        let loaded = load(&source, "chr1", window, options, 1, true, no_reference).unwrap();
+        assert_eq!(lanes_of(&loaded)[0], "panTro6");
+        let typed = Typed::of("bigMaf").unwrap();
+        let hub = open_typed(Location::File(fixture("species.bb")), typed, None).unwrap();
+        assert!(hub.has_species());
+
+        // Files on the web show smaller views, because their blocks have much data.
+        let bytes = fs::read(fixture("species.bb")).unwrap();
+        let server = crate::server::serve(vec![("/species.bb".to_owned(), bytes)]);
+        let remote = open(Location::parse(&server.url("/species.bb")).unwrap()).unwrap();
+        assert_eq!(remote.span(), 30_000);
+        let found = load(&remote, "chr1", window, options, 1, true, no_reference).unwrap();
+        assert_eq!(species_of(&found), species_of(&loaded));
+    }
+
+    /// A track shows its well-known species in the order of the file. The rows stay when the view
+    /// goes to a place where no block has one of them.
+    #[test]
+    fn species_tracks_keep_a_row_for_each_species_that_they_know() {
+        let scratch = Scratch::new("track-species-rows");
+        let source = Arc::new(open(scratch.file("small.maf", MAF)).unwrap());
+        let mut track = Track::new(1, Arc::clone(&source), &assembly());
+        assert_eq!(track.species.count(), 0);
+        let mut labels = |contig: usize, name: &str| {
+            let window = region(0, 200);
+            let options = Options::default();
+            let loaded = load(&source, name, window, options, 1, true, no_reference).unwrap();
+            track.slot.wanted = Some((contig, window));
+            track.accept_at(0, contig, window, Ok(Arc::new(loaded)));
+            assert_eq!(track.mode_at(0, contig), Mode::Expanded);
+            let data = track.data(contig).unwrap();
+            let rows = track.species.rows(species_of(data)).into_iter();
+            rows.map(|row| (row.label, row.lane)).collect::<Vec<_>>()
+        };
+        let row = |label: &str, lane: Option<usize>| (label.to_owned(), lane);
+        assert_eq!(
+            labels(0, "chr1"),
+            [
+                row("Chimp", Some(0)),
+                row("Mouse", Some(1)),
+                row("Chicken", Some(2))
+            ]
+        );
+        assert_eq!(
+            labels(1, "chr2"),
+            [
+                row("Chimp", None),
+                row("Mouse", Some(0)),
+                row("Chicken", None)
+            ]
+        );
     }
 
     #[test]

@@ -212,7 +212,7 @@ pub fn view<'a>(
     let mut body = Column::new()
         .spacing(8)
         .push(line("Name", field("Name", &draft.name, Drafting::Name)));
-    if !junctions {
+    if !junctions && !track.source.has_species() {
         body = body.push(line("Color", swatches(id, track.hue)));
     }
     if !track.source.has_signal() && !track.source.has_links() && !junctions {

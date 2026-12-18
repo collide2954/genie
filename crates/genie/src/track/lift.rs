@@ -80,9 +80,10 @@ pub fn load_lifted(
     options: Options,
     scope: Scope<'_>,
 ) -> Result<Loaded, String> {
-    if source.has_reads() || source.has_contacts() {
+    if source.has_reads() || source.has_contacts() || source.has_species() {
         return Err(
-            "genie cannot lift read tracks and Hi-C tracks to another assembly.".to_owned(),
+            "genie cannot lift read tracks, Hi-C tracks and species tracks to another assembly."
+                .to_owned(),
         );
     }
     let mut lifted = Lifted::default();
@@ -240,7 +241,11 @@ impl Lifted {
                     }
                 }
             }
-            Content::Reads(_) | Content::Contacts(_) | Content::Cells(_) | Content::Ratio(_) => {}
+            Content::Reads(_)
+            | Content::Contacts(_)
+            | Content::Cells(_)
+            | Content::Ratio(_)
+            | Content::Species(_) => {}
         }
     }
 

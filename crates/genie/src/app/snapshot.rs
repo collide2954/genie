@@ -651,6 +651,41 @@ mod tests {
     }
 
     #[test]
+    fn snapshots_show_the_species_of_a_multiple_alignment() {
+        let scratch = Scratch::new("snapshot-species");
+        let bases = "ACGT".repeat(250);
+        scratch.file("ref.fa", format!(">chr1\n{bases}\n"));
+        scratch.file("ref.fa.fai", FAI);
+        scratch.file(
+            "small.maf",
+            "a\ns hg38.chr1 100 20 + 1000 ACGTACGTACGTACGTACGT\n\
+             s panTro6.chr1 200 20 + 900 ACGTACGTACGTACGTACGT\n\
+             s mm39.chr4 40 18 - 500 ACCTACG--CGTACGTACGT\n",
+        );
+        let session = scratch.file(
+            "work.genie",
+            "[session]\nreference = ref.fa\n[track]\nfile = small.maf\n",
+        );
+        let regions = scratch.file("regions.bed", "chr1\t95\t125\tblock\n");
+        let folder = session.with_file_name("pictures");
+        let request = Request {
+            session,
+            regions,
+            folder: folder.clone(),
+            width: 400.0,
+            dark: false,
+            svg: true,
+        };
+        let mut lines = Vec::new();
+        assert_eq!(run(&request, &mut |line| lines.push(line)), Ok(0));
+        assert_eq!(lines, ["Saved block.svg (1 of 1)."]);
+        let svg = fs::read_to_string(folder.join("block.svg")).unwrap();
+        for words in [">small.maf<", ">Chimp<", ">Mouse<"] {
+            assert!(svg.contains(words), "{words} {svg}");
+        }
+    }
+
+    #[test]
     fn snapshots_show_one_region_from_sessions_with_panels() {
         let scratch = Scratch::new("snapshot-panels");
         scratch.file("ref.fa", format!(">chr1\n{}\n", "ACGT".repeat(250)));

@@ -4897,7 +4897,13 @@ ORIGIN
 
     #[test]
     fn lanes_have_the_height_the_app_expects() {
-        let makers: [fn() -> Genie; 4] = [|| with_rows(3), with_reads, with_variants, with_signal];
+        let makers: [fn() -> Genie; 5] = [
+            || with_rows(3),
+            with_reads,
+            with_variants,
+            with_signal,
+            with_species,
+        ];
         for make in makers {
             let genie = make();
             let session = genie.session.as_ref().unwrap();
@@ -4970,6 +4976,39 @@ ORIGIN
         let mut genie = opened();
         let _ = genie.update(Message::TrackOpened(Ok(source)));
         genie
+    }
+
+    /// A track of a MAF file with three species on 20 bases of chr1 from base 101.
+    fn with_species() -> Genie {
+        let scratch = crate::scratch::Scratch::new("app-species");
+        let text = "a\n\
+            s hg38.chr1    100 20 + 1000 ACGTACGTACGTACGTACGT\n\
+            s panTro6.chr1 200 20 + 900  ACGTACGTACGTACGTACGT\n\
+            s mm39.chr4    40  18 - 500  ACCTACG--CGTACGTACGT\n\
+            e galGal6.chr2 5   9  + 700  I\n";
+        let source = crate::track::open(scratch.file("small.maf", text)).unwrap();
+        let mut genie = opened();
+        let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        genie.load_now();
+        genie
+    }
+
+    /// A track of a multiple alignment has a row of 12 px for each species. The menu and the
+    /// settings have the modes of the rows, and no color, lift or jump.
+    #[test]
+    fn species_tracks_show_a_row_per_species() {
+        let mut genie = with_species();
+        let session = genie.session.as_ref().unwrap();
+        let height = super::view::body_height(session, &session.tracks[0]);
+        assert!((height - 36.0).abs() < 0.5, "{height}");
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        assert!(shows(&genie, "Squished"));
+        for item in ["Lift over\u{2026}", "Next feature"] {
+            assert!(!shows(&genie, item), "{item}");
+        }
+        let _ = genie.update(Message::TrackSettings(0));
+        assert!(shows(&genie, "Rows"));
+        assert!(!shows(&genie, "Color"));
     }
 
     /// A Hi-C track of the test file of genie-formats, without data in view.
@@ -7174,6 +7213,7 @@ ORIGIN
             with_epialleles(),
             with_repeat_alleles(),
             with_domains(),
+            with_species(),
         ];
         for mut genie in tracks {
             let _ = genie.update(Message::WindowResized(Size::new(1024.0, 768.0)));

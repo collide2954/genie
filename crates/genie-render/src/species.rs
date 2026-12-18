@@ -303,6 +303,7 @@ fn around(span: Region) -> Region {
     let start = span.start().saturating_sub(more / 2);
     Region::between(start, span.end().saturating_add(more.div_ceil(2)))
 }
+
 /// The row under a point, and the bases of the reference there. A wide view gives the bases of a
 /// few pixels.
 pub fn hit(
@@ -527,6 +528,7 @@ mod tests {
             [Paint::Stain(75), Paint::Stain(70), Paint::Stain(75)]
         );
     }
+
     #[test]
     fn equal_columns_are_one_bar_and_many_rows_have_wide_columns() {
         let text = vec![b'A'; 4_000];
