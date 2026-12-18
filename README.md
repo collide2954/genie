@@ -95,7 +95,7 @@ A dialog shows the tracks of the hub for the open genome, in their groups: super
 
 - Open URL (Ctrl+U) also opens a hub when the address ends with `.txt`. To open a hub on your computer, open its `hub.txt` file.
 - genie reads the hub, genomes and trackDb files of the hub, and the files that their `include` lines name. It uses the genome of the hub that has the name of the open genome, for example hg38, or the name of the reference file.
-- genie adds tracks of these types: bigBed, bigWig and the other UCSC big formats (for example bigGenePred and bigNarrowPeak), bam, cram, vcfTabix and hic. genie uses the type and the index that the hub gives, so the file names can be anything. The list shows tracks of other types, for example longTabix, but genie cannot add them.
+- genie adds tracks of these types: bigBed, bigWig and the other UCSC big formats (for example bigGenePred, bigNarrowPeak and bigMaf), bam, cram, vcfTabix and hic. genie uses the type and the index that the hub gives, so the file names can be anything. The list shows tracks of other types, for example longTabix, but genie cannot add them.
 - A track gets its short label from the hub as its name.
 - If the hub has no tracks for the open genome, the dialog lists the genomes of the hub. Click a genome to open it with the tracks of the hub. genie opens the 2bit sequence of an assembly hub, or the UCSC genome with the same name.
 - The dialog shows the first 500 rows. Type words to find the other tracks.
@@ -122,6 +122,7 @@ A dialog shows the tracks of the hub for the open genome, in their groups: super
 | Copy number track | SEG (`.seg`, as from TCGA, DNAcopy or GISTIC), CNVkit (`.cns`, `.cnr`) and GATK ModelSegments (`.seg`). Plain or gzip, up to 50 MB |
 | GenBank and EMBL | GenBank (`.gb`, `.gbk`, `.gbff`, `.genbank`) and EMBL (`.embl`, `.emb`) files, plain or gzip, up to 512 MB. They give the sequence and a feature track. See [GenBank and EMBL files](#genbank-and-embl-files) |
 | Motifs | MEME (`.meme`), JASPAR (`.jaspar`, `.pfm`, and the `.txt` files of JASPAR) and HOMER (`.motif`) files of DNA motifs, plain or gzip, up to 64 MB. See [Motif sites](#motif-sites) |
+| Species track | Multiple alignments of species: bigMaf files of UCSC (`.bb`, `.bigMaf`), and MAF files (`.maf`), plain or gzip, up to 50 MB. See [Other species](#other-species) |
 | Protein domains | The TSV output of InterProScan (`.tsv`) and the output of `pfam_scan.pl` (`.pfam`, `.out`, `.txt`), plain or gzip, up to 512 MB. See [Protein domains](#protein-domains) |
 | Sample table | Tab or comma separated text with a header line (`.tsv`, `.csv`, `.txt`, `.panel` from the 1000 Genomes Project). Clinical files from cBioPortal, IGV sample information files, and PLINK `.fam` and `.ped`. Plain or gzip, up to 64 MB |
 | Cell table | The cells of single-cell data, for example the meta.data of Seurat or the obs of Scanpy, as CSV or TSV. Plain or gzip, up to 256 MB. Open it from the menu of a track. See [Single-cell](#single-cell) |
@@ -597,6 +598,21 @@ A domain file gives the domains of proteins in amino acids. An example is the ou
 - When a variant changes a codon in a domain, the card of the variant names the domain after the change. An example is "TP53 p.Arg248Trp · c.742C>T · in P53 (PF00870, aa 95-289)". A domain of Pfam, SMART, CDD or PROSITE comes first, and else the shortest domain. The UniProt domain track of UCSC (`unipDomain.bb`) names its domains in the same way.
 - Sessions, images and undo keep domain tracks.
 
+## Other species
+
+A multiple alignment gives the bases of other species at each place of the reference. Examples are the alignments of 100 vertebrates and of 470 mammals at UCSC. A species track shows a row for each species under the reference. The rows show whether a base, a codon or a binding site is the same in the other species.
+
+- Open the alignment as a track. A bigMaf file can be on this computer, on the web or in a track hub. genie reads all of a MAF file, up to 50 MB. To use a larger MAF file, make a bigMaf file of it with `mafToBigMaf` and `bedToBigBed` of UCSC.
+- The first sequence of each block of the alignment must be the reference in view. Its contig is the part of the name after the first dot, for example `chr7` in `hg38.chr7`.
+- In a view of single bases, a dot is a base that is the same as the base of the reference. A different base shows its letter in its color. A line is a gap, where the species has no base. A double line shows bases of the species that do not align with the reference. An empty place has no alignment. A purple mark is an insertion, as in reads. The species has bases there that the reference does not have.
+- In wider views, the grey of a row shows how like the reference the species is. A part is dark when its bases align and are the same. It is light when few of them align or are the same. A line is a part with gaps only.
+- At first, genie shows up to 15 well-known species of the file. They are seven primates from chimp to mouse lemur, then mouse, dog, cow, elephant, opossum, chicken, frog and zebrafish. A file with 15 species or fewer shows all of them. A file with fewer than 3 of the well-known species shows its first 20 species.
+- To choose the species, right-click the track and click **Species…**. The palette has **Choose the species…** too. Click the species in the list, or find them by their name. Then click **Show**. **Well-known** goes back to the species that genie shows at first. The list has the species of the parts of the file that genie read.
+- A species has its common name when genie knows its UCSC assembly or its scientific name, for example Chimp for `panTro6` or `Pan_troglodytes`. Other species have the name of the file.
+- Put the pointer on a row to see its card. The card shows the base of the species, with its place and its strand in the assembly of the species. It also shows how much of the view aligns, and how many of the aligned bases are the same. In a wide view, the card counts the bases under the pointer.
+- The rows of a bigMaf file show when the view is 200 kb or less. For a file on the web, the limit is 30 kb. The rows of a MAF file show at all zoom levels.
+- Sessions, images and undo keep the species that you choose.
+
 ## Dot plot
 
 A dot plot compares two assemblies with the alignments of a [PAF file](#paf-alignments), for example from `minimap2 -cx asm5 genome.fa other.fa`. The target sequences, which are the sequences of the reference in view, go across. The query sequences go down.
@@ -628,7 +644,7 @@ A chain file moves data from the places of one assembly to the places of a diffe
 - Right-click a track and click **Lift over…**. Then open a chain file from the assembly of the track to the assembly in view, plain or compressed with gzip. The chain file and the data file can name the chromosomes differently, for example `chr1` and `1`.
 - genie reads only the parts of the data file that align with the view. Each feature, variant, value, link, segment and dot goes to its place in view. The place is the span from its first to its last aligned base, on the chain that aligns the most of its bases. If that chain aligns less than half of its bases, genie does not show it. Exons and coding parts move with their feature. The chain can align the two assemblies on opposite strands. Then a feature changes its strand, and a variant shows the reverse complement of its alleles.
 - The locus box finds the feature names and the variant IDs of a lifted track at their new places.
-- genie cannot lift read tracks and Hi-C tracks. A lifted track does not have **Next feature** and **Previous feature**.
+- genie cannot lift read tracks, Hi-C tracks and species tracks. A lifted track does not have **Next feature** and **Previous feature**.
 - Click **Remove lift** in the track menu to show the data at its own places again.
 - Sessions keep the chain file of each track. genie reads the chain file again before it shows the track.
 - Click **Lift…** under the region list to move the regions from the places of a different assembly to the assembly in view. An example is a BED file of hg19 regions that you import into an hg38 session. A region that the chains do not move leaves the list, and a notice gives the number. If the chains move none of the regions, the list does not change.

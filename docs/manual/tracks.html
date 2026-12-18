@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -63,6 +63,7 @@
           <li><a href="#reference-tracks">Reference tracks</a></li>
           <li><a href="#motif-sites">Motif sites</a></li>
           <li><a href="#protein-domains">Protein domains</a></li>
+          <li><a href="#other-species">Other species</a></li>
           <li><a href="#dot-plot">Dot plot</a></li>
           <li><a href="#liftover">Liftover</a></li>
           <li><a href="#sample-groups">Sample groups</a></li>
@@ -325,6 +326,20 @@
 <li>When a variant changes a codon in a domain, the card of the variant names the domain after the change. An example is &quot;TP53 p.Arg248Trp · c.742C&gt;T · in P53 (PF00870, aa 95-289)&quot;. A domain of Pfam, SMART, CDD or PROSITE comes first, and else the shortest domain. The UniProt domain track of UCSC (<code>unipDomain.bb</code>) names its domains in the same way.</li>
 <li>Sessions, images and undo keep domain tracks.</li>
 </ul>
+<h2 id="other-species">Other species</h2>
+<p>A multiple alignment gives the bases of other species at each place of the reference. Examples are the alignments of 100 vertebrates and of 470 mammals at UCSC. A species track shows a row for each species under the reference. The rows show whether a base, a codon or a binding site is the same in the other species.</p>
+<ul>
+<li>Open the alignment as a track. A bigMaf file can be on this computer, on the web or in a track hub. genie reads all of a MAF file, up to 50 MB. To use a larger MAF file, make a bigMaf file of it with <code>mafToBigMaf</code> and <code>bedToBigBed</code> of UCSC.</li>
+<li>The first sequence of each block of the alignment must be the reference in view. Its contig is the part of the name after the first dot, for example <code>chr7</code> in <code>hg38.chr7</code>.</li>
+<li>In a view of single bases, a dot is a base that is the same as the base of the reference. A different base shows its letter in its color. A line is a gap, where the species has no base. A double line shows bases of the species that do not align with the reference. An empty place has no alignment. A purple mark is an insertion, as in reads. The species has bases there that the reference does not have.</li>
+<li>In wider views, the grey of a row shows how like the reference the species is. A part is dark when its bases align and are the same. It is light when few of them align or are the same. A line is a part with gaps only.</li>
+<li>At first, genie shows up to 15 well-known species of the file. They are seven primates from chimp to mouse lemur, then mouse, dog, cow, elephant, opossum, chicken, frog and zebrafish. A file with 15 species or fewer shows all of them. A file with fewer than 3 of the well-known species shows its first 20 species.</li>
+<li>To choose the species, right-click the track and click <b>Species…</b>. The palette has <b>Choose the species…</b> too. Click the species in the list, or find them by their name. Then click <b>Show</b>. <b>Well-known</b> goes back to the species that genie shows at first. The list has the species of the parts of the file that genie read.</li>
+<li>A species has its common name when genie knows its UCSC assembly or its scientific name, for example Chimp for <code>panTro6</code> or <code>Pan_troglodytes</code>. Other species have the name of the file.</li>
+<li>Put the pointer on a row to see its card. The card shows the base of the species, with its place and its strand in the assembly of the species. It also shows how much of the view aligns, and how many of the aligned bases are the same. In a wide view, the card counts the bases under the pointer.</li>
+<li>The rows of a bigMaf file show when the view is 200 kb or less. For a file on the web, the limit is 30 kb. The rows of a MAF file show at all zoom levels.</li>
+<li>Sessions, images and undo keep the species that you choose.</li>
+</ul>
 <h2 id="dot-plot">Dot plot</h2>
 <p>A dot plot compares two assemblies with the alignments of a <a href="files.html#paf-alignments">PAF file</a>, for example from <code>minimap2 -cx asm5 genome.fa other.fa</code>. The target sequences, which are the sequences of the reference in view, go across. The query sequences go down.</p>
 <ul>
@@ -353,7 +368,7 @@
 <li>Right-click a track and click <b>Lift over…</b>. Then open a chain file from the assembly of the track to the assembly in view, plain or compressed with gzip. The chain file and the data file can name the chromosomes differently, for example <code>chr1</code> and <code>1</code>.</li>
 <li>genie reads only the parts of the data file that align with the view. Each feature, variant, value, link, segment and dot goes to its place in view. The place is the span from its first to its last aligned base, on the chain that aligns the most of its bases. If that chain aligns less than half of its bases, genie does not show it. Exons and coding parts move with their feature. The chain can align the two assemblies on opposite strands. Then a feature changes its strand, and a variant shows the reverse complement of its alleles.</li>
 <li>The locus box finds the feature names and the variant IDs of a lifted track at their new places.</li>
-<li>genie cannot lift read tracks and Hi-C tracks. A lifted track does not have <b>Next feature</b> and <b>Previous feature</b>.</li>
+<li>genie cannot lift read tracks, Hi-C tracks and species tracks. A lifted track does not have <b>Next feature</b> and <b>Previous feature</b>.</li>
 <li>Click <b>Remove lift</b> in the track menu to show the data at its own places again.</li>
 <li>Sessions keep the chain file of each track. genie reads the chain file again before it shows the track.</li>
 <li>Click <b>Lift…</b> under the region list to move the regions from the places of a different assembly to the assembly in view. An example is a BED file of hg19 regions that you import into an hg38 session. A region that the chains do not move leaves the list, and a notice gives the number. If the chains move none of the regions, the list does not change.</li>
