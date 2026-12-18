@@ -25,6 +25,7 @@ pub mod scene;
 pub mod segments;
 pub mod sequence;
 pub mod signal;
+pub mod species;
 pub mod svg;
 pub mod synteny;
 pub mod translation;

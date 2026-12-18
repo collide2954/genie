@@ -2,7 +2,7 @@
 //! species has a lane. A lane has what the species has on each base of the reference, or the counts
 //! of bins of bases in wide views.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::{Region, Strand};
 
@@ -106,6 +106,8 @@ pub struct Comparison {
     pub reference: Vec<u8>,
     /// The lanes in the order of the species in the blocks.
     pub lanes: Vec<Lane>,
+    /// The places of two lanes that follow each other in a block, which give the order.
+    pub pairs: HashSet<(usize, usize)>,
 }
 
 impl Comparison {
@@ -132,13 +134,25 @@ impl Comparison {
         base.is_some_and(|base| alike(*base, self.cell(lane, position)))
     }
 
+    /// The bases of the reference that `share` counts for a part of the region. In wide views,
+    /// they are the bases of the bins that touch the part.
+    pub fn counted(&self, span: Region) -> Option<Region> {
+        let part = span
+            .intersection(self.region)
+            .filter(|part| !part.is_empty())?;
+        let first = self.region.start();
+        let from = (part.start() - first) / self.step * self.step;
+        let to = (part.end() - first).div_ceil(self.step) * self.step;
+        Some(Region::between(
+            first + from,
+            (first + to).min(self.region.end()),
+        ))
+    }
+
     /// How many bases of a part of the region align with a species. In wide views, the counts are
     /// those of the bins that touch the part.
     pub fn share(&self, lane: usize, span: Region) -> Share {
-        let part = span
-            .intersection(self.region)
-            .filter(|part| !part.is_empty());
-        let (Some(lane), Some(part)) = (self.lanes.get(lane), part) else {
+        let (Some(lane), Some(part)) = (self.lanes.get(lane), self.counted(span)) else {
             return Share::default();
         };
         let from = part.start() - self.region.start();
@@ -206,26 +220,95 @@ impl Share {
     }
 }
 
-/// True for two letters of the same base. A small letter is the same base as its large letter.
+/// True for two letters of the same base. A small letter is the same base as its large letter. An
+/// N is an unknown base, so it is never the same.
 fn alike(base: u8, cell: u8) -> bool {
-    cell.is_ascii_alphabetic() && base.eq_ignore_ascii_case(&cell)
+    cell.is_ascii_alphabetic()
+        && !cell.eq_ignore_ascii_case(&b'N')
+        && base.eq_ignore_ascii_case(&cell)
 }
 
-/// Puts the items of a list in a longer list that has most of them. A new item goes before the
-/// next item that the longer list has, or else after the item before it.
-pub fn merge<T: Clone + PartialEq>(known: &mut Vec<T>, found: &[T]) {
-    for (at, item) in found.iter().enumerate() {
-        if known.contains(item) {
-            continue;
+/// The species of a file in an order that fits its blocks. Each block has some of the species, in
+/// the order of the file. So the neighbors of all blocks together give the order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Order {
+    names: Vec<String>,
+    /// The places of two species that follow each other in a block.
+    pairs: HashSet<(usize, usize)>,
+}
+
+impl Order {
+    /// The species so far. The ones that no block gives a place come last.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Adds the species of loaded data, with what its blocks tell of the order.
+    pub fn learn(&mut self, comparison: &Comparison) {
+        let mut places = Vec::with_capacity(comparison.lanes.len());
+        for lane in &comparison.lanes {
+            let known = self.names.iter().position(|name| *name == lane.species);
+            places.push(known.unwrap_or(self.names.len()));
+            if known.is_none() {
+                self.names.push(lane.species.clone());
+            }
         }
-        let place = |item: &T| known.iter().position(|other| other == item);
-        let next = found[at + 1..].iter().find_map(place);
-        let before = || found[..at].iter().rev().find_map(place).map(|at| at + 1);
-        let to = next.or_else(before).unwrap_or(known.len());
-        known.insert(to, item.clone());
+        let found = comparison.pairs.iter();
+        self.pairs
+            .extend(found.map(|(first, second)| (places[*first], places[*second])));
+        let order = sorted(self.names.len(), &self.pairs);
+        self.pairs = moved(&self.pairs, &order);
+        let mut names = std::mem::take(&mut self.names);
+        self.names = order
+            .into_iter()
+            .map(|place| std::mem::take(&mut names[place]))
+            .collect();
     }
 }
 
+/// The places from 0 to `count` in an order that fits the pairs, with the first place of each pair
+/// before the second. Places that the pairs leave free keep their order, and places without a pair
+/// come last. When pairs disagree, the earlier place stays first.
+fn sorted(count: usize, pairs: &HashSet<(usize, usize)>) -> Vec<usize> {
+    let mut after = vec![Vec::new(); count];
+    let mut waits = vec![0_usize; count];
+    for &(first, second) in pairs {
+        after[first].push(second);
+        waits[second] += 1;
+    }
+    let (mut left, alone): (BTreeSet<usize>, BTreeSet<usize>) =
+        (0..count).partition(|place| waits[*place] > 0 || !after[*place].is_empty());
+    let mut free: BTreeSet<usize> = left
+        .iter()
+        .copied()
+        .filter(|place| waits[*place] == 0)
+        .collect();
+    let mut order = Vec::with_capacity(count);
+    while let Some(place) = free.pop_first().or_else(|| left.first().copied()) {
+        left.remove(&place);
+        order.push(place);
+        for &next in &after[place] {
+            waits[next] -= 1;
+            if waits[next] == 0 && left.contains(&next) {
+                free.insert(next);
+            }
+        }
+    }
+    order.extend(alone);
+    order
+}
+
+/// The pairs of places after the places moved to an order.
+fn moved(pairs: &HashSet<(usize, usize)>, order: &[usize]) -> HashSet<(usize, usize)> {
+    let mut places = vec![0; order.len()];
+    for (place, &before) in order.iter().enumerate() {
+        places[before] = place;
+    }
+    pairs
+        .iter()
+        .map(|&(first, second)| (places[first], places[second]))
+        .collect()
+}
 /// Adds an insertion before a base of the reference. Two insertions at one place are one.
 fn insert(insertions: &mut Vec<(u64, u32)>, at: u64, count: u32) {
     match insertions.last_mut() {
@@ -241,6 +324,8 @@ struct Mark {
     covered: u64,
     /// The number of the last block with aligned bases of the lane, from 1.
     block: usize,
+    /// The lane that came after this one in that block.
+    next: Option<usize>,
 }
 
 /// Collects the lanes of the species from the blocks of a region.
@@ -254,10 +339,8 @@ pub struct Builder {
     places: HashMap<String, usize>,
     /// The number of blocks.
     blocks: usize,
-    /// The most species with aligned bases in one block.
-    largest: usize,
-    /// The lanes of the aligned sequences in their order, from the blocks that tell the order.
-    orders: Vec<Vec<usize>>,
+    /// The lanes of aligned sequences that follow each other in a block.
+    pairs: HashSet<(usize, usize)>,
 }
 
 impl Builder {
@@ -277,8 +360,7 @@ impl Builder {
             marks: Vec::new(),
             places: HashMap::new(),
             blocks: 0,
-            largest: 0,
-            orders: Vec::new(),
+            pairs: HashSet::new(),
         }
     }
 
@@ -298,15 +380,19 @@ impl Builder {
             self.write_reference(reference, span, shown);
         }
         self.blocks += 1;
-        let (mut order, mut new) = (Vec::new(), false);
+        let mut last = None;
         for sequence in &block.others {
             let lane = self.lane(sequence.species);
-            let mark = &mut self.marks[lane];
-            if matches!(sequence.bases, Bases::Aligned(_)) && mark.block != self.blocks {
-                new |= mark.block == 0;
-                mark.block = self.blocks;
-                order.push(lane);
+            if matches!(sequence.bases, Bases::Aligned(_)) && self.marks[lane].block != self.blocks
+            {
+                self.marks[lane].block = self.blocks;
+                if let Some(last) = last.replace(lane)
+                    && self.marks[last].next.replace(lane) != Some(lane)
+                {
+                    self.pairs.insert((last, lane));
+                }
             }
+            let mark = &mut self.marks[lane];
             if mark.covered > span.start() {
                 continue;
             }
@@ -325,10 +411,6 @@ impl Builder {
                     }
                 }
             }
-        }
-        if new || order.len() > self.largest {
-            self.largest = self.largest.max(order.len());
-            self.orders.push(order);
         }
     }
 
@@ -468,36 +550,24 @@ impl Builder {
         }
     }
 
-    /// The lanes in the order of the species in the blocks. The block with the most species gives
-    /// most of the order. The other blocks give the places of the species that it does not have.
+    /// The lanes in an order that fits all blocks. Species without aligned bases come last, because
+    /// a file can have them after the aligned ones of a block.
     pub fn finish(self) -> Comparison {
-        let mut orders = self.orders;
-        orders.sort_by_key(|order| std::cmp::Reverse(order.len()));
-        let mut known = vec![false; self.lanes.len()];
-        let mut order = Vec::with_capacity(self.lanes.len());
-        for found in &orders {
-            if found.iter().any(|lane| !known[*lane]) {
-                merge(&mut order, found);
-                for lane in found {
-                    known[*lane] = true;
-                }
-            }
-        }
-        // Species without aligned bases here come last.
-        order.extend((0..known.len()).filter(|lane| !known[*lane]));
-        let mut lanes: Vec<Option<Lane>> = self.lanes.into_iter().map(Some).collect();
+        let order = sorted(self.lanes.len(), &self.pairs);
+        let pairs = moved(&self.pairs, &order);
+        let mut lanes = self.lanes;
         Comparison {
             region: self.region,
             step: self.step,
             reference: self.reference,
             lanes: order
                 .into_iter()
-                .filter_map(|lane| lanes.get_mut(lane)?.take())
+                .map(|lane| std::mem::take(&mut lanes[lane]))
                 .collect(),
+            pairs,
         }
     }
 }
-
 /// The piece of a sequence on a part of the reference, from its first base and its size there.
 fn piece(sequence: &Sequence<'_>, span: Region, (start, size): (u64, u64)) -> Piece {
     Piece {
@@ -510,9 +580,10 @@ fn piece(sequence: &Sequence<'_>, span: Region, (start, size): (u64, u64)) -> Pi
         apart: sequence.bases == Bases::Apart,
     }
 }
+
 #[cfg(test)]
 mod tests {
-    use super::{APART, Bases, Block, Builder, Comparison, GAP, NONE, Sequence, Share, merge};
+    use super::{APART, Bases, Block, Builder, Comparison, GAP, NONE, Order, Sequence, Share};
     use crate::{Region, Strand};
 
     /// A sequence with as many bases as its text has letters.
@@ -773,6 +844,41 @@ mod tests {
         assert_eq!(share(5, 100, 103), (0, 0, 0));
     }
 
+    /// An N is a base that nobody knows, so two of them do not count as the same base.
+    #[test]
+    fn unknown_bases_are_never_the_same() {
+        let unknown = Block {
+            reference: human(0, "ANNn"),
+            others: vec![other("mm39", 0, "aNAN")],
+        };
+        let found = built((0, 4), 1, std::slice::from_ref(&unknown));
+        let same: Vec<bool> = (0..4).map(|position| found.same(0, position)).collect();
+        assert_eq!(same, [true, false, false, false]);
+        let wide = built((0, 4), 4, &[unknown]);
+        assert_eq!(
+            (wide.lanes[0].bins[0].aligned, wide.lanes[0].bins[0].same),
+            (4, 1)
+        );
+    }
+
+    /// A count of a wide view is the count of whole bins, also at the end of the region.
+    #[test]
+    fn counts_of_wide_views_cover_whole_bins() {
+        let wide = built((10, 21), 4, &[]);
+        let counted = |start, end| {
+            let found = wide.counted(Region::between(start, end))?;
+            Some((found.start(), found.end()))
+        };
+        assert_eq!(counted(12, 13), Some((10, 14)));
+        assert_eq!(counted(13, 15), Some((10, 18)));
+        assert_eq!(counted(19, 40), Some((18, 21)));
+        assert_eq!(counted(30, 40), None);
+        assert_eq!(counted(12, 12), None);
+        let single = built((10, 21), 1, &[]);
+        let one = Region::between(12, 13);
+        assert_eq!(single.counted(one), Some(one));
+    }
+
     /// Each block can miss some species, so the order of the lanes comes from all blocks.
     #[test]
     fn lanes_follow_the_order_of_the_species_in_the_blocks() {
@@ -793,25 +899,70 @@ mod tests {
         assert_eq!(
             names(&found),
             [
-                "panTro6", "ponAbe3", "galGal6", "mm39", "danRer11", "xenTro9"
+                "panTro6", "ponAbe3", "mm39", "galGal6", "danRer11", "xenTro9"
             ]
         );
-        assert_eq!(cells(&found, 3), "ACAC    ");
+        assert_eq!(cells(&found, 2), "ACAC    ");
+    }
+
+    /// A species without aligned bases in any block has no place in the order, so it comes last. A
+    /// file can have such a sequence after all aligned ones of its block.
+    #[test]
+    fn species_without_aligned_bases_come_last_until_a_block_gives_their_place() {
+        let mut apart = other("monDom5", 60, "");
+        (apart.bases, apart.size) = (Bases::Apart, 13);
+        let first = Block {
+            reference: human(0, "AC"),
+            others: vec![apart, other("loxAfr3", 0, "AC"), other("galGal6", 0, "AC")],
+        };
+        let second = Block {
+            reference: human(2, "AC"),
+            others: vec![
+                other("loxAfr3", 2, "AC"),
+                other("monDom5", 0, "AC"),
+                other("galGal6", 2, "AC"),
+            ],
+        };
+        let early = built((0, 2), 1, std::slice::from_ref(&first));
+        assert_eq!(names(&early), ["loxAfr3", "galGal6", "monDom5"]);
+        let both = built((0, 4), 1, &[first, second]);
+        assert_eq!(names(&both), ["loxAfr3", "monDom5", "galGal6"]);
+        assert_eq!(cells(&both, 1), "==AC");
+
+        // The order of a track takes the new place too, and keeps the other species.
+        let mut order = Order::default();
+        order.learn(&early);
+        assert_eq!(order.names(), ["loxAfr3", "galGal6", "monDom5"]);
+        order.learn(&both);
+        assert_eq!(order.names(), ["loxAfr3", "monDom5", "galGal6"]);
+        order.learn(&early);
+        assert_eq!(order.names(), ["loxAfr3", "monDom5", "galGal6"]);
+    }
+
+    /// Learns the species of blocks, where a word has a letter for each species of a block.
+    fn learned(words: &[&str]) -> String {
+        let mut order = Order::default();
+        for word in words {
+            let species: Vec<String> = word.chars().map(String::from).collect();
+            let block = Block {
+                reference: human(0, "AC"),
+                others: species.iter().map(|name| other(name, 0, "AC")).collect(),
+            };
+            order.learn(&built((0, 2), 1, &[block]));
+        }
+        order.names().concat()
     }
 
     #[test]
-    fn merged_lists_keep_the_order_of_both() {
-        let merged = |known: &str, found: &str| {
-            let mut known: Vec<char> = known.chars().collect();
-            let found: Vec<char> = found.chars().collect();
-            merge(&mut known, &found);
-            known.into_iter().collect::<String>()
-        };
-        assert_eq!(merged("ACE", "ABCDE"), "ABCDE");
-        assert_eq!(merged("ACE", "AB"), "ABCE");
-        assert_eq!(merged("ACE", "XC"), "AXCE");
-        assert_eq!(merged("ACE", "Z"), "ACEZ");
-        assert_eq!(merged("", "AB"), "AB");
-        assert_eq!(merged("AC", "CA"), "AC");
+    fn orders_fit_all_blocks() {
+        assert_eq!(learned(&["ACE", "ABCDE"]), "ABCDE");
+        assert_eq!(learned(&["ACE", "AB"]), "ACEB");
+        assert_eq!(learned(&["ACE", "AB", "BC"]), "ABCE");
+        assert_eq!(learned(&["ACE", "XC"]), "AXCE");
+        assert_eq!(learned(&["ACE", "Z"]), "ACEZ");
+        assert_eq!(learned(&["", "AB"]), "AB");
+        // Blocks that disagree keep the first order of the two species.
+        assert_eq!(learned(&["AC", "CA"]), "AC");
+        assert_eq!(learned(&["ABC", "CA", "BD"]), "ABCD");
     }
 }

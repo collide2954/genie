@@ -621,17 +621,17 @@ fn insertion_width(length: u32) -> f32 {
     length.to_string().len() as f32 * INSERTION_SIZE * 0.6 + 4.0
 }
 
-/// The marks of the insertions of a read, and the lengths of the long ones. Each insertion has a
+/// The marks of the insertions of a row, and the lengths of the long ones. Each insertion has a
 /// thin mark when the view shows single bases. A long insertion has a mark in every view, and a
 /// box with its length when the rows have room for `labels`.
-fn insertion_marks(
+pub(crate) fn insertion_marks(
     viewport: Viewport,
-    read: &Read,
+    insertions: &[(u64, u32)],
     (top, size): (f32, f32),
     (labels, pixels): (bool, f64),
 ) -> (Vec<Primitive>, Vec<Primitive>) {
     let (mut boxes, mut lengths) = (Vec::new(), Vec::new());
-    for &(position, length) in &read.parts.insertions {
+    for &(position, length) in insertions {
         let x = viewport.to_px(position as f64) as f32;
         let long = length >= LONG_INSERTION;
         if long && labels {
@@ -797,7 +797,8 @@ pub fn painted(
         primitives.extend(bases);
         marks.extend(letters);
         let labels = mode == Mode::Expanded;
-        let (boxes, lengths) = insertion_marks(viewport, read, (top, size), (labels, pixels));
+        let insertions = &read.parts.insertions;
+        let (boxes, lengths) = insertion_marks(viewport, insertions, (top, size), (labels, pixels));
         primitives.extend(boxes);
         marks.extend(lengths);
     }
