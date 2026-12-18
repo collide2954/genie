@@ -2938,7 +2938,10 @@ pub fn is_bigwig(name: &str) -> bool {
 
 pub fn is_bigbed(name: &str) -> bool {
     Path::new(name).extension().is_some_and(|extension| {
-        extension.eq_ignore_ascii_case("bb") || extension.eq_ignore_ascii_case("bigbed")
+        let known = ["bb", "bigbed", "bigmaf"];
+        known
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
     })
 }
 
@@ -5775,8 +5778,14 @@ ORIGIN
         let hub = open_typed(Location::File(fixture("species.bb")), typed, None).unwrap();
         assert!(hub.has_species());
 
-        // Files on the web show smaller views, because their blocks have much data.
+        // A bigMaf file can also have an extension of its own.
         let bytes = fs::read(fixture("species.bb")).unwrap();
+        let scratch = Scratch::new("track-big-maf");
+        let named = scratch.file("species.bigMaf", &bytes);
+        assert!(is_track(&named.clone().into()));
+        assert!(open(named).unwrap().has_species());
+
+        // Files on the web show smaller views, because their blocks have much data.
         let server = crate::server::serve(vec![("/species.bb".to_owned(), bytes)]);
         let remote = open(Location::parse(&server.url("/species.bb")).unwrap()).unwrap();
         assert_eq!(remote.span(), 30_000);

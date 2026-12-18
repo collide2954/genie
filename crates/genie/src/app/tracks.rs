@@ -1801,6 +1801,7 @@ pub(super) async fn pick(tracks: bool) -> Option<PathBuf> {
                     "bigwig",
                     "bb",
                     "bigbed",
+                    "bigmaf",
                     "bedgraph",
                     "bdg",
                     "bedmethyl",
