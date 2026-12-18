@@ -1,8 +1,10 @@
 //! The table of the settings. A new setting needs one row here. The settings file, the settings
 //! window, its search and its resets, the export and the import all use this table.
 
+use crate::saved::HUES;
 use crate::theme::Appearance;
 
+use super::starts::TrackKind;
 use super::{Density, Settings};
 
 pub const GNOMAD: &str = "gnomad";
@@ -14,16 +16,35 @@ pub const TIPS: &str = "tips";
 pub enum Group {
     #[default]
     Look,
+    Reads,
+    Genes,
+    Signals,
+    Variants,
+    Contacts,
     Files,
     Web,
 }
 
 impl Group {
-    pub const ALL: [Self; 3] = [Self::Look, Self::Files, Self::Web];
+    pub const ALL: [Self; 8] = [
+        Self::Look,
+        Self::Reads,
+        Self::Genes,
+        Self::Signals,
+        Self::Variants,
+        Self::Contacts,
+        Self::Files,
+        Self::Web,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Look => "Look",
+            Self::Reads => "Reads",
+            Self::Genes => "Genes",
+            Self::Signals => "Signals",
+            Self::Variants => "Variants",
+            Self::Contacts => "Hi-C",
             Self::Files => "Start and files",
             Self::Web => "Web services",
         }
@@ -68,6 +89,10 @@ pub enum Kind {
     /// One of a few words of the settings file, each with its label.
     Choice(&'static [(&'static str, &'static str)]),
     Number(Range),
+    /// One of the colors of tracks.
+    Hue,
+    /// The entries of the new tracks of a kind that have no row, as words.
+    Rest,
     /// The size of the cache, with a button that clears it.
     Cache,
     /// The version of genie, with a button that checks for a newer one.
@@ -151,6 +176,69 @@ macro_rules! field {
 /// For a row that shows something and has no value.
 const NO_VALUE: (Read, Write) = (|_| String::new(), |_, _| false);
 
+/// How the rows of a track show, with the choice of genie first.
+const MODES: Kind = Kind::Choice(&[
+    ("auto", "Automatic"),
+    ("expanded", "Expanded"),
+    ("squished", "Squished"),
+    ("collapsed", "Collapsed"),
+]);
+
+/// The heights of a track.
+const HEIGHT: Kind = number(20, 600, 10, "px");
+
+/// A row for an entry of the new tracks of a kind. Its first value is the one of a track
+/// without the entry.
+macro_rules! start {
+    ($kind:ident $key:literal = $first:literal, $label:literal, $about:literal, $control:expr) => {
+        Row {
+            key: concat!(stringify!($kind), " ", $key),
+            group: Group::$kind,
+            label: $label,
+            about: $about,
+            kind: $control,
+            entry: Some((TrackKind::$kind, $key)),
+            read: |settings| {
+                let value = settings.starts.value(TrackKind::$kind, $key);
+                value.unwrap_or($first).to_owned()
+            },
+            write: |settings, text| {
+                let value = (text != $first).then_some(text);
+                settings.starts.set(TrackKind::$kind, $key, value);
+                true
+            },
+        }
+    };
+}
+
+/// The row for the entries of the new tracks of a kind that have no row of their own.
+macro_rules! rest {
+    ($kind:ident) => {
+        Row {
+            key: concat!(stringify!($kind), " rest"),
+            group: Group::$kind,
+            label: "Other settings",
+            about: "More that “Use for new tracks” in the menu of a track kept.",
+            kind: Kind::Rest,
+            entry: Some((TrackKind::$kind, "")),
+            read: |settings| {
+                let shown = |key: &str| has_row(TrackKind::$kind, key);
+                settings.starts.rest(TrackKind::$kind, shown)
+            },
+            write: |settings, _| {
+                let shown = |key: &str| has_row(TrackKind::$kind, key);
+                settings.starts.forget(TrackKind::$kind, shown);
+                true
+            },
+        }
+    };
+}
+
+/// Whether an entry of the new tracks of a kind has a row of its own.
+fn has_row(kind: TrackKind, key: &str) -> bool {
+    ROWS.iter().any(|row| row.entry == Some((kind, key)))
+}
+
 /// A setting, or another row of the settings window.
 #[derive(Debug)]
 pub struct Row {
@@ -161,6 +249,9 @@ pub struct Row {
     /// What the setting changes.
     pub about: &'static str,
     pub kind: Kind,
+    /// The entry that the setting gives new tracks, with their kind. The settings file has these
+    /// entries in sections of their own.
+    pub entry: Option<(TrackKind, &'static str)>,
     read: Read,
     write: Write,
 }
@@ -178,6 +269,7 @@ const fn row(
         label,
         about,
         kind,
+        entry: None,
         read,
         write,
     }
@@ -234,6 +326,106 @@ pub const ROWS: &[Row] = &[
         Kind::Switch,
         field!(tips),
     ),
+    start!(Reads "mode" = "auto", "Rows", "How a new track shows its reads.", MODES),
+    start!(
+        Reads "group" = "none",
+        "Groups",
+        "What a new track puts its reads in groups by.",
+        Kind::Choice(&[("none", "None"), ("phase", "Phase"), ("strand", "Strand")])
+    ),
+    start!(
+        Reads "mapq" = "0",
+        "Lowest MAPQ",
+        "A new track hides the reads with a lower MAPQ.",
+        Kind::Choice(&[("0", "0"), ("1", "1"), ("10", "10"), ("20", "20"), ("30", "30")])
+    ),
+    start!(Reads "duplicates" = "off", "Duplicates", "A new track shows duplicates.", Kind::Switch),
+    start!(Reads "clips" = "off", "Soft clips", "A new track shows soft-clipped bases.", Kind::Switch),
+    start!(
+        Reads "secondary" = "off",
+        "Secondary reads",
+        "A new track shows secondary alignments.",
+        Kind::Switch
+    ),
+    start!(
+        Reads "supplementary" = "on",
+        "Supplementary reads",
+        "A new track shows supplementary alignments.",
+        Kind::Switch
+    ),
+    start!(
+        Reads "failed" = "off",
+        "QC-failed reads",
+        "A new track shows reads that failed the quality checks.",
+        Kind::Switch
+    ),
+    start!(
+        Reads "downsample" = "on",
+        "Down-sample",
+        "A new track shows a part of the reads where they are deep.",
+        Kind::Switch
+    ),
+    start!(Reads "mates" = "off", "Pairs", "A new track shows the two reads of a pair in one row.", Kind::Switch),
+    start!(
+        Reads "pairs" = "on",
+        "Unusual pairs",
+        "A new track colors pairs with an unusual size or direction.",
+        Kind::Switch
+    ),
+    start!(
+        Reads "modifications" = "off",
+        "Modified bases",
+        "A new track colors the modified bases of the reads, such as 5mC.",
+        Kind::Switch
+    ),
+    rest!(Reads),
+    start!(Genes "mode" = "auto", "Rows", "How a new track shows its genes or features.", MODES),
+    start!(Genes "color" = "blue", "Color", "The color of a new track.", Kind::Hue),
+    start!(
+        Genes "colors" = "on",
+        "Colors of the file",
+        "A new track uses the colors that its file gives.",
+        Kind::Switch
+    ),
+    rest!(Genes),
+    start!(
+        Signals "style" = "bars",
+        "Style",
+        "How a new track draws its values.",
+        Kind::Choice(&[("bars", "Bars"), ("line", "Line")])
+    ),
+    start!(Signals "color" = "blue", "Color", "The color of a new track.", Kind::Hue),
+    start!(Signals "height" = "48", "Height", "The height of a new track.", HEIGHT),
+    start!(
+        Signals "scale" = "own",
+        "Scale",
+        "A new track has its own scale, or the scale of all tracks with a shared scale.",
+        Kind::Choice(&[("own", "Own"), ("shared", "Shared")])
+    ),
+    rest!(Signals),
+    start!(Variants "mode" = "auto", "Rows", "How a new track shows its genotypes.", MODES),
+    rest!(Variants),
+    start!(
+        Contacts "ratio" = "off",
+        "Observed/expected",
+        "A new track shows the contacts over the contacts that their distance predicts.",
+        Kind::Switch
+    ),
+    start!(
+        Contacts "normalization" = "auto",
+        "Normalization",
+        "A new track uses this normalization when its file has it.",
+        Kind::Choice(&[
+            ("auto", "Automatic"),
+            ("NONE", "None"),
+            ("VC", "VC"),
+            ("VC_SQRT", "VC_SQRT"),
+            ("KR", "KR"),
+            ("SCALE", "SCALE"),
+        ])
+    ),
+    start!(Contacts "height" = "160", "Height", "The height of a new track.", HEIGHT),
+    rest!(Contacts),
     row(
         "cache",
         Group::Files,
@@ -306,6 +498,8 @@ impl Row {
             Kind::Switch => bool::read(text).is_some(),
             Kind::Choice(choices) => choices.iter().any(|(word, _)| *word == text),
             Kind::Number(range) => u16::read(text).is_some_and(|number| range.has(number)),
+            Kind::Hue => HUES.iter().any(|(word, _)| *word == text),
+            Kind::Rest => text.is_empty(),
             Kind::Cache | Kind::Version => false,
         }
     }
@@ -318,6 +512,15 @@ impl Row {
     /// True when the value is different from the value of a new genie.
     pub fn is_changed(&self, settings: &Settings) -> bool {
         self.value(settings) != self.value(&Settings::default())
+    }
+
+    /// The label, with the section for a setting of new tracks, because the kinds of tracks
+    /// share their labels.
+    pub fn name(&self) -> String {
+        match self.entry {
+            Some(_) => format!("{} ({})", self.label, self.group.label()),
+            None => self.label.to_owned(),
+        }
     }
 
     fn text(&self) -> String {
@@ -346,7 +549,7 @@ pub fn found(query: &str) -> Vec<&'static Row> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Group, Kind, ROWS, Range, Row, find, found};
+    use super::{Group, HUES, Kind, ROWS, Range, Row, TrackKind, find, found};
     use crate::settings::Settings;
 
     const MANUAL: &str = include_str!("../../../../README.md");
@@ -363,7 +566,8 @@ mod tests {
                 .map(|(_, label)| (*label).to_owned())
                 .unwrap_or_default(),
             Kind::Number(range) => format!("{value} {}", range.unit).trim().to_owned(),
-            Kind::Cache | Kind::Version => "–".to_owned(),
+            Kind::Hue => "Blue".to_owned(),
+            Kind::Rest | Kind::Cache | Kind::Version => "–".to_owned(),
         }
     }
 
@@ -423,13 +627,54 @@ mod tests {
 
     #[test]
     fn a_search_needs_each_of_its_words() {
-        assert_eq!(keys("scale"), ["scale"]);
+        assert_eq!(keys("ui scale"), ["scale"]);
+        assert_eq!(keys("hi-c height"), ["Contacts height"]);
         assert_eq!(keys("DARK"), ["theme"]);
         assert_eq!(keys("web gene"), ["gnomad", "gtex"]);
         assert_eq!(keys("scale zebra"), Vec::<&str>::new());
         assert_eq!(keys(" ").len(), ROWS.len());
         assert_eq!(find("tips").map(|row| row.label), Some("Tips"));
         assert!(find("tip").is_none());
+    }
+
+    /// The rows name the entries of a session, so a row with a wrong word would do nothing.
+    #[test]
+    fn each_choice_for_new_tracks_reads_back() {
+        for row in ROWS.iter().filter(|row| row.entry.is_some()) {
+            let values: Vec<String> = match row.kind {
+                Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
+                Kind::Choice(choices) => {
+                    choices.iter().map(|(word, _)| (*word).to_owned()).collect()
+                }
+                Kind::Hue => HUES.iter().map(|(word, _)| (*word).to_owned()).collect(),
+                Kind::Number(range) => vec![range.least.to_string(), range.most.to_string()],
+                _ => Vec::new(),
+            };
+            for value in values {
+                let mut settings = Settings::default();
+                assert!(row.set(&mut settings, &value), "{row:?} {value}");
+                assert_eq!(row.value(&settings), value, "{row:?}");
+                let mut read = Settings::default();
+                let _ = read.import(&settings.export());
+                assert_eq!(row.value(&read), value, "{row:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_settings_have_the_entries_without_a_row() {
+        let mut settings = Settings::default();
+        let reads = TrackKind::Reads;
+        settings.starts.set(reads, "mapq", Some("10"));
+        settings.starts.set(reads, "sashimi", Some("on"));
+        let rest = find("Reads rest").unwrap();
+        assert_eq!(rest.value(&settings), "sashimi");
+        assert!(rest.is_changed(&settings));
+        settings.reset("Reads rest");
+        assert_eq!(rest.value(&settings), "");
+        assert_eq!(settings.starts.value(reads, "mapq"), Some("10"));
+        assert_eq!(rest.name(), "Other settings (Reads)");
+        assert_eq!(find("tips").map(Row::name).as_deref(), Some("Tips"));
     }
 
     #[test]

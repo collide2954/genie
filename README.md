@@ -873,6 +873,14 @@ The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sectio
 
 genie keeps the settings in the file `settings.ini` of its configuration folder. The folder is `%APPDATA%\genie` on Windows, `~/Library/Application Support/genie` on macOS, and `~/.config/genie` on Linux.
 
+### New tracks
+
+To make new tracks start with the look of an open track, click **Use for new tracks** in the menu of that track. New tracks of the same kind then start with its rows, color, height, groups, filter and the other choices of its menu. The kinds are read tracks, tracks of genes or other features, signal tracks, variant tracks and Hi-C tracks.
+
+What belongs to one file stays with its track. That is the name, the typed range, the viewpoint, a group by repeat or by cell type, and the links to other tracks and files. Open tracks do not change. The tracks of a session keep the look of the session.
+
+The sections of the settings window for these kinds show the same choices, so you can also set them there. **Other settings** shows the choices that have no row of their own, such as a Sashimi plot or a filter. Click its round arrow to forget them.
+
 ### Look
 
 | Setting | What it does | First value |
@@ -882,6 +890,59 @@ genie keeps the settings in the file `settings.ini` of its configuration folder.
 | Density | The space over and under the data of a track | Compact |
 | Motion | The view glides when you move and zoom with the keys | On |
 | Tips | The line under the tracks with the main mouse actions | On |
+
+### Reads
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Rows | How a new track shows its reads | Automatic |
+| Groups | What a new track puts its reads in groups by | None |
+| Lowest MAPQ | A new track hides the reads with a lower MAPQ | 0 |
+| Duplicates | A new track shows duplicates | Off |
+| Soft clips | A new track shows soft-clipped bases | Off |
+| Secondary reads | A new track shows secondary alignments | Off |
+| Supplementary reads | A new track shows supplementary alignments | On |
+| QC-failed reads | A new track shows reads that failed the quality checks | Off |
+| Down-sample | A new track shows a part of the reads where they are deep | On |
+| Pairs | A new track shows the two reads of a pair in one row | Off |
+| Unusual pairs | A new track colors pairs with an unusual size or direction | On |
+| Modified bases | A new track colors the modified bases of the reads, such as 5mC | Off |
+| Other settings | More that “Use for new tracks” in the menu of a track kept | – |
+
+### Genes
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Rows | How a new track shows its genes or features | Automatic |
+| Color | The color of a new track | Blue |
+| Colors of the file | A new track uses the colors that its file gives | On |
+| Other settings | More that “Use for new tracks” in the menu of a track kept | – |
+
+### Signals
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Style | How a new track draws its values | Bars |
+| Color | The color of a new track | Blue |
+| Height | The height of a new track | 48 px |
+| Scale | A new track has its own scale, or the scale of all tracks with a shared scale | Own |
+| Other settings | More that “Use for new tracks” in the menu of a track kept | – |
+
+### Variants
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Rows | How a new track shows its genotypes | Automatic |
+| Other settings | More that “Use for new tracks” in the menu of a track kept | – |
+
+### Hi-C
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Observed/expected | A new track shows the contacts over the contacts that their distance predicts | Off |
+| Normalization | A new track uses this normalization when its file has it | Automatic |
+| Height | The height of a new track | 160 px |
+| Other settings | More that “Use for new tracks” in the menu of a track kept | – |
 
 ### Start and files
 

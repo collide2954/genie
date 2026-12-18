@@ -9,9 +9,11 @@ use genie_formats::ini::{self, Document, Section};
 use crate::theme::Appearance;
 
 pub mod rows;
+pub mod starts;
 pub mod window;
 
-use rows::{Group, ROWS};
+use rows::{Group, ROWS, Row};
+use starts::Starts;
 
 pub const FILE: &str = "settings.ini";
 const SECTION: &str = "settings";
@@ -79,6 +81,8 @@ pub struct Settings {
     pub gtex: bool,
     /// True when genie asks GitHub for a newer release at the start.
     pub updates: bool,
+    /// How new tracks start.
+    pub starts: Starts,
 }
 
 impl Default for Settings {
@@ -93,6 +97,7 @@ impl Default for Settings {
             gnomad: false,
             gtex: false,
             updates: true,
+            starts: Starts::default(),
         }
     }
 }
@@ -124,6 +129,7 @@ impl Settings {
         {
             self.set(key, value);
         }
+        self.starts.take(document);
     }
 
     /// Gives a setting a value. Returns false for an unknown setting or a bad value.
@@ -145,30 +151,34 @@ impl Settings {
         }
     }
 
-    fn section(&self) -> Section {
-        Section {
+    /// The sections of the settings file that have the settings.
+    fn sections(&self) -> Vec<Section> {
+        let entries = ROWS
+            .iter()
+            .filter(|row| row.has_value() && row.entry.is_none())
+            .map(|row| (row.key.to_owned(), row.value(self)));
+        let settings = Section {
             name: SECTION.to_owned(),
-            entries: ROWS
-                .iter()
-                .filter(|row| row.has_value())
-                .map(|row| (row.key.to_owned(), row.value(self)))
-                .collect(),
-        }
+            entries: entries.collect(),
+        };
+        std::iter::once(settings)
+            .chain(self.starts.sections())
+            .collect()
     }
 
     /// The text of a file with all settings. It has no recent files, no hubs and no keys of web
     /// services.
     pub fn export(&self) -> String {
         let document = Document {
-            sections: vec![self.section()],
+            sections: self.sections(),
         };
         format!("{HEADING}\n\n{}", ini::write(&document))
     }
 
-    /// Takes the settings of a file. Gives the labels of the settings that changed.
-    pub fn import(&mut self, text: &str) -> Result<Vec<&'static str>, String> {
+    /// Takes the settings of a file. Gives the names of the settings that changed.
+    pub fn import(&mut self, text: &str) -> Result<Vec<String>, String> {
         let document = ini::parse(text).map_err(|error| error.to_string())?;
-        if document.section(SECTION).is_none() {
+        if document.section(SECTION).is_none() && !Starts::is_in(&document) {
             return Err(NO_SETTINGS.to_owned());
         }
         let before = self.clone();
@@ -176,7 +186,7 @@ impl Settings {
         Ok(ROWS
             .iter()
             .filter(|row| row.value(self) != row.value(&before))
-            .map(|row| row.label)
+            .map(Row::name)
             .collect())
     }
 
@@ -187,7 +197,7 @@ impl Settings {
     }
 
     pub fn save(&self, folder: &Path) -> io::Result<()> {
-        store(folder, self.section())
+        store_all(folder, self.sections())
     }
 }
 
@@ -217,6 +227,11 @@ impl Saves {
 }
 
 pub fn store(folder: &Path, section: Section) -> io::Result<()> {
+    store_all(folder, vec![section])
+}
+
+/// Puts sections in the settings file. The other sections of the file stay as they are.
+fn store_all(folder: &Path, sections: Vec<Section>) -> io::Result<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     fs::create_dir_all(folder)?;
@@ -225,8 +240,10 @@ pub fn store(folder: &Path, section: Section) -> io::Result<()> {
         .ok()
         .and_then(|text| ini::parse(&text).ok())
         .unwrap_or_default();
-    document.sections.retain(|known| known.name != section.name);
-    document.sections.push(section);
+    document
+        .sections
+        .retain(|known| sections.iter().all(|section| section.name != known.name));
+    document.sections.extend(sections);
     crate::paths::replace(&path, &ini::write(&document))
 }
 
@@ -237,6 +254,7 @@ mod tests {
     use genie_formats::ini;
 
     use super::rows::Group;
+    use super::starts::{Starts, TrackKind};
     use super::{Density, NO_SETTINGS, Saves, Settings, size_text};
     use crate::recent::Recent;
     use crate::scratch::Scratch;
@@ -253,7 +271,15 @@ mod tests {
             gnomad: true,
             gtex: true,
             updates: false,
+            starts: starts(),
         }
+    }
+
+    fn starts() -> Starts {
+        let mut starts = Starts::default();
+        starts.set(TrackKind::Genes, "color", Some("green"));
+        starts.set(TrackKind::Reads, "sashimi", Some("on"));
+        starts
     }
 
     #[test]
@@ -300,8 +326,10 @@ mod tests {
         settings.reset_group(Group::Web);
         assert!(settings.port && settings.updates && !settings.gnomad);
         assert!(!settings.tips, "the other sections stay");
-        settings.reset_group(Group::Look);
-        settings.reset_group(Group::Files);
+        assert_eq!(settings.starts, starts());
+        for group in Group::ALL {
+            settings.reset_group(group);
+        }
         assert_eq!(settings, Settings::default());
     }
 
@@ -309,7 +337,8 @@ mod tests {
     fn an_import_takes_the_settings_of_the_file_and_leaves_the_rest() {
         let mut settings = changed();
         let text = "[settings]\nscale = 90\ntheme = dark\ntips = on\n";
-        assert_eq!(settings.import(text), Ok(vec!["UI scale", "Tips"]));
+        let names = |list: &[&str]| Ok(list.iter().map(|name| (*name).to_owned()).collect());
+        assert_eq!(settings.import(text), names(&["UI scale", "Tips"]));
         let wanted = Settings {
             scale: 90,
             tips: true,
@@ -322,6 +351,14 @@ mod tests {
         }
         assert_eq!(settings.import(""), Err(NO_SETTINGS.to_owned()));
         assert_eq!(settings, wanted);
+        let tracks = "[new genes]\ncolor = purple\n[new reads]\n";
+        let wanted = names(&["Other settings (Reads)", "Color (Genes)"]);
+        assert_eq!(settings.import(tracks), wanted);
+        assert_eq!(
+            settings.starts.value(TrackKind::Genes, "color"),
+            Some("purple")
+        );
+        assert_eq!(settings.starts.value(TrackKind::Reads, "sashimi"), None);
     }
 
     /// The settings file also has the recent files, the hubs and the API key of UCSC. An export
@@ -347,7 +384,15 @@ mod tests {
             .iter()
             .map(|section| section.name.as_str())
             .collect();
-        assert_eq!(names, ["settings"]);
+        let wanted = [
+            "settings",
+            "new reads",
+            "new genes",
+            "new signals",
+            "new variants",
+            "new hic",
+        ];
+        assert_eq!(names, wanted);
         assert!(text.starts_with("# The settings of genie."), "{text}");
     }
 

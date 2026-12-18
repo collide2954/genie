@@ -3,9 +3,10 @@ use iced::{Element, Task};
 
 use crate::chrome::{self, keys};
 use crate::genome;
-use crate::menu::{GROUPS, JUNCTION_FLOORS, MAPQ_FLOORS, MODES, STYLES, TOGGLES};
+use crate::menu::{FOR_NEW, GROUPS, JUNCTION_FLOORS, MAPQ_FLOORS, MODES, STYLES, TOGGLES};
 use crate::palette::{self, Action, State};
 use crate::recent::Entry;
+use crate::settings::starts::TrackKind;
 use crate::shortcuts::Command;
 use crate::track::made::{self, WINDOWS};
 use crate::track::motifs::THRESHOLDS;
@@ -496,12 +497,24 @@ fn track_actions(track: &Track, fields: &[String]) -> Vec<Action> {
             Message::Jump(id, false),
         ));
     }
-    actions.extend([
+    actions.extend(plain_actions(track));
+    actions
+}
+
+/// The actions at the end of the menu of each track.
+fn plain_actions(track: &Track) -> Vec<Action> {
+    let (id, name) = (track.id, track.name.as_str());
+    let change = move |change| Message::TrackChanged(id, change);
+    let mut actions = vec![
         Action::new("Rename", name, Message::Rename(Renaming::Start(id))),
         Action::new("Move up", name, change(Change::Up)),
         Action::new("Move down", name, change(Change::Down)),
         Action::new("Remove", name, change(Change::Remove)),
-    ]);
+    ];
+    if TrackKind::of(&track.source).is_some() {
+        let start = Message::Preferences(super::Preferring::Start(id));
+        actions.push(Action::new(FOR_NEW, name, start));
+    }
     actions
 }
 

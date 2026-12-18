@@ -27,7 +27,7 @@ const GROUPS: [(&str, Grouping); 3] = [
     ("strand", Grouping::Strand),
     ("cell type", Grouping::Cell),
 ];
-const HUES: [(&str, Hue); 5] = [
+pub const HUES: [(&str, Hue); 5] = [
     ("blue", Hue::Blue),
     ("green", Hue::Green),
     ("orange", Hue::Orange),
@@ -378,11 +378,31 @@ fn comparison(section: &Section) -> Option<(usize, Operation)> {
 
 /// The track of a section of a session, or nothing without a file.
 fn saved_track(section: &Section, base: &Path) -> Option<SavedTrack> {
-    Some(SavedTrack {
-        location: match section.value("made") {
-            Some(key) => Location::Made(key.to_owned()),
-            None => read(section.value("file")?, base),
-        },
+    let location = match section.value("made") {
+        Some(key) => Location::Made(key.to_owned()),
+        None => read(section.value("file")?, base),
+    };
+    Some(read_track(section, base, location))
+}
+
+/// A track with a file and the entries that a session has for it.
+pub fn track(entries: &[(String, String)], location: Location) -> SavedTrack {
+    let section = Section {
+        name: "track".to_owned(),
+        entries: entries.to_vec(),
+    };
+    read_track(&section, Path::new(""), location)
+}
+
+/// The entries that a session has for a track.
+pub fn entries(track: &SavedTrack) -> Vec<(String, String)> {
+    section("track", track_entries(track, Path::new(""))).entries
+}
+
+/// The track of a section of a session, with its file.
+fn read_track(section: &Section, base: &Path, location: Location) -> SavedTrack {
+    SavedTrack {
+        location,
         name: section.value("name").map(str::to_owned),
         over: section
             .value("overlay")
@@ -435,7 +455,7 @@ fn saved_track(section: &Section, base: &Path) -> Option<SavedTrack> {
         depths: depths(section),
         splice_with: splice_with(section),
         species: species(section),
-    })
+    }
 }
 
 /// The grouping by the alleles of a tandem repeat, with its start from 0, its end and its motif,

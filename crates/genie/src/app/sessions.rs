@@ -108,7 +108,7 @@ impl Genie {
     }
 
     /// What a session keeps of an open track, with the places of the tracks that it links to.
-    fn saved_track(&self, tracks: &[Track], track: &Track) -> SavedTrack {
+    pub(super) fn saved_track(&self, tracks: &[Track], track: &Track) -> SavedTrack {
         let place = |id: u64| tracks.iter().position(|other| other.id == id);
         let named = track.name != self.track_name(&track.source) || track.source.has_ratio();
         SavedTrack {

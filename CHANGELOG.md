@@ -53,6 +53,7 @@
 ### Settings
 
 - The gear button or Ctrl+, (Cmd+, on macOS) opens the new settings window. It has sections, and a search over all settings. Each setting and each section has a reset.
+- **Use for new tracks** in the menu of a track makes new tracks of the same kind start with its look. The look has the rows, the color, the height, the groups, the filter and the other choices of the menu. The settings window shows these choices for reads, genes, signals, variants and Hi-C.
 - **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
 
 ### Genomes

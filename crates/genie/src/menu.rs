@@ -15,10 +15,11 @@ use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
     Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking, Plotting,
-    Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
+    Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
 };
 use crate::chrome::keys;
 use crate::icon::{self, Icon};
+use crate::settings::starts::TrackKind;
 use crate::theme::tokens;
 use crate::track::made::WINDOWS;
 use crate::track::motifs::THRESHOLDS;
@@ -59,6 +60,8 @@ pub const TOGGLES: [(&str, Toggle); 6] = [
     ("Show supplementary reads", Toggle::Supplementary),
     ("Show QC-failed reads", Toggle::Failed),
 ];
+/// The words of the item that makes new tracks start with the look of a track.
+pub const FOR_NEW: &str = "Use for new tracks";
 /// The lowest MAPQ that a read track can ask for.
 pub const MAPQ_FLOORS: [(&str, u8); 5] = [("0", 0), ("1", 1), ("10", 10), ("20", 20), ("30", 30)];
 
@@ -212,7 +215,8 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         } else {
             0.0
         };
-    2.0 * LINK_HEIGHT
+    let start = f32::from(u8::from(TrackKind::of(&track.source).is_some()));
+    (2.0 + start) * LINK_HEIGHT
         + table
         + SEPARATOR_HEIGHT
         + kind_height(track)
@@ -999,6 +1003,10 @@ pub fn view<'a>(
         item(label, Message::TrackChanged(id, change), chosen, enabled)
     };
     let kind = kind_items(track, mode, place, range);
+    let start = TrackKind::of(&track.source).map(|_| {
+        let start = Message::Preferences(Preferring::Start(id));
+        self::item(FOR_NEW, start, false, true)
+    });
     let mut content = top_items(track).push(kind).extend(sample_items(track));
     if track.source.has_reads() {
         content = content.extend(read_items(track, place));
@@ -1041,8 +1049,14 @@ pub fn view<'a>(
         .extend(filter_items(track))
         .extend(jumps(track))
         .extend(lift_items(track))
+        .push(self::item(
+            "Rename",
+            Message::Rename(Renaming::Start(id)),
+            false,
+            true,
+        ))
+        .push(start)
         .extend([
-            self::item("Rename", Message::Rename(Renaming::Start(id)), false, true),
             item("Move up", Change::Up, false, place.position > 0),
             item(
                 "Move down",

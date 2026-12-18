@@ -5209,6 +5209,100 @@ ORIGIN
         genie
     }
 
+    fn last(genie: &Genie) -> &crate::track::Track {
+        genie.session.as_ref().unwrap().tracks.last().unwrap()
+    }
+
+    #[test]
+    fn new_tracks_start_like_the_track_that_somebody_picked() {
+        let mut genie = with_reads();
+        for change in [
+            Change::Mapq(20),
+            Change::Sashimi,
+            Change::Mode(Rows::Squished),
+        ] {
+            let _ = genie.update(Message::TrackChanged(0, change));
+        }
+        let _ = genie.update(Message::Preferences(super::Preferring::Start(0)));
+        assert!(shows(&genie, "New read tracks start like reads.bam now."));
+        let _ = genie.update(Message::TrackOpened(Ok(read_source("other.bam"))));
+        let track = last(&genie);
+        assert_eq!(track.name, "other.bam");
+        assert_eq!((track.options.mapq, track.plot.sashimi), (20, true));
+        assert_eq!(track.mode, Some(Rows::Squished));
+        let _ = genie.update(Message::TrackOpened(Ok(source("genes.bed.gz"))));
+        assert_eq!(last(&genie).mode, None, "other kinds start as before");
+        let _ = genie.update(Message::ToggleSettings);
+        let reads = super::Preferring::Show(crate::settings::rows::Group::Reads);
+        let _ = genie.update(Message::Preferences(reads));
+        assert!(shows(&genie, "sashimi"), "the settings show the rest");
+    }
+
+    #[test]
+    fn the_track_menu_makes_new_tracks_start_like_a_track() {
+        let mut genie = with_filtered();
+        let _ = genie.update(Message::TrackChanged(0, Change::Hue(Hue::Green)));
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        press(&mut genie, menu::FOR_NEW);
+        assert!(genie.menu.is_none());
+        let name = &last(&genie).name;
+        let words = format!(
+            "New tracks of genes or other features start like {name} now, with its filter."
+        );
+        assert!(shows(&genie, &words), "{words}");
+        let filter = last(&genie).filter.clone();
+        let _ = genie.update(Message::TrackOpened(Ok(source("more.bed.gz"))));
+        assert_eq!(last(&genie).hue, Hue::Green);
+        assert_eq!(last(&genie).filter, filter);
+        assert!(palette_shows(&mut genie, "new tracks", menu::FOR_NEW));
+    }
+
+    #[test]
+    fn links_have_no_look_for_new_tracks() {
+        let mut genie = with_links();
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        assert!(shows(&genie, "Move up") && !shows(&genie, menu::FOR_NEW));
+        let before = genie.settings.clone();
+        let _ = genie.update(Message::Preferences(super::Preferring::Start(0)));
+        assert_eq!(genie.settings, before);
+    }
+
+    #[test]
+    fn tracks_of_a_session_and_tracks_that_genie_makes_have_their_own_look() {
+        use crate::settings::starts::TrackKind;
+        let mut genie = with_track();
+        let saved = genie.saved().unwrap();
+        let green = |genie: &mut Genie| {
+            let starts = &mut genie.settings.starts;
+            starts.set(TrackKind::Genes, "color", Some("green"));
+            starts.set(TrackKind::Signals, "color", Some("green"));
+        };
+        genie = opened();
+        green(&mut genie);
+        genie.restoring = Some(saved);
+        let _ = genie.update(Message::TrackOpened(Ok(source("genes.bed.gz"))));
+        assert_eq!(last(&genie).hue, Hue::Blue);
+        let _ = genie.update(Message::TrackOpened(Ok(source("new.bed.gz"))));
+        assert_eq!(last(&genie).hue, Hue::Green);
+        let gc = crate::track::Made::Gc(crate::track::made::WINDOW);
+        let _ = genie.update(Message::Made(super::Making::Add(gc)));
+        assert!(last(&genie).source.made().is_some());
+        assert_eq!(last(&genie).hue, Hue::Blue);
+    }
+
+    #[test]
+    fn new_bedmethyl_tracks_keep_the_range_of_percentages() {
+        use crate::settings::starts::TrackKind;
+        let range = last(&with_bedmethyl()).plot.range;
+        assert!(range.is_some());
+        let mut genie = opened();
+        let starts = &mut genie.settings.starts;
+        starts.set(TrackKind::Signals, "style", Some("line"));
+        let _ = genie.update(Message::TrackOpened(Ok(methyl_source())));
+        assert_eq!(last(&genie).plot.style, Style::Line);
+        assert_eq!(last(&genie).plot.range, range);
+    }
+
     /// A junction track of a STAR file with two junctions on chr1. They are 101-300 with 12 reads
     /// and 401-800 with 4 reads.
     fn with_junctions() -> Genie {

@@ -31,6 +31,7 @@ use crate::reading;
 use crate::reference::{self, Reference};
 use crate::saved::{self, Saved, SavedTrack};
 use crate::scene::Pointer;
+use crate::settings::starts::Starts;
 use crate::tiles::{Key, TILING};
 use crate::track::{
     self, Calls, Change, Content, Grouping, Loaded, Phasing, Pile, Scope, Source, Track,
@@ -1120,6 +1121,8 @@ impl Genie {
             if let Some(found) = saved_at(&source.location).map(|at| &saved.tracks[at]) {
                 lift = apply_saved(&mut track, found);
                 cells.clone_from(&found.cells);
+            } else {
+                start(&mut track, &self.settings.starts);
             }
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
             session.tracks.push(track);
@@ -1128,6 +1131,7 @@ impl Genie {
                 .sort_by_key(|track| saved_at(&track.source.location).unwrap_or(usize::MAX));
             relink(&mut session.tracks, saved);
         } else {
+            start(&mut track, &self.settings.starts);
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
             session.tracks.push(track);
         }
@@ -1724,6 +1728,16 @@ fn relink(tracks: &mut Vec<Track>, saved: &Saved) {
 }
 
 /// Gives a track the settings of a session, and the chain file to read for its lift.
+/// Gives a new track the look that the settings have for its kind. The range stays, because it
+/// comes from the file.
+fn start(track: &mut Track, starts: &Starts) {
+    if let Some(look) = starts.track(&track.source) {
+        let range = track.plot.range;
+        apply_saved(track, &look);
+        track.plot.range = range;
+    }
+}
+
 fn apply_saved(track: &mut Track, found: &SavedTrack) -> Option<Location> {
     if let Some(name) = &found.name {
         track.name.clone_from(name);

@@ -11,6 +11,7 @@ use iced::{Element, Task};
 use crate::paths::{self, file_name};
 use crate::settings::Settings;
 use crate::settings::rows::{Group, find};
+use crate::settings::starts::TrackKind;
 use crate::settings::window::{Note, SEARCH, View};
 
 use super::{Genie, Message, Popup};
@@ -36,6 +37,8 @@ pub enum Preferring {
     ResetGroup(Group),
     /// Undoes a reset of a section or an import.
     Restore(Box<Settings>),
+    /// Makes the new tracks of a kind start with the look of the track with this ID.
+    Start(u64),
     Export,
     ExportPicked(Option<PathBuf>),
     Import,
@@ -43,9 +46,9 @@ pub enum Preferring {
 }
 
 /// A few labels as words of a sentence, or their number when there are many.
-fn named(labels: &[&str]) -> String {
+fn named(labels: &[String]) -> String {
     match labels {
-        [one] => (*one).to_owned(),
+        [one] => one.clone(),
         [first, second] => format!("{first} and {second}"),
         [first, second, third] => format!("{first}, {second} and {third}"),
         _ => format!("{} settings", labels.len()),
@@ -124,7 +127,7 @@ impl Genie {
                 state.draft = None;
                 let before = Box::new(self.settings.clone());
                 self.preferences.note = Some(Note {
-                    text: format!("{} has its first settings again.", group.label()),
+                    text: format!("The section {} has its first values again.", group.label()),
                     before: Some(before),
                 });
                 self.change_settings(|settings| settings.reset_group(group))
@@ -133,6 +136,7 @@ impl Genie {
                 (state.draft, state.note) = (None, None);
                 self.change_settings(|settings| *settings = *before)
             }
+            Preferring::Start(id) => self.start_like(id),
             Preferring::Export => Task::perform(save_as(), |path| {
                 Message::Preferences(Preferring::ExportPicked(path))
             }),
@@ -150,6 +154,25 @@ impl Genie {
                 None => Task::none(),
             },
         }
+    }
+
+    fn start_like(&mut self, id: u64) -> Task<Message> {
+        self.close_menus();
+        let Some((kind, track, name)) = self.session.as_ref().and_then(|session| {
+            let track = session.tracks.iter().find(|track| track.id == id)?;
+            let saved = self.saved_track(&session.tracks, track);
+            Some((TrackKind::of(&track.source)?, saved, track.name.clone()))
+        }) else {
+            return Task::none();
+        };
+        let save = self.change_settings(|settings| settings.starts.keep(kind, &track));
+        let filter = if self.settings.starts.has_filter(kind) {
+            ", with its filter"
+        } else {
+            ""
+        };
+        let text = format!("New {} start like {name} now{filter}.", kind.words());
+        Task::batch([save, self.inform(text)])
     }
 
     fn export_settings(&mut self, path: &Path) {
@@ -364,7 +387,10 @@ mod tests {
         click(&mut genie, "Reset this section");
         assert_eq!(genie.settings.scale, 100);
         assert!(!genie.settings.port, "the other sections stay");
-        assert!(shows(&genie, "Look has its first settings again."));
+        assert!(shows(
+            &genie,
+            "The section Look has its first values again."
+        ));
         click(&mut genie, "Undo");
         assert_eq!(genie.settings.scale, 150);
         assert!(!shows(&genie, "Undo"));
@@ -421,9 +447,10 @@ mod tests {
 
     #[test]
     fn labels_make_a_part_of_a_sentence() {
-        assert_eq!(named(&["Theme"]), "Theme");
-        assert_eq!(named(&["Theme", "Tips"]), "Theme and Tips");
-        assert_eq!(named(&["Theme", "Tips", "GTEx"]), "Theme, Tips and GTEx");
-        assert_eq!(named(&["A", "B", "C", "D"]), "4 settings");
+        let labels = ["Theme", "Tips", "GTEx", "Motion"].map(str::to_owned);
+        assert_eq!(named(&labels[..1]), "Theme");
+        assert_eq!(named(&labels[..2]), "Theme and Tips");
+        assert_eq!(named(&labels[..3]), "Theme, Tips and GTEx");
+        assert_eq!(named(&labels), "4 settings");
     }
 }

@@ -3,14 +3,15 @@
 
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, center, column, container, opaque, row, scrollable, space, text, text_input,
-    tooltip,
+    Column, Row as Line, button, center, column, container, opaque, row, scrollable, space, text,
+    text_input, tooltip,
 };
 use iced::{Alignment, Element, Length, Size};
 
 use crate::app::{Caching, Message, Preferring, Updating};
 use crate::escape::Escape;
 use crate::icon::{self, Icon};
+use crate::saved::HUES;
 use crate::theme::tokens;
 use crate::{chrome, font, style};
 
@@ -26,6 +27,9 @@ const MARGIN: f32 = 40.0;
 const SECTIONS: f32 = 132.0;
 const FIELD: f32 = 48.0;
 const SMALL_BUTTON: f32 = 20.0;
+const SWATCH: f32 = 18.0;
+/// The widest text of the entries of new tracks without a row.
+const REST: f32 = 240.0;
 
 /// A line at the bottom of the window about the last change.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +88,11 @@ fn action(words: &str, message: Option<Message>) -> Element<'_, Message> {
         .into()
 }
 
-fn option(words: &str, message: Message, chosen: bool) -> Element<'_, Message> {
+fn option<'a>(
+    words: impl text::IntoFragment<'a>,
+    message: Message,
+    chosen: bool,
+) -> Element<'a, Message> {
     button(text(words).size(12).wrapping(text::Wrapping::None))
         .padding([3, 8])
         .style(if chosen { style::chosen } else { style::ghost })
@@ -98,6 +106,37 @@ fn line<'a>(width: impl Into<Length>, height: impl Into<Length>) -> Element<'a, 
         .height(height)
         .style(|theme| container::background(tokens(theme).line))
         .into()
+}
+
+/// The words of a setting, with a button for each. A track can give a value that is not one of
+/// the choices, such as a group by a tag. It shows as a choice of its own.
+fn choices<'a>(
+    key: &'static str,
+    value: &str,
+    choices: &[(&'static str, &'static str)],
+) -> Element<'a, Message> {
+    let known = choices.iter().any(|(word, _)| *word == value);
+    let other = (!known).then(|| option(value.to_owned(), set(key, value), true));
+    let buttons = choices.iter().map(|(word, label)| {
+        let label = (*label).to_owned();
+        option(label, set(key, *word), value == *word)
+    });
+    Line::new().extend(other).extend(buttons).spacing(2).into()
+}
+
+/// The colors of tracks as squares.
+fn swatches<'a>(key: &'static str, value: &str) -> Element<'a, Message> {
+    let squares = HUES.map(|(word, hue)| {
+        let chosen = word == value;
+        button(space())
+            .width(SWATCH)
+            .height(SWATCH)
+            .padding(0)
+            .style(move |theme, status| style::swatch(theme, status, hue, chosen))
+            .on_press(set(key, word))
+            .into()
+    });
+    Line::new().extend(squares).spacing(6).into()
 }
 
 /// The field of a number with a button at each side.
@@ -149,12 +188,19 @@ impl<'a> View<'a> {
             ]
             .spacing(2)
             .into(),
-            Kind::Choice(choices) => row(choices
-                .iter()
-                .map(|(word, label)| option(label, set(key, *word), value == *word)))
-            .spacing(2)
-            .into(),
+            Kind::Choice(list) => choices(key, &value, list),
             Kind::Number(range) => number(key, range, &value, self.draft(setting)),
+            Kind::Hue => swatches(key, &value),
+            Kind::Rest => {
+                let words = if value.is_empty() {
+                    "Nothing".to_owned()
+                } else {
+                    value
+                };
+                container(text(words).size(11).style(style::muted))
+                    .max_width(REST)
+                    .into()
+            }
             Kind::Cache => {
                 let size = self.store.size.map_or_else(|| "…".to_owned(), size_text);
                 let clear = self.store.can_clear;
