@@ -14,7 +14,7 @@ use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, Page, Ruler};
 use genie_render::palette;
 use genie_render::samples::Rows;
 use genie_render::scene::Hue;
-use genie_render::svg::Measure;
+use genie_render::svg::{Measure, Picture};
 use genie_render::{rows, sequence, variants};
 
 use crate::card::Card;
@@ -87,6 +87,51 @@ impl Viewer {
     pub fn open_with(options: &str, sequence: Option<&[u8]>) -> Result<Self, String> {
         let options =
             json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
+        Self::opened(&options, sequence)
+    }
+
+    /// A viewer from the options of a page with the data of its reference and tracks in them, as
+    /// genie-cli reads them from a file. A sequence or the data of a track is text or a data URL.
+    /// A path names a file, and `read` gives its bytes.
+    pub fn from_page(
+        options: &str,
+        read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+    ) -> Result<Self, String> {
+        let options =
+            json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
+        let reference = options
+            .get("reference")
+            .ok_or("The options have no reference.")?;
+        let sequence = match (reference.get("path"), reference.get("sequence")) {
+            (Some(Json::Text(path)), _) => Some(read(path)?),
+            (Some(_), _) => return Err("The path of the reference must be text.".to_owned()),
+            (None, Some(Json::Text(sequence))) => Some(data::bytes_of(sequence, "the reference")?),
+            (None, _) => None,
+        };
+        let mut viewer = Self::opened(&options, sequence.as_deref())?;
+        let tracks = match options.get("tracks") {
+            None => &[][..],
+            Some(tracks) => tracks
+                .list()
+                .ok_or("The tracks of the options must be a list.")?,
+        };
+        for (index, track) in tracks.iter().enumerate() {
+            let what = format!("track {}", index + 1);
+            let bytes = match (track.get("path"), track.get("data")) {
+                (Some(Json::Text(path)), _) => read(path)?,
+                (Some(_), _) => return Err(format!("The path of {what} must be text.")),
+                (None, Some(Json::Text(data))) => data::bytes_of(data, &what)?,
+                (None, Some(_)) => {
+                    return Err(format!("The data of {what} must be text or a data URL."));
+                }
+                (None, None) => Vec::new(),
+            };
+            viewer.add_track(track, &bytes)?;
+        }
+        Ok(viewer)
+    }
+
+    fn opened(options: &Json, sequence: Option<&[u8]>) -> Result<Self, String> {
         let reference = options
             .get("reference")
             .ok_or("The options have no reference.")?;
@@ -141,6 +186,10 @@ impl Viewer {
     pub fn add(&mut self, options: &str, bytes: &[u8]) -> Result<(), String> {
         let options = json::parse(options)
             .map_err(|error| format!("The options of the track are not JSON. {error}"))?;
+        self.add_track(&options, bytes)
+    }
+
+    fn add_track(&mut self, options: &Json, bytes: &[u8]) -> Result<(), String> {
         let name = options.get("name").and_then(Json::text).unwrap_or_default();
         let kind = options
             .get("type")
@@ -149,11 +198,11 @@ impl Viewer {
         if kind.is_empty() {
             return Err("The track needs a type, bed or vcf.".to_owned());
         }
-        let fields = named(&options)?;
+        let fields = named(options)?;
         if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take fields.".to_owned());
         }
-        let coloring = coloring(&options)?;
+        let coloring = coloring(options)?;
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
@@ -223,22 +272,31 @@ impl Viewer {
     /// The page of the viewer as SVG, in the light or the dark look. The viewer keeps where its
     /// tracks are on the page, for their cards.
     pub fn page(&mut self, dark: bool, measure: Measure) -> String {
-        let (page, height) = self.draw(dark, measure);
+        let (page, height) = self.draw(dark, measure, false);
         page.finish(height)
     }
 
     /// The page as an SVG file with the fonts of its text, so other programs show it as the
     /// viewer does.
     pub fn svg(&mut self, dark: bool, measure: Measure) -> String {
-        let (page, height) = self.draw(dark, measure);
+        let (page, height) = self.draw(dark, measure, false);
         page.finish_with_fonts(height, fonts::woff)
     }
 
-    /// Draws the page and gives it with its height.
-    fn draw(&mut self, dark: bool, measure: Measure) -> (Page, f32) {
+    /// The page as marks, for programs that cannot show SVG.
+    pub fn picture(&mut self, dark: bool, measure: Measure) -> Picture {
+        let (page, height) = self.draw(dark, measure, true);
+        page.picture(height)
+    }
+
+    /// Draws the page and gives it with its height. A page that records keeps its marks.
+    fn draw(&mut self, dark: bool, measure: Measure, record: bool) -> (Page, f32) {
         let look = palette::look(dark);
         let width = self.viewport.width() as f32;
         let mut page = Page::new(width, &[width], look, measure);
+        if record {
+            page.record();
+        }
         let locus = self.locus();
         let mut y = 0.0;
         if self.caption {
@@ -532,7 +590,7 @@ mod tests {
     use genie_core::Region;
     use genie_render::figure::Body;
     use genie_render::scene::{Paint, Primitive, Shade};
-    use genie_render::svg::Face;
+    use genie_render::svg::{Face, Mark};
 
     use super::Viewer;
     use crate::card::Card;
@@ -548,6 +606,49 @@ mod tests {
             "width": 400, "title": "BRCA1", "label": "GRCh38"}}"#
         );
         Viewer::open(&options).unwrap()
+    }
+
+    #[test]
+    fn pages_can_name_files_for_their_data() {
+        let options = r#"{"reference": {"name": "chr17", "start": 1001, "path": "piece.fa"},
+            "width": 400, "tracks": [{"name": "genes.bed", "path": "genes.bed"},
+            {"name": "targets.bed", "data": "data:,chr17%091020%091030%09exon"}]}"#;
+        let read = |name: &str| match name {
+            "piece.fa" => Ok(format!(">chr17\n{}\n", "ACGT".repeat(50)).into_bytes()),
+            "genes.bed" => Ok(b"chr17\t1010\t1150\tBRCA1-201\t0\t-\n".to_vec()),
+            _ => Err(format!("genie cannot read {name}.")),
+        };
+        let mut viewer = Viewer::from_page(options, &read).unwrap();
+        assert_eq!(viewer.locus(), "chr17:1,001-1,200");
+        let page = viewer.page(false, estimate);
+        for name in [">BRCA1-201<", ">genes.bed<", ">targets.bed<"] {
+            assert!(page.contains(name), "{name} {page}");
+        }
+        let picture = viewer.picture(false, estimate);
+        assert_eq!(picture.width, 400.0);
+        let named =
+            |mark: &Mark| matches!(mark, Mark::Text { content, .. } if content == "BRCA1-201");
+        assert!(picture.marks.iter().any(named), "{:?}", picture.marks);
+        let faults = [
+            (
+                r#"{"reference": {"name": "chr17", "path": "none.fa"}}"#,
+                "genie cannot read none.fa.",
+            ),
+            (
+                r#"{"reference": {"name": "chr17", "sequence": "ACGT"}, "tracks": [{"name": "a.bed", "data": 7}]}"#,
+                "The data of track 1 must be text or a data URL.",
+            ),
+            (
+                r#"{"reference": {"name": "chr17", "sequence": "ACGT"}, "tracks": {"name": "a.bed"}}"#,
+                "The tracks of the options must be a list.",
+            ),
+        ];
+        for (options, fault) in faults {
+            assert_eq!(
+                Viewer::from_page(options, &read).err().as_deref(),
+                Some(fault)
+            );
+        }
     }
 
     #[test]
