@@ -33,6 +33,8 @@ pub mod genepred;
 pub mod gff;
 #[cfg(feature = "net")]
 pub mod gnomad;
+#[cfg(feature = "net")]
+pub mod gtex;
 pub mod gtf;
 pub mod gwas;
 pub mod gzi;
@@ -49,6 +51,8 @@ pub mod junctions;
 pub mod maf;
 pub mod md5;
 pub mod motifs;
+#[cfg(feature = "net")]
+mod pace;
 pub mod paf;
 pub mod png;
 pub mod psl;

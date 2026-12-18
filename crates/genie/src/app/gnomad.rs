@@ -15,17 +15,18 @@ use crate::settings::Setting;
 
 /// The most alleles of a variant that genie asks gnomAD about.
 const ALLELES: usize = 3;
-/// The lengths of chromosome 1 in hg38 and in hg19, which tell a human reference that has no
+/// The lengths of chromosome 1 in hg38, hg19 and hs1, which tell a human reference that has no
 /// genome name.
 const GRCH38: u64 = 248_956_422;
 const GRCH37: u64 = 249_250_621;
+const CHM13: u64 = 248_387_328;
 
 /// The answers of gnomAD about the alleles of a variant, by their gnomAD names.
 pub type Answers = Vec<(String, Result<Option<Frequencies>, String>)>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gnomading {
-    /// Turns the gnomAD setting on, and asks about the variant of the open card.
+    /// Turns the gnomAD setting on, and asks about the variant or the gene of the open card.
     TurnOn,
     /// The answers about the alleles of a variant, with the number of the question and the data
     /// set.
@@ -68,16 +69,17 @@ fn variant_of(card: &Card) -> Option<(Key, &Variant)> {
     Some((key, variant))
 }
 
-/// The gnomAD data set of a human reference and its name. The name of its genome gives them, or
-/// else the length of its chromosome 1.
-fn dataset(reference: &Reference) -> Option<(&'static str, &'static str)> {
+/// The name of the genome of a reference. A human reference without a name gets it from the
+/// length of its chromosome 1.
+pub(super) fn genome_of(reference: &Reference) -> Option<&str> {
     if let Some(genome) = &reference.genome {
-        return gnomad::dataset(genome);
+        return Some(genome);
     }
     let contig = reference.assembly.find("chr1")?;
     match reference.assembly.contigs()[contig].length {
-        GRCH38 => gnomad::dataset("hg38"),
-        GRCH37 => gnomad::dataset("hg19"),
+        GRCH38 => Some("hg38"),
+        GRCH37 => Some("hg19"),
+        CHM13 => Some("hs1"),
         _ => None,
     }
 }
@@ -149,7 +151,7 @@ impl Genie {
         match gnomading {
             Gnomading::TurnOn => {
                 self.settings = self.settings.apply(Setting::Gnomad(true));
-                Task::batch([self.save_settings(), self.ask_gnomad()])
+                Task::batch([self.save_settings(), self.ask_services()])
             }
             Gnomading::Answered(number, dataset, answers) => {
                 self.gnomad_answered(number, dataset, answers);
@@ -167,9 +169,8 @@ impl Genie {
         let (Some(card), Some(session)) = (&self.pinned, &self.session) else {
             return Task::none();
         };
-        let (Some((key, variant)), Some((dataset, name))) =
-            (variant_of(card), dataset(&session.reference))
-        else {
+        let dataset = genome_of(&session.reference).and_then(gnomad::dataset);
+        let (Some((key, variant)), Some((dataset, name))) = (variant_of(card), dataset) else {
             return Task::none();
         };
         let start = variant.span.start() + 1;

@@ -477,7 +477,7 @@ impl Genie {
         }
         self.pinned = self.card(id, panel, pointer);
         let effects = self.find_effects(panel, true);
-        Task::batch([effects, self.ask_gnomad()])
+        Task::batch([effects, self.ask_services()])
     }
 
     pub(super) fn change_reading(&mut self, change: reading::Change) {

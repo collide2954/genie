@@ -70,6 +70,11 @@ pub fn dot(theme: &Theme, hue: Hue) -> container::Style {
     }
 }
 
+/// A bar of a small chart in a card.
+pub fn bar(theme: &Theme) -> container::Style {
+    container::background(data(theme).hues[Hue::Blue as usize])
+}
+
 pub fn swatch(theme: &Theme, status: button::Status, hue: Hue, chosen: bool) -> button::Style {
     let tokens = tokens(theme);
     let ring = if chosen {

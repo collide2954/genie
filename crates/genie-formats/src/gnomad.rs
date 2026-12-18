@@ -1,18 +1,15 @@
-//! Allele frequencies from the gnomAD API. Each question is for one variant, and the answer has
-//! the counts of the exomes, of the genomes and of each genetic ancestry group.
+//! Allele frequencies and the constraint of genes from the gnomAD API. A question is for one
+//! variant or for one gene. The answer about a variant has the counts of the exomes, of the
+//! genomes and of each genetic ancestry group.
 
-use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use genie_core::gene::Gene;
 
 use crate::http::{self, Url};
 use crate::json::{self, Json};
+use crate::pace::Pace;
 
 /// The address of the gnomAD API.
 pub const API: &str = "https://gnomad.broadinstitute.org/api";
-/// The most questions that genie asks gnomAD in a minute. gnomAD allows about 10.
-const IN_A_MINUTE: usize = 8;
-const MINUTE: Duration = Duration::from_secs(60);
 /// The genetic ancestry groups of gnomAD that a card shows, with their names.
 const GROUPS: [(&str, &str); 11] = [
     ("afr", "African/African American"),
@@ -128,24 +125,33 @@ fn number(value: Option<&Json>) -> u64 {
     }
 }
 
+/// The data with a name in an answer of the gnomAD API, for example "variant". None when gnomAD
+/// does not have it, and an error for another message of gnomAD.
+fn named<'a>(answer: &'a Json, name: &str) -> Result<Option<&'a Json>, String> {
+    let data = answer.get("data").and_then(|data| data.get(name));
+    if let Some(data) = data.filter(|data| !matches!(data, Json::Null)) {
+        return Ok(Some(data));
+    }
+    let message = answer
+        .get("errors")
+        .and_then(Json::list)
+        .and_then(<[Json]>::first)
+        .and_then(|error| error.get("message"))
+        .and_then(Json::text);
+    match message {
+        Some(message) if !message.to_ascii_lowercase().contains("not found") => {
+            Err(format!("gnomAD says: {message}"))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// The answer of the gnomAD API about a variant. It gives the frequencies, or None when gnomAD
 /// does not have the variant, or why the answer is not valid.
 pub fn answer(text: &str) -> Result<Option<Frequencies>, String> {
     let answer = json::parse(text)?;
-    let variant = answer.get("data").and_then(|data| data.get("variant"));
-    let Some(variant) = variant.filter(|variant| !matches!(variant, Json::Null)) else {
-        let message = answer
-            .get("errors")
-            .and_then(Json::list)
-            .and_then(<[Json]>::first)
-            .and_then(|error| error.get("message"))
-            .and_then(Json::text);
-        return match message {
-            Some(message) if !message.to_ascii_lowercase().contains("not found") => {
-                Err(format!("gnomAD says: {message}"))
-            }
-            _ => Ok(None),
-        };
+    let Some(variant) = named(&answer, "variant")? else {
+        return Ok(None);
     };
     let mut frequencies = Frequencies::default();
     let mut groups = [Count::default(); GROUPS.len()];
@@ -191,39 +197,118 @@ pub fn percent(share: f64) -> String {
     format!("{value:.digits$} %")
 }
 
-/// The times of the last questions to gnomAD.
-static ASKED: Mutex<VecDeque<Instant>> = Mutex::new(VecDeque::new());
+/// What gnomAD knows about the variants of a gene that it expects and the variants that it finds.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Constraint {
+    /// The upper end of the 90 % interval of the observed over the expected loss-of-function
+    /// variants (LOEUF).
+    pub loeuf: Option<f64>,
+    /// The probability that the gene does not tolerate the loss of one copy.
+    pub pli: Option<f64>,
+    /// The Z score of the missense variants.
+    pub missense: Option<f64>,
+    /// The loss-of-function variants that gnomAD finds and that it expects.
+    pub observed: Option<f64>,
+    pub expected: Option<f64>,
+    /// What gnomAD says is unusual about the gene, for example `outlier_syn`.
+    pub flags: Vec<String>,
+}
 
-/// Waits until a question to gnomAD keeps to the questions that gnomAD allows in a minute.
-fn wait_for_turn() {
-    loop {
-        let wait = {
-            let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-            let now = Instant::now();
-            while asked
-                .front()
-                .is_some_and(|time| now.duration_since(*time) >= MINUTE)
-            {
-                asked.pop_front();
-            }
-            if asked.len() < IN_A_MINUTE {
-                asked.push_back(now);
-                return;
-            }
-            asked.front().map_or(Duration::ZERO, |first| {
-                MINUTE.saturating_sub(now.duration_since(*first))
-            })
-        };
-        std::thread::sleep(wait);
-    }
+/// The gnomAD data about the genes of a genome.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Genes {
+    /// The name of the genome in the gnomAD API.
+    pub genome: &'static str,
+    /// The release, as a card names it.
+    pub name: &'static str,
+    /// A gene with a LOEUF under this limit does not tolerate a loss of function.
+    pub limit: f64,
+}
+
+/// The gnomAD data about the genes of a human genome. The genes of hs1 get the data of hg38.
+pub fn genes(genome: &str) -> Option<Genes> {
+    let (genome, name, limit) = match genome {
+        "hg38" | "hs1" => ("GRCh38", "gnomAD v4.1", 0.45),
+        "hg19" => ("GRCh37", "gnomAD v2.1.1", 0.35),
+        _ => return None,
+    };
+    Some(Genes {
+        genome,
+        name,
+        limit,
+    })
+}
+
+/// The body of the question about the constraint of a gene.
+pub fn gene_question(gene: &Gene, genome: &str) -> String {
+    let key = match gene {
+        Gene::Id(_) => "gene_id",
+        Gene::Symbol(_) => "gene_symbol",
+    };
+    let query = format!(
+        "query($gene: String!, $genome: ReferenceGenomeId!) {{ \
+         gene({key}: $gene, reference_genome: $genome) {{ gene_id symbol \
+         gnomad_constraint {{ exp_lof obs_lof oe_lof_upper pli mis_z flags }} }} }}"
+    );
+    let name = gene.name();
+    format!(r#"{{"query":"{query}","variables":{{"gene":"{name}","genome":"{genome}"}}}}"#)
+}
+
+/// The answer of the gnomAD API about a gene. None when gnomAD has no constraint for it.
+pub fn gene_answer(text: &str) -> Result<Option<Constraint>, String> {
+    let answer = json::parse(text)?;
+    let Some(gene) = named(&answer, "gene")? else {
+        return Ok(None);
+    };
+    let found = gene.get("gnomad_constraint");
+    let Some(found) = found.filter(|found| !matches!(found, Json::Null)) else {
+        return Ok(None);
+    };
+    let value = |key| match found.get(key) {
+        Some(Json::Number(value)) => Some(*value),
+        _ => None,
+    };
+    Ok(Some(Constraint {
+        loeuf: value("oe_lof_upper"),
+        pli: value("pli"),
+        missense: value("mis_z"),
+        observed: value("obs_lof"),
+        expected: value("exp_lof"),
+        flags: found
+            .get("flags")
+            .and_then(Json::list)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Json::text)
+            .collect(),
+    }))
+}
+
+/// Asks a gnomAD API at an address about a gene.
+pub fn ask_gene_at(url: &Url, gene: &Gene, genome: &str) -> Result<Option<Constraint>, String> {
+    gene_answer(&post(url, &gene_question(gene, genome))?)
+}
+
+/// Asks the gnomAD API about a gene.
+pub fn ask_gene(gene: &Gene, genome: &str) -> Result<Option<Constraint>, String> {
+    let url = Url::parse(API).map_err(|error| error.to_string())?;
+    ask_gene_at(&url, gene, genome)
+}
+
+/// The questions to gnomAD. gnomAD allows about 10 in a minute, and genie asks at most 8.
+static PACE: Pace = Pace::new(8);
+
+/// Posts a question to a gnomAD API when it is its turn, and gives the text of the answer.
+fn post(url: &Url, question: &str) -> Result<String, String> {
+    PACE.wait();
+    let body = http::post(url, "application/json", question.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 /// Asks a gnomAD API at an address about a variant of a data set.
 pub fn ask_at(url: &Url, id: &str, dataset: &str) -> Result<Option<Frequencies>, String> {
-    wait_for_turn();
-    let body = http::post(url, "application/json", question(id, dataset).as_bytes())
-        .map_err(|error| error.to_string())?;
-    answer(&String::from_utf8_lossy(&body))
+    answer(&post(url, &question(id, dataset))?)
 }
 
 /// Asks the gnomAD API about a variant of a data set.
@@ -234,7 +319,12 @@ pub fn ask(id: &str, dataset: &str) -> Result<Option<Frequencies>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Count, answer, ask, ask_at, dataset, percent, question, variant_id};
+    use genie_core::gene::Gene;
+
+    use super::{
+        Constraint, Count, answer, ask, ask_at, ask_gene, ask_gene_at, dataset, gene_answer,
+        gene_question, genes, percent, question, variant_id,
+    };
     use crate::http::Url;
     use crate::json;
     use crate::server::serve;
@@ -366,6 +456,96 @@ mod tests {
             Err("gnomAD says: Unknown dataset".to_owned())
         );
         assert!(answer("<html>").is_err());
+    }
+
+    const GENE: &str = r#"{"data":{"gene":{"gene_id":"ENSG00000141510","symbol":"TP53",
+        "gnomad_constraint":{"exp_lof":46.47306585931068,"obs_lof":12,"oe_lof":0.2582,
+        "oe_lof_lower":0.1654631160963161,"oe_lof_upper":0.4183620979251529,
+        "pli":0.999595868281925,"mis_z":1.121638987172852,"lof_z":4.2898,"flags":[]}}}}"#;
+
+    /// The real gnomAD API, asked for a gene by its ID and for a gene that it does not have.
+    #[test]
+    #[ignore = "asks the real gnomAD API"]
+    fn real_gnomad_answers_about_genes() {
+        let gene = Gene::Id("ENSG00000012048".to_owned());
+        let found = ask_gene(&gene, "GRCh38").unwrap().unwrap();
+        println!("{found:?}");
+        assert!(found.loeuf.unwrap() > 0.5);
+        let missing = ask_gene(&Gene::Symbol("NOGENE1".to_owned()), "GRCh38");
+        assert_eq!(missing, Ok(None));
+    }
+
+    #[test]
+    fn questions_about_a_gene_give_its_id_or_its_symbol() {
+        for (gene, name, field) in [
+            (
+                Gene::Symbol("TP53".to_owned()),
+                "TP53",
+                "gene(gene_symbol: $gene, reference_genome: $genome)",
+            ),
+            (
+                Gene::Id("ENSG00000141510".to_owned()),
+                "ENSG00000141510",
+                "gene(gene_id: $gene, reference_genome: $genome)",
+            ),
+        ] {
+            let parsed = json::parse(&gene_question(&gene, "GRCh38")).unwrap();
+            let variables = parsed.get("variables").unwrap();
+            let text = |key| variables.get(key).and_then(json::Json::text);
+            assert_eq!(text("gene").as_deref(), Some(name));
+            assert_eq!(text("genome").as_deref(), Some("GRCh38"));
+            let query = parsed.get("query").and_then(json::Json::text).unwrap();
+            assert!(query.contains(field), "{query}");
+            assert!(query.contains("oe_lof_upper"), "{query}");
+        }
+    }
+
+    #[test]
+    fn answers_about_a_gene_give_its_constraint() {
+        let found = gene_answer(GENE).unwrap().unwrap();
+        assert_eq!(
+            found,
+            Constraint {
+                loeuf: Some(0.418_362_097_925_152_9),
+                pli: Some(0.999_595_868_281_925),
+                missense: Some(1.121_638_987_172_852),
+                observed: Some(12.0),
+                expected: Some(46.473_065_859_310_68),
+                flags: Vec::new(),
+            }
+        );
+        let flagged = GENE.replace(r#""flags":[]"#, r#""flags":["outlier_syn"]"#);
+        let found = gene_answer(&flagged).unwrap().unwrap();
+        assert_eq!(found.flags, ["outlier_syn"]);
+        for none in [
+            r#"{"data":{"gene":{"gene_id":"ENSG1","symbol":"XIST","gnomad_constraint":null}}}"#,
+            r#"{"errors":[{"message":"Gene not found"}],"data":{"gene":null}}"#,
+        ] {
+            assert_eq!(gene_answer(none), Ok(None), "{none}");
+        }
+        let wrong = r#"{"errors":[{"message":"Unknown genome"}],"data":null}"#;
+        let says = Err("gnomAD says: Unknown genome".to_owned());
+        assert_eq!(gene_answer(wrong), says);
+        assert!(gene_answer("<html>").is_err());
+    }
+
+    #[test]
+    fn each_human_genome_has_its_gnomad_release_for_genes() {
+        let shown = |genome| genes(genome).map(|found| (found.genome, found.name, found.limit));
+        assert_eq!(shown("hg38"), Some(("GRCh38", "gnomAD v4.1", 0.45)));
+        assert_eq!(shown("hs1"), Some(("GRCh38", "gnomAD v4.1", 0.45)));
+        assert_eq!(shown("hg19"), Some(("GRCh37", "gnomAD v2.1.1", 0.35)));
+        assert_eq!(shown("mm39"), None);
+    }
+
+    #[test]
+    fn the_api_answers_a_question_about_a_gene() {
+        let server = serve(vec![("/api".to_owned(), GENE.as_bytes().to_vec())]);
+        let url = Url::parse(&server.url("/api")).unwrap();
+        let gene = Gene::Symbol("TP53".to_owned());
+        let found = ask_gene_at(&url, &gene, "GRCh38").unwrap().unwrap();
+        assert_eq!(found.observed, Some(12.0));
+        assert_eq!(server.requests(), 1);
     }
 
     #[test]

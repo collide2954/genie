@@ -52,6 +52,7 @@ mod export;
 mod figure;
 mod filters;
 mod find;
+mod genes;
 mod gnomad;
 mod hubs;
 mod isoforms;
@@ -86,6 +87,7 @@ pub(crate) use cells::Celling;
 pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
 pub(crate) use export::Figuring;
+pub(crate) use genes::Gening;
 pub(crate) use genie_core::samples::Arranging;
 pub(crate) use genie_render::menu::arranging_words;
 pub(crate) use gnomad::Gnomading;
@@ -190,6 +192,8 @@ pub struct Genie {
     track_list: Option<track_list::TrackList>,
     /// The gnomAD answers, and the gnomAD part of the open variant card.
     gnomad: gnomad::Lookups,
+    /// The answers of gnomAD and GTEx about genes, and the gene of the open card.
+    genes: genes::Lookups,
     /// The dialog of the restriction enzymes of a track made from the reference.
     enzymes: made::Enzymes,
     /// The dialog of the motifs of a motif file, when it is open.
@@ -310,6 +314,7 @@ impl Default for Genie {
             blat: blat::Blat::default(),
             track_list: None,
             gnomad: gnomad::Lookups::default(),
+            genes: genes::Lookups::default(),
             enzymes: made::Enzymes::default(),
             motif_dialog: None,
             species_dialog: None,
@@ -842,6 +847,8 @@ pub enum Message {
     Plot(Plotting),
     /// The gnomAD frequencies of the variant of the open card.
     Gnomad(Gnomading),
+    /// What gnomAD and GTEx know about the gene of the open card.
+    Genes(Gening),
     /// The table of the DMRs of a methylation difference.
     Dmrs(Dmring),
     /// The table of the isoforms of a read track.
@@ -1202,7 +1209,9 @@ impl Genie {
             Message::TrackChanged(id, change) => return self.change_track(id, change),
             Message::TrackHovered(id, panel, pointer) => return self.hovered(id, panel, pointer),
             Message::TrackClicked(id, panel, pointer) => return self.clicked(id, panel, pointer),
-            Message::Effects(..) | Message::Gnomad(_) => return self.card_message(message),
+            Message::Effects(..) | Message::Gnomad(_) | Message::Genes(_) => {
+                return self.card_message(message);
+            }
             Message::Jump(id, forward) => return self.jump(id, forward),
             Message::Jumped(id, forward, result) => return self.jumped(id, forward, result),
             Message::Regions(action) => return self.regions(action),
@@ -1291,8 +1300,8 @@ impl Genie {
         Task::none()
     }
 
-    /// The messages that add to the open card of a variant, with its changes on transcripts and
-    /// its gnomAD frequencies.
+    /// The messages that add to the open card of a variant or a gene. A variant gets its changes
+    /// on transcripts and its gnomAD frequencies, and a gene its constraint and its expression.
     fn card_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Effects(generation, lines) => {
@@ -1300,6 +1309,7 @@ impl Genie {
                 Task::none()
             }
             Message::Gnomad(gnomading) => self.gnomading(gnomading),
+            Message::Genes(gening) => self.gening(gening),
             _ => Task::none(),
         }
     }

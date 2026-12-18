@@ -201,8 +201,8 @@ impl Genie {
             layers = layers.push(menu);
         }
         if let Some(pinned) = &self.pinned {
-            let gnomad = self.gnomad.part(pinned);
-            layers = layers.push(card::view_with(pinned, true, self.window, gnomad));
+            let services = self.services(pinned);
+            layers = layers.push(card::view_with(pinned, true, self.window, services));
         }
         if let Some(hover) = &self.hover
             && self
@@ -266,6 +266,18 @@ impl Genie {
             layers = layers.push(chrome::resize_handles());
         }
         layers.into()
+    }
+
+    /// What gnomAD and GTEx know about the open card.
+    fn services<'a>(&'a self, pinned: &card::Card) -> card::Services<'a> {
+        let genes = self.genes.parts(pinned);
+        card::Services {
+            gnomad: self
+                .gnomad
+                .part(pinned)
+                .or_else(|| genes.map(|(gnomad, _)| gnomad)),
+            gtex: genes.map(|(_, gtex)| gtex),
+        }
     }
 
     /// The open dialog, if one is open.

@@ -9,6 +9,7 @@ use genie_core::signal::Bin;
 use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
+use genie_formats::gtex::{self, Tissue};
 pub use genie_render::card::change;
 use genie_render::card::{
     EDGE, FIELD_GAP, HOVER_FIELDS, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y,
@@ -16,7 +17,7 @@ use genie_render::card::{
     variant_words,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, pin, row, scrollable, text};
+use iced::widget::{button, column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
 
 use crate::app::{Choice, Message};
@@ -150,7 +151,8 @@ pub enum Detail {
     },
 }
 
-/// The gnomAD part of an open variant card.
+/// The gnomAD part of an open card, with the frequencies of a variant or the constraint of a
+/// gene.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Gnomad {
     /// The gnomAD lookup is off. A button turns it on.
@@ -169,6 +171,32 @@ pub enum Gnomad {
 
 const ASK_GNOMAD: &str = "Ask gnomAD";
 const ASKING: &str = "gnomAD: asking…";
+const ASK_GTEX: &str = "Ask GTEx";
+const ASKING_GTEX: &str = "GTEx: asking…";
+/// The tissues that a card shows first.
+const TOP: usize = 8;
+/// The widths of the name and the value of a tissue, and the width of the longest bar.
+const TISSUE_WIDTH: f32 = 152.0;
+const AMOUNT_WIDTH: f32 = 44.0;
+const LONGEST_BAR: f32 = 88.0;
+const BAR_HEIGHT: f32 = 7.0;
+
+/// A small button in the text of a card.
+fn small<'a>(words: String, message: Message) -> Element<'a, Message> {
+    button(text(words).size(TEXT_SIZE))
+        .padding([1, 6])
+        .style(style::ghost)
+        .on_press(message)
+        .into()
+}
+
+fn muted_line<'a>(words: String) -> Element<'a, Message> {
+    text(words)
+        .size(TEXT_SIZE)
+        .style(style::muted)
+        .wrapping(WRAP)
+        .into()
+}
 
 impl Gnomad {
     /// The lines of the part as text, for the height of the card and for its text.
@@ -191,14 +219,8 @@ impl Gnomad {
 
     fn view<'a>(&self) -> Vec<Element<'a, Message>> {
         match self {
-            Self::Off => vec![
-                button(text(ASK_GNOMAD).size(TEXT_SIZE))
-                    .padding([1, 6])
-                    .style(style::ghost)
-                    .on_press(Message::Gnomad(crate::app::Gnomading::TurnOn))
-                    .into(),
-            ],
-            Self::Asking => vec![text(ASKING).size(TEXT_SIZE).style(style::muted).into()],
+            Self::Off => vec![Self::button()],
+            Self::Asking => vec![muted_line(ASKING.to_owned())],
             Self::Found { lines, groups } => lines
                 .iter()
                 .map(|line| text(line.clone()).size(TEXT_SIZE).wrapping(WRAP).into())
@@ -208,14 +230,172 @@ impl Gnomad {
                         .map(|(group, value)| field_row(None, group.clone(), value.clone(), false)),
                 )
                 .collect(),
-            Self::Failed(reason) => vec![
-                text(reason.clone())
-                    .size(TEXT_SIZE)
-                    .style(style::muted)
-                    .wrapping(WRAP)
-                    .into(),
-            ],
+            Self::Failed(reason) => vec![muted_line(reason.clone())],
         }
+    }
+
+    fn button<'a>() -> Element<'a, Message> {
+        let turn_on = Message::Gnomad(crate::app::Gnomading::TurnOn);
+        small(ASK_GNOMAD.to_owned(), turn_on)
+    }
+}
+
+/// The GTEx part of an open card, with the expression of a gene.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Gtex {
+    /// The GTEx lookup is off. A button turns it on.
+    Off,
+    /// genie asks GTEx.
+    Asking,
+    /// The tissues from high to low, and whether the card shows all of them.
+    Found { tissues: Vec<Tissue>, all: bool },
+    /// Why genie has no answer.
+    Failed(String),
+}
+
+impl Gtex {
+    /// The line in place of the bars, when there is nothing to draw.
+    fn empty(tissues: &[Tissue]) -> Option<String> {
+        match tissues.first() {
+            None => Some(format!("{}: no data for this gene", gtex::NAME)),
+            Some(highest) if highest.median <= 0.0 => Some(format!(
+                "{}: median 0 TPM in all {} tissues",
+                gtex::NAME,
+                tissues.len()
+            )),
+            Some(_) => None,
+        }
+    }
+
+    /// The words of the button that changes the number of tissues in the card.
+    fn switch(tissues: &[Tissue], all: bool) -> Option<String> {
+        (tissues.len() > TOP).then(|| {
+            if all {
+                format!("Show the top {TOP}")
+            } else {
+                format!("Show all {} tissues", tissues.len())
+            }
+        })
+    }
+
+    fn shown(tissues: &[Tissue], all: bool) -> &[Tissue] {
+        &tissues[..if all {
+            tissues.len()
+        } else {
+            tissues.len().min(TOP)
+        }]
+    }
+
+    /// The lines of the part as text, for the height of the card.
+    fn words(&self) -> Vec<String> {
+        match self {
+            Self::Off => vec![ASK_GTEX.to_owned()],
+            Self::Asking => vec![ASKING_GTEX.to_owned()],
+            Self::Found { tissues, all } => match Self::empty(tissues) {
+                Some(line) => vec![line],
+                None => std::iter::once(gtex::NAME.to_owned())
+                    .chain(
+                        Self::shown(tissues, *all)
+                            .iter()
+                            .map(|tissue| tissue.name.clone()),
+                    )
+                    .chain(Self::switch(tissues, *all))
+                    .collect(),
+            },
+            Self::Failed(reason) => vec![reason.clone()],
+        }
+    }
+
+    fn view<'a>(&self) -> Vec<Element<'a, Message>> {
+        match self {
+            Self::Off => vec![Self::button()],
+            Self::Asking => vec![muted_line(ASKING_GTEX.to_owned())],
+            Self::Found { tissues, all } => {
+                if let Some(line) = Self::empty(tissues) {
+                    return vec![muted_line(line)];
+                }
+                let highest = tissues.first().map_or(1.0, |tissue| tissue.median);
+                let title = format!("{} · median TPM", gtex::NAME);
+                let every = !*all;
+                std::iter::once(text(title).size(TEXT_SIZE).into())
+                    .chain(
+                        Self::shown(tissues, *all)
+                            .iter()
+                            .map(|tissue| tissue_row(tissue, highest)),
+                    )
+                    .chain(
+                        Self::switch(tissues, *all).map(|words| {
+                            small(words, Message::Genes(crate::app::Gening::All(every)))
+                        }),
+                    )
+                    .collect()
+            }
+            Self::Failed(reason) => vec![muted_line(reason.clone())],
+        }
+    }
+
+    fn button<'a>() -> Element<'a, Message> {
+        let turn_on = Message::Genes(crate::app::Gening::TurnOn);
+        small(ASK_GTEX.to_owned(), turn_on)
+    }
+}
+
+/// A row for a tissue, with its name, a bar and its value. The bar is as long as its part of
+/// the highest value.
+fn tissue_row<'a>(tissue: &Tissue, highest: f64) -> Element<'a, Message> {
+    let part = (tissue.median / highest).clamp(0.0, 1.0) as f32;
+    let bar = container(space())
+        .width(LONGEST_BAR * part)
+        .height(BAR_HEIGHT)
+        .style(style::bar);
+    row![
+        text(tissue.name.clone())
+            .size(TEXT_SIZE)
+            .style(style::muted)
+            .wrapping(text::Wrapping::None)
+            .width(TISSUE_WIDTH),
+        container(bar).width(Length::Fill),
+        text(gtex::amount(tissue.median))
+            .size(TEXT_SIZE)
+            .align_x(Align::End)
+            .width(AMOUNT_WIDTH),
+    ]
+    .spacing(FIELD_GAP)
+    .align_y(Align::Center)
+    .into()
+}
+
+/// The parts of an open card that web services fill.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Services<'a> {
+    pub gnomad: Option<&'a Gnomad>,
+    pub gtex: Option<&'a Gtex>,
+}
+
+impl Services<'_> {
+    /// Whether the two services are off. Their buttons then share a line.
+    fn off(self) -> bool {
+        self.gnomad == Some(&Gnomad::Off) && self.gtex == Some(&Gtex::Off)
+    }
+
+    /// The lines of the parts as text, for the height of the card.
+    fn words(self) -> Vec<String> {
+        if self.off() {
+            return vec![ASK_GNOMAD.to_owned()];
+        }
+        let mut words = self.gnomad.map(Gnomad::words).unwrap_or_default();
+        words.extend(self.gtex.map(Gtex::words).unwrap_or_default());
+        words
+    }
+
+    fn view<'a>(self) -> Vec<Element<'a, Message>> {
+        if self.off() {
+            let buttons = row![Gnomad::button(), Gtex::button()].spacing(4);
+            return vec![buttons.into()];
+        }
+        let mut parts = self.gnomad.map(Gnomad::view).unwrap_or_default();
+        parts.extend(self.gtex.map(Gtex::view).unwrap_or_default());
+        parts
     }
 }
 
@@ -1121,19 +1301,20 @@ fn shown_fields(card: &Card, pinned: bool) -> (Vec<(String, String, bool)>, usiz
 }
 
 pub fn view<'a>(card: &Card, pinned: bool, window: Size) -> Element<'a, Message> {
-    view_with(card, pinned, window, None)
+    view_with(card, pinned, window, Services::default())
 }
 
-/// A card, with the gnomAD part of an open variant card under its lines.
+/// A card, with the answers of web services about its variant or its gene under its lines.
 pub fn view_with<'a>(
     card: &Card,
     pinned: bool,
     window: Size,
-    gnomad: Option<&Gnomad>,
+    services: Services,
 ) -> Element<'a, Message> {
     let (title, span, lines) = content(&card.detail);
     let parts = other_parts(&card.detail);
-    let width = if card.fields.is_empty() && card.samples.is_empty() && parts.is_empty() {
+    let plain = card.fields.is_empty() && card.samples.is_empty() && parts.is_empty();
+    let width = if plain && services.gtex.is_none() {
         WIDTH
     } else {
         WIDE
@@ -1147,7 +1328,7 @@ pub fn view_with<'a>(
             .all()
             .chain(notes.iter().cloned())
             .chain(others.iter().cloned())
-            .chain(gnomad.map(Gnomad::words).unwrap_or_default())
+            .chain(services.words())
             .map(|line| wrapped(&line, width - 2.0 * PADDING, CHARACTER))
             .sum::<usize>()
         + parts.len()
@@ -1193,7 +1374,7 @@ pub fn view_with<'a>(
             .map(|line| text(line).size(TEXT_SIZE).wrapping(WRAP).into()),
     )
     .extend(others.map(|line| text(line).size(TEXT_SIZE).style(style::muted).into()))
-    .extend(gnomad.map(Gnomad::view).unwrap_or_default())
+    .extend(services.view())
     .extend(rows.into_iter().map(|(label, value, sample)| {
         field_row(pinned.then_some(card.track), label, value, sample)
     }))

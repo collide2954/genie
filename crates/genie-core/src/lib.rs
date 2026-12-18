@@ -14,6 +14,7 @@ pub mod effect;
 pub mod enzyme;
 pub mod epiallele;
 mod feature;
+pub mod gene;
 pub mod haplotag;
 mod history;
 pub mod interaction;

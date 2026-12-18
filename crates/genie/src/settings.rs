@@ -65,6 +65,7 @@ pub enum Setting {
     Port(bool),
     Tips(bool),
     Gnomad(bool),
+    Gtex(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,9 +77,13 @@ pub struct Settings {
     pub appearance: Appearance,
     pub port: bool,
     pub tips: bool,
-    /// True when an open variant card asks gnomAD for the frequencies of its variant. It sends
-    /// the place and the alleles of the variant to gnomAD, so it is off at first.
+    /// True when an open card asks gnomAD for the frequencies of its variant or the constraint
+    /// of its gene. It sends the place and the alleles of the variant, or the name of the gene,
+    /// so it is off at first.
     pub gnomad: bool,
+    /// True when the open card of a gene asks GTEx for its expression. It sends the name of the
+    /// gene, so it is off at first.
+    pub gtex: bool,
 }
 
 impl Default for Settings {
@@ -91,6 +96,7 @@ impl Default for Settings {
             port: true,
             tips: true,
             gnomad: false,
+            gtex: false,
         }
     }
 }
@@ -123,6 +129,7 @@ impl Settings {
             port: section.value("port") != Some("off"),
             tips: section.value("tips") != Some("off"),
             gnomad: section.value("gnomad") == Some("on"),
+            gtex: section.value("gtex") == Some("on"),
         }
     }
 
@@ -147,6 +154,7 @@ impl Settings {
                 ("port", switch(self.port)),
                 ("tips", switch(self.tips)),
                 ("gnomad", switch(self.gnomad)),
+                ("gtex", switch(self.gtex)),
             ]
             .map(|(key, value)| (key.to_owned(), value))
             .to_vec(),
@@ -175,6 +183,7 @@ impl Settings {
             Setting::Port(port) => Self { port, ..self },
             Setting::Tips(tips) => Self { tips, ..self },
             Setting::Gnomad(gnomad) => Self { gnomad, ..self },
+            Setting::Gtex(gtex) => Self { gtex, ..self },
         }
     }
 
@@ -307,6 +316,7 @@ pub fn panel<'a>(
         line("Motion", switch(Setting::Motion, settings.motion).into()),
         line("Commands", switch(Setting::Port, settings.port).into()),
         line("gnomAD", switch(Setting::Gnomad, settings.gnomad).into()),
+        line("GTEx", switch(Setting::Gtex, settings.gtex).into()),
         line("Cache", cache.into()),
         line("Updates", checks),
         version,
@@ -368,13 +378,14 @@ mod tests {
             port: false,
             tips: false,
             gnomad: true,
+            gtex: true,
         };
         assert_eq!(Settings::parse(&text(settings)), settings);
         assert!(Settings::default().port);
         assert!(Settings::default().tips);
         assert!(
-            !Settings::default().gnomad,
-            "gnomAD waits until it is turned on"
+            !Settings::default().gnomad && !Settings::default().gtex,
+            "the web services wait until they are turned on"
         );
         let hidden = Settings::default().apply(Setting::Tips(false));
         assert!(!hidden.tips);

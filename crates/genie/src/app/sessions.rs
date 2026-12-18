@@ -288,8 +288,8 @@ impl Genie {
     pub(super) fn change_setting(&mut self, setting: Setting) -> Task<Message> {
         self.settings = self.settings.apply(setting);
         let save = self.save_settings();
-        if matches!(setting, Setting::Gnomad(_)) {
-            return Task::batch([save, self.ask_gnomad()]);
+        if matches!(setting, Setting::Gnomad(_) | Setting::Gtex(_)) {
+            return Task::batch([save, self.ask_services()]);
         }
         save
     }
