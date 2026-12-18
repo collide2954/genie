@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The options of tracks reach the module</title>
+</head>
+<body>
+<div id="view" style="width: 400px"></div>
+<div id="faults"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const reference = { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) };
+  // Two features with a 13th column that tells whether they code.
+  const coding = 'chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n' +
+    'chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n';
+  const viewer = genie.mount(document.getElementById('view'), {
+    reference: reference,
+    tracks: [{ name: 'genes.bed', data: coding, label: 'Column 13', keep: 'Column 13: coding' }],
+  });
+  // Each fault has a track option with a wrong value and the start of its fault.
+  const faults = [
+    [{ mode: 'tall' }, '"tall" is not a mode.'],
+    [{ height: 'big' }, 'The height of a track must be a number of pixels.'],
+    [{ colors: 'no' }, 'The colors of a track must be true or false.'],
+    [{ keep: 'HIGH' }, '"HIGH" is not a rule.'],
+    [{ label: 13 }, 'The label of a track must be the name of a field.'],
+  ];
+  const mounted = faults.map(([option]) => {
+    const element = document.createElement('div');
+    document.getElementById('faults').appendChild(element);
+    const track = Object.assign({ name: 'genes.bed', data: coding }, option);
+    return genie.mount(element, { reference: reference, tracks: [track] });
+  });
+  viewer.ready.then(() => {
+    const text = document.getElementById('view').firstElementChild.shadowRoot.innerHTML;
+    check.truthy('the label of a track names its features', text.includes('>coding<'), 'no coding');
+    const hidden = text.includes('>noncoding<') || text.includes('>B<');
+    check.truthy('the filter of a track hides features', !hidden, 'B shows');
+    return Promise.all(mounted.map((other, index) => other.ready.then(() => {
+      check.fail('the fault of ' + Object.keys(faults[index][0])[0] + ' shows', 'the viewer opened');
+    }, (fault) => {
+      const [option, start] = faults[index];
+      const name = 'the ' + Object.keys(option)[0] + ' of a track reaches the module';
+      check.truthy(name, fault.message.startsWith(start), fault.message);
+    })));
+  }).catch((error) => {
+    check.fail('the options of tracks reach the module', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

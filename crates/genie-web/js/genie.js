@@ -482,14 +482,8 @@
       try {
         (options.tracks || []).forEach((track, index) => {
           const what = 'track ' + (index + 1);
-          const named = {
-            name: track.name,
-            type: track.type,
-            color: track.color,
-            fields: track.fields,
-            colorBy: track.colorBy,
-            colorTable: track.colorTable,
-          };
+          // The module gets all the options of the track but its data, which it gets as bytes.
+          const named = Object.assign({}, track, { data: undefined });
           module.add(this.number, named, track.data == null ? new Uint8Array(0) : bytesOf(track.data, what));
         });
       } catch (fault) {
