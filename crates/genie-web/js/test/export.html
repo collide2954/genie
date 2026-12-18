@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A viewer gives its page as SVG with the fonts of genie, and as PNG</title>
+</head>
+<body>
+<div id="view" style="width: 300px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const height = (svg) => Number(/height="([\d.]+)"/.exec(svg)[1]);
+
+  // The color of a pixel of an image, as #rrggbb.
+  function pixel(bitmap, x, y) {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+    return '#' + [red, green, blue].map((part) => part.toString(16).padStart(2, '0')).join('');
+  }
+
+  const viewer = genie.mount(document.getElementById('view'), {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+    tracks: [{ name: 'genes.bed', data: 'chr17\t1010\t1150\tBRCA1-201\t0\t-\n' }],
+    title: 'BRCA1',
+  });
+  let light = '';
+  viewer.toSvg().then((svg) => {
+    light = svg;
+    check.truthy('the SVG is a picture', svg.startsWith('<svg'), svg.slice(0, 40));
+    check.truthy('the SVG shows the track', svg.includes('>BRCA1-201<'), 'no BRCA1-201');
+    check.truthy('the SVG holds the font of genie', svg.includes('@font-face{font-family:"Inter";font-weight:400'), 'no Inter');
+    check.truthy('the SVG holds the strong font of the title', svg.includes('font-family:"Inter";font-weight:600'), 'no strong Inter');
+    check.truthy('the SVG holds the mono font of the locus', svg.includes('font-family:"JetBrains Mono";font-weight:400'), 'no JetBrains Mono');
+    check.truthy('the SVG has the light canvas', svg.includes('fill="#f8f8f8"'), 'no #f8f8f8');
+    return viewer.toSvg({ theme: 'dark' });
+  }).then((svg) => {
+    check.truthy('the SVG can have the dark look', svg.includes('fill="#181818"'), 'no #181818');
+    return viewer.toPng();
+  }).then((png) => {
+    check.equal('the image is a PNG', png.type, 'image/png');
+    return createImageBitmap(png);
+  }).then((bitmap) => {
+    check.equal('the image has 2 pixels for a pixel of the page', bitmap.width, 600);
+    check.equal('the image is as tall as the page', bitmap.height, 2 * height(light));
+    check.equal('the image has the canvas of the page', pixel(bitmap, 2, 2), '#f8f8f8');
+    return viewer.toPng({ scale: 1, theme: 'dark' });
+  }).then(createImageBitmap).then((bitmap) => {
+    check.equal('the scale sets the size of the image', bitmap.width, 300);
+    check.equal('the image can have the dark look', pixel(bitmap, 2, 2), '#181818');
+    return viewer.toPng({ scale: 0 }).then(() => 'no fault', (fault) => fault.message);
+  }).then((fault) => {
+    check.equal('the scale must be above 0', fault, 'The scale must be a number above 0.');
+    return viewer.toSvg({ theme: 'blue' }).then(() => 'no fault', (fault) => fault.message);
+  }).then((fault) => {
+    check.equal('the theme of an image must be light or dark', fault, 'The theme must be light or dark.');
+    viewer.destroy();
+    return viewer.toSvg().then(() => 'no fault', (fault) => fault.message);
+  }).then((fault) => {
+    check.equal('a closed viewer has no page', fault, 'The viewer is closed.');
+  }).catch((error) => {
+    check.fail('the export works', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

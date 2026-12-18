@@ -11,14 +11,19 @@
   const encoder = new TextEncoder();
   const ZERO = Uint8Array.of(0);
 
-  // The fonts of the faces of the module, by their numbers. Only genie uses these names, so the
-  // fonts of the page stay as they are.
+  // The fonts of the faces of the module, by their numbers. Only genie uses these families, so
+  // the fonts of the page stay as they are. A picture of a page names the fonts as the SVG of
+  // the module does.
   const FACES = [
-    { family: 'genie Inter', weight: '400' },
-    { family: 'genie Inter', weight: '600' },
-    { family: 'genie JetBrains Mono', weight: '400' },
-    { family: 'genie JetBrains Mono', weight: '700' },
+    { family: 'genie Inter', name: 'Inter', weight: '400' },
+    { family: 'genie Inter', name: 'Inter', weight: '600' },
+    { family: 'genie JetBrains Mono', name: 'JetBrains Mono', weight: '400' },
+    { family: 'genie JetBrains Mono', name: 'JetBrains Mono', weight: '700' },
   ];
+  // A text of the SVG of the module names its font, then its size, then a weight if it is strong.
+  const NAMED = /font-family="(Inter|'JetBrains Mono)[^"]*" font-size="[^"]*"( font-weight="\d+")?/g;
+  // The pixels of a PNG for a pixel of the page, as in the images of the app.
+  const SCALE = 2;
   // The most widths that the module keeps before it measures again.
   const WIDTHS = 20000;
   // The pixels of a line of the wheel, and the zoom of a pixel of the wheel, as in the app.
@@ -103,6 +108,18 @@
       bytes[index] = binary.charCodeAt(index);
     }
     return bytes;
+  }
+
+  // Gives the base64 text of bytes.
+  function encode(bytes) {
+    if (typeof bytes.toBase64 === 'function') {
+      return bytes.toBase64();
+    }
+    let binary = '';
+    for (let start = 0; start < bytes.length; start += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(start, start + 0x8000));
+    }
+    return btoa(binary);
   }
 
   // Gives the bytes of percent-encoded text, as in a data URL without base64.
@@ -316,6 +333,18 @@
       return width;
     }
 
+    // Gives the font of a face as base64 text, for pictures. The module encodes each font once.
+    font(number) {
+      if (!this.copies) {
+        this.copies = [];
+      }
+      if (this.copies[number] === undefined) {
+        this.calls.genie_font(number);
+        this.copies[number] = encode(this.answer());
+      }
+      return this.copies[number];
+    }
+
     // Gives the fonts of the module to the browser, and then gives the module. Without the
     // fonts, the viewer shows and measures its text in the fonts of the browser.
     fonts() {
@@ -374,6 +403,54 @@
     }
   }
 
+  // Tells if a theme is dark. A theme is light or dark.
+  function darkTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') {
+      throw new Error('The theme must be light or dark.');
+    }
+    return theme === 'dark';
+  }
+
+  // Gives the SVG of the module with the fonts that its text uses, so other programs show the
+  // text in the fonts of genie.
+  function withFonts(module, svg) {
+    const numbers = new Set();
+    for (const [, family, strong] of svg.matchAll(NAMED)) {
+      numbers.add((family === 'Inter' ? 0 : 2) + (strong ? 1 : 0));
+    }
+    const rules = [...numbers].sort().map((number) => {
+      const face = FACES[number];
+      const source = 'url(data:font/woff;base64,' + module.font(number) + ') format("woff")';
+      return '@font-face{font-family:"' + face.name + '";font-weight:' + face.weight + ';src:' + source + '}';
+    });
+    return svg.replace('>', () => '><defs><style>' + rules.join('') + '</style></defs>');
+  }
+
+  // Draws an SVG on a canvas of a size in pixels, and gives the canvas as a PNG.
+  function rasterize(svg, width, height) {
+    const address = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    const image = new Image();
+    image.src = address;
+    return image
+      .decode()
+      .then(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+        return new Promise((resolve, reject) => {
+          canvas.toBlob((png) => {
+            if (png) {
+              resolve(png);
+            } else {
+              reject(new Error('The browser cannot make a PNG of ' + width + ' by ' + height + ' pixels.'));
+            }
+          }, 'image/png');
+        });
+      })
+      .finally(() => URL.revokeObjectURL(address));
+  }
+
   // A viewer in an element of the page. It draws the page of the module in a shadow root, so the
   // styles of the page and of the viewer stay apart.
   class Viewer {
@@ -422,6 +499,8 @@
         goto: (locus) => this.ready.then(() => this.goto(locus)),
         locus: () => this.locus(),
         setTheme: (theme) => this.setTheme(theme),
+        toSvg: (options) => this.ready.then(() => this.svg(options || {})),
+        toPng: (options) => this.ready.then(() => this.png(options || {})),
         destroy: () => this.destroy(),
       });
     }
@@ -726,12 +805,34 @@
     }
 
     setTheme(theme) {
-      if (theme !== 'light' && theme !== 'dark') {
-        throw new Error('The theme must be light or dark.');
-      }
-      this.dark = theme === 'dark';
+      this.dark = darkTheme(theme);
       this.theme();
       this.draw();
+    }
+
+    // Gives the SVG of the page with the fonts that it uses. The options can name a theme for
+    // the picture, and the viewer keeps its own theme.
+    svg(options) {
+      if (!this.number) {
+        throw new Error('The viewer is closed.');
+      }
+      const dark = options.theme === undefined ? this.dark : darkTheme(options.theme);
+      this.module.step('genie_draw', this.number, dark);
+      return withFonts(this.module, this.module.message());
+    }
+
+    // Gives a PNG of the page. The scale is the number of pixels of the PNG for a pixel of the
+    // page.
+    png(options) {
+      const scale = options.scale === undefined ? SCALE : Number(options.scale);
+      if (!(scale > 0) || !Number.isFinite(scale)) {
+        throw new Error('The scale must be a number above 0.');
+      }
+      const svg = this.svg(options);
+      const size = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
+      const width = Math.max(1, Math.round(Number(size[1]) * scale));
+      const height = Math.max(1, Math.round(Number(size[2]) * scale));
+      return rasterize(svg, width, height);
     }
 
     theme() {
