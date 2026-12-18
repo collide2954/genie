@@ -53,7 +53,8 @@
   }
 
   // The reference has 200 bases in 600 pixels, so a base is 3 pixels wide. The gene covers
-  // pixels 30 to 450, and the variant covers pixels 297 to 300.
+  // pixels 30 to 450, and the variant covers pixels 297 to 300. The name of each track is at the
+  // left side of its lane. Thus the click where nothing is goes to the right of the gene.
   const viewer = genie.mount(element, {
     reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
     tracks: [
@@ -95,7 +96,7 @@
     host().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     check.equal('Escape closes the kept card', kept(), null);
     click(298, site);
-    click(10, site);
+    click(520, site);
     check.equal('a click where nothing is closes the kept card', kept(), null);
     pointer('pointerdown', 100, gene);
     pointer('pointermove', 150, gene);

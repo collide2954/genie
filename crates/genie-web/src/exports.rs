@@ -8,10 +8,11 @@
 
 use std::cell::RefCell;
 
+use genie_formats::fields;
 use genie_render::svg::Face;
 
-use crate::fonts;
 use crate::viewer::Viewer;
+use crate::{fonts, menu};
 
 thread_local! {
     static INBOX: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -212,6 +213,92 @@ pub extern "C" fn genie_card(viewer: u32, x: f32, y: f32, kept: bool) -> bool {
     })
 }
 
+/// Finds the track whose name is at a point of the last page of a viewer. The outbox gets the
+/// place of the track, or null when no name is there. The point is in pixels from the top left
+/// corner of the page.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_name(viewer: u32, x: f32, y: f32) -> bool {
+    step(viewer, |viewer| {
+        if !(x.is_finite() && y.is_finite()) {
+            return Err("The point of a name must be a number of pixels.".to_owned());
+        }
+        let place = viewer.name_at(x, y).map(|place| place.to_string());
+        answer(or_null(place).as_bytes());
+        Ok(())
+    })
+}
+
+/// Finds the track whose lane is at a height of the last page of a viewer. The outbox gets the
+/// place of the track, or null when no lane is there.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_lane(viewer: u32, y: f32) -> bool {
+    step(viewer, |viewer| {
+        if !y.is_finite() {
+            return Err("The height of a lane must be a number of pixels.".to_owned());
+        }
+        let place = viewer.lane_at(y).map(|place| place.to_string());
+        answer(or_null(place).as_bytes());
+        Ok(())
+    })
+}
+
+/// Puts the menu of a track of a viewer in the outbox, as JSON. It is null when the viewer has
+/// no track at the place.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_menu(viewer: u32, track: u32) -> bool {
+    step(viewer, |viewer| {
+        let found = viewer.menu(track as usize).map(|menu| menu.json());
+        answer(or_null(found).as_bytes());
+        Ok(())
+    })
+}
+
+/// Puts the menu of an item of a field in a kept card of a track in the outbox, as JSON. The inbox
+/// holds the label of the field, the item, and true for a field of the sample table, in JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_field(viewer: u32, track: u32) -> bool {
+    step(viewer, |viewer| {
+        INBOX.with_borrow(|inbox| {
+            let text = std::str::from_utf8(inbox)
+                .map_err(|_| "The field is not UTF-8 text.".to_owned())?;
+            let (label, item, sample) = menu::field(text)?;
+            let found = viewer.field_menu(track as usize, &label, &item, sample);
+            answer(or_null(found.map(|menu| menu.json())).as_bytes());
+            Ok(())
+        })
+    })
+}
+
+/// Does the act of an item of a menu on a track of a viewer. The inbox holds the act in JSON, as
+/// the menu gave it.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_act(viewer: u32, track: u32) -> bool {
+    step(viewer, |viewer| {
+        INBOX.with_borrow(|inbox| {
+            let text =
+                std::str::from_utf8(inbox).map_err(|_| "The act is not UTF-8 text.".to_owned())?;
+            viewer.act(track as usize, menu::act(text)?)
+        })
+    })
+}
+
+/// True when the inbox holds a number, as genie reads the numbers of fields. The buttons of the
+/// number field of a menu work only for a number.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_number() -> bool {
+    INBOX.with_borrow(|inbox| {
+        std::str::from_utf8(inbox)
+            .ok()
+            .and_then(fields::number)
+            .is_some()
+    })
+}
+
+/// A value as JSON, or null when there is none.
+fn or_null(value: Option<String>) -> String {
+    value.unwrap_or_else(|| "null".to_owned())
+}
+
 /// Puts the font of a face in the outbox, by the number of the face. Gives false for a number
 /// with no font.
 #[unsafe(no_mangle)]
@@ -299,9 +386,10 @@ fn answer(bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::{
-        INBOX, OUTBOX, genie_add, genie_card, genie_close, genie_draw, genie_font, genie_goto,
-        genie_inbox, genie_locus, genie_look, genie_open, genie_outbox_length, genie_pan,
-        genie_size, genie_svg, genie_version, genie_zoom,
+        INBOX, OUTBOX, genie_act, genie_add, genie_card, genie_close, genie_draw, genie_field,
+        genie_font, genie_goto, genie_inbox, genie_lane, genie_locus, genie_look, genie_menu,
+        genie_name, genie_number, genie_open, genie_outbox_length, genie_pan, genie_size,
+        genie_svg, genie_version, genie_zoom,
     };
 
     const OPTIONS: &str = r#"{"reference": {"name": "chr17", "start": 1001}, "width": 400}"#;
@@ -500,5 +588,90 @@ mod tests {
         genie_look();
         let look = OUTBOX.with_borrow(Clone::clone);
         assert_eq!(look, crate::look::json().into_bytes());
+    }
+
+    /// The script finds the names and the lanes of tracks on the last page. It gets the menus of
+    /// tracks and of fields, and the module does the acts of their items.
+    #[test]
+    fn tracks_have_menus_that_change_them() {
+        let viewer = open();
+        let genes = b"chr17\t1010\t1100\tA\t0\t+\nchr17\t1020\t1110\tB\t0\t+\n";
+        send(&[br#"{"name": "genes.bed"}"#, genes]);
+        assert!(genie_add(viewer), "{}", outbox());
+        assert!(genie_draw(viewer, false));
+        let named: Vec<f32> = (0..200)
+            .map(|y| y as f32)
+            .filter(|&y| {
+                assert!(genie_name(viewer, 3.0, y));
+                outbox() == "0"
+            })
+            .collect();
+        assert_ne!(named.len(), 0);
+        assert!(genie_name(viewer, 300.0, named[0]));
+        assert_eq!(outbox(), "null");
+        assert!(genie_lane(viewer, named[0]));
+        assert_eq!(outbox(), "0");
+        assert!(genie_lane(viewer, 1.0));
+        assert_eq!(outbox(), "null");
+        assert!(genie_menu(viewer, 0));
+        let menu = outbox();
+        let first =
+            r#"{"kind":"choice","words":"Expanded","chosen":true,"act":{"mode":"expanded"}}"#;
+        assert!(menu.contains(first), "{menu}");
+        assert!(genie_menu(viewer, 5));
+        assert_eq!(outbox(), "null");
+        send(&[br#"{"mode": "collapsed"}"#]);
+        assert!(genie_act(viewer, 0), "{}", outbox());
+        assert!(genie_menu(viewer, 0));
+        let collapsed = r#""words":"Collapsed","chosen":true"#;
+        assert!(outbox().contains(collapsed), "{}", outbox());
+        send(&[br#"{"label": "Column 7", "item": "2.5"}"#]);
+        assert!(genie_field(viewer, 0), "{}", outbox());
+        let field = outbox();
+        assert!(field.starts_with(r#"{"width":240,"clip":true,"#), "{field}");
+        assert!(
+            field.contains(r#"{"kind":"bounds","label":"Column 7""#),
+            "{field}"
+        );
+        let faults: [(Step, &[u8], &str); 3] = [
+            (
+                |viewer| genie_act(viewer, 0),
+                br#"{"hue": 9}"#,
+                r#"genie does not know the act {"hue": 9}."#,
+            ),
+            (
+                |viewer| genie_field(viewer, 0),
+                br#"{"item": "x"}"#,
+                "The field of a card needs a label and an item.",
+            ),
+            (
+                |viewer| genie_act(viewer, 0),
+                &[0xFF],
+                "The act is not UTF-8 text.",
+            ),
+        ];
+        for (call, input, fault) in faults {
+            send(&[input]);
+            assert!(!call(viewer));
+            assert_eq!(outbox(), fault);
+        }
+        assert!(!genie_name(viewer, f32::NAN, 1.0));
+        assert_eq!(outbox(), "The point of a name must be a number of pixels.");
+        assert!(!genie_lane(viewer, f32::INFINITY));
+        assert_eq!(outbox(), "The height of a lane must be a number of pixels.");
+    }
+
+    /// The buttons of the number field of a menu work for the numbers that genie reads in fields.
+    #[test]
+    fn numbers_are_the_numbers_of_fields() {
+        for (text, number) in [
+            (" 2.5 ", true),
+            ("-1e-3", true),
+            ("many", false),
+            ("inf", false),
+        ] {
+            send(&[text.as_bytes()]);
+            assert_eq!(genie_number(), number, "{text}");
+        }
     }
 }

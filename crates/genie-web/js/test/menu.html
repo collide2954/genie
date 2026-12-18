@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The names of tracks and the values of kept cards open the menus of the app</title>
+</head>
+<body style="margin: 0">
+<div id="view" style="width: 600px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const element = document.getElementById('view');
+  // Waits until the viewer has drawn the changes of the last step.
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const host = () => element.firstElementChild;
+  const root = () => host().shadowRoot;
+  const menu = () => root().querySelector('.menu');
+  const kept = () => root().querySelector('.card.kept');
+  const hovered = () => root().querySelector('.card:not(.kept)');
+  const title = (card) => (card ? card.querySelector('.heading span').textContent : '');
+  // The words of the items and the headings of the menu, with a star on chosen items.
+  const items = () => Array.from(menu().querySelectorAll('.item, .heading')).map((item) =>
+    item.textContent + (item.classList.contains('chosen') ? ' *' : ''));
+  const item = (words) => Array.from(menu().querySelectorAll('.item')).find((each) => each.textContent === words);
+  const rules = () => Array.from(menu().querySelectorAll('.rule span')).map((rule) => rule.textContent);
+  const pick = (words) => Array.from(kept().querySelectorAll('.pick')).find((each) => each.textContent === words);
+  const coding = 'chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n' +
+    'chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n';
+  const vcf = '##fileformat=VCFv4.2\n' +
+    '##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">\n' +
+    '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n' +
+    'chr17\t1100\trs1\tA\tG\t.\tPASS\tAF=0.5\n';
+
+  // Sends a pointer event at a point of the window.
+  function pointer(type, x, y) {
+    host().dispatchEvent(new PointerEvent(type, {
+      pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y,
+      button: 0, bubbles: true, isPrimary: true,
+    }));
+  }
+
+  function click(x, y) {
+    pointer('pointerdown', x, y);
+    pointer('pointerup', x, y);
+  }
+
+  // The middle of the label of a track, from the text of its name in the page.
+  function label(name) {
+    const text = Array.from(root().querySelectorAll('svg text')).find((each) => each.textContent === name);
+    const box = text.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  // Opens the menu of a track with a click on its name, and gives the point of the click.
+  function open(name) {
+    const at = label(name);
+    click(at.x, at.y);
+    return at;
+  }
+
+  // The highest point of the window at a place from the left where the hover card has a title.
+  function find(x, wanted) {
+    for (let y = 0; y < 400; y += 1) {
+      pointer('pointermove', x, y);
+      if (title(hovered()) === wanted) {
+        return y;
+      }
+    }
+    return -1;
+  }
+
+  function press(key) {
+    host().dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true }));
+  }
+
+  // The reference has 200 bases in 600 pixels, so a base is 3 pixels wide. Gene B alone covers
+  // pixels 300 to 330, and the variant covers pixels 297 to 300.
+  const viewer = genie.mount(element, {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+    tracks: [
+      { name: 'genes.bed', data: coding, keep: 'Column 13: coding' },
+      { name: 'calls.vcf', data: vcf, fields: ['AF'] },
+    ],
+  });
+  viewer.ready.then(() => {
+    const at = label('genes.bed');
+    pointer('pointermove', at.x, at.y);
+    check.truthy('the pointer over the name of a track is a hand', host().classList.contains('genie-name'), 'no hand');
+    check.equal('the name of a track shows no card', hovered(), null);
+    open('genes.bed');
+    check.truthy('a click on the name of a track opens its menu', menu(), 'no menu');
+    check.equal('the menu has the items of the app', items().join(', '),
+      'Expanded *, Squished, Collapsed, Use file colors *, Filter');
+    check.equal('the menu has a swatch for each color', menu().querySelectorAll('.swatch').length, 5);
+    check.equal('the menu of a track with a filter is 260 pixels wide', menu().style.width, '260px');
+    check.truthy('the menu shows at the point of the click',
+      Math.abs(parseFloat(menu().style.left) - at.x) < 0.5, menu().style.left);
+    check.equal('the menu has the corners of the app', getComputedStyle(menu()).borderTopLeftRadius, '6px');
+    check.equal('the items have the text size of the app', getComputedStyle(item('Squished')).fontSize, '12px');
+    check.equal('a rule shows with its words', rules().join(', '), 'Column 13 = coding');
+    item('Collapsed').click();
+    check.equal('a click on an item closes the menu', menu(), null);
+    open('genes.bed');
+    check.equal('the track takes the mode of the item', items()[2], 'Collapsed *');
+    menu().querySelectorAll('.swatch')[2].click();
+    return frame();
+  }).then(() => {
+    open('genes.bed');
+    check.truthy('a swatch gives the track its color',
+      menu().querySelectorAll('.swatch')[2].classList.contains('chosen'), 'not chosen');
+    menu().querySelector('.rule button').click();
+    return frame();
+  }).then(() => {
+    const at = open('genes.bed');
+    check.equal('the remove button of a rule removes it', items().join(', '),
+      'Expanded, Squished, Collapsed *, Use file colors *');
+    press('Escape');
+    check.equal('Escape closes the menu', menu(), null);
+    host().dispatchEvent(new MouseEvent('contextmenu', {
+      clientX: 300, clientY: at.y + 4, bubbles: true, cancelable: true,
+    }));
+    check.truthy('a right click on a lane opens the menu of its track', menu(), 'no menu');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, bubbles: true }));
+    check.equal('a press outside the menu closes it', menu(), null);
+    const gene = find(315, 'B');
+    check.truthy('gene B shows its card', gene >= 0, 'no card');
+    click(315, gene);
+    check.truthy('a click on a gene keeps its card', kept(), 'no card');
+    const value = pick('noncoding');
+    check.truthy('the values of a kept card can be clicked', value, 'no value');
+    value.dispatchEvent(new MouseEvent('click', { clientX: 200, clientY: 100, bubbles: true }));
+    check.equal('a click on a value opens the menu of its field', items().join(', '),
+      'Column 13, Keep only noncoding, Hide noncoding, Label with this field');
+    check.equal('the menu of a field is 240 pixels wide', menu().style.width, '240px');
+    item('Hide noncoding').click();
+    return frame();
+  }).then(() => {
+    check.equal('a filter closes the kept card', kept(), null);
+    open('genes.bed');
+    check.equal('the track has the rule of the item', rules().join(', '), 'Column 13 ≠ noncoding');
+    press('Escape');
+    const site = find(298, 'rs1');
+    check.truthy('the variant shows its card', site >= 0, 'no card');
+    click(298, site);
+    pick('0.5').dispatchEvent(new MouseEvent('click', { clientX: 200, clientY: 100, bubbles: true }));
+    const input = menu().querySelector('.bounds input');
+    check.equal('a number has a field for bounds', input.value, '0.5');
+    const least = item('At least');
+    input.value = 'many';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    check.equal('the bounds need a number', least.disabled, true);
+    input.value = '0.25';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    check.equal('a number gives the bounds', least.disabled, false);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true, composed: true, cancelable: true }));
+    check.equal('keys in the number field do not zoom the view', viewer.locus(), 'chr17:1,001-1,200');
+    item('At most').click();
+    return frame();
+  }).then(() => {
+    check.equal('the bound hides the variant', find(298, 'rs1'), -1);
+    open('calls.vcf');
+    check.equal('the track has the rule of the bound', rules().join(', '), 'Allele frequency ≤ 0.25');
+    viewer.destroy();
+  }).catch((error) => {
+    check.fail('the menus work', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

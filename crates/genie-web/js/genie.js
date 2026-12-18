@@ -43,6 +43,7 @@
   const STYLE = `
     :host { display: block; position: relative; overflow: hidden; touch-action: pan-y;
       user-select: none; -webkit-user-select: none; cursor: grab; outline: none; }
+    :host(.genie-name) { cursor: pointer; }
     :host(.genie-dragging) { cursor: grabbing; }
     :host(:focus-visible) { outline: 1px solid var(--muted); outline-offset: -1px; }
     svg { display: block; }
@@ -70,10 +71,48 @@
     .card .field { display: flex; gap: var(--field-gap); }
     .card .label { flex: none; width: var(--label); }
     .card .value { flex: 1; min-width: 0; }
-    .card .close { display: grid; place-items: center; flex: none; width: 16px; height: 16px;
-      padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: none;
-      cursor: pointer; }
-    .card .close:hover { color: var(--text); background: var(--line); }
+    .card .items { display: flex; flex-wrap: wrap; column-gap: var(--item-gap);
+      row-gap: var(--item-row-gap); }
+    .card .pick { cursor: pointer; }
+    .close, .remove { display: grid; place-items: center; flex: none; width: var(--remove);
+      height: var(--remove); padding: 0; border: 0; border-radius: var(--item-radius);
+      color: var(--muted); background: none; cursor: pointer; }
+    .close:hover, .remove:hover { color: var(--text); background: var(--line); }
+    .menu { position: fixed; z-index: 2147483001; box-sizing: border-box; display: flex;
+      flex-direction: column; gap: var(--menu-gap); padding: var(--menu-padding);
+      border: 1px solid var(--line); border-radius: var(--radius); color: var(--text);
+      background: var(--surface); box-shadow: 0 var(--shadow-y) var(--blur) var(--shadow);
+      font: var(--menu-text)/1.3 "genie Inter", Inter, sans-serif; overflow-y: auto; cursor: auto; }
+    .menu .item { display: block; box-sizing: border-box; flex: none; width: 100%;
+      padding: var(--item-y) var(--item-x); border: 0; border-radius: var(--item-radius);
+      color: var(--text); background: none; font: inherit; text-align: left;
+      overflow-wrap: break-word; cursor: pointer; }
+    .menu .item:hover, .menu .item:active { background: var(--line); }
+    .menu .item.chosen { background: var(--line); border-radius: var(--chosen-radius); }
+    .menu .item:disabled { color: var(--muted); background: none; cursor: default; }
+    .menu.clip .item, .menu .rule span, .menu .bounds .item { white-space: nowrap; overflow: hidden; }
+    .menu .heading { box-sizing: border-box; flex: none; height: var(--heading-height);
+      padding: var(--item-y) var(--item-x); font-size: var(--menu-heading); color: var(--muted); }
+    .menu .separator { flex: none; padding: var(--separator-y) var(--separator-x); }
+    .menu .separator div { height: 1px; background: var(--line); }
+    .menu .swatches { display: flex; flex: none; gap: var(--swatch-gap);
+      padding: var(--item-y) var(--item-x); }
+    .menu .swatch { box-sizing: border-box; width: var(--swatch); height: var(--swatch); padding: 0;
+      border: 0; border-radius: var(--chosen-radius); cursor: pointer; }
+    .menu .swatch:hover { box-shadow: inset 0 0 0 var(--swatch-hover) var(--muted); }
+    .menu .swatch.chosen { box-shadow: inset 0 0 0 var(--swatch-ring) var(--text); }
+    .menu .rule { display: flex; flex: none; gap: var(--rule-gap); align-items: center;
+      padding: var(--item-y) var(--item-x); }
+    .menu .rule span { flex: 1; min-width: 0; }
+    .menu .bounds { display: flex; flex: none; gap: var(--bounds-gap); align-items: center;
+      padding: var(--bounds-y) var(--bounds-x); }
+    .menu .bounds input { flex: 1; min-width: 0; box-sizing: border-box;
+      padding: var(--field-y) var(--field-x); border: 1px solid var(--line);
+      border-radius: var(--field-radius); color: var(--text); background: var(--field);
+      font: var(--menu-text)/1.3 "genie JetBrains Mono", "JetBrains Mono", monospace; outline: none; }
+    .menu .bounds input:focus { border-color: var(--muted); }
+    .menu .bounds input::placeholder { color: var(--muted); }
+    .menu .bounds .item { width: auto; }
   `;
   let loading = null;
 
@@ -150,19 +189,20 @@
   }
 
   // Makes the element of a card from its words, in the look of the cards of the app. A kept card
-  // has a button that closes it.
-  function cardOf(look, words, kept, close) {
+  // has a button that closes it. A click on an item of a value of a kept card calls the pick
+  // function, as in the app. The function gets the label of the field, the item, true for a field
+  // of the sample table, and the event.
+  function cardOf(look, words, kept, close, pick) {
     const card = part('div', kept ? 'card kept' : 'card');
     card.style.width = (words.fields.length ? look.card.wide : look.card.width) + 'px';
     const heading = part('div', 'heading');
     heading.append(part('span', null, words.title));
     if (kept) {
-      const button = part('button', 'close');
-      button.type = 'button';
-      button.setAttribute('aria-label', 'Close');
-      button.innerHTML = CLOSE;
-      button.addEventListener('click', close);
-      heading.append(button);
+      const closer = button('close');
+      closer.setAttribute('aria-label', 'Close');
+      closer.innerHTML = CLOSE;
+      closer.addEventListener('click', close);
+      heading.append(closer);
     }
     card.append(heading, part('div', 'locus', words.locus));
     words.lines.forEach((line) => card.append(part('div', 'muted', line)));
@@ -170,9 +210,23 @@
     if (words.others) {
       card.append(part('div', 'muted', words.others));
     }
-    words.fields.forEach(([label, value]) => {
+    words.fields.forEach(([label, value, sample, items]) => {
       const row = part('div', 'field');
-      row.append(part('div', 'label', label), part('div', 'value', value));
+      const cell = part('div', 'value', items && items.length ? null : value);
+      if (items && items.length) {
+        cell.classList.add('items');
+        // Each item but the last has a comma after it. A missing item shows muted and opens no
+        // menu.
+        items.forEach(([item, picks], index) => {
+          const shown = index + 1 < items.length ? item + ',' : item;
+          const span = part('span', picks ? 'pick' : 'muted', shown);
+          if (picks) {
+            span.addEventListener('click', (event) => pick(label, item, sample, event));
+          }
+          cell.append(span);
+        });
+      }
+      row.append(part('div', 'label', label), cell);
       card.append(row);
     });
     if (words.more) {
@@ -192,6 +246,103 @@
     const top = y + down + height > bottom ? Math.max(0, y - height - edge) : y + down;
     card.style.left = left + 'px';
     card.style.top = top + 'px';
+  }
+
+  // Makes a button with a class and words.
+  function button(name, words) {
+    const element = part('button', name, words);
+    element.type = 'button';
+    return element;
+  }
+
+  // Makes the element of a menu from its items, in the look of the menus of the app. A click on
+  // an item gives its act. The module tells which texts are numbers.
+  function menuOf(words, act, number) {
+    const menu = part('div', words.clip ? 'menu clip' : 'menu');
+    menu.style.width = words.width + 'px';
+    words.items.forEach((item) => {
+      if (item.kind === 'choice') {
+        const choice = button(item.chosen ? 'item chosen' : 'item', item.words);
+        choice.addEventListener('click', () => act(item.act));
+        menu.append(choice);
+      } else if (item.kind === 'swatches') {
+        const row = part('div', 'swatches');
+        for (let hue = 0; hue < item.count; hue += 1) {
+          const swatch = button(hue === item.chosen ? 'swatch chosen' : 'swatch');
+          swatch.style.background = 'var(--hue-' + hue + ')';
+          swatch.addEventListener('click', () => act({ hue: hue }));
+          row.append(swatch);
+        }
+        menu.append(row);
+      } else if (item.kind === 'heading') {
+        menu.append(part('div', 'heading', item.words));
+      } else if (item.kind === 'rule') {
+        const row = part('div', 'rule');
+        const remove = button('remove');
+        remove.setAttribute('aria-label', 'Remove');
+        remove.innerHTML = CLOSE;
+        remove.addEventListener('click', () => act(item.act));
+        row.append(part('span', null, item.words), remove);
+        menu.append(row);
+      } else if (item.kind === 'bounds') {
+        menu.append(boundsOf(item, act, number));
+      } else if (item.kind === 'separator') {
+        const line = part('div', 'separator');
+        line.append(part('div'));
+        menu.append(line);
+      }
+    });
+    return menu;
+  }
+
+  // A number field with buttons that keep the values of a field that are at least or at most the
+  // number, as in the app. The buttons work only when the field holds a number.
+  function boundsOf(item, act, number) {
+    const row = part('div', 'bounds');
+    const input = part('input');
+    input.type = 'text';
+    input.placeholder = item.hint;
+    input.value = item.value;
+    input.spellcheck = false;
+    const bounds = [['least', item.least], ['most', item.most]].map(([key, words]) => {
+      const bound = button('item', words);
+      bound.addEventListener('click', () => {
+        const add = { label: item.label };
+        add[key] = input.value;
+        act({ add: add });
+      });
+      return bound;
+    });
+    const check = () => {
+      const typed = number(input.value);
+      bounds.forEach((bound) => {
+        bound.disabled = !typed;
+      });
+    };
+    input.addEventListener('input', check);
+    check();
+    row.append(input, ...bounds);
+    return row;
+  }
+
+  // Puts a menu at a point of the window, as the app does. A menu goes above the point when it
+  // has no room under it. A menu that is taller than the window scrolls from its top edge.
+  function placeMenu(look, menu, width, x, y) {
+    const { edge, scrollbar } = look.menu;
+    const right = document.documentElement.clientWidth || window.innerWidth;
+    const bottom = window.innerHeight;
+    const room = Math.max(0, bottom - 2 * edge);
+    const height = menu.offsetHeight;
+    const tall = height > room;
+    if (tall) {
+      width += scrollbar;
+      menu.style.width = width + 'px';
+      menu.style.height = room + 'px';
+    }
+    const left = Math.max(0, Math.min(x, right - width - edge));
+    const top = tall ? edge : y + height > bottom ? Math.max(0, y - height) : y;
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
   }
 
   // The title and the locus of a card. Two cards with the same title and locus are of the same
@@ -297,6 +448,45 @@
     card(viewer, x, y, kept) {
       this.step('genie_card', viewer, x, y, kept);
       return this.message();
+    }
+
+    // Gives the place of the track whose name is at a point of the last page of a viewer, or
+    // null.
+    name(viewer, x, y) {
+      this.step('genie_name', viewer, x, y);
+      return JSON.parse(this.message());
+    }
+
+    // Gives the place of the track whose lane is at a height of the last page of a viewer, or
+    // null.
+    lane(viewer, y) {
+      this.step('genie_lane', viewer, y);
+      return JSON.parse(this.message());
+    }
+
+    // Gives the menu of a track of a viewer, or null.
+    menu(viewer, track) {
+      this.step('genie_menu', viewer, track);
+      return JSON.parse(this.message());
+    }
+
+    // Gives the menu of an item of a field in a kept card of a track, or null.
+    field(viewer, track, picked) {
+      this.send(encoder.encode(JSON.stringify(picked)));
+      this.step('genie_field', viewer, track);
+      return JSON.parse(this.message());
+    }
+
+    // Does the act of an item of a menu on a track of a viewer.
+    act(viewer, track, act) {
+      this.send(encoder.encode(JSON.stringify(act)));
+      this.step('genie_act', viewer, track);
+    }
+
+    // Tells if a text is a number, as genie reads the numbers of fields.
+    number(text) {
+      this.send(encoder.encode(String(text)));
+      return Boolean(this.calls.genie_number());
     }
 
     // Gives the width in pixels of a text in the memory of the module, as the browser shows it.
@@ -431,6 +621,13 @@
       this.shown = 'null';
       this.kept = null;
       this.keptKey = '';
+      // The open menu. A press outside it closes it.
+      this.menu = null;
+      this.outside = (event) => {
+        if (this.menu && !event.composedPath().includes(this.menu)) {
+          this.unmenu();
+        }
+      };
       this.host = document.createElement('div');
       this.host.className = 'genie-viewer';
       this.host.tabIndex = 0;
@@ -529,6 +726,7 @@
       host.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
       host.addEventListener('dblclick', (event) => this.zoom(this.module.look.zoom, this.x(event)));
       host.addEventListener('keydown', (event) => this.key(event));
+      host.addEventListener('contextmenu', (event) => this.context(event));
       if (!(Number(this.options.width) >= 1) && typeof ResizeObserver === 'function') {
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(host);
@@ -588,7 +786,8 @@
       this.pan((now - last) / 2);
     }
 
-    // A press that did not move is a click, and it keeps the card at its point open.
+    // A press that did not move is a click. A click on the name of a track opens its menu, and a
+    // click elsewhere keeps the card at its point open.
     release(event) {
       if (!this.pointers.delete(event.pointerId)) {
         return;
@@ -598,8 +797,14 @@
         this.host.classList.remove('genie-dragging');
         this.pressed = null;
       }
-      if (click) {
+      if (!click || !this.number) {
+        return;
+      }
+      const track = this.nameAt(event);
+      if (track === null) {
         this.keep(event);
+      } else {
+        this.showMenu(this.module.menu(this.number, track), track, event.clientX, event.clientY);
       }
     }
 
@@ -609,10 +814,19 @@
       return this.module.card(this.number, event.clientX - box.left, event.clientY - box.top, kept);
     }
 
+    // The place of the track whose name is at the point of an event, or null.
+    nameAt(event) {
+      const box = this.page.getBoundingClientRect();
+      return this.module.name(this.number, event.clientX - box.left, event.clientY - box.top);
+    }
+
     // Shows the card of the feature or the variant under the pointer, as the app does. The kept
-    // card of the same feature or variant shows in its place.
+    // card of the same feature or variant shows in its place. The name of a track shows no card,
+    // and the pointer is a hand there.
     hover(event) {
-      const text = this.number ? this.cardAt(event, false) : 'null';
+      const named = Boolean(this.number) && this.nameAt(event) !== null;
+      this.host.classList.toggle('genie-name', named);
+      const text = this.number && !named ? this.cardAt(event, false) : 'null';
       if (text !== this.shown) {
         this.unhover();
         this.shown = text;
@@ -647,9 +861,15 @@
       if (!words) {
         return;
       }
-      const card = cardOf(this.module.look, words, true, () => this.unkeep());
-      // The kept card takes the events on it, so a press on it does not move the view.
-      ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel'].forEach((type) => {
+      const pick = (label, item, sample, click) => {
+        const picked = { label: label, item: item, sample: Boolean(sample) };
+        const menu = this.module.field(this.number, words.track, picked);
+        this.showMenu(menu, words.track, click.clientX, click.clientY);
+      };
+      const card = cardOf(this.module.look, words, true, () => this.unkeep(), pick);
+      // The kept card takes the events on it, so a press on it does not move the view. A right
+      // click on it opens the menu of the browser, to copy its words.
+      ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel', 'contextmenu'].forEach((type) => {
         card.addEventListener(type, (inner) => inner.stopPropagation());
       });
       card.addEventListener('pointerenter', () => this.unhover());
@@ -667,6 +887,64 @@
         this.keptKey = '';
       }
       this.shown = 'null';
+    }
+
+    // A right click on a lane opens the menu of its track, as in the app.
+    context(event) {
+      if (!this.number) {
+        return;
+      }
+      const box = this.page.getBoundingClientRect();
+      const track = this.module.lane(this.number, event.clientY - box.top);
+      if (track === null) {
+        return;
+      }
+      event.preventDefault();
+      this.unhover();
+      this.showMenu(this.module.menu(this.number, track), track, event.clientX, event.clientY);
+    }
+
+    // Shows a menu of a track at a point of the window, in the place where the app shows it.
+    showMenu(words, track, x, y) {
+      this.unmenu();
+      if (!words) {
+        return;
+      }
+      const module = this.module;
+      const menu = menuOf(words, (act) => this.act(track, act), (text) => module.number(text));
+      // The menu takes the events on it, so a press on it does not move the view.
+      ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel', 'contextmenu'].forEach((type) => {
+        menu.addEventListener(type, (inner) => inner.stopPropagation());
+      });
+      menu.addEventListener('pointerenter', () => this.unhover());
+      this.menu = menu;
+      this.root.append(menu);
+      placeMenu(module.look, menu, words.width, x, y);
+      document.addEventListener('pointerdown', this.outside, true);
+    }
+
+    unmenu() {
+      if (this.menu) {
+        this.menu.remove();
+        this.menu = null;
+        document.removeEventListener('pointerdown', this.outside, true);
+      }
+    }
+
+    // Does the act of an item of a menu on a track. An act that changes the filter, the labels or
+    // the samples of the track closes the kept card, as in the app.
+    act(track, act) {
+      this.unmenu();
+      try {
+        this.module.act(this.number, track, act);
+      } catch (fault) {
+        report(fault);
+        return;
+      }
+      if (['add', 'remove', 'label', 'group', 'sort', 'color'].some((name) => name in act)) {
+        this.unkeep();
+      }
+      this.draw();
     }
 
     // Zooms with Ctrl or Cmd, and moves the view when the wheel turns to the side or with Shift.
@@ -690,6 +968,15 @@
     }
 
     key(event) {
+      // Keys do not move the view while a menu is open, so the number field of the menu takes
+      // them. Escape closes the menu.
+      if (this.menu) {
+        if (event.key === 'Escape') {
+          this.unmenu();
+          this.host.focus({ preventScroll: true });
+        }
+        return;
+      }
       if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
@@ -804,6 +1091,7 @@
     // hover card goes until the pointer moves again.
     draw() {
       this.unhover();
+      this.unmenu();
       if (!this.waiting && this.number) {
         this.waiting = true;
         queueMicrotask(() => this.paint());
@@ -852,6 +1140,7 @@
       }
       this.closed = true;
       clearTimeout(this.timer);
+      this.unmenu();
       if (this.observer) {
         this.observer.disconnect();
       }
