@@ -286,6 +286,12 @@
       this.step('genie_add', viewer);
     }
 
+    // Sets the sample table of a viewer.
+    samples(viewer, options, data) {
+      this.send(join([encoder.encode(JSON.stringify(options)), ZERO, data]));
+      this.step('genie_samples', viewer);
+    }
+
     // Gives the card at a point of the last page of a viewer as JSON text. It is null in JSON
     // when no feature or variant is at the point.
     card(viewer, x, y, kept) {
@@ -480,6 +486,13 @@
       }
       this.number = module.open(opening, sequence);
       try {
+        // The sample table comes first, so that the tracks can name its fields.
+        const samples = options.samples;
+        if (samples) {
+          const named = Object.assign({}, samples, { data: undefined });
+          const data = samples.data == null ? new Uint8Array(0) : bytesOf(samples.data, 'the sample table');
+          module.samples(this.number, named, data);
+        }
         (options.tracks || []).forEach((track, index) => {
           const what = 'track ' + (index + 1);
           // The module gets all the options of the track but its data, which it gets as bytes.

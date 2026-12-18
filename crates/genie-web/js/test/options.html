@@ -6,6 +6,7 @@
 </head>
 <body>
 <div id="view" style="width: 400px"></div>
+<div id="groups" style="width: 400px"></div>
 <div id="faults"></div>
 <pre id="result">waiting</pre>
 <script src="check.js"></script>
@@ -19,6 +20,14 @@
   const viewer = genie.mount(document.getElementById('view'), {
     reference: reference,
     tracks: [{ name: 'genes.bed', data: coding, label: 'Column 13', keep: 'Column 13: coding' }],
+  });
+  // The calls of three samples, and a sample table with their populations.
+  const calls = '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\tNA3\n' +
+    'chr17\t1005\tv1\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/0\n';
+  const grouped = genie.mount(document.getElementById('groups'), {
+    reference: reference,
+    samples: { name: 'groups.tsv', data: 'sample\tpop\nNA1\tEUR\nNA2\tAFR\nNA3\tEUR\n' },
+    tracks: [{ name: 'calls.vcf', data: calls, groupSamples: 'pop' }],
   });
   // Each fault has a track option with a wrong value and the start of its fault.
   const faults = [
@@ -39,6 +48,11 @@
     check.truthy('the label of a track names its features', text.includes('>coding<'), 'no coding');
     const hidden = text.includes('>noncoding<') || text.includes('>B<');
     check.truthy('the filter of a track hides features', !hidden, 'B shows');
+    return grouped.ready;
+  }).then(() => {
+    const text = document.getElementById('groups').firstElementChild.shadowRoot.innerHTML;
+    const bands = text.includes('AFR') && text.includes('2 samples');
+    check.truthy('a sample table groups the rows of the samples', bands, 'no groups');
     return Promise.all(mounted.map((other, index) => other.ready.then(() => {
       check.fail('the fault of ' + Object.keys(faults[index][0])[0] + ' shows', 'the viewer opened');
     }, (fault) => {

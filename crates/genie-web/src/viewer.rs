@@ -3,13 +3,16 @@
 
 use std::collections::HashMap;
 
+use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::variant::Variant;
 use genie_core::{Feature, Locus, Region, Span, Viewport};
-use genie_formats::fields::Rule;
+use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, fields};
-use genie_render::card::{annotations, feature_words, genotype, row_call, variant_words};
+use genie_render::card::{
+    annotations, feature_words, genotype, group_lines, row_call, variant_words,
+};
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
 use genie_render::palette;
@@ -28,6 +31,9 @@ pub const TYPES: [&str; 2] = ["bed", "vcf"];
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
 const VALUE_COLORS: usize = 8;
+/// The keys of the options of a VCF track that name the fields of the sample table that group,
+/// sort and color its samples. They are the keys of sessions, in the case of JavaScript.
+const CHOICES: [&str; 3] = ["groupSamples", "sortSamples", "colorSamples"];
 
 /// The INFO key that colors the sites of a track, and the hues that its options name for values.
 type Coloring = (String, Option<Vec<(String, u8)>>);
@@ -79,6 +85,10 @@ pub struct Track {
     pub label: Option<String>,
     /// The INFO key that colors the sites, and the hues of some of its values.
     coloring: Option<Coloring>,
+    /// The fields of the sample table that group, sort and color the rows of the samples.
+    pub choice: Choice,
+    /// The order, the groups and the colors of the samples of a VCF track.
+    pub arrangement: Arrangement,
     /// The rows of the calls of the samples of a VCF track.
     pub rows: Rows,
 }
@@ -122,6 +132,23 @@ impl Track {
         };
     }
 
+    /// Arranges the samples of a VCF track as in the app. The fields of its choice in a sample
+    /// table give the samples their order, groups and colors. Without a table, the samples keep
+    /// the order of the file.
+    fn arrange(&mut self, table: Option<&Table>) {
+        let Data::Variants { header, .. } = &self.all else {
+            return;
+        };
+        let names = &header.samples;
+        self.arrangement = match table {
+            Some(table) if !self.choice.is_empty() => {
+                genie_core::samples::arrange(names, table, &self.choice)
+            }
+            _ => Arrangement::plain(names.len()),
+        };
+        self.rows = Rows::new(&self.arrangement, variants::group(names.len()));
+    }
+
     /// The mode of the features of the track for their rows in view.
     fn feature_mode(&self, rows: usize) -> Mode {
         self.mode.unwrap_or_else(|| Mode::fit(rows)).shown(rows)
@@ -145,6 +172,8 @@ pub struct Viewer {
     /// The top of the data of each track and its height, in pixels from the top of the page, as
     /// the page was last drawn.
     lanes: Vec<(f32, f32)>,
+    /// The sample table, with facts about the samples of VCF tracks.
+    table: Option<Table>,
 }
 
 impl Viewer {
@@ -182,6 +211,16 @@ impl Viewer {
             (None, _) => None,
         };
         let mut viewer = Self::opened(&options, sequence.as_deref())?;
+        if let Some(samples) = options.get("samples") {
+            let what = "the sample table";
+            let bytes = match (samples.get("path"), samples.get("data")) {
+                (Some(Json::Text(path)), _) => read(path)?,
+                (Some(_), _) => return Err(format!("The path of {what} must be text.")),
+                (None, Some(Json::Text(data))) => data::bytes_of(data, what)?,
+                (None, _) => return Err(format!("The data of {what} must be text or a data URL.")),
+            };
+            viewer.set_samples(samples, &bytes)?;
+        }
         let tracks = match options.get("tracks") {
             None => &[][..],
             Some(tracks) => tracks
@@ -248,11 +287,33 @@ impl Viewer {
             label: options.get("label").and_then(Json::text),
             caption: !matches!(options.get("caption"), Some(Json::Bool(false))),
             lanes: Vec::new(),
+            table: None,
         };
         if let Some(locus) = options.get("locus").and_then(Json::text) {
             viewer.goto(&locus)?;
         }
         Ok(viewer)
+    }
+
+    /// Sets the sample table of the viewer from its options in JSON and the bytes of its file,
+    /// plain or gzip. The name of the file tells a PLINK file from a table with a header, as in the
+    /// app.
+    pub fn samples(&mut self, options: &str, bytes: &[u8]) -> Result<(), String> {
+        let options = json::parse(options)
+            .map_err(|error| format!("The options of the sample table are not JSON. {error}"))?;
+        self.set_samples(&options, bytes)
+    }
+
+    fn set_samples(&mut self, options: &Json, bytes: &[u8]) -> Result<(), String> {
+        let name = options.get("name").and_then(Json::text).unwrap_or_default();
+        let text = data::text(bytes)?;
+        let table = genie_formats::samples::read(text.as_bytes(), &name)
+            .map_err(|error| format!("The sample table cannot be read. {error}"))?;
+        for track in &mut self.tracks {
+            track.arrange(Some(&table));
+        }
+        self.table = Some(table);
+        Ok(())
     }
 
     /// Adds a track from its options in JSON and the bytes of its file, plain or gzip.
@@ -284,6 +345,7 @@ impl Viewer {
             Some(_) => return Err("The colors of a track must be true or false.".to_owned()),
         };
         let rules = rules_of(options)?;
+        let choice = self.choice_of(options, &kind)?;
         let label = match options.get("label") {
             None => None,
             Some(Json::Text(label)) if kind.eq_ignore_ascii_case("bed") => Some(label.clone()),
@@ -312,13 +374,6 @@ impl Viewer {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
         };
-        let rows = match &data {
-            Data::Variants { header, .. } => {
-                let samples = header.samples.len();
-                Rows::plain(samples, variants::group(samples))
-            }
-            Data::Features(_) => Rows::default(),
-        };
         let mut track = Track {
             name,
             data: data.clone(),
@@ -332,11 +387,48 @@ impl Viewer {
             rules,
             label,
             coloring,
-            rows,
+            choice,
+            arrangement: Arrangement::default(),
+            rows: Rows::default(),
         };
+        track.arrange(self.table.as_ref());
         track.derive();
         self.tracks.push(track);
         Ok(())
+    }
+
+    /// The fields of the sample table that the options of a track name to group, sort and color
+    /// its samples. Each must be a field of the sample table of the viewer.
+    fn choice_of(&self, options: &Json, kind: &str) -> Result<Choice, String> {
+        let mut fields: [Option<String>; 3] = Default::default();
+        for (key, slot) in CHOICES.iter().zip(&mut fields) {
+            let Some(value) = options.get(key) else {
+                continue;
+            };
+            if !kind.eq_ignore_ascii_case("vcf") {
+                return Err(format!("Only VCF tracks take {key}."));
+            }
+            let Json::Text(field) = value else {
+                return Err(format!(
+                    "The {key} of a track must be the name of a field of the sample table."
+                ));
+            };
+            let Some(table) = &self.table else {
+                return Err(format!(
+                    "The {key} of a track needs a sample table in the options."
+                ));
+            };
+            if table.column(field).is_none() {
+                let names: Vec<&str> = table.columns.iter().map(String::as_str).collect();
+                return Err(format!(
+                    "The sample table has no field \"{field}\". Its fields are {}.",
+                    listed(&names, "and")
+                ));
+            }
+            *slot = Some(field.clone());
+        }
+        let [group, sort, color] = fields;
+        Ok(Choice { group, sort, color })
     }
 
     /// Shows a locus of the contig of the reference.
@@ -492,15 +584,26 @@ impl Viewer {
                 let mut lines: Vec<String> = change.into_iter().collect();
                 let sample = line
                     .and_then(|line| row_call(&header.samples, rows.members.get(line)?, variant));
-                lines.extend(sample.map(|(name, call)| genotype(&name, call)));
-                let (notes, others) = annotations(variant);
-                let fields = if let Some(keys) = &track.fields {
-                    vcf::named_fields(&variant.info, &header.infos, keys)
-                } else {
-                    let mut all = vcf::site_fields(variant);
-                    all.extend(vcf::info_fields(variant, &header.infos));
-                    all
+                // The card of a row has the fields of its sample first, as in the app.
+                let mut fields: Vec<Field> = match (&self.table, &sample) {
+                    (Some(table), Some((name, _))) => table
+                        .fields(name)
+                        .into_iter()
+                        .map(|(label, value)| Field { label, value })
+                        .collect(),
+                    _ => Vec::new(),
                 };
+                lines.extend(sample.map(|(name, call)| genotype(&name, call)));
+                if line.is_none() {
+                    lines.extend(group_lines(&track.arrangement, variant));
+                }
+                let (notes, others) = annotations(variant);
+                if let Some(keys) = &track.fields {
+                    fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
+                } else {
+                    fields.extend(vcf::site_fields(variant));
+                    fields.extend(vcf::info_fields(variant, &header.infos));
+                }
                 Some(Card {
                     title,
                     locus: locus(contig, variant.span),
@@ -755,6 +858,7 @@ fn hue(name: &str) -> Option<Hue> {
 mod tests {
     use genie_core::Region;
     use genie_render::figure::Body;
+    use genie_render::samples::GROUP_GAP;
     use genie_render::scene::{Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
     use genie_render::variants::SITE_HEIGHT;
@@ -1016,6 +1120,99 @@ mod tests {
             moded.add(&options, SAMPLES.as_bytes()).unwrap();
             assert_eq!(moded.lane(&moded.tracks[0]).0.height, height, "{mode}");
         }
+    }
+
+    /// A sample table with the population and the age of each sample.
+    const TABLE: &str = "sample\tpop\tage\nNA1\tEUR\t30\nNA2\tAFR\t40\nNA3\tEUR\t20\n";
+
+    /// A sample table puts the rows of the samples of a VCF track in groups, sorts them and
+    /// colors them, as in the app. The card of a site gives the allele frequency of each group,
+    /// and the card of a row gives the fields of its sample first.
+    #[test]
+    fn sample_tables_group_sort_and_color_the_rows_of_samples() {
+        let mut calls = viewer();
+        calls
+            .samples(r#"{"name": "groups.tsv"}"#, TABLE.as_bytes())
+            .unwrap();
+        let options = r#"{"name": "calls.vcf", "groupSamples": "pop", "sortSamples": "age",
+            "colorSamples": "pop"}"#;
+        calls.add(options, SAMPLES.as_bytes()).unwrap();
+        let track = &calls.tracks[0];
+        let labels: Vec<&str> = track
+            .rows
+            .groups
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect();
+        assert_eq!(labels, ["AFR · 1 sample", "EUR · 2 samples"]);
+        assert_eq!(track.rows.members, [[1], [2], [0]]);
+        assert_eq!(track.rows.strip.len(), 3);
+        let (shape, _) = calls.lane(track);
+        assert_eq!(shape.height, SITE_HEIGHT + 1.0 + 2.0 * GROUP_GAP + 30.0);
+        calls.page(false, estimate);
+        let top = calls.lanes[0].0;
+        let site = calls.card_at(9.0, top + 2.0).unwrap();
+        assert_eq!(
+            site.lines,
+            [
+                "A > G",
+                "AFR · AF 1 · 2 alleles",
+                "EUR · AF 0.25 · 4 alleles"
+            ]
+        );
+        let first = top + SITE_HEIGHT + 1.0 + GROUP_GAP + 5.0;
+        let row = calls.card_at(9.0, first).unwrap();
+        assert_eq!(row.lines, ["A > G", "NA2 · homozygous alternate"]);
+        assert_eq!(pairs(&row)[..2], [("pop", "AFR"), ("age", "40")]);
+        let page = r#"{"reference": {"name": "chr17", "start": 1001, "sequence": "ACGT"},
+            "samples": {"name": "groups.tsv", "path": "groups.tsv"},
+            "tracks": [{"name": "calls.vcf", "path": "calls.vcf", "groupSamples": "pop"}]}"#;
+        let read = |name: &str| match name {
+            "groups.tsv" => Ok(TABLE.as_bytes().to_vec()),
+            _ => Ok(SAMPLES.as_bytes().to_vec()),
+        };
+        let paged = Viewer::from_page(page, &read).unwrap();
+        assert_eq!(paged.tracks[0].rows.groups.len(), 2);
+    }
+
+    #[test]
+    fn sample_choices_need_a_sample_table_with_their_fields() {
+        let mut plain = viewer();
+        let error = plain
+            .add(r#"{"name": "a.vcf", "colorSamples": "pop"}"#, b"")
+            .err()
+            .unwrap_or_default();
+        assert_eq!(
+            error,
+            "The colorSamples of a track needs a sample table in the options."
+        );
+        plain
+            .samples(r#"{"name": "groups.tsv"}"#, TABLE.as_bytes())
+            .unwrap();
+        for (options, fault) in [
+            (
+                r#"{"name": "a.bed", "groupSamples": "pop"}"#,
+                "Only VCF tracks take groupSamples.",
+            ),
+            (
+                r#"{"name": "a.vcf", "groupSamples": 3}"#,
+                "The groupSamples of a track must be the name of a field of the sample table.",
+            ),
+            (
+                r#"{"name": "a.vcf", "sortSamples": "height"}"#,
+                "The sample table has no field \"height\". Its fields are pop and age.",
+            ),
+        ] {
+            assert_eq!(plain.add(options, b"").err().unwrap_or_default(), fault);
+        }
+        let error = plain
+            .samples(r#"{"name": "groups.tsv"}"#, &[0x1F, 0x8B, 0])
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.starts_with("The gzip data cannot be read."),
+            "{error}"
+        );
     }
 
     #[test]

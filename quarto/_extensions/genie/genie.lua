@@ -26,17 +26,22 @@ local function data_url(path)
   return "data:application/octet-stream;base64," .. quarto.base64.encode(read(path))
 end
 
--- Puts the data of the files that the options name in the options, as data URLs.
+-- Puts the data of the files that the options name in the options, as data URLs. They are the
+-- reference, the sample table and the files of the tracks.
 local function embed(options, folder)
   local reference = options.reference
   if type(reference) == "table" and reference.path then
     reference.sequence = data_url(pandoc.path.join({ folder, reference.path }))
     reference.path = nil
   end
+  local files = { options.samples }
   for _, track in ipairs(options.tracks or {}) do
-    if track.path then
-      track.data = data_url(pandoc.path.join({ folder, track.path }))
-      track.path = nil
+    table.insert(files, track)
+  end
+  for _, file in ipairs(files) do
+    if type(file) == "table" and file.path then
+      file.data = data_url(pandoc.path.join({ folder, file.path }))
+      file.path = nil
     end
   end
   return options

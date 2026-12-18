@@ -1168,7 +1168,7 @@ fn variant_detail(track: &Track, contig: usize, variant: Variant, line: Option<u
         genie_render::card::row_call(track.source.samples(), members, &variant)
     });
     let groups = match line {
-        None => super::samples::group_lines(&track.arrangement, &variant),
+        None => genie_render::card::group_lines(&track.arrangement, &variant),
         Some(line) => trio_lines(&track.trios_on(contig), &track.rows, &variant, line),
     };
     Detail::Variant {

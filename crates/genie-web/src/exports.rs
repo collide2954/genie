@@ -86,6 +86,18 @@ pub extern "C" fn genie_add(viewer: u32) -> bool {
     })
 }
 
+/// Sets the sample table of a viewer. The inbox holds the options of the table in JSON, a 0 byte
+/// and the bytes of its file.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_samples(viewer: u32) -> bool {
+    step(viewer, |viewer| {
+        INBOX.with_borrow(|inbox| {
+            let (options, bytes) = split(inbox)?;
+            viewer.samples(options, bytes.unwrap_or_default())
+        })
+    })
+}
+
 /// Closes a viewer and frees its memory.
 #[unsafe(no_mangle)]
 pub extern "C" fn genie_close(viewer: u32) {
