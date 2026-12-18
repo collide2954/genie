@@ -60,6 +60,12 @@ pub enum Reason {
     NotGenBank,
     NotMotifs,
     BadMotif,
+    UnevenBlock,
+    BackwardBlock,
+    NotMaf,
+    MutationMaf,
+    NoBlocks,
+    LargeMaf,
 }
 
 impl fmt::Display for Error {
@@ -155,6 +161,21 @@ impl fmt::Display for Reason {
             Self::NotGenBank => "the file is not a GenBank or EMBL file",
             Self::NotMotifs => "the file is not a MEME, JASPAR or HOMER file of DNA motifs",
             Self::BadMotif => "a motif matrix is not valid",
+            Self::UnevenBlock => {
+                "a sequence of the block does not have the length of its line or of the reference"
+            }
+            Self::BackwardBlock => {
+                "the block does not start with a sequence of the reference on the forward strand"
+            }
+            Self::NotMaf => "the line is not a part of a block of a multiple alignment",
+            Self::MutationMaf => {
+                "the file is a table of mutations, and genie reads .maf files of multiple alignments"
+            }
+            Self::NoBlocks => "the file has no blocks of a multiple alignment",
+            Self::LargeMaf => {
+                "the file has more than 200 MB of alignment blocks, which is too much without an \
+                 index, so make a bigMaf file of it"
+            }
         })
     }
 }

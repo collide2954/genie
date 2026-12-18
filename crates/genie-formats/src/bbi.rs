@@ -2,11 +2,12 @@ use std::io::{Read, Seek, SeekFrom};
 
 use genie_core::interaction::Interaction;
 use genie_core::signal::{self, Bin, Summary};
+use genie_core::species::Block;
 use genie_core::{Feature, Region};
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 use crate::fields::{self, Field};
-use crate::{Error, Reason, bed};
+use crate::{Error, Reason, bed, maf};
 
 const MAGIC: u32 = 0x888F_FC26;
 const BED_MAGIC: u32 = 0x8789_F2EB;
@@ -806,6 +807,36 @@ impl Index {
         self.bed && self.ends().is_some()
     }
 
+    /// True for a bigMaf file, which is a bigBed file of the blocks of a multiple alignment.
+    pub fn is_maf(&self) -> bool {
+        self.bed && self.column("mafBlock") == Some(3)
+    }
+
+    /// Gives the blocks of a bigMaf file that touch a region of a contig, in order.
+    pub fn alignments(
+        &self,
+        reader: &mut (impl Read + Seek),
+        contig: &str,
+        region: Region,
+        mut each: impl FnMut(&Block<'_>),
+    ) -> Result<(), Error> {
+        let Some(id) = self.id(contig) else {
+            return Ok(());
+        };
+        for (offset, size) in blocks(reader, self.full, self.big, id, region)? {
+            let data = self.block(reader, offset, size)?;
+            for item in items(&data, self.big)? {
+                if item.chromosome != id || !touches(item.start, item.end, region) {
+                    continue;
+                }
+                if let Some(block) = maf::block(item.rest).map_err(Error::Invalid)? {
+                    each(&block);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The columns of the two ends of a link, in either set of names.
     fn ends(&self) -> Option<[usize; 6]> {
         ENDS.iter().find_map(|names| {
@@ -1140,6 +1171,54 @@ mod tests {
                 "Name of the target region"
             ]
         );
+    }
+
+    /// The blocks of the test file come from a MAF file with 17 species, and `bedToBigBed` of UCSC
+    /// made the file of them.
+    #[test]
+    fn big_maf_files_give_the_blocks_of_a_region() {
+        use genie_core::Region;
+        use genie_core::species::{Bases, Builder};
+        let (index, mut file) = opened("species.bb");
+        assert!(index.is_maf() && !index.is_interact());
+        assert!(!opened("genes.bb").0.is_maf());
+        let mut spans = |contig: &str, region| {
+            let mut found = Vec::new();
+            index
+                .alignments(&mut file, contig, region, |block| {
+                    assert_eq!(block.reference.species, "hg38");
+                    assert_eq!(block.reference.contig, contig);
+                    found.push(block.span());
+                })
+                .unwrap();
+            found
+        };
+        let whole = spans("chr1", Region::between(0, 20_000));
+        assert_eq!(whole.len(), 40);
+        assert_eq!(whole[0], Region::between(1_000, 1_030));
+        assert!(whole.is_sorted_by_key(|span| span.start()));
+        let part = Region::between(2_000, 2_100);
+        let wanted: Vec<Region> = whole
+            .iter()
+            .filter(|span| span.overlaps(part))
+            .copied()
+            .collect();
+        assert_eq!(spans("chr1", part), wanted);
+        assert_eq!(spans("chr2", Region::between(0, 20_000)).len(), 3);
+        assert_eq!(spans("chr3", Region::between(0, 20_000)), []);
+
+        let region = Region::between(1_000, 1_030);
+        let mut builder = Builder::new(region, 1);
+        index
+            .alignments(&mut file, "chr1", region, |block| {
+                assert!(matches!(block.reference.bases, Bases::Aligned(_)));
+                builder.add(block);
+            })
+            .unwrap();
+        let found = builder.finish();
+        assert_eq!(found.reference, b"CCATGCAAGCAGCCAGATGAGTCTAGTTCA");
+        assert_eq!(found.lanes[0].species, "panTro6");
+        assert_eq!(found.lanes[0].cells, b"CCATGC--------AGATGAGTCTAGTTCA");
     }
 
     /// An autoSql like the one of dbSNP 155 at UCSC, with a text of two characters.

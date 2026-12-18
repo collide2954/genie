@@ -221,6 +221,99 @@ printf 'chr1\t1000000\nchr2\t500000\n' > interact.sizes
 bedToBigBed -tab -type=bed5+13 -as=interact.as interact.tmp interact.sizes interact.bb > /dev/null
 rm interact.as interact.tmp interact.sizes
 
+# A bigMaf file holds the blocks of a multiple alignment, with a semicolon at the end of each line.
+awk '
+function draw(limit) { seed = (seed * 16807) % 2147483647; return int(seed / 2147483647 * limit) }
+function base() { return substr("ACGT", 1 + draw(4), 1) }
+function other(known,    found) { do { found = base() } while (found == known); return found }
+function letters(text) { gsub("-", "", text); return length(text) }
+function line(kind, name, contig, start, size, strand, whole, text) {
+    printf "%s %s.%s %d %d %s %d %s\n", kind, name, contig, start, size, strand, whole, text
+}
+BEGIN {
+    seed = 11
+    print "##maf version=1 scoring=multiz"
+    split("panTro6 gorGor6 ponAbe3 nomLeu3 rheMac10 calJac4 micMur3 mm39 rn7 oryCun2 canFam6", near, " ")
+    split("bosTau9 loxAfr3 monDom5 galGal6 xenTro10 danRer11", far, " ")
+    for (s = 1; s <= 11; s++) species[s] = near[s]
+    for (s = 1; s <= 6; s++) species[11 + s] = far[s]
+    for (s = 1; s <= 17; s++) {
+        change[s] = 1 + int(s * s / 8)
+        place[s] = 5000 + 1000 * s
+        strand[s] = s % 5 == 3 ? "-" : "+"
+    }
+    for (c = 1; c <= 2; c++) {
+        at = 1000
+        for (block = 1; block <= (c == 1 ? 40 : 3); block++) {
+            if (block % 6 == 0) at += 40 + draw(300)
+            # The columns of the reference. A run of gaps is a place where others have more bases.
+            reference = ""
+            columns = 30 + draw(150)
+            for (i = 0; i < columns; i++) {
+                if (i > 3 && i < columns - 12 && draw(60) == 0) {
+                    run = 1 + draw(8)
+                    for (j = 0; j < run; j++) reference = reference "-"
+                }
+                reference = reference base()
+            }
+            size = letters(reference)
+            printf "\na score=%d.0\n", 1000 * size
+            line("s", "hg38", "chr" c, at, size, "+", 20000, reference)
+            for (s = 1; s <= 17; s++) {
+                kind = draw(100)
+                if (kind < s) continue
+                if (kind < 2 * s) {
+                    gap = draw(2) ? 0 : 3 + draw(40)
+                    line("e", species[s], "chr" s, place[s], gap, strand[s], 90000, gap ? "I" : "C")
+                    place[s] += gap
+                    continue
+                }
+                text = ""
+                missing = 0
+                for (i = 1; i <= length(reference); i++) {
+                    letter = substr(reference, i, 1)
+                    if (letter == "-") {
+                        extra = substr(reference, i - 1, 1) == "-" ? extra : draw(3) == 0
+                        text = text (extra ? base() : "-")
+                        continue
+                    }
+                    if (missing == 0 && draw(400) < s) missing = 1 + draw(12)
+                    if (missing > 0) { missing--; text = text "-"; continue }
+                    text = text (draw(100) < change[s] ? other(letter) : letter)
+                }
+                size = letters(text)
+                line("s", species[s], "chr" s, place[s], size, strand[s], 90000, text)
+                printf "i %s.chr%d C 0 C 0\n", species[s], s
+                place[s] += size
+            }
+            at += letters(reference)
+        }
+    }
+    print ""
+}' > species.maf
+cat > species.as << 'AS'
+table bedMaf
+"Bed3 with MAF block"
+    (
+    string chrom;      "Reference sequence chromosome or scaffold"
+    uint   chromStart; "Start position in chromosome"
+    uint   chromEnd;   "End position in chromosome"
+    lstring mafBlock;  "MAF block"
+    )
+AS
+awk '
+function finish() { if (block != "") printf "%s\t%d\t%d\t%s\n", contig, start, end, block; block = "" }
+/^#/ { next }
+NF == 0 { finish(); next }
+$1 == "a" { finish() }
+$1 == "s" && block !~ /;s / { split($2, name, "."); contig = name[2]; start = $3; end = $3 + $4 }
+{ block = block $0 ";" }
+END { finish() }' species.maf > species.tmp
+printf 'chr1\t20000\nchr2\t20000\n' > species.sizes
+bedToBigBed -tab -type=bed3+1 -as=species.as -itemsPerSlot=8 species.tmp species.sizes species.bb > /dev/null
+bigBedToBed species.bb stdout | cmp - species.tmp
+rm species.as species.maf species.tmp species.sizes
+
 awk -v OFS='\t' '
 function draw(limit) { seed = (seed * 16807) % 2147483647; return int(seed / 2147483647 * limit) }
 function exons(contig, strand, id, position, count, exon, intron, only_ends, gtf,    e, left, low, high) {

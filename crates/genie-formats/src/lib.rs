@@ -46,6 +46,7 @@ pub mod icon;
 pub mod ini;
 pub mod json;
 pub mod junctions;
+pub mod maf;
 pub mod md5;
 pub mod motifs;
 pub mod paf;
