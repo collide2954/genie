@@ -115,8 +115,10 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
     $null = $process.Handle
     $ports = Join-Path $Data 'DevToolsActivePort'
     $browser = $null
-    # The step that the test waits for. A page with no result names this step in its fault.
+    # The step that the test waits for, and what the browser said last. A page with no result
+    # names them in its fault.
     $step = 'the browser gives no DevTools port'
+    $said = ''
     try {
         $deadline = [DateTime]::Now.AddSeconds(30)
         while ([DateTime]::Now -lt $deadline) {
@@ -141,6 +143,8 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
                 $tab = $tabs | Where-Object { $_.type -eq 'page' -and $_.url -like 'file:*' } |
                     Select-Object -First 1
                 if (-not $tab) {
+                    $pages = @($tabs | ForEach-Object { "$($_.type) $($_.url)" })
+                    $said = "The browser shows $($pages.Count) pages. $($pages -join ', ')"
                     continue
                 }
                 $step = 'the page shows no result'
@@ -149,6 +153,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
                 }
             } catch {
                 # The browser is not ready for the question yet.
+                $said = "The question to the browser failed. $($_.Exception.Message)"
                 continue
             }
             $text = [string]$answer.result.result.value
@@ -157,6 +162,9 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
             }
         }
         $fault = "FAIL`nnot ok $step in 30 seconds"
+        if ($said) {
+            $fault += "`n$said"
+        }
         if ($process.HasExited) {
             $fault += "`nThe browser stopped with exit code $($process.ExitCode)."
         }
