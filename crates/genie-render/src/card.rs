@@ -28,6 +28,9 @@ pub const FIELD_GAP: f32 = 6.0;
 pub const TEXT_SIZE: f32 = 11.0;
 /// The size of the title of a card.
 pub const TITLE_SIZE: f32 = 12.0;
+/// The space between two items of a value in a kept card, and between two lines of items.
+pub const ITEM_GAP: f32 = 4.0;
+pub const ITEM_ROW_GAP: f32 = 2.0;
 /// The most characters of a value in a card that is not kept open.
 const VALUE_LIMIT: usize = 160;
 /// The most groups that a variant card shows, before a line that counts the others.

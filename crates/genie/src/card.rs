@@ -11,8 +11,9 @@ use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
 pub use genie_render::card::change;
 use genie_render::card::{
-    EDGE, FIELD_GAP, HOVER_FIELDS, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE, TITLE_SIZE, WIDE,
-    WIDTH, feature_words, genotype, more, short, strand, variant_words,
+    EDGE, FIELD_GAP, HOVER_FIELDS, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y,
+    TEXT_SIZE, TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand,
+    variant_words,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, text};
@@ -886,7 +887,7 @@ fn items<'a>(track: u64, label: &str, value: &str, sample: bool) -> Element<'a, 
             .into();
     }
     let count = parts.len();
-    let mut cell = row![].spacing(4).width(Length::Fill);
+    let mut cell = row![].spacing(ITEM_GAP).width(Length::Fill);
     for (index, item) in parts.into_iter().enumerate() {
         let shown = if index + 1 < count {
             format!("{item},")
@@ -909,7 +910,7 @@ fn items<'a>(track: u64, label: &str, value: &str, sample: bool) -> Element<'a, 
             })
         }));
     }
-    cell.wrap().vertical_spacing(2).into()
+    cell.wrap().vertical_spacing(ITEM_ROW_GAP).into()
 }
 
 fn other_parts(detail: &Detail) -> &[Part] {

@@ -250,15 +250,15 @@ fn rule_row<'a>(id: u64, index: usize, words: String) -> Element<'a, Message> {
     .clip(true);
     let remove = container(
         button(icon::view(Icon::Close, 10.0))
-            .width(16)
-            .height(16)
+            .width(shared::REMOVE)
+            .height(shared::REMOVE)
             .padding(0)
             .style(style::ghost)
             .on_press(Message::Filter(id, Filtering::Remove(index))),
     )
     .id(format!("rule-{index}"));
     row![words, remove]
-        .spacing(4)
+        .spacing(shared::RULE_GAP)
         .padding(shared::ITEM_PADDING)
         .align_y(Alignment::Center)
         .into()
@@ -620,8 +620,8 @@ pub fn sized(
             ))
             .style(style::scrollbar)
             .width(Length::Fill)
-            .height(room - 8.0);
-        (body.into(), width + 8.0)
+            .height(room - 2.0 * shared::PADDING);
+        (body.into(), width + shared::SCROLLBAR)
     } else {
         (content.into(), width)
     };
@@ -1289,7 +1289,7 @@ fn bounds<'a>(id: u64, label: &str, draft: &str) -> Element<'a, Message> {
         .id(NUMBER)
         .font(font::MONO)
         .size(shared::TEXT_SIZE)
-        .padding([3, 6])
+        .padding(shared::FIELD_PADDING)
         .width(Length::Fill)
         .style(style::locus)
         .on_input(move |text| Message::Filter(id, Filtering::Draft(text)));
@@ -1315,8 +1315,8 @@ fn bounds<'a>(id: u64, label: &str, draft: &str) -> Element<'a, Message> {
         bound(shared::AT_LEAST, Test::AtLeast),
         bound(shared::AT_MOST, Test::AtMost)
     ]
-    .spacing(2)
-    .padding([0, 4])
+    .spacing(shared::BOUNDS_GAP)
+    .padding(shared::BOUNDS_PADDING)
     .align_y(Alignment::Center)
     .into()
 }
@@ -1328,6 +1328,6 @@ pub fn separator<'a>() -> Element<'a, Message> {
             .height(1)
             .style(|theme| container::background(tokens(theme).line)),
     )
-    .padding([3, 4])
+    .padding(shared::SEPARATOR_PADDING)
     .into()
 }

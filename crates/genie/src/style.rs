@@ -21,7 +21,10 @@ pub fn locus(theme: &Theme, status: text_input::Status) -> text_input::Style {
     };
     text_input::Style {
         background: tokens.field.into(),
-        border: Border::default().rounded(6).width(1).color(border),
+        border: Border::default()
+            .rounded(menu::FIELD_RADIUS)
+            .width(1)
+            .color(border),
         icon: tokens.muted,
         placeholder: tokens.muted,
         value: tokens.text,

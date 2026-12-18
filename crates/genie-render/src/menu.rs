@@ -42,6 +42,19 @@ pub const SWATCH_HOVER_RING: f32 = 1.0;
 /// The corners of an item under the pointer, and of a chosen item and a swatch.
 pub const ITEM_RADIUS: f32 = 6.0;
 pub const CHOSEN_RADIUS: f32 = 4.0;
+/// The room of the scrollbar of a menu that is taller than the window.
+pub const SCROLLBAR: f32 = 8.0;
+/// The space above and under the line of a separator, and at its ends.
+pub const SEPARATOR_PADDING: [f32; 2] = [3.0, 4.0];
+/// The space between the words of a rule and its remove button, and the side of the button.
+pub const RULE_GAP: f32 = 4.0;
+pub const REMOVE: f32 = 16.0;
+/// The space between the number field and the buttons of the bounds, and the space around them.
+pub const BOUNDS_GAP: f32 = 2.0;
+pub const BOUNDS_PADDING: [f32; 2] = [0.0, 4.0];
+/// The space around the text of a text field, and its corners.
+pub const FIELD_PADDING: [f32; 2] = [3.0, 6.0];
+pub const FIELD_RADIUS: f32 = 6.0;
 
 /// The modes of a track, with their words.
 pub const MODES: [(&str, Mode); 3] = [
