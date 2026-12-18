@@ -8,8 +8,8 @@ The script builds the WASM module of crates/genie-web and puts these files in ta
 
 genie.wasm is the module. genie.js is the script that loads the module and gives the genie
 object. genie-wasm.js holds the module in base64. A page that opens from a file needs it, because
-the browser does not let such a page fetch genie.wasm. SHA256SUMS holds the SHA-256 checksums of
-the three files.
+the browser does not let such a page fetch genie.wasm. genie-quarto.js opens the viewers that the
+Quarto extension puts in a page. SHA256SUMS holds the SHA-256 checksums of the files.
 
 With -Test, Chrome or Edge opens each page of crates/genie-web/js/test from a file, with no
 window. The script asks the browser for the result of the page through the DevTools protocol on
@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'target/web'
-$files = @('genie.wasm', 'genie.js', 'genie-wasm.js')
+$files = @('genie.wasm', 'genie.js', 'genie-wasm.js', 'genie-quarto.js')
 
 function Find-Browser {
     $candidates = @(
@@ -140,7 +140,9 @@ try {
     }
     New-Item -ItemType Directory -Force $out | Out-Null
     Copy-Item (Join-Path $root 'target/wasm32-unknown-unknown/web/genie_web.wasm') (Join-Path $out 'genie.wasm')
-    Copy-Item (Join-Path $root 'crates/genie-web/js/genie.js') (Join-Path $out 'genie.js')
+    foreach ($name in 'genie.js', 'genie-quarto.js') {
+        Copy-Item (Join-Path $root "crates/genie-web/js/$name") (Join-Path $out $name)
+    }
     $utf8 = New-Object Text.UTF8Encoding($false)
     $base64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $out 'genie.wasm')))
     [IO.File]::WriteAllText((Join-Path $out 'genie-wasm.js'), "window.genieWasm = '$base64';`n", $utf8)

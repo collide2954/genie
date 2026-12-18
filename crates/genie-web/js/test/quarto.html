@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Quarto script opens viewers when they come into view and follows the theme of the page</title>
+</head>
+<body class="quarto-light">
+<pre id="result">waiting</pre>
+<div id="genie-1" style="width: 400px"></div>
+<script type="application/json" data-genie="genie-1">{"reference": {"name": "chr17", "start": 1001, "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"}, "tracks": [{"name": "genes.bed", "data": "chr17\t1005\t1030\tBRCA1-201\t0\t-\n"}]}</script>
+<div style="height: 4000px"></div>
+<div id="genie-2" style="width: 400px"></div>
+<script type="application/json" data-genie="genie-2">{"reference": {"name": "chr1", "sequence": "ACGT"}, "title": "Second"}</script>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script src="../genie-quarto.js"></script>
+<script>
+  const host = (id) => document.getElementById(id).querySelector('.genie-viewer');
+
+  // Waits until the test is true, for at most 10 seconds.
+  function until(test) {
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + 10000;
+      const step = () => {
+        if (test()) {
+          resolve();
+        } else if (Date.now() > deadline) {
+          reject(new Error('The wait ended after 10 seconds.'));
+        } else {
+          setTimeout(step, 20);
+        }
+      };
+      step();
+    });
+  }
+
+  let told = '';
+  document.addEventListener('genie-locus', (event) => {
+    told = event.detail;
+  });
+  until(() => host('genie-1') && told !== '').then(() => {
+    check.equal('the viewer far below waits', host('genie-2'), null);
+    check.equal('the element tells the page its locus', told, 'chr17:1,001-1,040');
+    check.equal('the viewer has the light theme', host('genie-1').classList.contains('genie-dark'), false);
+    document.body.classList.replace('quarto-light', 'quarto-dark');
+    return until(() => host('genie-1').classList.contains('genie-dark'));
+  }).then(() => {
+    document.getElementById('genie-2').scrollIntoView();
+    return until(() => host('genie-2'));
+  }).then(() => {
+    check.truthy('the viewer far below opens in the dark theme', host('genie-2').classList.contains('genie-dark'), 'light');
+  }).catch((error) => {
+    check.fail('the viewers open and follow the page', error);
+  }).then(check.done);
+</script>
+</body>
+</html>
