@@ -233,12 +233,12 @@ pub fn text(
     let mut indexer = Indexer::new(layout, longest > TBI_LIMIT);
     for line in header.split_inclusive(|byte| *byte == b'\n') {
         writer.write_all(line)?;
-        indexer.add(&line_of(line), writer.virtual_offset())?;
+        indexer.add(&line_of(line), writer.virtual_offset()?)?;
     }
     let mut done = 0;
     sorter.drain(|line| {
         writer.write_all(line)?;
-        indexer.add(&line_of(line), writer.virtual_offset())?;
+        indexer.add(&line_of(line), writer.virtual_offset()?)?;
         done += 1;
         if done % REPORT_EVERY == 0 && !report(Stage::Writing { done, total }) {
             return Err(stopped());
@@ -246,7 +246,7 @@ pub fn text(
         Ok(())
     })?;
     writer.end_block()?;
-    let end = writer.virtual_offset();
+    let end = writer.virtual_offset()?;
     writer.finish()?;
     indexer.finish(end)
 }
@@ -278,10 +278,10 @@ pub fn copy_text(
             break;
         }
         writer.write_all(&line)?;
-        indexer.add(&text, writer.virtual_offset())?;
+        indexer.add(&text, writer.virtual_offset()?)?;
     }
     writer.end_block()?;
-    let end = writer.virtual_offset();
+    let end = writer.virtual_offset()?;
     writer.finish()?;
     indexer.finish(end)
 }
@@ -329,13 +329,13 @@ pub fn bam(
     let mut writer = Writer::new(output);
     writer.write_all(&head)?;
     writer.end_block()?;
-    let mut indexer = bai::Indexer::new(&header, writer.virtual_offset());
+    let mut indexer = bai::Indexer::new(&header, writer.virtual_offset()?);
     let mut done = 0;
     sorter.drain(|record| {
         let size = u32::try_from(record.len()).map_err(|_| Error::Invalid(Reason::BadRecord))?;
         writer.write_all(&size.to_le_bytes())?;
         writer.write_all(record)?;
-        indexer.add(record, writer.virtual_offset())?;
+        indexer.add(record, writer.virtual_offset()?)?;
         done += 1;
         if done % REPORT_EVERY == 0 && !report(Stage::Writing { done, total }) {
             return Err(stopped());
@@ -343,7 +343,7 @@ pub fn bam(
         Ok(())
     })?;
     writer.end_block()?;
-    let end = writer.virtual_offset();
+    let end = writer.virtual_offset()?;
     writer.finish()?;
     indexer.finish(end)
 }

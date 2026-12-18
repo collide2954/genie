@@ -91,8 +91,10 @@ impl<W: Write> Writer<W> {
         }
     }
 
-    pub fn virtual_offset(&self) -> u64 {
-        self.offset << 16 | self.block.len() as u64
+    /// The virtual offset of the next byte that the writer gets. A block at 2 to the power of 48 or
+    /// after gives an error, because a virtual offset cannot hold it.
+    pub fn virtual_offset(&self) -> io::Result<u64> {
+        pack(self.offset, self.block.len() as u64).ok_or_else(|| invalid(Reason::FarBlock))
     }
 
     pub fn finish(mut self) -> io::Result<W> {
@@ -170,12 +172,16 @@ impl<R> Bgzf<R> {
         }
     }
 
-    pub fn virtual_offset(&self) -> u64 {
-        if self.position < self.block.len() {
-            self.offset << 16 | self.position as u64
+    /// The virtual offset of the next byte that the reader gives. After the last byte of a block,
+    /// it is the start of the next block. A block at 2 to the power of 48 or after gives an error,
+    /// because a virtual offset cannot hold it.
+    pub fn virtual_offset(&self) -> io::Result<u64> {
+        let (block, place) = if self.position < self.block.len() {
+            (self.offset, self.position as u64)
         } else {
-            self.next << 16
-        }
+            (self.next, 0)
+        };
+        pack(block, place).ok_or_else(|| invalid(Reason::FarBlock))
     }
 }
 
@@ -322,7 +328,7 @@ pub mod tests {
 
     use miniz_oxide::deflate::compress_to_vec;
 
-    use super::{Bgzf, Writer, is_bgzf};
+    use super::{BLOCK_LIMIT, Bgzf, Writer, is_bgzf};
 
     const END: [u8; 28] = [
         31, 139, 8, 4, 0, 0, 0, 0, 0, 255, 6, 0, b'B', b'C', 2, 0, 27, 0, 3, 0, 0, 0, 0, 0, 0, 0,
@@ -371,10 +377,10 @@ pub mod tests {
         let mut reader = Bgzf::new(Cursor::new(file(&[b"a\nb\n", b"c\n"])));
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
-        assert_eq!(reader.virtual_offset(), 2);
+        assert_eq!(reader.virtual_offset().unwrap(), 2);
         line.clear();
         reader.read_line(&mut line).unwrap();
-        assert_eq!(reader.virtual_offset(), first << 16);
+        assert_eq!(reader.virtual_offset().unwrap(), first << 16);
         line.clear();
         reader.read_line(&mut line).unwrap();
         assert_eq!(line, "c\n");
@@ -384,7 +390,7 @@ pub mod tests {
     fn written_text_reads_back_from_its_virtual_offsets() {
         let mut writer = Writer::new(Vec::new());
         writer.write_all(b"hello ").unwrap();
-        let world = writer.virtual_offset();
+        let world = writer.virtual_offset().unwrap();
         assert_eq!(world, 6);
         writer.write_all(b"world\n").unwrap();
         let bytes = writer.finish().unwrap();
@@ -406,7 +412,7 @@ pub mod tests {
             .collect();
         let mut writer = Writer::new(Vec::new());
         writer.write_all(&data[..65_280]).unwrap();
-        let second = writer.virtual_offset();
+        let second = writer.virtual_offset().unwrap();
         assert_eq!(second & 0xFFFF, 0);
         writer.write_all(&data[65_280..]).unwrap();
         let bytes = writer.finish().unwrap();
@@ -420,6 +426,31 @@ pub mod tests {
         let mut rest = Vec::new();
         reader.read_to_end(&mut rest).unwrap();
         assert_eq!(rest, &data[65_280..]);
+    }
+
+    /// A place in a block at 2 to the power of 48 or after gives an error. The shift of the offset
+    /// of its block would lose the high bits and give the place of another block.
+    #[test]
+    fn places_in_blocks_past_256_tb_are_errors() {
+        let far = "A block of the file starts at 256 TiB or after, where the offsets of BGZF stop.";
+        let mut writer = Writer::new(Vec::new());
+        writer.offset = BLOCK_LIMIT - 1;
+        writer.write_all(b"x").unwrap();
+        assert_eq!(
+            writer.virtual_offset().unwrap(),
+            (BLOCK_LIMIT - 1) << 16 | 1
+        );
+        writer.offset = BLOCK_LIMIT;
+        assert_eq!(writer.virtual_offset().unwrap_err().to_string(), far);
+        let mut reader = Bgzf::new(Cursor::new(Vec::<u8>::new()));
+        reader.next = BLOCK_LIMIT - 1;
+        assert_eq!(reader.virtual_offset().unwrap(), (BLOCK_LIMIT - 1) << 16);
+        reader.next = BLOCK_LIMIT;
+        assert_eq!(reader.virtual_offset().unwrap_err().to_string(), far);
+        reader.block = vec![b'x'; 2];
+        reader.offset = BLOCK_LIMIT;
+        reader.position = 1;
+        assert_eq!(reader.virtual_offset().unwrap_err().to_string(), far);
     }
 
     #[test]

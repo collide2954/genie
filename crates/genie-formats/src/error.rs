@@ -26,6 +26,7 @@ pub enum Reason {
     NotBgzf,
     BadBlock,
     BadOffset,
+    FarBlock,
     NotTabix,
     BadIndex,
     BadSpan,
@@ -107,6 +108,9 @@ impl fmt::Display for Reason {
             Self::NotBgzf => "the file is not compressed with bgzip",
             Self::BadBlock => "a compressed block is not valid",
             Self::BadOffset => "an offset is not in the file",
+            Self::FarBlock => {
+                "a block of the file starts at 256 TiB or after, where the offsets of BGZF stop"
+            }
             Self::NotTabix => "the file is not a tabix index",
             Self::BadIndex => "the index is not valid",
             Self::BadSpan => "the start is after the end",

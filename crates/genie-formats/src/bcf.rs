@@ -458,10 +458,10 @@ fn records<R: Read + Seek>(
     };
     let mut bytes = Vec::new();
     for chunk in index.chunks(contig, region) {
-        if reader.virtual_offset() != chunk.start {
+        if reader.virtual_offset()? != chunk.start {
             reader.seek(chunk.start)?;
         }
-        while reader.virtual_offset() < chunk.end {
+        while reader.virtual_offset()? < chunk.end {
             let Some(shared) = next(reader, &mut bytes)? else {
                 break;
             };
@@ -910,7 +910,7 @@ pub(crate) mod tests {
             .unwrap();
         writer.write_all(text.as_bytes()).unwrap();
         writer.end_block().unwrap();
-        let start = writer.virtual_offset();
+        let start = writer.virtual_offset().unwrap();
         let scheme = Scheme::reaching(14, 1, 10_256);
         let mut builder = Builder::new(scheme, true, start);
         for (index, record) in records().iter().enumerate() {
@@ -932,10 +932,10 @@ pub(crate) mod tests {
                 u64::try_from(record.position + record.length).unwrap(),
             );
             builder
-                .push(Some(place), writer.virtual_offset(), true)
+                .push(Some(place), writer.virtual_offset().unwrap(), true)
                 .unwrap();
         }
-        let end = writer.virtual_offset();
+        let end = writer.virtual_offset().unwrap();
         let data = writer.finish().unwrap();
         let (references, unplaced) = builder.finish(end);
         let mut bytes = b"CSI\x01".to_vec();

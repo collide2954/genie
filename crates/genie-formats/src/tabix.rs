@@ -305,7 +305,7 @@ pub fn build(reader: impl Read, layout: Layout, csi: bool) -> Result<Vec<u8>, Er
         if reader.read_until(b'\n', &mut bytes)? == 0 {
             break;
         }
-        end = reader.virtual_offset();
+        end = reader.virtual_offset()?;
         indexer.add(&String::from_utf8_lossy(&bytes), end)?;
     }
     indexer.finish(end)
@@ -451,10 +451,10 @@ impl Index {
     ) -> Result<(), Error> {
         let mut bytes = Vec::new();
         for chunk in self.chunks(name, region) {
-            if reader.virtual_offset() != chunk.start {
+            if reader.virtual_offset()? != chunk.start {
                 reader.seek(chunk.start)?;
             }
-            while reader.virtual_offset() < chunk.end {
+            while reader.virtual_offset()? < chunk.end {
                 bytes.clear();
                 if reader.read_until(b'\n', &mut bytes)? == 0 {
                     break;
@@ -599,9 +599,9 @@ pub mod tests {
         ];
         for line in lines {
             std::io::Write::write_all(&mut writer, format!("{line}\n").as_bytes()).unwrap();
-            indexer.add(line, writer.virtual_offset()).unwrap();
+            indexer.add(line, writer.virtual_offset().unwrap()).unwrap();
         }
-        let end = writer.virtual_offset();
+        let end = writer.virtual_offset().unwrap();
         let bytes = writer.finish().unwrap();
         let index = Index::read(Cursor::new(indexer.finish(end).unwrap())).unwrap();
         assert_eq!(index.names(), ["chr1", "chr2"]);
@@ -621,9 +621,9 @@ pub mod tests {
         let mut indexer = Indexer::new(Layout::BED, csi);
         for line in lines {
             std::io::Write::write_all(&mut writer, format!("{line}\n").as_bytes()).unwrap();
-            indexer.add(line, writer.virtual_offset()).unwrap();
+            indexer.add(line, writer.virtual_offset().unwrap()).unwrap();
         }
-        let end = writer.virtual_offset();
+        let end = writer.virtual_offset().unwrap();
         writer.finish().unwrap();
         Index::read(Cursor::new(indexer.finish(end).unwrap())).unwrap()
     }

@@ -82,11 +82,11 @@ impl Indexer {
 pub fn build(reader: impl Read) -> Result<Vec<u8>, Error> {
     let mut reader = Bgzf::new(reader);
     let header = bam::header(&mut reader)?;
-    let mut end = reader.virtual_offset();
+    let mut end = reader.virtual_offset()?;
     let mut indexer = Indexer::new(&header, end);
     let mut buffer = Vec::new();
     while bam::raw(&mut reader, &mut buffer)? {
-        end = reader.virtual_offset();
+        end = reader.virtual_offset()?;
         indexer.add(&buffer, end)?;
     }
     indexer.finish(end)

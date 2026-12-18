@@ -162,10 +162,10 @@ pub fn query<R: Read + Seek>(
 ) -> Result<(), Error> {
     let mut buffer = Vec::new();
     for chunk in index.chunks(reference, region) {
-        if reader.virtual_offset() != chunk.start {
+        if reader.virtual_offset()? != chunk.start {
             reader.seek(chunk.start)?;
         }
-        while reader.virtual_offset() < chunk.end {
+        while reader.virtual_offset()? < chunk.end {
             let Some((id, alignment)) = record(reader, &mut buffer)? else {
                 break;
             };
