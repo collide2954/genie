@@ -243,6 +243,9 @@ try {
         "$($lines[0]) $($page.Name)"
         $lines | Select-Object -Skip 1 | ForEach-Object { "    $_" }
     }
+    # The data folder of the last browser has no use after the tests. So target/web keeps only
+    # the files that this script makes.
+    Remove-Data $data
     if ($failed -gt 0) {
         throw "$failed test pages failed."
     }
