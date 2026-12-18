@@ -4,6 +4,7 @@ use std::str::{FromStr, Split};
 use genie_core::Region;
 use genie_core::haplotag::Phased;
 use genie_core::review::{Key, Reviews};
+use genie_core::trio::{self, Trio};
 use genie_core::variant::{Call, Fraction, Reads, Variant};
 
 use crate::annotations::{self, Layout};
@@ -130,6 +131,25 @@ pub fn info_fields(variant: &Variant, infos: &[(String, String)]) -> Vec<Field> 
         })
         .collect();
     found.extend(fields(&variant.info, infos));
+    found
+}
+
+/// The label of the field that tells the inheritance of a variant in the trios of its samples.
+pub const INHERITANCE: &str = "Inheritance";
+
+/// The fields of a variant for its card and its filter. They are the fields of its site, its
+/// inheritance in the trios of its samples, and its INFO fields.
+pub fn variant_fields(variant: &Variant, infos: &[(String, String)], trios: &[Trio]) -> Vec<Field> {
+    let mut found = site_fields(variant);
+    let biallelic = variant.alternates.len() <= 1;
+    let inheritance = trio::words(&variant.calls, trios, biallelic);
+    if !inheritance.is_empty() {
+        found.push(Field {
+            label: INHERITANCE.to_owned(),
+            value: inheritance.join(", "),
+        });
+    }
+    found.extend(info_fields(variant, infos));
     found
 }
 
@@ -602,12 +622,13 @@ mod tests {
     use std::io::Cursor;
 
     use genie_core::Region;
+    use genie_core::trio::{Sex, Trio};
     use genie_core::variant::{Call, Sv};
 
     use super::{
         extent, fields, fraction, fractions, header, info_fields, info_label, named_fields, names,
         parse, phased, phased_sites, query, read_fractions, read_phased, read_table, reviewed,
-        site_fields,
+        site_fields, variant_fields,
     };
     use crate::bgzf::Bgzf;
     use crate::bgzf::tests::{block, file};
@@ -628,6 +649,34 @@ mod tests {
         assert_eq!(variant.filter, "PASS");
         assert_eq!(variant.info, "DP=10;AF=0.5");
         assert_eq!(variant.calls, [Call::Het, Call::Alternate, Call::Missing]);
+    }
+
+    /// The fields of a variant are the fields of its site, its inheritance in trios and its INFO
+    /// fields, in this order.
+    #[test]
+    fn variant_fields_tell_the_inheritance_in_trios() {
+        let infos = [("AF".to_owned(), "Allele frequency".to_owned())];
+        let line = "chr1\t100\trs1\tA\tG\t50\tPASS\tAF=0.5\tGT\t0/1\t0/0\t0/0";
+        let (_, variant) = parse(line, &[]).unwrap().unwrap();
+        let trio = Trio {
+            child: 0,
+            father: 1,
+            mother: 2,
+            sex: Sex::Unknown,
+        };
+        let found: Vec<(String, String)> = variant_fields(&variant, &infos, &[trio])
+            .into_iter()
+            .map(|field| (field.label, field.value))
+            .collect();
+        let expected = [
+            ("Quality", "50"),
+            ("Filter", "PASS"),
+            ("Inheritance", "Mendelian error, De novo"),
+            ("Allele frequency", "0.5"),
+        ]
+        .map(|(label, value)| (label.to_owned(), value.to_owned()));
+        assert_eq!(found, expected);
+        assert_eq!(variant_fields(&variant, &infos, &[]).len(), 3);
     }
 
     #[test]

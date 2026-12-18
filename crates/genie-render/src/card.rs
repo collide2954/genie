@@ -2,6 +2,7 @@
 //! same title, lines and fields.
 
 use genie_core::samples::Arrangement;
+use genie_core::trio::{self, Trio};
 use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
 use genie_core::{Feature, Strand, grouped};
 
@@ -251,6 +252,31 @@ pub fn group_lines(arrangement: &Arrangement, variant: &Variant) -> Vec<String> 
     lines
 }
 
+/// The lines of the card of a child in a trio. Each tells what the calls of its parents say about
+/// its call, as "De novo: father homozygous reference, mother homozygous reference". A row of more
+/// than one sample has no lines.
+pub fn trio_lines(trios: &[Trio], members: &[usize], variant: &Variant) -> Vec<String> {
+    let [sample] = members else {
+        return Vec::new();
+    };
+    let call = |sample: usize| variant.calls.get(sample).copied().unwrap_or(Call::Missing);
+    let biallelic = variant.alternates.len() <= 1;
+    trios
+        .iter()
+        .filter(|trio| trio.child == *sample)
+        .filter_map(|trio| {
+            let (father, mother) = (call(trio.father), call(trio.mother));
+            let kind = trio::check(call(trio.child), father, mother, biallelic)?;
+            Some(format!(
+                "{}: father {}, mother {}",
+                kind.word(),
+                call_words(father),
+                call_words(mother)
+            ))
+        })
+        .collect()
+}
+
 /// A share of alleles with at most three decimals, or in scientific form when it is small.
 fn frequency(other: u64, alleles: u64) -> String {
     let share = other as f64 / alleles.max(1) as f64;
@@ -279,12 +305,13 @@ pub fn short(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use genie_core::samples::{Arrangement, Group};
+    use genie_core::trio::{Sex, Trio};
     use genie_core::variant::{Annotation, Annotations, Call, Impact, Variant};
     use genie_core::{Feature, Region, Strand};
 
     use super::{
         annotations, call_words, coding, facts, feature_words, genotype, group_lines, more,
-        row_call, short, variant_words,
+        row_call, short, trio_lines, variant_words,
     };
 
     fn region(start: u64, end: u64) -> Region {
@@ -447,6 +474,31 @@ mod tests {
             group_lines(&rare, &variant),
             ["ALL · AF 5.0e-4 · 2,000 alleles"]
         );
+    }
+
+    /// The card of a child tells what the calls of its parents say about its call. A row of more
+    /// than one sample has no such lines.
+    #[test]
+    fn trio_lines_tell_the_calls_of_the_parents() {
+        let trio = Trio {
+            child: 0,
+            father: 1,
+            mother: 2,
+            sex: Sex::Unknown,
+        };
+        let mut variant = site("rs7");
+        variant.calls = vec![Call::Het, Call::Reference, Call::Reference];
+        assert_eq!(
+            trio_lines(&[trio], &[0], &variant),
+            ["De novo: father homozygous reference, mother homozygous reference"]
+        );
+        variant.calls = vec![Call::Reference, Call::Alternate, Call::Het];
+        assert_eq!(
+            trio_lines(&[trio], &[0], &variant),
+            ["Mendelian error: father homozygous alternate, mother heterozygous"]
+        );
+        assert_eq!(trio_lines(&[trio], &[1], &variant), [] as [String; 0]);
+        assert_eq!(trio_lines(&[trio], &[0, 1], &variant), [] as [String; 0]);
     }
 
     #[test]

@@ -3237,8 +3237,7 @@ pub fn link_fields(source: &Source, link: &Interaction) -> Vec<Field> {
     }
 }
 
-/// The name of the field of a variant that tells what the calls of the trios of a family say.
-pub const INHERITANCE: &str = "Inheritance";
+pub use genie_formats::vcf::INHERITANCE;
 /// The most variants of a loaded region whose LD genie finds.
 pub const LD_LIMIT: usize = 1_000;
 /// The word of sessions for the LD of all samples.
@@ -3314,16 +3313,7 @@ pub fn variant_fields(
             });
         }
     }
-    found.extend(vcf::site_fields(variant));
-    let biallelic = variant.alternates.len() <= 1;
-    let inheritance = trio::words(&variant.calls, trios, biallelic);
-    if !inheritance.is_empty() {
-        found.push(Field {
-            label: INHERITANCE.to_owned(),
-            value: inheritance.join(", "),
-        });
-    }
-    found.extend(vcf::info_fields(variant, file.infos()));
+    found.extend(vcf::variant_fields(variant, file.infos(), trios));
     found
 }
 

@@ -9,11 +9,11 @@ use genie_core::signal::Bin;
 use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
+pub use genie_render::card::change;
 use genie_render::card::{
     EDGE, FIELD_GAP, HOVER_FIELDS, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE, TITLE_SIZE, WIDE,
     WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
-pub use genie_render::card::{call_words, change};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};

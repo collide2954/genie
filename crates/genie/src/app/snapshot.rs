@@ -730,7 +730,9 @@ mod tests {
             "chr1\t100\t400\tgeneA\t0\t+\t150\t350\t0\t2\t100,100,\t0,200,\n",
         );
         scratch.file("calls.vcf", CALLS);
-        scratch.file("groups.tsv", "sample\tpop\nNA1\tEUR\nNA2\tAFR\nNA3\tEUR\n");
+        let groups =
+            "sample\tpop\tFather\tMother\nNA1\tEUR\tNA2\tNA3\nNA2\tAFR\t\t\nNA3\tEUR\t\t\n";
+        scratch.file("groups.tsv", groups);
         let session = scratch.file(
             "work.genie",
             "[session]\nreference = ref.fa\nlocus = chr1:1-1000\n[samples]\nfile = groups.tsv\n\

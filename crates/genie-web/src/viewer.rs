@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use genie_core::samples::{Arrangement, Choice, Table};
+use genie_core::trio::{self, Trio};
 use genie_core::variant::Variant;
 use genie_core::{Feature, Locus, Region, Span, Viewport};
 use genie_formats::fields::{Field, Rule};
@@ -11,7 +12,7 @@ use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, fields};
 use genie_render::card::{
-    annotations, feature_words, genotype, group_lines, row_call, variant_words,
+    annotations, feature_words, genotype, group_lines, row_call, trio_lines, variant_words,
 };
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
@@ -91,6 +92,9 @@ pub struct Track {
     pub arrangement: Arrangement,
     /// The rows of the calls of the samples of a VCF track.
     pub rows: Rows,
+    /// The trios of the samples of a VCF track that the contig of the reference checks. They come
+    /// from the parents in the sample table.
+    pub trios: Vec<Trio>,
 }
 
 impl Track {
@@ -112,8 +116,7 @@ impl Track {
                 let kept = variants
                     .iter()
                     .filter(|variant| {
-                        let mut found = vcf::site_fields(variant);
-                        found.extend(vcf::info_fields(variant, &header.infos));
+                        let found = vcf::variant_fields(variant, &header.infos, &self.trios);
                         fields::passes(&rules, &found)
                     })
                     .cloned()
@@ -135,7 +138,7 @@ impl Track {
     /// Arranges the samples of a VCF track as in the app. The fields of its choice in a sample
     /// table give the samples their order, groups and colors. Without a table, the samples keep
     /// the order of the file.
-    fn arrange(&mut self, table: Option<&Table>) {
+    fn arrange(&mut self, table: Option<&Table>, contig: &str) {
         let Data::Variants { header, .. } = &self.all else {
             return;
         };
@@ -147,6 +150,10 @@ impl Track {
             _ => Arrangement::plain(names.len()),
         };
         self.rows = Rows::new(&self.arrangement, variants::group(names.len()));
+        self.trios = match table {
+            Some(table) => trio::on(contig, &trio::trios(names, table)),
+            None => Vec::new(),
+        };
     }
 
     /// The mode of the features of the track for their rows in view.
@@ -310,7 +317,8 @@ impl Viewer {
         let table = genie_formats::samples::read(text.as_bytes(), &name)
             .map_err(|error| format!("The sample table cannot be read. {error}"))?;
         for track in &mut self.tracks {
-            track.arrange(Some(&table));
+            track.arrange(Some(&table), &self.reference.name);
+            track.derive();
         }
         self.table = Some(table);
         Ok(())
@@ -390,8 +398,9 @@ impl Viewer {
             choice,
             arrangement: Arrangement::default(),
             rows: Rows::default(),
+            trios: Vec::new(),
         };
-        track.arrange(self.table.as_ref());
+        track.arrange(self.table.as_ref(), &self.reference.name);
         track.derive();
         self.tracks.push(track);
         Ok(())
@@ -537,10 +546,12 @@ impl Viewer {
                 variants: found,
             } => {
                 let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
-                let primitives = match &track.values {
+                let mut primitives =
+                    variants::trio_marks(viewport, found, mode, rows, &track.trios);
+                primitives.extend(match &track.values {
                     Some(values) => variants::colored(viewport, found, mode, rows, values),
                     None => variants::scene(viewport, found, mode, rows),
-                };
+                });
                 let shape = variants::shape(variants::SITE_HEIGHT, mode, rows);
                 (shape, Body::Scene(primitives))
             }
@@ -594,15 +605,17 @@ impl Viewer {
                     _ => Vec::new(),
                 };
                 lines.extend(sample.map(|(name, call)| genotype(&name, call)));
-                if line.is_none() {
-                    lines.extend(group_lines(&track.arrangement, variant));
-                }
+                lines.extend(match line {
+                    None => group_lines(&track.arrangement, variant),
+                    Some(line) => rows.members.get(line).map_or_else(Vec::new, |members| {
+                        trio_lines(&track.trios, members, variant)
+                    }),
+                });
                 let (notes, others) = annotations(variant);
                 if let Some(keys) = &track.fields {
                     fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
                 } else {
-                    fields.extend(vcf::site_fields(variant));
-                    fields.extend(vcf::info_fields(variant, &header.infos));
+                    fields.extend(vcf::variant_fields(variant, &header.infos, &track.trios));
                 }
                 Some(Card {
                     title,
@@ -1213,6 +1226,53 @@ mod tests {
             error.starts_with("The gzip data cannot be read."),
             "{error}"
         );
+    }
+
+    /// The calls of a child, NA1, and its parents at two sites. The child has a new allele at the
+    /// second site.
+    const FAMILY: &str = "##fileformat=VCFv4.2\n\
+        ##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\tNA3\n\
+        chr17\t1005\tv1\tA\tG\t.\tPASS\t.\tGT\t0/1\t1/1\t0/0\n\
+        chr17\t1009\tv2\tA\tT\t.\tPASS\t.\tGT\t0/1\t0/0\t0/0\n";
+
+    /// A sample table that names the parents of NA1.
+    const PARENTS: &str = "sample\tFather\tMother\nNA1\tNA2\tNA3\nNA2\t\t\nNA3\t\t\n";
+
+    /// The parents in a sample table give the trios of a VCF track, as in the app. A frame shows
+    /// around a call that the parents cannot give, the cards tell the inheritance, and a filter
+    /// can keep the de novo variants.
+    #[test]
+    fn sample_tables_with_parents_check_the_calls_of_children() {
+        let mut family = viewer();
+        family
+            .samples(r#"{"name": "family.tsv"}"#, PARENTS.as_bytes())
+            .unwrap();
+        family
+            .add(r#"{"name": "family.vcf"}"#, FAMILY.as_bytes())
+            .unwrap();
+        let paints = site_paints(&family, 0);
+        let frames = paints.iter().filter(|paint| **paint == Paint::Text).count();
+        assert_eq!(frames, 4, "{paints:?}");
+        family.page(false, estimate);
+        let top = family.lanes[0].0;
+        let site = family.card_at(17.0, top + 2.0).unwrap();
+        let found = pairs(&site);
+        assert!(
+            found.contains(&("Inheritance", "Mendelian error, De novo")),
+            "{found:?}"
+        );
+        let child = family.card_at(17.0, top + SITE_HEIGHT + 6.0).unwrap();
+        assert_eq!(
+            child.lines[2],
+            "De novo: father homozygous reference, mother homozygous reference"
+        );
+        let mut kept = viewer();
+        kept.samples(r#"{"name": "family.tsv"}"#, PARENTS.as_bytes())
+            .unwrap();
+        let options = r#"{"name": "family.vcf", "keep": "Inheritance: De novo"}"#;
+        kept.add(options, FAMILY.as_bytes()).unwrap();
+        assert_eq!(shown(&kept), ["v2"]);
     }
 
     #[test]

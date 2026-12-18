@@ -6,13 +6,11 @@ use std::time::SystemTime;
 
 use genie_core::association::Association;
 use genie_core::methylation::Site;
-use genie_core::trio::{self, Trio};
-use genie_core::variant::{Call, Variant};
+use genie_core::variant::Variant;
 use genie_core::{Region, Span, Target, Viewport};
 use genie_formats::fields::Field;
 use genie_render::features::Mode;
 use genie_render::figure::MIN_HEIGHT;
-use genie_render::samples::Rows;
 use genie_render::{
     alignments, contacts, features, fractions, links, manhattan, sashimi, segments, signal,
     variants,
@@ -23,7 +21,7 @@ use iced::time::Instant;
 use iced::widget::operation;
 use iced::{Point, Task};
 
-use crate::card::{self, Card, Changes, Detail, Pair};
+use crate::card::{Card, Changes, Detail, Pair};
 use crate::genome;
 use crate::location::Location;
 use crate::paths;
@@ -1169,37 +1167,15 @@ fn variant_detail(track: &Track, contig: usize, variant: Variant, line: Option<u
     });
     let groups = match line {
         None => genie_render::card::group_lines(&track.arrangement, &variant),
-        Some(line) => trio_lines(&track.trios_on(contig), &track.rows, &variant, line),
+        Some(line) => rows.members.get(line).map_or_else(Vec::new, |members| {
+            genie_render::card::trio_lines(&track.trios_on(contig), members, &variant)
+        }),
     };
     Detail::Variant {
         variant,
         sample,
         groups,
     }
-}
-
-/// The line of the card of a child in a trio. It says what the calls of its parents say about its
-/// call, as "De novo: father homozygous reference, mother homozygous reference".
-fn trio_lines(trios: &[Trio], rows: &Rows, variant: &Variant, line: usize) -> Vec<String> {
-    let Some([sample]) = rows.members.get(line).map(Vec::as_slice) else {
-        return Vec::new();
-    };
-    let call = |sample: usize| variant.calls.get(sample).copied().unwrap_or(Call::Missing);
-    let biallelic = variant.alternates.len() <= 1;
-    trios
-        .iter()
-        .filter(|trio| trio.child == *sample)
-        .filter_map(|trio| {
-            let (father, mother) = (call(trio.father), call(trio.mother));
-            let kind = trio::check(call(trio.child), father, mother, biallelic)?;
-            Some(format!(
-                "{}: father {}, mother {}",
-                kind.word(),
-                card::call_words(father),
-                card::call_words(mother)
-            ))
-        })
-        .collect()
 }
 
 /// The association of the dot under a point of a GWAS track.
