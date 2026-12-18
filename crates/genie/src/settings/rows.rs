@@ -1,15 +1,21 @@
 //! The table of the settings. A new setting needs one row here. The settings file, the settings
 //! window, its search and its resets, the export and the import all use this table.
 
-use crate::saved::HUES;
+use genie_render::scene::Hue;
+
+use crate::saved::{self, HUES};
 use crate::theme::Appearance;
 
 use super::starts::TrackKind;
-use super::{Density, Settings};
+use super::{Density, Rgb, Scheme, Settings};
 
 pub const GNOMAD: &str = "gnomad";
 pub const GTEX: &str = "gtex";
 pub const TIPS: &str = "tips";
+/// The word for the accent without a hue.
+pub const GREY: &str = "grey";
+/// The choice that shows the own colors of the bases.
+const OWN: (&str, &str) = ("bases", "own");
 
 /// A section of the settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -97,6 +103,10 @@ pub enum Kind {
     Number(Range),
     /// One of the colors of tracks.
     Hue,
+    /// Grey or one of the colors of tracks.
+    Accent,
+    /// Any color, as six hex digits.
+    Color,
     /// The entries of the new tracks of a kind that have no row, as words.
     Rest,
     /// The size of the cache, with a button that clears it.
@@ -135,6 +145,30 @@ impl Value for u16 {
     }
 }
 
+impl Value for Rgb {
+    fn read(text: &str) -> Option<Self> {
+        Self::read(text)
+    }
+
+    fn text(&self) -> String {
+        let [red, green, blue] = self.0;
+        format!("{red:02X}{green:02X}{blue:02X}")
+    }
+}
+
+impl Value for Option<Hue> {
+    fn read(text: &str) -> Option<Self> {
+        if text == GREY {
+            return Some(None);
+        }
+        saved::find(&HUES, text).map(Some)
+    }
+
+    fn text(&self) -> String {
+        self.map_or(GREY, |hue| saved::name(&HUES, hue)).to_owned()
+    }
+}
+
 /// The words of the values of an enum in the settings file.
 macro_rules! words {
     ($kind:ty { $($variant:ident => $word:literal),+ $(,)? }) => {
@@ -158,6 +192,7 @@ macro_rules! words {
 
 words!(Appearance { System => "system", Light => "light", Dark => "dark" });
 words!(Density { Compact => "compact", Comfortable => "comfortable" });
+words!(Scheme { Safe => "safe", Igv => "igv", Own => "own" });
 
 type Read = fn(&Settings) -> String;
 type Write = fn(&mut Settings, &str) -> bool;
@@ -176,6 +211,31 @@ macro_rules! field {
                 known
             },
         )
+    };
+}
+
+/// The row of the own color of a base, with its place in the colors.
+macro_rules! base {
+    ($key:literal, $label:literal, $place:literal) => {
+        Row {
+            needs: Some(OWN),
+            ..row(
+                $key,
+                Group::Look,
+                ($label, "Six hex digits, such as 009E73."),
+                Kind::Color,
+                (
+                    |settings: &Settings| Value::text(&settings.colors.own[$place]),
+                    |settings: &mut Settings, text: &str| {
+                        let color = Rgb::read(text);
+                        if let Some(color) = color {
+                            settings.colors.own[$place] = color;
+                        }
+                        color.is_some()
+                    },
+                ),
+            )
+        }
     };
 }
 
@@ -204,6 +264,7 @@ macro_rules! start {
             about: $about,
             kind: $control,
             entry: Some((TrackKind::$kind, $key)),
+            needs: None,
             read: |settings| {
                 let value = settings.starts.value(TrackKind::$kind, $key);
                 value.unwrap_or($first).to_owned()
@@ -227,6 +288,7 @@ macro_rules! rest {
             about: "More that “Use for new tracks” in the menu of a track kept.",
             kind: Kind::Rest,
             entry: Some((TrackKind::$kind, "")),
+            needs: None,
             read: |settings| {
                 let shown = |key: &str| has_row(TrackKind::$kind, key);
                 settings.starts.rest(TrackKind::$kind, shown)
@@ -246,7 +308,7 @@ fn has_row(kind: TrackKind, key: &str) -> bool {
 }
 
 /// A setting, or another row of the settings window.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Row {
     /// The name in the settings file.
     pub key: &'static str,
@@ -258,6 +320,8 @@ pub struct Row {
     /// The entry that the setting gives new tracks, with their kind. The settings file has these
     /// entries in sections of their own.
     pub entry: Option<(TrackKind, &'static str)>,
+    /// The setting and the value that this row needs to show.
+    needs: Option<(&'static str, &'static str)>,
     read: Read,
     write: Write,
 }
@@ -276,6 +340,7 @@ const fn row(
         about,
         kind,
         entry: None,
+        needs: None,
         read,
         write,
     }
@@ -305,6 +370,32 @@ pub const ROWS: &[Row] = &[
         number(70, 200, 10, "%"),
         field!(scale),
     ),
+    row(
+        "accent",
+        Group::Look,
+        (
+            "Accent color",
+            "The color of the main buttons and of selections.",
+        ),
+        Kind::Accent,
+        field!(colors.accent),
+    ),
+    row(
+        OWN.0,
+        Group::Look,
+        ("Colors of the bases", "The colors of A, C, G, T and N."),
+        Kind::Choice(&[
+            ("safe", "Color-blind safe"),
+            ("igv", "IGV"),
+            (OWN.1, "Your own"),
+        ]),
+        field!(colors.scheme),
+    ),
+    base!("base-a", "Color of A", 0),
+    base!("base-c", "Color of C", 1),
+    base!("base-g", "Color of G", 2),
+    base!("base-t", "Color of T", 3),
+    base!("base-n", "Color of N", 4),
     row(
         "density",
         Group::Look,
@@ -559,6 +650,8 @@ impl Row {
             Kind::Choice(choices) => choices.iter().any(|(word, _)| *word == text),
             Kind::Number(range) => u16::read(text).is_some_and(|number| range.has(number)),
             Kind::Hue => HUES.iter().any(|(word, _)| *word == text),
+            Kind::Accent => Option::<Hue>::read(text).is_some(),
+            Kind::Color => Rgb::read(text).is_some(),
             Kind::Rest => text.is_empty(),
             Kind::Cache | Kind::Version => false,
         }
@@ -567,6 +660,13 @@ impl Row {
     /// True for a row that has a value in the settings file.
     pub fn has_value(&self) -> bool {
         !matches!(self.kind, Kind::Cache | Kind::Version)
+    }
+
+    /// True when the window shows the row with these settings.
+    pub fn is_shown(&self, settings: &Settings) -> bool {
+        self.needs.is_none_or(|(key, value)| {
+            find(key).is_some_and(|needed| needed.value(settings) == value)
+        })
     }
 
     /// True when the value is different from the value of a new genie.
@@ -628,6 +728,8 @@ mod tests {
                 .unwrap_or_default(),
             Kind::Number(range) => format!("{value} {}", range.unit).trim().to_owned(),
             Kind::Hue => "Blue".to_owned(),
+            Kind::Accent => "Grey".to_owned(),
+            Kind::Color => value,
             Kind::Rest | Kind::Cache | Kind::Version => "–".to_owned(),
         }
     }
@@ -696,6 +798,20 @@ mod tests {
         assert_eq!(keys(" ").len(), ROWS.len());
         assert_eq!(find("tips").map(|row| row.label), Some("Tips"));
         assert!(find("tip").is_none());
+    }
+
+    #[test]
+    fn the_own_colors_show_with_their_choice_alone() {
+        let mut settings = Settings::default();
+        let row = find("base-g").unwrap();
+        assert!(!row.is_shown(&settings));
+        settings.set("bases", "own");
+        assert!(row.is_shown(&settings));
+        for row in ROWS {
+            if let Some((key, value)) = row.needs {
+                assert!(find(key).unwrap().takes(value), "{row:?}");
+            }
+        }
     }
 
     /// The rows name the entries of a session, so a row with a wrong word would do nothing.

@@ -11,6 +11,11 @@ const HALF: f32 = 0.5;
 const PAIR: f32 = 0.85;
 const PLAIN: f32 = 0.6;
 const MARK_FLOOR: f32 = 0.25;
+/// The share of an accent with a hue in the fill of a selection.
+const SELECTION: f32 = 0.2;
+/// The dark and the light text on the colors of the data.
+const INK: Rgba = Rgba::hex(0x1A1A1A, 1.0);
+const PAPER: Rgba = Rgba::hex(0xFFFFFF, 1.0);
 
 /// A color with red, green, blue and alpha parts from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +62,27 @@ impl Rgba {
         }
     }
 
+    /// The relative luminance of WCAG 2, from 0 for black to 1 for white.
+    fn luminance(self) -> f32 {
+        let linear = |part: f32| {
+            if part <= 0.04045 {
+                part / 12.92
+            } else {
+                ((part + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
+    }
+
+    /// The dark or the light text color, whichever has more contrast on this color.
+    #[must_use]
+    pub fn text_on(self) -> Self {
+        let back = self.luminance() + 0.05;
+        let dark = back / (INK.luminance() + 0.05);
+        let light = (PAPER.luminance() + 0.05) / back;
+        if dark >= light { INK } else { PAPER }
+    }
+
     /// The color at `share` of the way from this color to `to`.
     #[must_use]
     pub fn blend(self, to: Self, share: f32) -> Self {
@@ -83,6 +109,19 @@ pub struct Tokens {
     pub accent_soft: Rgba,
     pub on_accent: Rgba,
     pub field: Rgba,
+}
+
+impl Tokens {
+    /// The same colors with a different accent.
+    #[must_use]
+    pub fn with_accent(self, accent: Rgba) -> Self {
+        Self {
+            accent,
+            accent_soft: accent.scale_alpha(SELECTION),
+            on_accent: accent.text_on(),
+            ..self
+        }
+    }
 }
 
 pub const LIGHT: Tokens = Tokens {
@@ -147,12 +186,37 @@ pub struct DataColors {
     pub codons: [Rgba; 2],
 }
 
-const ON_BASES: [Rgba; 5] = [
-    Rgba::hex(0x1A1A1A, 1.0),
-    Rgba::hex(0xFFFFFF, 1.0),
-    Rgba::hex(0x1A1A1A, 1.0),
-    Rgba::hex(0x1A1A1A, 1.0),
-    Rgba::hex(0x1A1A1A, 1.0),
+impl DataColors {
+    /// The same colors with different colors for A, C, G, T and N.
+    #[must_use]
+    pub fn with_bases(self, bases: [Rgba; 5]) -> Self {
+        Self {
+            bases,
+            on_bases: bases.map(Rgba::text_on),
+            ..self
+        }
+    }
+}
+
+const ON_BASES: [Rgba; 5] = [INK, PAPER, INK, INK, INK];
+
+/// The colors that IGV gives A, C, G, T and N, for the light look and for the dark look. The dark
+/// look has a lighter A and C, because its background is dark.
+pub const IGV_BASES: [[Rgba; 5]; 2] = [
+    [
+        Rgba::hex(0x009600, 1.0),
+        Rgba::hex(0x0000FF, 1.0),
+        Rgba::hex(0xD17105, 1.0),
+        Rgba::hex(0xFF0000, 1.0),
+        Rgba::hex(0xB6B6B6, 1.0),
+    ],
+    [
+        Rgba::hex(0x00B400, 1.0),
+        Rgba::hex(0x5C5CFF, 1.0),
+        Rgba::hex(0xD17105, 1.0),
+        Rgba::hex(0xFF3B3B, 1.0),
+        Rgba::hex(0xB6B6B6, 1.0),
+    ],
 ];
 
 pub const LIGHT_DATA: DataColors = DataColors {
@@ -322,7 +386,7 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
 mod tests {
     use genie_core::Strand;
 
-    use super::{DARK, DARK_DATA, LIGHT, LIGHT_DATA, Rgba, color, look};
+    use super::{DARK, DARK_DATA, IGV_BASES, INK, LIGHT, LIGHT_DATA, PAPER, Rgba, color, look};
     use crate::scene::{Base, Hue, Paint, Shade};
 
     #[test]
@@ -345,6 +409,41 @@ mod tests {
     fn the_look_picks_its_colors() {
         assert_eq!(look(false), (&LIGHT, &LIGHT_DATA));
         assert_eq!(look(true), (&DARK, &DARK_DATA));
+    }
+
+    #[test]
+    fn text_on_a_color_has_the_better_contrast() {
+        for (back, text) in [
+            (0xFFFFFF, INK),
+            (0x000000, PAPER),
+            (0xF0E442, INK),
+            (0x0000FF, PAPER),
+            (0xD55E00, INK),
+            (0x7B3FA0, PAPER),
+        ] {
+            assert_eq!(Rgba::hex(back, 1.0).text_on(), text, "{back:06X}");
+        }
+    }
+
+    #[test]
+    fn other_bases_and_accents_leave_the_rest_of_the_look() {
+        let [light, dark] = IGV_BASES;
+        let data = LIGHT_DATA.with_bases(light);
+        assert_eq!(data.bases, light);
+        assert_eq!(data.on_bases[1], PAPER, "C is a dark blue");
+        assert_eq!(data.with_bases(LIGHT_DATA.bases), LIGHT_DATA);
+        for (canvas, bases) in [(LIGHT.surface, light), (DARK.surface, dark)] {
+            let contrast = |base: &Rgba| {
+                let (a, b) = (canvas.luminance() + 0.05, base.luminance() + 0.05);
+                a.max(b) / a.min(b)
+            };
+            assert!(bases.iter().all(|base| contrast(base) > 1.9), "{bases:?}");
+        }
+        let blue = LIGHT_DATA.hues[0];
+        let tokens = LIGHT.with_accent(blue);
+        assert_eq!((tokens.accent, tokens.on_accent), (blue, PAPER));
+        assert_eq!(tokens.accent_soft, blue.scale_alpha(0.2));
+        assert_eq!(tokens.text, LIGHT.text);
     }
 
     #[test]

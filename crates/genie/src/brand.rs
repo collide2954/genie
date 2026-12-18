@@ -3,7 +3,7 @@ use std::f32::consts::TAU;
 use iced::widget::canvas::{self, Frame, Geometry, LineCap, Path, Stroke};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
-use crate::theme::{DARK_DATA, LIGHT_DATA, tokens};
+use crate::theme::{DARK, DARK_DATA, LIGHT, LIGHT_DATA};
 
 pub const GRID: f32 = 24.0;
 const CORNER: f32 = 5.5;
@@ -40,12 +40,12 @@ pub const ICON: Look = Look {
     rungs: true,
 };
 
+/// The look of the mark in the window. The accent of the settings does not change it.
 pub fn themed(theme: &Theme) -> Look {
-    let tokens = tokens(theme);
-    let bases = if theme.extended_palette().is_dark {
-        [GREEN_ON_LIGHT, PURPLE_ON_LIGHT]
+    let (tokens, bases) = if theme.extended_palette().is_dark {
+        (DARK, [GREEN_ON_LIGHT, PURPLE_ON_LIGHT])
     } else {
-        [GREEN_ON_DARK, PURPLE_ON_DARK]
+        (LIGHT, [GREEN_ON_DARK, PURPLE_ON_DARK])
     };
     Look {
         square: tokens.accent,

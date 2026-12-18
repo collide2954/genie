@@ -673,14 +673,14 @@ fn absolute(text: &str, base: &Path) -> PathBuf {
     }
 }
 
-fn name<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> &'static str {
+pub fn name<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> &'static str {
     table
         .iter()
         .find(|(_, known)| *known == value)
         .map_or("", |(name, _)| name)
 }
 
-fn find<T: Copy>(table: &[(&str, T)], name: &str) -> Option<T> {
+pub fn find<T: Copy>(table: &[(&str, T)], name: &str) -> Option<T> {
     table
         .iter()
         .find(|(known, _)| *known == name)

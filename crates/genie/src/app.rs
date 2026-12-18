@@ -1472,11 +1472,8 @@ impl Genie {
     }
 
     fn theme(&self) -> Theme {
-        if self.settings.appearance.is_dark(self.system) {
-            theme::dark()
-        } else {
-            theme::light()
-        }
+        let is_dark = self.settings.appearance.is_dark(self.system);
+        theme::with(is_dark, self.settings.colors.theme())
     }
 
     fn subscription(&self) -> Subscription<Message> {

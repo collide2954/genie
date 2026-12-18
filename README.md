@@ -887,6 +887,13 @@ The sections of the settings window for these kinds show the same choices, so yo
 | --- | --- | --- |
 | Theme | The colors of the window | System |
 | UI scale | The size of everything in the window | 100 % |
+| Accent color | The color of the main buttons and of selections | Grey |
+| Colors of the bases | The colors of A, C, G, T and N | Color-blind safe |
+| Color of A | Six hex digits, such as 009E73 | 009E73 |
+| Color of C | Six hex digits, such as 009E73 | 0072B2 |
+| Color of G | Six hex digits, such as 009E73 | E69F00 |
+| Color of T | Six hex digits, such as 009E73 | D55E00 |
+| Color of N | Six hex digits, such as 009E73 | 8C8C8C |
 | Density | The space over and under the data of a track | Compact |
 | Motion | The view glides when you move and zoom with the keys | On |
 | Tips | The line under the tracks with the main mouse actions | On |

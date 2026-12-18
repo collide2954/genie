@@ -5,8 +5,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use genie_formats::ini::{self, Document, Section};
+use genie_render::palette::LIGHT_DATA;
+use genie_render::scene::Hue;
 
-use crate::theme::Appearance;
+use crate::theme::{Appearance, Bases, Colors};
 
 pub mod drawing;
 pub mod rows;
@@ -63,6 +65,66 @@ impl Density {
     }
 }
 
+/// Which colors the bases have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scheme {
+    #[default]
+    Safe,
+    Igv,
+    Own,
+}
+
+/// A color with red, green and blue parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rgb(pub [u8; 3]);
+
+impl Rgb {
+    /// The color of six hex digits, which can have a number sign before them.
+    pub fn read(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let digits = text.strip_prefix('#').unwrap_or(text);
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let [_, parts @ ..] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+        Some(Self(parts))
+    }
+}
+
+/// The colors that the settings change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColorSettings {
+    /// The hue of the accent, or nothing for grey.
+    pub accent: Option<Hue>,
+    pub scheme: Scheme,
+    /// The own colors of A, C, G, T and N.
+    pub own: [Rgb; 5],
+}
+
+impl Default for ColorSettings {
+    fn default() -> Self {
+        Self {
+            accent: None,
+            scheme: Scheme::Safe,
+            own: LIGHT_DATA.bases.map(|color| Rgb(color.to_rgb8())),
+        }
+    }
+}
+
+impl ColorSettings {
+    /// The changes of the colors of a theme.
+    pub fn theme(&self) -> Colors {
+        Colors {
+            accent: self.accent,
+            bases: match self.scheme {
+                Scheme::Safe => Bases::Safe,
+                Scheme::Igv => Bases::Igv,
+                Scheme::Own => Bases::Own(self.own.map(|Rgb(parts)| parts)),
+            },
+        }
+    }
+}
+
 /// The settings of the reads of all tracks. Heights are in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadSettings {
@@ -101,6 +163,7 @@ pub struct Settings {
     pub density: Density,
     pub motion: bool,
     pub appearance: Appearance,
+    pub colors: ColorSettings,
     pub port: bool,
     pub tips: bool,
     pub reads: ReadSettings,
@@ -124,6 +187,7 @@ impl Default for Settings {
             density: Density::Compact,
             motion: true,
             appearance: Appearance::System,
+            colors: ColorSettings::default(),
             port: true,
             tips: true,
             reads: ReadSettings::default(),
@@ -288,10 +352,13 @@ mod tests {
 
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
-    use super::{Density, NO_SETTINGS, ReadSettings, Saves, Settings, size_text};
+    use super::{
+        ColorSettings, Density, NO_SETTINGS, ReadSettings, Rgb, Saves, Scheme, Settings, size_text,
+    };
     use crate::recent::Recent;
     use crate::scratch::Scratch;
-    use crate::theme::Appearance;
+    use crate::theme::{Appearance, Bases};
+    use genie_render::scene::Hue;
 
     fn changed() -> Settings {
         Settings {
@@ -299,6 +366,11 @@ mod tests {
             density: Density::Comfortable,
             motion: false,
             appearance: Appearance::Dark,
+            colors: ColorSettings {
+                accent: Some(Hue::Purple),
+                scheme: Scheme::Own,
+                own: [1, 2, 3, 4, 250].map(|part| Rgb([part, 0, 10 * (part % 20)])),
+            },
             port: false,
             tips: false,
             reads: ReadSettings {
@@ -332,6 +404,21 @@ mod tests {
             !Settings::default().gnomad && !Settings::default().gtex,
             "the web services wait until they are turned on"
         );
+    }
+
+    #[test]
+    fn the_own_colors_of_the_bases_wait_for_their_choice() {
+        let mut settings = Settings::default();
+        assert!(settings.set("base-c", "#0a0B0c"));
+        assert_eq!(settings.colors.theme().bases, Bases::Safe);
+        assert!(settings.set("bases", "own"));
+        let Bases::Own(own) = settings.colors.theme().bases else {
+            panic!("no own colors");
+        };
+        assert_eq!(own[..2], [[0x00, 0x9E, 0x73], [0x0A, 0x0B, 0x0C]]);
+        for wrong in ["", "#", "12345", "1234567", "12345g", "+12345", "blue"] {
+            assert!(!settings.set("base-c", wrong), "{wrong}");
+        }
     }
 
     #[test]

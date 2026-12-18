@@ -3,9 +3,9 @@ use genie_render::palette::RAISED;
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{self, Rail, Scroller};
 use iced::widget::{button, container, text, text_input};
-use iced::{Border, Shadow, Theme, Vector};
+use iced::{Border, Color, Shadow, Theme, Vector};
 
-use crate::theme::{data, ice, tokens};
+use crate::theme::{DARK, LIGHT, data, ice, tokens};
 
 pub fn muted(theme: &Theme) -> text::Style {
     text::Style {
@@ -75,7 +75,31 @@ pub fn bar(theme: &Theme) -> container::Style {
     container::background(data(theme).hues[Hue::Blue as usize])
 }
 
+/// A square of one color.
+pub fn square(fill: Color) -> container::Style {
+    container::Style {
+        background: Some(fill.into()),
+        border: Border::default().rounded(menu::CHOSEN_RADIUS),
+        ..container::Style::default()
+    }
+}
+
+/// A button with the color of a hue.
 pub fn swatch(theme: &Theme, status: button::Status, hue: Hue, chosen: bool) -> button::Style {
+    filled(theme, status, data(theme).hues[hue as usize], chosen)
+}
+
+/// A button with the grey that the accent has at first.
+pub fn grey_swatch(theme: &Theme, status: button::Status, chosen: bool) -> button::Style {
+    let first = if theme.extended_palette().is_dark {
+        DARK.accent
+    } else {
+        LIGHT.accent
+    };
+    filled(theme, status, first, chosen)
+}
+
+fn filled(theme: &Theme, status: button::Status, fill: Color, chosen: bool) -> button::Style {
     let tokens = tokens(theme);
     let ring = if chosen {
         Border::default()
@@ -89,7 +113,7 @@ pub fn swatch(theme: &Theme, status: button::Status, hue: Hue, chosen: bool) -> 
         Border::default()
     };
     button::Style {
-        background: Some(data(theme).hues[hue as usize].into()),
+        background: Some(fill.into()),
         border: ring.rounded(menu::CHOSEN_RADIUS),
         ..button::Style::default()
     }

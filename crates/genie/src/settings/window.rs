@@ -1,12 +1,13 @@
 //! The settings window. It has the sections at its left and the settings of one section at its
 //! right. A search shows the settings of all sections that have its words.
 
+use genie_render::scene::Hue;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Row as Line, button, center, column, container, opaque, row, scrollable, space, text,
-    text_input, tooltip,
+    Column, Row as Line, TextInput, button, center, column, container, opaque, row, scrollable,
+    space, text, text_input, tooltip,
 };
-use iced::{Alignment, Element, Length, Size};
+use iced::{Alignment, Color, Element, Length, Size};
 
 use crate::app::{Caching, Message, Preferring, Updating};
 use crate::escape::Escape;
@@ -15,8 +16,8 @@ use crate::saved::HUES;
 use crate::theme::tokens;
 use crate::{chrome, font, style};
 
-use super::rows::{Group, Kind, Range, Row, found};
-use super::{Settings, Store, size_text};
+use super::rows::{GREY, Group, Kind, Range, Row, found};
+use super::{Rgb, Settings, Store, size_text};
 
 /// The ID of the search field.
 pub const SEARCH: &str = "settings-search";
@@ -26,6 +27,10 @@ const HEIGHT: f32 = 520.0;
 const MARGIN: f32 = 40.0;
 const SECTIONS: f32 = 132.0;
 const FIELD: f32 = 48.0;
+/// The width of a field for a color.
+const COLOR_FIELD: f32 = 64.0;
+/// The width of the unit of a number, so that the fields stand in one column.
+const UNIT: f32 = 16.0;
 const SMALL_BUTTON: f32 = 20.0;
 const SWATCH: f32 = 18.0;
 /// The widest text of the entries of new tracks without a row.
@@ -124,19 +129,52 @@ fn choices<'a>(
     Line::new().extend(other).extend(buttons).spacing(2).into()
 }
 
-/// The colors of tracks as squares.
-fn swatches<'a>(key: &'static str, value: &str) -> Element<'a, Message> {
-    let squares = HUES.map(|(word, hue)| {
+/// The colors of tracks as squares, with a grey square before them for the accent.
+fn swatches<'a>(key: &'static str, value: &str, has_grey: bool) -> Element<'a, Message> {
+    let square = |word: &'static str, hue: Option<Hue>| {
         let chosen = word == value;
         button(space())
             .width(SWATCH)
             .height(SWATCH)
             .padding(0)
-            .style(move |theme, status| style::swatch(theme, status, hue, chosen))
+            .style(move |theme, status| match hue {
+                Some(hue) => style::swatch(theme, status, hue, chosen),
+                None => style::grey_swatch(theme, status, chosen),
+            })
             .on_press(set(key, word))
             .into()
-    });
-    Line::new().extend(squares).spacing(6).into()
+    };
+    let grey = has_grey.then(|| square(GREY, None));
+    let hues = HUES.map(|(word, hue)| square(word, Some(hue)));
+    Line::new().extend(grey).extend(hues).spacing(6).into()
+}
+
+/// A field in which somebody types a value.
+fn typed<'a>(key: &'static str, value: &str, width: f32) -> TextInput<'a, Message> {
+    text_input("", value)
+        .id(format!("field-{key}"))
+        .font(font::MONO)
+        .size(12)
+        .padding([2, 4])
+        .width(width)
+        .align_x(Alignment::Center)
+        .style(style::locus)
+        .on_input(move |text| Message::Preferences(Preferring::Draft(key, text)))
+        .on_submit(Message::Preferences(Preferring::Done))
+}
+
+/// The field of a color after a square that has the color.
+fn color<'a>(key: &'static str, value: &str, draft: Option<&str>) -> Element<'a, Message> {
+    let Rgb([red, green, blue]) = Rgb::read(value).unwrap_or(Rgb([0; 3]));
+    let fill = Color::from_rgb8(red, green, blue);
+    let square = container(space())
+        .width(SWATCH)
+        .height(SWATCH)
+        .style(move |_| style::square(fill));
+    row![square, typed(key, draft.unwrap_or(value), COLOR_FIELD)]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 /// The field of a number with a button at each side.
@@ -151,20 +189,10 @@ fn number<'a>(
         let next = range.next(current, up);
         action(words, next.map(|next| set(key, next.to_string())))
     };
-    let field = text_input("", draft.unwrap_or(value))
-        .id(format!("number-{key}"))
-        .font(font::MONO)
-        .size(12)
-        .padding([2, 4])
-        .width(FIELD)
-        .align_x(Alignment::Center)
-        .style(style::locus)
-        .on_input(move |text| Message::Preferences(Preferring::Draft(key, text)))
-        .on_submit(Message::Preferences(Preferring::Done));
     row![
         step("−", false),
-        field,
-        text(range.unit).size(11).style(style::muted),
+        typed(key, draft.unwrap_or(value), FIELD),
+        text(range.unit).size(11).width(UNIT).style(style::muted),
         step("+", true)
     ]
     .spacing(4)
@@ -190,7 +218,8 @@ impl<'a> View<'a> {
             .into(),
             Kind::Choice(list) => choices(key, &value, list),
             Kind::Number(range) => number(key, range, &value, self.draft(setting)),
-            Kind::Hue => swatches(key, &value),
+            Kind::Hue | Kind::Accent => swatches(key, &value, setting.kind == Kind::Accent),
+            Kind::Color => color(key, &value, self.draft(setting)),
             Kind::Rest => {
                 let words = if value.is_empty() {
                     "Nothing".to_owned()
@@ -251,6 +280,7 @@ impl<'a> View<'a> {
             (Kind::Number(range), Some(text)) if wrong(text) => {
                 format!("Type a number from {} to {}.", range.least, range.most)
             }
+            (Kind::Color, Some(text)) if wrong(text) => "Type six hex digits.".to_owned(),
             _ => setting.about.to_owned(),
         };
         let words = column![
@@ -272,7 +302,7 @@ impl<'a> View<'a> {
         let heading = |words: &'static str| text(words).size(11).style(style::muted);
         let mut rows = Column::new().spacing(10);
         if self.is_search() {
-            let found = found(&self.state.query);
+            let found = self.found();
             if found.is_empty() {
                 return rows.push(text("Nothing found").size(12).style(style::muted));
             }
@@ -290,6 +320,7 @@ impl<'a> View<'a> {
             .state
             .group
             .rows()
+            .filter(|setting| setting.is_shown(self.settings))
             .partition(|setting| setting.entry.is_some());
         let parted = !new.is_empty() && !all.is_empty();
         for (words, part) in [("All tracks", all), ("New tracks", new)] {
@@ -300,12 +331,19 @@ impl<'a> View<'a> {
         rows
     }
 
+    /// The rows that the search finds and that the window can show.
+    fn found(&self) -> Vec<&'static Row> {
+        let mut found = found(&self.state.query);
+        found.retain(|setting| setting.is_shown(self.settings));
+        found
+    }
+
     fn is_search(&self) -> bool {
         !self.state.query.trim().is_empty()
     }
 
     fn sections(&self) -> Column<'a, Message> {
-        let found = found(&self.state.query);
+        let found = self.found();
         let search = self.is_search();
         let sections = Group::ALL.map(|group| {
             let has = found.iter().any(|setting| setting.group == group);

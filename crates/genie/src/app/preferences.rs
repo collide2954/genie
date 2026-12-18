@@ -30,9 +30,9 @@ pub enum Preferring {
     Query(String),
     /// Gives the setting with this key a value.
     Set(&'static str, String),
-    /// The text in the number field of a setting. The setting takes it when it is in the range.
+    /// The text in the field of a setting. The setting takes it when it is a good value.
     Draft(&'static str, String),
-    /// Ends the typing in a number field.
+    /// Ends the typing in a field.
     Done,
     Reset(&'static str),
     ResetGroup(Group),
@@ -374,6 +374,27 @@ mod tests {
         ask(&mut genie, Preferring::Done);
         assert_eq!(genie.settings.scale, 125);
         assert!(shows(&genie, "The size of everything in the window."));
+    }
+
+    #[test]
+    fn own_colors_of_the_bases_show_at_once() {
+        let mut genie = opened();
+        assert!(!shows(&genie, "Color of A"));
+        click(&mut genie, "Your own");
+        assert!(shows(&genie, "Color of A") && shows(&genie, "Color of N"));
+        let draft = |text: &str| Preferring::Draft("base-a", text.to_owned());
+        ask(&mut genie, draft("FF00"));
+        assert!(shows(&genie, "Type six hex digits."));
+        let green = |genie: &Genie| crate::theme::look(&genie.theme()).1.bases[0].to_rgb8();
+        assert_eq!(green(&genie), [0x00, 0x9E, 0x73]);
+        ask(&mut genie, draft("FF00aa"));
+        assert!(!shows(&genie, "Type six hex digits."));
+        assert_eq!(green(&genie), [0xFF, 0x00, 0xAA]);
+        click(&mut genie, "IGV");
+        assert!(!shows(&genie, "Color of A"));
+        assert_eq!(green(&genie), [0x00, 0x96, 0x00]);
+        click(&mut genie, "Dark");
+        assert_eq!(green(&genie), [0x00, 0xB4, 0x00]);
     }
 
     #[test]
