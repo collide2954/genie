@@ -168,9 +168,43 @@ pub struct Choice {
     pub color: Option<String>,
 }
 
+/// A field that groups, sorts or colors the samples of a track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Arranging {
+    Group(String),
+    Sort(String),
+    Color(String),
+}
+
 impl Choice {
     pub fn is_empty(&self) -> bool {
         self.group.is_none() && self.sort.is_none() && self.color.is_none()
+    }
+
+    /// The fields that group, sort and color the samples now, in this order.
+    pub fn active(&self) -> Vec<Arranging> {
+        [
+            self.group.clone().map(Arranging::Group),
+            self.sort.clone().map(Arranging::Sort),
+            self.color.clone().map(Arranging::Color),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Gives a field its place in the choice. A field that already has the place loses it.
+    pub fn toggle(&mut self, arranging: Arranging) {
+        let (slot, field) = match arranging {
+            Arranging::Group(field) => (&mut self.group, field),
+            Arranging::Sort(field) => (&mut self.sort, field),
+            Arranging::Color(field) => (&mut self.color, field),
+        };
+        *slot = if slot.as_deref() == Some(field.as_str()) {
+            None
+        } else {
+            Some(field)
+        };
     }
 }
 
@@ -390,7 +424,24 @@ fn tints(samples: &[String], table: &Table, column: usize) -> Vec<Tint> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arrangement, Choice, GROUPS, Table, Tint, arrange};
+    use super::{Arrangement, Arranging, Choice, GROUPS, Table, Tint, arrange};
+
+    /// A field of a choice turns on, and the same field again turns it off.
+    #[test]
+    fn choices_turn_their_fields_on_and_off() {
+        let mut choice = Choice::default();
+        choice.toggle(Arranging::Group("pop".to_owned()));
+        choice.toggle(Arranging::Color("pop".to_owned()));
+        let pop = |make: fn(String) -> Arranging| make("pop".to_owned());
+        assert_eq!(
+            choice.active(),
+            [pop(Arranging::Group), pop(Arranging::Color)]
+        );
+        choice.toggle(Arranging::Group("pop".to_owned()));
+        choice.toggle(Arranging::Color("sex".to_owned()));
+        assert_eq!(choice.active(), [Arranging::Color("sex".to_owned())]);
+        assert_eq!(choice.group, None);
+    }
 
     fn row(name: &str, values: &[&str]) -> (String, Vec<String>) {
         (

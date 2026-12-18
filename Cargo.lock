@@ -876,6 +876,7 @@ name = "genie-render"
 version = "0.3.1"
 dependencies = [
  "genie-core",
+ "genie-formats",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 
 use genie_core::grouped;
-use genie_core::samples::Table;
+use genie_core::samples::{Arranging, Table};
 use genie_formats::gzip;
 use iced::Task;
 
@@ -50,13 +50,6 @@ pub enum Text {
     /// A track of GWAS summary statistics, or of a table compressed with bgzip that has a tabix
     /// index.
     Track,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Arranging {
-    Group(String),
-    Sort(String),
-    Color(String),
 }
 
 /// The type of a file without `.gz` or `.bgz`, in lower case.
@@ -171,37 +164,6 @@ fn opened_words(name: &str, table: &Table, tracks: &[Track]) -> String {
     words
 }
 
-/// The menu and palette words for a field that groups, sorts or colors samples.
-pub(crate) fn arranging_words(arranging: &Arranging) -> String {
-    match arranging {
-        Arranging::Group(field) => format!("Group samples by {field}"),
-        Arranging::Sort(field) => format!("Sort samples by {field}"),
-        Arranging::Color(field) => format!("Color samples by {field}"),
-    }
-}
-
-/// The fields that group, sort and color the samples of a track now.
-pub(crate) fn active(track: &Track) -> Vec<Arranging> {
-    let choice = &track.choice;
-    [
-        choice.group.clone().map(Arranging::Group),
-        choice.sort.clone().map(Arranging::Sort),
-        choice.color.clone().map(Arranging::Color),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
-}
-
-/// Gives a field to a slot, or empties the slot when it already has the field.
-fn toggle(slot: &mut Option<String>, field: String) {
-    *slot = if slot.as_deref() == Some(field.as_str()) {
-        None
-    } else {
-        Some(field)
-    };
-}
-
 impl Genie {
     pub(super) fn open_samples(&mut self, location: Location) -> Task<Message> {
         if self.session.is_none() {
@@ -292,12 +254,7 @@ impl Genie {
         let Some(track) = session.tracks.iter_mut().find(|track| track.id == id) else {
             return;
         };
-        let choice = &mut track.choice;
-        match arranging {
-            Arranging::Group(field) => toggle(&mut choice.group, field),
-            Arranging::Sort(field) => toggle(&mut choice.sort, field),
-            Arranging::Color(field) => toggle(&mut choice.color, field),
-        }
+        track.choice.toggle(arranging);
         track.arrange(table.as_deref());
     }
 }

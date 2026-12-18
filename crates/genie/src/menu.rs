@@ -1,6 +1,10 @@
 use genie_core::grouped;
-use genie_formats::fields::{Rule, Test};
+use genie_formats::fields::{self, Rule, Test};
 use genie_render::features::Mode;
+use genie_render::menu::{
+    self as shared, Act, EDGE, HEADING_HEIGHT, Item, LINK_HEIGHT, SEPARATOR_HEIGHT, SWATCHES_HEIGHT,
+};
+pub use genie_render::menu::{FILTER_WIDTH, MODES, WIDTH};
 use genie_render::scene::Hue;
 use genie_render::signal::Style;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -11,28 +15,23 @@ use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
     Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Plotting, Ranging,
-    Renaming, Reviewing, Sampling, Splicing, Tabling, active, arranging_words,
+    Renaming, Reviewing, Sampling, Splicing, Tabling,
 };
 use crate::chrome::keys;
 use crate::icon::{self, Icon};
-use crate::style;
 use crate::theme::tokens;
 use crate::track::made::WINDOWS;
 use crate::track::motifs::THRESHOLDS;
 use crate::track::{
     Change, EPIALLELES, Format, Grouping, Made, Pick, Splice, Toggle, Track, tag_name,
 };
+use crate::{font, style};
 
-pub const WIDTH: f32 = 168.0;
 const FEATURES_HEIGHT: f32 = 267.5;
 const COLORED_HEIGHT: f32 = 290.5;
 const READS_HEIGHT: f32 = 522.7;
 const VARIANTS_HEIGHT: f32 = 234.5;
 const SIGNAL_HEIGHT: f32 = 271.5;
-const HEADING_HEIGHT: f32 = 21.0;
-const LINK_HEIGHT: f32 = 22.6;
-const SEPARATOR_HEIGHT: f32 = 8.0;
-const SWATCHES_HEIGHT: f32 = 24.0;
 /// The kind items of a track without modes, swatches or jumps to the next feature, each with its
 /// separator. Every track menu has these items.
 const PLAIN_HEIGHT: f32 =
@@ -47,14 +46,7 @@ const COLORS_HEIGHT: f32 = SWATCH_ROW + SEPARATOR_HEIGHT;
 const MODES_HEIGHT: f32 = 3.0 * LINK_HEIGHT + SEPARATOR_HEIGHT;
 /// The row of the fields of a range, with the space of the menu under it.
 const RANGE_ROW: f32 = 25.6;
-pub const FILTER_WIDTH: f32 = 260.0;
 pub const STYLES: [(&str, Style); 2] = [("Bars", Style::Bars), ("Line", Style::Line)];
-const EDGE: f32 = 4.0;
-pub const MODES: [(&str, Mode); 3] = [
-    ("Expanded", Mode::Expanded),
-    ("Squished", Mode::Squished),
-    ("Collapsed", Mode::Collapsed),
-];
 pub const GROUPS: [(&str, Grouping); 2] = [
     ("Group by phase", Grouping::Phase),
     ("Group by strand", Grouping::Strand),
@@ -190,7 +182,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         let rows = filter.rules.len() + usize::from(filter.label.is_some());
         HEADING_HEIGHT + rows as f32 * LINK_HEIGHT + SEPARATOR_HEIGHT
     };
-    let arranged = active(track).len();
+    let arranged = track.choice.active().len();
     let samples = if arranged == 0 {
         0.0
     } else {
@@ -232,72 +224,30 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
 
 /// The fields that group, sort and color the samples of a track, to turn them off.
 fn sample_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
-    let arranged = active(track);
-    if arranged.is_empty() {
-        return Vec::new();
-    }
-    let id = track.id;
-    let mut items: Vec<Element<'a, Message>> = arranged
-        .into_iter()
-        .map(|arranging| {
-            let words = arranging_words(&arranging);
-            item(
-                words,
-                Message::Samples(Sampling::Arrange(id, arranging)),
-                true,
-                true,
-            )
-        })
-        .collect();
-    items.push(separator());
-    items
+    shown(track.id, shared::arranged(&track.choice), plain)
 }
 
-pub fn describe(rule: &Rule) -> String {
-    let label = &rule.label;
-    match &rule.test {
-        Test::Keep(value) => format!("{label} = {value}"),
-        Test::Hide(value) => format!("{label} ≠ {value}"),
-        Test::AtLeast(bound) => format!("{label} ≥ {bound}"),
-        Test::AtMost(bound) => format!("{label} ≤ {bound}"),
-    }
-}
-
-pub fn heading(words: &str) -> Element<'_, Message> {
-    container(text(words).size(11).style(style::muted))
-        .padding([3, 8])
+pub fn heading<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    container(text(words).size(shared::HEADING_SIZE).style(style::muted))
+        .padding(shared::ITEM_PADDING)
         .height(HEADING_HEIGHT - 1.0)
         .into()
 }
 
 pub fn filter_items<'a>(track: &Track) -> Vec<Element<'a, Message>> {
-    let (id, filter) = (track.id, &track.filter);
-    if filter.is_empty() {
-        return Vec::new();
-    }
-    let mut items = vec![heading("Filter")];
-    items.extend(
-        filter
-            .rules
-            .iter()
-            .enumerate()
-            .map(|(index, rule)| rule_row(id, index, rule)),
-    );
-    if filter.label.is_some() {
-        items.push(link(
-            "Label with name".to_owned(),
-            Message::Filter(id, Filtering::Label(None)),
-            false,
-        ));
-    }
-    items.push(separator());
-    items
+    let filter = &track.filter;
+    let items = shared::filter(&filter.rules, filter.label.as_deref());
+    shown(track.id, items, link)
 }
 
-fn rule_row<'a>(id: u64, index: usize, rule: &Rule) -> Element<'a, Message> {
-    let words = container(text(describe(rule)).size(12).wrapping(text::Wrapping::None))
-        .width(Length::Fill)
-        .clip(true);
+fn rule_row<'a>(id: u64, index: usize, words: String) -> Element<'a, Message> {
+    let words = container(
+        text(words)
+            .size(shared::TEXT_SIZE)
+            .wrapping(text::Wrapping::None),
+    )
+    .width(Length::Fill)
+    .clip(true);
     let remove = container(
         button(icon::view(Icon::Close, 10.0))
             .width(16)
@@ -309,19 +259,24 @@ fn rule_row<'a>(id: u64, index: usize, rule: &Rule) -> Element<'a, Message> {
     .id(format!("rule-{index}"));
     row![words, remove]
         .spacing(4)
-        .padding([3, 8])
+        .padding(shared::ITEM_PADDING)
         .align_y(Alignment::Center)
         .into()
 }
 
-fn link<'a>(label: String, message: Message, chosen: bool) -> Element<'a, Message> {
-    button(text(label).size(12).wrapping(text::Wrapping::None))
-        .width(Length::Fill)
-        .padding([3, 8])
-        .clip(true)
-        .style(if chosen { style::chosen } else { style::ghost })
-        .on_press(message)
-        .into()
+/// An item on one line, cut at the edge of the menu.
+pub(crate) fn link<'a>(label: String, message: Message, chosen: bool) -> Element<'a, Message> {
+    button(
+        text(label)
+            .size(shared::TEXT_SIZE)
+            .wrapping(text::Wrapping::None),
+    )
+    .width(Length::Fill)
+    .padding(shared::ITEM_PADDING)
+    .clip(true)
+    .style(if chosen { style::chosen } else { style::ghost })
+    .on_press(message)
+    .into()
 }
 
 fn modification_choices(track: &Track) -> Vec<String> {
@@ -602,9 +557,9 @@ pub fn item<'a>(
     chosen: bool,
     enabled: bool,
 ) -> Element<'a, Message> {
-    button(text(label).size(12))
+    button(text(label).size(shared::TEXT_SIZE))
         .width(Length::Fill)
-        .padding([3, 8])
+        .padding(shared::ITEM_PADDING)
         .style(if chosen { style::chosen } else { style::ghost })
         .on_press_maybe(enabled.then_some(message))
         .into()
@@ -673,7 +628,7 @@ pub fn sized(
     let card = container(body)
         .id("menu")
         .width(width)
-        .padding(4)
+        .padding(shared::PADDING)
         .style(style::menu);
     let x = at.x.min(window.width - width - EDGE).max(0.0);
     let y = if tall {
@@ -995,10 +950,7 @@ fn kind_items<'a>(
     range: Option<&(String, String)>,
 ) -> Column<'a, Message> {
     let id = track.id;
-    let modes = MODES.map(|(label, choice)| {
-        let message = Message::TrackChanged(id, Change::Mode(choice));
-        item(label, message, choice == mode, true)
-    });
+    let modes = shown(id, shared::modes(mode), plain);
     if track.source.is_bedmethyl() {
         signal_items(track, range).extend(methyl_items(track))
     } else if let Some(Made::Gc(window)) = track.source.made() {
@@ -1013,27 +965,21 @@ fn kind_items<'a>(
     } else if track.source.has_contacts() {
         column(contact_items(track, place.base, range)).spacing(1)
     } else if track.source.has_columns() {
-        column(column_items(track))
-            .push(column(modes).spacing(1))
+        column(column_items(track)).extend(modes).spacing(1)
+    } else if track.source.has_segments() {
+        column(modes)
+            .push(segment_items(track, range))
             .push(separator())
             .spacing(1)
-    } else if track.source.has_segments() {
-        column![
-            column(modes).spacing(1),
-            separator(),
-            segment_items(track, range),
-            separator()
-        ]
-        .spacing(1)
     } else if track.source.has_variants() {
-        column![column(modes).spacing(1), separator()]
+        column(modes)
             .spacing(1)
             .extend(fraction_items(track))
             .extend(ld_items(track))
     } else if track.source.has_ratio() {
         column![ratio_range(track, range), separator()].spacing(1)
     } else {
-        column![column(modes).spacing(1), separator()].spacing(1)
+        column(modes).spacing(1)
     }
 }
 
@@ -1049,16 +995,6 @@ pub fn view<'a>(
     let item = |label: &'a str, change: Change, chosen: bool, enabled: bool| {
         item(label, Message::TrackChanged(id, change), chosen, enabled)
     };
-    let current = track.hue;
-    let swatches = Hue::ALL.map(|hue| {
-        button(space())
-            .width(18)
-            .height(18)
-            .padding(0)
-            .style(move |theme, status| style::swatch(theme, status, hue, hue == current))
-            .on_press(Message::TrackChanged(id, Change::Hue(hue)))
-            .into()
-    });
     let kind = kind_items(track, mode, place, range);
     let mut content = top_items(track).push(kind).extend(sample_items(track));
     if track.source.has_reads() {
@@ -1068,17 +1004,8 @@ pub fn view<'a>(
         && !track.source.has_junctions()
         && !track.source.has_ratio()
     {
-        if track.source.has_colors() {
-            content = content.push(item(
-                "Use file colors",
-                Change::Colors,
-                track.plot.colors,
-                true,
-            ));
-        }
-        content = content
-            .push(container(row(swatches).spacing(6).padding([3, 8])).id("swatches"))
-            .push(separator());
+        let file = track.source.has_colors().then_some(track.plot.colors);
+        content = content.extend(shown(id, shared::colors(file, track.hue), plain));
     }
     for section in sections
         .into_iter()
@@ -1280,6 +1207,118 @@ fn jumps<'a>(track: &Track) -> Vec<Element<'a, Message>> {
         ),
         separator(),
     ]
+}
+
+/// An item that wraps its words. It always takes clicks.
+fn plain<'a>(label: String, message: Message, chosen: bool) -> Element<'a, Message> {
+    item(label, message, chosen, true)
+}
+
+/// The elements of shared menu items for a track. An item that does something shows as `choice`
+/// makes it.
+pub(crate) fn shown<'a>(
+    id: u64,
+    items: Vec<Item>,
+    choice: fn(String, Message, bool) -> Element<'a, Message>,
+) -> Vec<Element<'a, Message>> {
+    items
+        .into_iter()
+        .map(|item| element(id, item, choice, None))
+        .collect()
+}
+
+/// The element of a shared menu item for a track. A number field shows the draft of the field
+/// menu, else the value of the card.
+pub(crate) fn element<'a>(
+    id: u64,
+    item: Item,
+    choice: fn(String, Message, bool) -> Element<'a, Message>,
+    draft: Option<&str>,
+) -> Element<'a, Message> {
+    match item {
+        Item::Choice { words, act, chosen } => choice(words, message(id, act), chosen),
+        Item::Swatches(hue) => swatches(id, hue),
+        Item::Heading(words) => heading(words),
+        Item::Rule { words, index } => rule_row(id, index, words),
+        Item::Bounds { label, value } => bounds(id, &label, draft.unwrap_or(&value)),
+        Item::Separator => separator(),
+    }
+}
+
+/// The message of what a shared menu item does to a track.
+fn message(id: u64, act: Act) -> Message {
+    match act {
+        Act::Mode(mode) => Message::TrackChanged(id, Change::Mode(mode)),
+        Act::Colors => Message::TrackChanged(id, Change::Colors),
+        Act::Hue(hue) => Message::TrackChanged(id, Change::Hue(hue)),
+        Act::Add(rule) => Message::Filter(id, Filtering::Add(rule)),
+        Act::Remove(index) => Message::Filter(id, Filtering::Remove(index)),
+        Act::Label(label) => Message::Filter(id, Filtering::Label(label)),
+        Act::Arrange(arranging) => Message::Samples(Sampling::Arrange(id, arranging)),
+    }
+}
+
+/// The swatches of the colors of a track, with its color chosen.
+fn swatches<'a>(id: u64, current: Hue) -> Element<'a, Message> {
+    let swatches = Hue::ALL.map(|hue| {
+        button(space())
+            .width(shared::SWATCH)
+            .height(shared::SWATCH)
+            .padding(0)
+            .style(move |theme, status| style::swatch(theme, status, hue, hue == current))
+            .on_press(Message::TrackChanged(id, Change::Hue(hue)))
+            .into()
+    });
+    container(
+        row(swatches)
+            .spacing(shared::SWATCH_GAP)
+            .padding(shared::ITEM_PADDING),
+    )
+    .id("swatches")
+    .into()
+}
+
+/// The id of the number field of the menu of a field.
+pub(crate) const NUMBER: &str = "field-number";
+
+/// A number field with buttons that keep the values of a field that are at least or at most the
+/// number.
+fn bounds<'a>(id: u64, label: &str, draft: &str) -> Element<'a, Message> {
+    let typed = fields::number(draft);
+    let input = text_input(shared::NUMBER, draft)
+        .id(NUMBER)
+        .font(font::MONO)
+        .size(shared::TEXT_SIZE)
+        .padding([3, 6])
+        .width(Length::Fill)
+        .style(style::locus)
+        .on_input(move |text| Message::Filter(id, Filtering::Draft(text)));
+    let bound = |words: &'static str, test: fn(f64) -> Test| {
+        let add = typed.map(|number| {
+            let rule = Rule {
+                label: label.to_owned(),
+                test: test(number),
+            };
+            Message::Filter(id, Filtering::Add(rule))
+        });
+        button(
+            text(words)
+                .size(shared::TEXT_SIZE)
+                .wrapping(text::Wrapping::None),
+        )
+        .padding(shared::ITEM_PADDING)
+        .style(style::ghost)
+        .on_press_maybe(add)
+    };
+    row![
+        input,
+        bound(shared::AT_LEAST, Test::AtLeast),
+        bound(shared::AT_MOST, Test::AtMost)
+    ]
+    .spacing(2)
+    .padding([0, 4])
+    .align_y(Alignment::Center)
+    .into()
 }
 
 pub fn separator<'a>() -> Element<'a, Message> {

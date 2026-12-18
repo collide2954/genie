@@ -1,3 +1,4 @@
+use genie_render::menu;
 use genie_render::palette::RAISED;
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{self, Rail, Scroller};
@@ -52,7 +53,7 @@ pub fn ghost(theme: &Theme, status: button::Status) -> button::Style {
         } else {
             tokens.text
         },
-        border: Border::default().rounded(6),
+        border: Border::default().rounded(menu::ITEM_RADIUS),
         ..button::Style::default()
     }
 }
@@ -69,15 +70,19 @@ pub fn dot(theme: &Theme, hue: Hue) -> container::Style {
 pub fn swatch(theme: &Theme, status: button::Status, hue: Hue, chosen: bool) -> button::Style {
     let tokens = tokens(theme);
     let ring = if chosen {
-        Border::default().width(2).color(tokens.text)
+        Border::default()
+            .width(menu::SWATCH_RING)
+            .color(tokens.text)
     } else if is_active(status) {
-        Border::default().width(1).color(tokens.muted)
+        Border::default()
+            .width(menu::SWATCH_HOVER_RING)
+            .color(tokens.muted)
     } else {
         Border::default()
     };
     button::Style {
         background: Some(data(theme).hues[hue as usize].into()),
-        border: ring.rounded(4),
+        border: ring.rounded(menu::CHOSEN_RADIUS),
         ..button::Style::default()
     }
 }
@@ -87,7 +92,7 @@ pub fn chosen(theme: &Theme, _status: button::Status) -> button::Style {
     button::Style {
         background: Some(tokens.line.into()),
         text_color: tokens.text,
-        border: Border::default().rounded(4),
+        border: Border::default().rounded(menu::CHOSEN_RADIUS),
         ..button::Style::default()
     }
 }
