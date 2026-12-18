@@ -6,9 +6,11 @@ use genie_core::interaction::Interaction;
 use genie_core::pileup::Junction;
 use genie_core::segment::Segment;
 use genie_core::signal::Bin;
-use genie_core::variant::{Annotation, Call, Fraction, Structure, Sv, Variant};
+use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
+pub use genie_render::card::change;
+use genie_render::card::{HOVER_FIELDS, feature_words, more, short, strand, variant_words};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
@@ -27,12 +29,8 @@ const OFFSET_X: f32 = 12.0;
 const OFFSET_Y: f32 = 16.0;
 const EDGE: f32 = 4.0;
 const TIP_WIDTH: f32 = 120.0;
-const ALLELE_LIMIT: usize = 12;
-const ALLELE_KEEP: usize = 8;
 const LABEL_WIDTH: f32 = 110.0;
 const FIELD_GAP: f32 = 6.0;
-const HOVER_FIELDS: usize = 6;
-const VALUE_LIMIT: usize = 160;
 const CHARACTER: f32 = 6.0;
 const TITLE_CHARACTER: f32 = 7.0;
 const WRAP: text::Wrapping = text::Wrapping::WordOrGlyph;
@@ -271,73 +269,7 @@ fn annotations(detail: &Detail) -> (Vec<String>, Option<String>) {
     let Detail::Variant { variant, .. } = detail else {
         return (Vec::new(), None);
     };
-    let alleles = variant.alternates.len() > 1;
-    let lines = variant
-        .annotations
-        .first
-        .iter()
-        .map(|annotation| annotation_line(annotation, alleles))
-        .collect();
-    let others = match variant.annotations.others {
-        0 => None,
-        1 => Some("+1 more annotation".to_owned()),
-        count => Some(format!("+{count} more annotations")),
-    };
-    (lines, others)
-}
-
-/// The gene, the consequences, the impact and the changes of an annotation, for example
-/// `BRCA1 · missense_variant · MODERATE · ENST00000357654.9:c.5095C>T · p.Arg1699Trp`.
-fn annotation_line(annotation: &Annotation, allele: bool) -> String {
-    let mut parts = Vec::new();
-    if allele && !annotation.allele.is_empty() {
-        parts.push(format!("Allele {}", annotation.allele));
-    }
-    if !annotation.gene.is_empty() {
-        parts.push(annotation.gene.clone());
-    }
-    parts.push(annotation.consequences.join(", "));
-    parts.push(annotation.impact.word().to_owned());
-    let change: Vec<&str> = [annotation.transcript.as_str(), annotation.coding.as_str()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect();
-    if !change.is_empty() {
-        parts.push(change.join(":"));
-    }
-    if !annotation.protein.is_empty() {
-        parts.push(annotation.protein.clone());
-    }
-    parts.join(" · ")
-}
-
-fn strand(strand: Strand) -> Option<&'static str> {
-    match strand {
-        Strand::Forward => Some("forward strand"),
-        Strand::Reverse => Some("reverse strand"),
-        Strand::Unknown => None,
-    }
-}
-
-pub fn facts(feature: &Feature) -> String {
-    let mut facts = vec![format!("{} bp", grouped(feature.span().len()))];
-    facts.extend(strand(feature.strand()).map(str::to_owned));
-    let blocks = feature.blocks().len();
-    if blocks > 1 {
-        facts.push(format!("{blocks} exons"));
-    }
-    facts.join(" · ")
-}
-
-pub fn coding(feature: &Feature) -> Option<String> {
-    let coding = feature
-        .coding()
-        .filter(|coding| *coding != feature.span())?;
-    Some(format!(
-        "Coding {}-{}",
-        grouped(coding.start() + 1),
-        grouped(coding.end())
-    ))
+    genie_render::card::annotations(variant)
 }
 
 pub fn read_facts(read: &Alignment) -> String {
@@ -435,51 +367,6 @@ fn modification_line(read: &Alignment) -> Option<String> {
         })
         .collect();
     Some(format!("Modified {}", parts.join(" · ")))
-}
-
-fn allele(text: &str) -> String {
-    if text.len() <= ALLELE_LIMIT {
-        return text.to_owned();
-    }
-    let start: String = text.chars().take(ALLELE_KEEP).collect();
-    format!("{start}… ({} bp)", grouped(text.len() as u64))
-}
-
-/// What a structural variant does, for example "Deletion · 490 bp" or "Breakend · other end
-/// chr2:321,682".
-fn structure_line(structure: &Structure) -> String {
-    let kind = match structure.kind {
-        Sv::Deletion => "Deletion",
-        Sv::Duplication => "Duplication",
-        Sv::Inversion => "Inversion",
-        Sv::Insertion => "Insertion",
-        Sv::CopyNumber => "Copy number change",
-        Sv::Breakend => "Breakend",
-        Sv::Complex => "Complex rearrangement",
-    };
-    let mut parts = vec![kind.to_owned()];
-    if let Some(length) = structure.length {
-        parts.push(format!("{} bp", grouped(length)));
-    }
-    if let Some((contig, position)) = &structure.mate {
-        parts.push(format!("other end {contig}:{}", grouped(position + 1)));
-    }
-    if !structure.precise {
-        parts.push("imprecise".to_owned());
-    }
-    parts.join(" · ")
-}
-
-pub fn change(variant: &Variant) -> String {
-    if let Some(structure) = &variant.structure {
-        return structure_line(structure);
-    }
-    let alternates: Vec<String> = variant
-        .alternates
-        .iter()
-        .map(|alternate| allele(alternate))
-        .collect();
-    format!("{} > {}", allele(&variant.reference), alternates.join(", "))
 }
 
 pub fn genotype(name: &str, call: Call) -> String {
@@ -699,13 +586,8 @@ fn variant_content(
     sample: Option<&(String, Call)>,
     groups: &[String],
 ) -> (String, Region, Vec<String>) {
-    let mut lines = Vec::new();
-    let title = if variant.id.is_empty() {
-        change(variant)
-    } else {
-        lines.push(change(variant));
-        variant.id.clone()
-    };
+    let (title, change) = variant_words(variant);
+    let mut lines: Vec<String> = change.into_iter().collect();
     lines.extend(sample.map(|(name, call)| genotype(name, *call)));
     lines.extend(groups.iter().cloned());
     (title, variant.span, lines)
@@ -803,13 +685,7 @@ fn content(detail: &Detail) -> (String, Region, Vec<String>) {
             groups,
         } => variant_content(variant, sample.as_ref(), groups),
         Detail::Feature(feature) => {
-            let title = if feature.name().is_empty() {
-                "Feature".to_owned()
-            } else {
-                feature.name().to_owned()
-            };
-            let mut lines = vec![facts(feature)];
-            lines.extend(coding(feature));
+            let (title, lines) = feature_words(feature);
             (title, feature.span(), lines)
         }
         Detail::Read { .. } => read_content(detail),
@@ -1009,19 +885,6 @@ pub fn plain(card: &Card) -> String {
         .chain(parts)
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn more(count: usize) -> String {
-    format!("+{count} fields: click to see all")
-}
-
-fn short(value: &str) -> String {
-    if value.chars().count() <= VALUE_LIMIT {
-        return value.to_owned();
-    }
-    let mut short: String = value.chars().take(VALUE_LIMIT - 1).collect();
-    short.push('…');
-    short
 }
 
 fn wrapped(text: &str, width: f32, character: f32) -> usize {
@@ -1395,33 +1258,12 @@ mod tests {
     use iced_test::{selector, simulator};
 
     use super::{
-        Card, Changes, Detail, change, cigar, coding, facts, genotype, pair_lines, plain,
-        read_facts, signal_facts, view,
+        Card, Changes, Detail, change, cigar, genotype, pair_lines, plain, read_facts,
+        signal_facts, view,
     };
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
-    }
-
-    #[test]
-    fn facts_give_length_strand_and_exons() {
-        let transcript = Feature::new("a", region(0, 80_000), Strand::Reverse).with_blocks(vec![
-            region(0, 10),
-            region(100, 200),
-            region(79_000, 80_000),
-        ]);
-        assert_eq!(facts(&transcript), "80,000 bp · reverse strand · 3 exons");
-        let simple = Feature::new("b", region(5, 15), Strand::Unknown);
-        assert_eq!(facts(&simple), "10 bp");
-    }
-
-    #[test]
-    fn coding_shows_only_a_partial_coding_part() {
-        let transcript =
-            Feature::new("a", region(0, 100), Strand::Forward).with_coding(Some(region(9, 90)));
-        assert_eq!(coding(&transcript).as_deref(), Some("Coding 10-90"));
-        let simple = Feature::new("b", region(0, 100), Strand::Forward);
-        assert_eq!(coding(&simple), None);
     }
 
     fn site(reference: &str, alternates: &[&str], quality: Option<f32>, info: &str) -> Variant {
