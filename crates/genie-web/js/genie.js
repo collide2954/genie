@@ -11,17 +11,14 @@
   const encoder = new TextEncoder();
   const ZERO = Uint8Array.of(0);
 
-  // The fonts of the faces of the module, by their numbers. Only genie uses these families, so
-  // the fonts of the page stay as they are. A picture of a page names the fonts as the SVG of
-  // the module does.
+  // The fonts of the faces of the module, by their numbers. Only genie uses these names, so the
+  // fonts of the page stay as they are.
   const FACES = [
-    { family: 'genie Inter', name: 'Inter', weight: '400' },
-    { family: 'genie Inter', name: 'Inter', weight: '600' },
-    { family: 'genie JetBrains Mono', name: 'JetBrains Mono', weight: '400' },
-    { family: 'genie JetBrains Mono', name: 'JetBrains Mono', weight: '700' },
+    { family: 'genie Inter', weight: '400' },
+    { family: 'genie Inter', weight: '600' },
+    { family: 'genie JetBrains Mono', weight: '400' },
+    { family: 'genie JetBrains Mono', weight: '700' },
   ];
-  // A text of the SVG of the module names its font, then its size, then a weight if it is strong.
-  const NAMED = /font-family="(Inter|'JetBrains Mono)[^"]*" font-size="[^"]*"( font-weight="\d+")?/g;
   // The pixels of a PNG for a pixel of the page, as in the images of the app.
   const SCALE = 2;
   // The most widths that the module keeps before it measures again.
@@ -108,18 +105,6 @@
       bytes[index] = binary.charCodeAt(index);
     }
     return bytes;
-  }
-
-  // Gives the base64 text of bytes.
-  function encode(bytes) {
-    if (typeof bytes.toBase64 === 'function') {
-      return bytes.toBase64();
-    }
-    let binary = '';
-    for (let start = 0; start < bytes.length; start += 0x8000) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(start, start + 0x8000));
-    }
-    return btoa(binary);
   }
 
   // Gives the bytes of percent-encoded text, as in a data URL without base64.
@@ -333,18 +318,6 @@
       return width;
     }
 
-    // Gives the font of a face as base64 text, for pictures. The module encodes each font once.
-    font(number) {
-      if (!this.copies) {
-        this.copies = [];
-      }
-      if (this.copies[number] === undefined) {
-        this.calls.genie_font(number);
-        this.copies[number] = encode(this.answer());
-      }
-      return this.copies[number];
-    }
-
     // Gives the fonts of the module to the browser, and then gives the module. Without the
     // fonts, the viewer shows and measures its text in the fonts of the browser.
     fonts() {
@@ -409,21 +382,6 @@
       throw new Error('The theme must be light or dark.');
     }
     return theme === 'dark';
-  }
-
-  // Gives the SVG of the module with the fonts that its text uses, so other programs show the
-  // text in the fonts of genie.
-  function withFonts(module, svg) {
-    const numbers = new Set();
-    for (const [, family, strong] of svg.matchAll(NAMED)) {
-      numbers.add((family === 'Inter' ? 0 : 2) + (strong ? 1 : 0));
-    }
-    const rules = [...numbers].sort().map((number) => {
-      const face = FACES[number];
-      const source = 'url(data:font/woff;base64,' + module.font(number) + ') format("woff")';
-      return '@font-face{font-family:"' + face.name + '";font-weight:' + face.weight + ';src:' + source + '}';
-    });
-    return svg.replace('>', () => '><defs><style>' + rules.join('') + '</style></defs>');
   }
 
   // Draws an SVG on a canvas of a size in pixels, and gives the canvas as a PNG.
@@ -817,8 +775,8 @@
         throw new Error('The viewer is closed.');
       }
       const dark = options.theme === undefined ? this.dark : darkTheme(options.theme);
-      this.module.step('genie_draw', this.number, dark);
-      return withFonts(this.module, this.module.message());
+      this.module.step('genie_svg', this.number, dark);
+      return this.module.message();
     }
 
     // Gives a PNG of the page. The scale is the number of pixels of the PNG for a pixel of the

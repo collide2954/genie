@@ -12,6 +12,11 @@ pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/JetBrainsMono-Bold.woff"),
 ];
 
+/// The WOFF file of the font of a face.
+pub fn woff(face: Face) -> &'static [u8] {
+    FONTS[number(face)]
+}
+
 /// The number of a face. The script of the viewer knows the faces by these numbers.
 pub fn number(face: Face) -> usize {
     match face {

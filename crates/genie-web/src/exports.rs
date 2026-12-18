@@ -111,6 +111,16 @@ pub extern "C" fn genie_draw(viewer: u32, dark: bool) -> bool {
     })
 }
 
+/// Draws the page of a viewer as an SVG file with the fonts of its text, in the light or the dark
+/// look. Other programs show the file as the viewer does.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_svg(viewer: u32, dark: bool) -> bool {
+    step(viewer, |viewer| {
+        answer(viewer.svg(dark, width).as_bytes());
+        Ok(())
+    })
+}
+
 /// Moves the view of a viewer by a number of pixels. A positive number moves the data to the
 /// right.
 #[unsafe(no_mangle)]
@@ -272,7 +282,7 @@ mod tests {
     use super::{
         INBOX, OUTBOX, genie_add, genie_card, genie_close, genie_draw, genie_font, genie_goto,
         genie_inbox, genie_locus, genie_open, genie_outbox_length, genie_pan, genie_size,
-        genie_version, genie_zoom,
+        genie_svg, genie_version, genie_zoom,
     };
 
     const OPTIONS: &str = r#"{"reference": {"name": "chr17", "start": 1001}, "width": 400}"#;
@@ -426,6 +436,23 @@ mod tests {
         assert!(!genie_card(viewer, f32::NAN, 1.0, false));
         assert_eq!(outbox(), "The point of a card must be a number of pixels.");
     }
+    #[test]
+    fn pictures_hold_the_fonts_of_their_text() {
+        let viewer = open();
+        assert!(genie_svg(viewer, false));
+        let start =
+            "@font-face{font-family:\"Inter\";font-weight:400;src:url(data:font/woff;base64,d09GR";
+        assert!(
+            outbox().contains(start),
+            "{}",
+            outbox().chars().take(300).collect::<String>()
+        );
+        assert!(genie_draw(viewer, false));
+        assert!(!outbox().contains("@font-face"));
+        genie_close(viewer);
+        assert!(!genie_svg(viewer, false));
+    }
+
     #[test]
     fn the_fonts_are_in_the_outbox() {
         assert!(genie_font(3));

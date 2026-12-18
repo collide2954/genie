@@ -18,7 +18,7 @@ use genie_render::svg::Measure;
 use genie_render::{rows, sequence, variants};
 
 use crate::card::Card;
-use crate::data;
+use crate::{data, fonts};
 
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
@@ -223,6 +223,19 @@ impl Viewer {
     /// The page of the viewer as SVG, in the light or the dark look. The viewer keeps where its
     /// tracks are on the page, for their cards.
     pub fn page(&mut self, dark: bool, measure: Measure) -> String {
+        let (page, height) = self.draw(dark, measure);
+        page.finish(height)
+    }
+
+    /// The page as an SVG file with the fonts of its text, so other programs show it as the
+    /// viewer does.
+    pub fn svg(&mut self, dark: bool, measure: Measure) -> String {
+        let (page, height) = self.draw(dark, measure);
+        page.finish_with_fonts(height, fonts::woff)
+    }
+
+    /// Draws the page and gives it with its height.
+    fn draw(&mut self, dark: bool, measure: Measure) -> (Page, f32) {
         let look = palette::look(dark);
         let width = self.viewport.width() as f32;
         let mut page = Page::new(width, &[width], look, measure);
@@ -254,7 +267,7 @@ impl Viewer {
             y = page.lane(y, PADDING, &lane);
         }
         self.lanes = lanes;
-        page.finish(y)
+        (page, y)
     }
 
     /// The height of the lane of a track, what it shows and the number of rows that do not show.
