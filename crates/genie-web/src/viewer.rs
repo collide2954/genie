@@ -656,13 +656,20 @@ impl Viewer {
                 variants: found,
             } => {
                 let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
-                let mut primitives =
-                    variants::trio_marks(viewport, found, mode, rows, &track.trios);
-                primitives.extend(match &track.values {
+                // The arcs of the breakends are above the sites, as in the app.
+                let arcs = variants::breakend_height(found);
+                let mut primitives = if arcs > 0.0 {
+                    variants::Breakends::new(found, &self.reference.name).scene(viewport, track.hue)
+                } else {
+                    Vec::new()
+                };
+                let mut marks = variants::trio_marks(viewport, found, mode, rows, &track.trios);
+                marks.extend(match &track.values {
                     Some(values) => variants::colored(viewport, found, mode, rows, values),
                     None => variants::scene(viewport, found, mode, rows),
                 });
-                let shape = variants::shape(variants::SITE_HEIGHT, mode, rows);
+                primitives.extend(marks.into_iter().map(|mark| mark.lowered(arcs)));
+                let shape = variants::shape(arcs + variants::SITE_HEIGHT, mode, rows);
                 (shape, Body::Scene(primitives))
             }
         }
@@ -701,7 +708,13 @@ impl Viewer {
                 variants: found,
             } => {
                 let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
-                let (index, line) = variants::hit(viewport, found, mode, rows, x, y - top)?;
+                let arcs = variants::breakend_height(found);
+                let (index, line) = if y - top < arcs {
+                    let breakends = variants::Breakends::new(found, contig);
+                    (breakends.hit(viewport, x, y - top)?, None)
+                } else {
+                    variants::hit(viewport, found, mode, rows, x, y - top - arcs)?
+                };
                 let variant = &found[index];
                 let (title, change) = variant_words(variant);
                 let mut lines: Vec<String> = change.into_iter().collect();
@@ -993,7 +1006,7 @@ mod tests {
     use genie_render::samples::GROUP_GAP;
     use genie_render::scene::{Hue, Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
-    use genie_render::variants::SITE_HEIGHT;
+    use genie_render::variants::{BREAKEND_HEIGHT, SITE_HEIGHT};
 
     use super::{Data, PADDING, TYPES, Viewer};
     use crate::card::Card;
@@ -1215,6 +1228,45 @@ mod tests {
         );
         assert_eq!(viewer.card_at(300.0, top(1)), None);
         assert_eq!(viewer.card_at(9.0, 0.0), None);
+    }
+
+    /// A site and three breakends. The first two join each other, and the third goes to chr2.
+    const BREAKENDS: &str = "##fileformat=VCFv4.2\n\
+        ##INFO=<ID=SVTYPE,Number=1,Type=String,Description=\"Type\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+        chr17\t1005\trs1\tA\tG\t.\tPASS\t.\n\
+        chr17\t1020\tbnd_1\tA\tA[chr17:1150[\t.\tPASS\tSVTYPE=BND\n\
+        chr17\t1100\tbnd_3\tG\tG]chr2:500]\t.\tPASS\tSVTYPE=BND\n\
+        chr17\t1150\tbnd_2\tC\t]chr17:1020]C\t.\tPASS\tSVTYPE=BND\n";
+
+    /// A VCF track with breakends has the lane of their arcs above its sites, as in the app. Two
+    /// breakends that join each other give one arc, and a breakend to another contig gives a
+    /// stub. The ends of an arc and the stubs give the cards of their breakends.
+    #[test]
+    fn breakends_draw_arcs_above_the_sites() {
+        let mut viewer = viewer();
+        viewer
+            .add(r#"{"name": "calls.vcf"}"#, BREAKENDS.as_bytes())
+            .unwrap();
+        assert_eq!(lane_height(&mut viewer), BREAKEND_HEIGHT + SITE_HEIGHT);
+        let (_, Body::Scene(primitives)) = viewer.lane(&viewer.tracks[0]) else {
+            panic!("a VCF track draws a scene");
+        };
+        let arcs = primitives
+            .iter()
+            .filter(|primitive| matches!(primitive, Primitive::Arc { .. }))
+            .count();
+        assert_eq!(arcs, 1);
+        let top = viewer.lanes[0].0;
+        let arc = viewer.card_at(39.0, top + BREAKEND_HEIGHT - 1.0).unwrap();
+        assert_eq!(arc.title, "bnd_1");
+        assert_eq!(arc.lines, ["Breakend · other end chr17:1,150"]);
+        let stub = viewer.card_at(199.0, top + BREAKEND_HEIGHT - 8.0).unwrap();
+        assert_eq!(stub.title, "bnd_3");
+        assert_eq!(stub.lines, ["Breakend · other end chr2:500"]);
+        let site = viewer.card_at(9.0, top + BREAKEND_HEIGHT + 2.0).unwrap();
+        assert_eq!(site.title, "rs1");
+        assert_eq!(viewer.card_at(9.0, top + 2.0), None);
     }
 
     /// The calls of three samples at two sites.

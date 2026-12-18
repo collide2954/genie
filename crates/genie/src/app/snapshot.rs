@@ -702,13 +702,22 @@ mod tests {
         chr1\t250\trs2\tC\tT\t.\tPASS\t.\tGT\t./.\t0/1\t0/1\n\
         chr1\t330\trs3\tG\tA\t.\tPASS\t.\tGT\t1/1\t0/0\t0|1\n";
 
+    /// The breakends of the page. Two of them join each other, and one goes to another contig.
+    const BREAKS: &str = "##fileformat=VCFv4.2\n\
+        ##INFO=<ID=SVTYPE,Number=1,Type=String,Description=\"Type\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+        chr1\t120\tbnd_1\tA\tA[chr1:380[\t.\tPASS\tSVTYPE=BND\n\
+        chr1\t300\tbnd_3\tG\tG]chr2:500]\t.\tPASS\tSVTYPE=BND\n\
+        chr1\t380\tbnd_2\tC\t]chr1:120]C\t.\tPASS\tSVTYPE=BND\n";
+
     /// The options of the web viewer for the page of the session in the test.
     const PAGE: &str = r#"{"reference": {"name": "chr1", "path": "ref.fa"}, "width": 800,
         "title": "geneA", "label": "ref.fa", "locus": "chr1:51-450",
         "samples": {"name": "groups.tsv", "path": "groups.tsv"},
         "tracks": [{"name": "genes.bed", "path": "genes.bed"},
             {"name": "calls.vcf", "path": "calls.vcf", "groupSamples": "pop",
-            "colorSamples": "pop"}]}"#;
+            "colorSamples": "pop"},
+            {"name": "breaks.vcf", "path": "breaks.vcf"}]}"#;
 
     /// The most pixels in a thousand that can differ between the PNG of the app and the PNG of
     /// the web viewer. The caption of the app puts its text up to a pixel away from the text of
@@ -730,6 +739,7 @@ mod tests {
             "chr1\t100\t400\tgeneA\t0\t+\t150\t350\t0\t2\t100,100,\t0,200,\n",
         );
         scratch.file("calls.vcf", CALLS);
+        scratch.file("breaks.vcf", BREAKS);
         let groups =
             "sample\tpop\tFather\tMother\nNA1\tEUR\tNA2\tNA3\nNA2\tAFR\t\t\nNA3\tEUR\t\t\n";
         scratch.file("groups.tsv", groups);
@@ -737,7 +747,7 @@ mod tests {
             "work.genie",
             "[session]\nreference = ref.fa\nlocus = chr1:1-1000\n[samples]\nfile = groups.tsv\n\
              [track]\nfile = genes.bed\n[track]\nfile = calls.vcf\ngroup samples = pop\n\
-             color samples = pop\n",
+             color samples = pop\n[track]\nfile = breaks.vcf\n",
         );
         let folder = session.parent().unwrap().to_owned();
         let read = |name: &str| fs::read(folder.join(name)).map_err(|error| error.to_string());

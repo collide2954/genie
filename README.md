@@ -772,6 +772,8 @@ Drag the page, or use the arrow keys, to move along the reference. Shift and an 
 
 Point at a feature or a variant to see its card, and click to keep the card open. Escape closes the card.
 
+A VCF track with breakends (BND) shows them as arcs above its sites, as in the app. Two breakends that join each other give one arc, and a breakend to another chromosome gives a stub. Point at an arc or a stub to see the card of its breakend.
+
 Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
 
 Make the scripts with `tools/web.ps1`. The script writes them to `target/web` with their SHA-256 checksums in `SHA256SUMS`. The version of the two scripts must be the same. Each release of genie has these files.

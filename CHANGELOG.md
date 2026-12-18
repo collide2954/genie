@@ -67,6 +67,7 @@
 
 - The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the ruler, the sequence, and BED and VCF tracks in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.
 - The viewer moves, zooms and shows cards as the app does. The track menu and the menus of the fields in kept cards set the mode, the colors, the filter and the labels of a track. They also group, sort and color the samples of a VCF track.
+- VCF tracks show their breakends (BND) as arcs above their sites, as in the app. A breakend to another chromosome gives a stub, and an arc or a stub gives the card of its breakend.
 - `genie image` draws the page of a viewer in an SVG or PNG file. So the images in the PDF of a book look the same as the web page.
 - The genie extension for Quarto shows a viewer with one shortcode, `{{< genie brca1.json >}}`. In a PDF, it puts the image from `genie-cli image` in its place.
 - Each release has the scripts of the viewer and the extension, with their SHA-256 checksums.
