@@ -13,6 +13,7 @@ publish = false
 genie-core = { path = "crates/genie-core" }
 genie-formats = { path = "crates/genie-formats", default-features = false }
 genie-render = { path = "crates/genie-render" }
+genie-web = { path = "crates/genie-web" }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "x11", "wayland", "canvas", "advanced"] }
 iced_test = "0.14"
 rfd = "0.17"

@@ -10,6 +10,7 @@ publish.workspace = true
 genie-core.workspace = true
 genie-formats = { workspace = true, features = ["net"] }
 genie-render.workspace = true
+genie-web.workspace = true
 iced.workspace = true
 log.workspace = true
 rfd.workspace = true

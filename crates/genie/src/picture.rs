@@ -1,0 +1,283 @@
+//! Pictures that genie-render gives as marks. The app draws them with iced for PNG files, so a
+//! PNG file shows the same page as the SVG file.
+
+use genie_render::scene::Align;
+use genie_render::svg::{Mark, Picture};
+use iced::advanced::Renderer as _;
+use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Quad};
+use iced::advanced::text::{self, Renderer as _, Text};
+use iced::advanced::widget::{Tree, Widget};
+use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+use iced::{
+    Border, Element, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, alignment, mouse,
+};
+
+use crate::svg;
+use crate::theme::ice;
+
+/// A widget that draws a picture in its size.
+pub struct Drawing<'a> {
+    picture: &'a Picture,
+}
+
+impl<'a> Drawing<'a> {
+    pub fn new(picture: &'a Picture) -> Self {
+        Self { picture }
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Drawing<'_> {
+    fn size(&self) -> Size<Length> {
+        Size::new(
+            Length::Fixed(self.picture.width),
+            Length::Fixed(self.picture.height),
+        )
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::atomic(limits, self.picture.width, self.picture.height)
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        renderer.with_layer(bounds, |renderer| {
+            let quad = Quad {
+                bounds,
+                ..Quad::default()
+            };
+            renderer.fill_quad(quad, ice(self.picture.background));
+        });
+        draw(renderer, bounds, bounds, &self.picture.marks);
+    }
+}
+
+impl<'a, Message: 'a> From<Drawing<'a>> for Element<'a, Message> {
+    fn from(drawing: Drawing<'a>) -> Self {
+        Element::new(drawing)
+    }
+}
+
+/// Draws marks inside a clip. The page is the area of the whole picture. Each run of marks
+/// between clips has a layer of its own, so a later run shows over an earlier one as in SVG. In
+/// one layer, iced draws text over shapes, as in the views of the app.
+fn draw(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark]) {
+    let mut rest = marks;
+    while let Some(first) = rest.first() {
+        if let Mark::Clip((x, y, width, height)) = *first {
+            let end = closing(rest);
+            let area = Rectangle::new(Point::new(page.x + x, page.y + y), Size::new(width, height));
+            if let Some(inner) = clip.intersection(&area) {
+                draw(renderer, page, inner, &rest[1..end]);
+            }
+            rest = rest.get(end + 1..).unwrap_or_default();
+        } else {
+            let end = rest
+                .iter()
+                .position(|mark| matches!(mark, Mark::Clip(_)))
+                .unwrap_or(rest.len());
+            renderer.with_layer(clip, |renderer| run(renderer, page, clip, &rest[..end]));
+            rest = &rest[end..];
+        }
+    }
+}
+
+/// The place of the unclip that ends the clip at the start of the marks. It is the end of the
+/// marks when no unclip ends the clip.
+fn closing(marks: &[Mark]) -> usize {
+    let mut depth = 0_usize;
+    for (place, mark) in marks.iter().enumerate() {
+        match mark {
+            Mark::Clip(_) => depth += 1,
+            Mark::Unclip => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return place;
+                }
+            }
+            _ => {}
+        }
+    }
+    marks.len()
+}
+
+/// Draws a run of marks without clips in the current layer.
+fn run(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark]) {
+    let at = |(x, y): (f32, f32)| Point::new(page.x + x, page.y + y);
+    let mut shapes: Option<Frame> = None;
+    for mark in marks {
+        match mark {
+            Mark::Rect {
+                area: (x, y, width, height),
+                radius,
+                color,
+            } => {
+                let quad = Quad {
+                    bounds: Rectangle::new(at((*x, *y)), Size::new(*width, *height)),
+                    border: Border::default().rounded(*radius),
+                    ..Quad::default()
+                };
+                renderer.fill_quad(quad, ice(*color));
+            }
+            Mark::Text {
+                at: point,
+                content,
+                size,
+                face,
+                color,
+                align,
+            } => {
+                let text = Text {
+                    content: content.clone(),
+                    bounds: page.size(),
+                    size: Pixels(*size),
+                    line_height: text::LineHeight::Relative(1.0),
+                    font: svg::font(*face),
+                    align_x: match align {
+                        Align::Start => text::Alignment::Left,
+                        Align::Center => text::Alignment::Center,
+                        Align::End => text::Alignment::Right,
+                    },
+                    align_y: alignment::Vertical::Center,
+                    shaping: text::Shaping::Basic,
+                    wrapping: text::Wrapping::None,
+                };
+                renderer.fill_text(text, at(*point), ice(*color), clip);
+            }
+            Mark::Polygon { points, color } => {
+                let frame = shapes.get_or_insert_with(|| Frame::with_bounds(renderer, clip));
+                frame.fill(&path(points, at, true), ice(*color));
+            }
+            Mark::Stroke {
+                points,
+                color,
+                width,
+            } => {
+                let frame = shapes.get_or_insert_with(|| Frame::with_bounds(renderer, clip));
+                let stroke = Stroke::default()
+                    .with_color(ice(*color))
+                    .with_width(*width)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round);
+                frame.stroke(&path(points, at, false), stroke);
+            }
+            Mark::Clip(_) | Mark::Unclip => {}
+        }
+    }
+    if let Some(frame) = shapes {
+        renderer.draw_geometry(frame.into_geometry());
+    }
+}
+
+/// A path through points. A closed path goes back to its first point.
+fn path(points: &[(f32, f32)], at: impl Fn((f32, f32)) -> Point, closed: bool) -> Path {
+    Path::new(|builder| {
+        if let Some((first, rest)) = points.split_first() {
+            builder.move_to(at(*first));
+            for point in rest {
+                builder.line_to(at(*point));
+            }
+            if closed {
+                builder.close();
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use genie_render::palette::Rgba;
+    use genie_render::svg::{Mark, Picture};
+    use iced::Element;
+
+    use super::Drawing;
+    use crate::export::{self, Image};
+    use crate::theme;
+
+    const WHITE: Rgba = Rgba::hex(0xFF_FF_FF, 1.0);
+    const BLACK: Rgba = Rgba::hex(0x00_00_00, 1.0);
+    const RED: Rgba = Rgba::hex(0xD5_5E_00, 1.0);
+
+    fn image(marks: Vec<Mark>) -> Image {
+        let picture = Picture {
+            width: 20.0,
+            height: 10.0,
+            background: WHITE,
+            marks,
+        };
+        let element: Element<'_, ()> = Drawing::new(&picture).into();
+        export::render(element, 20.0, &theme::light()).unwrap()
+    }
+
+    /// The color of a pixel of an image, from its top left corner.
+    fn pixel(image: &Image, x: u32, y: u32) -> [u8; 3] {
+        let at = 4 * (y * image.width + x) as usize;
+        [image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]]
+    }
+
+    fn rect(area: (f32, f32, f32, f32), color: Rgba) -> Mark {
+        Mark::Rect {
+            area,
+            radius: 0.0,
+            color,
+        }
+    }
+
+    #[test]
+    fn marks_show_at_twice_the_size_inside_their_clips() {
+        let image = image(vec![
+            Mark::Clip((0.0, 0.0, 10.0, 10.0)),
+            rect((0.0, 0.0, 20.0, 10.0), BLACK),
+            Mark::Unclip,
+        ]);
+        assert_eq!((image.width, image.height), (40, 20));
+        assert_eq!(pixel(&image, 10, 10), [0, 0, 0]);
+        assert_eq!(pixel(&image, 30, 10), [255, 255, 255]);
+    }
+
+    #[test]
+    fn later_marks_show_over_clipped_marks() {
+        let image = image(vec![
+            Mark::Clip((0.0, 0.0, 20.0, 10.0)),
+            rect((0.0, 0.0, 20.0, 10.0), BLACK),
+            Mark::Unclip,
+            rect((0.0, 0.0, 5.0, 10.0), RED),
+        ]);
+        assert_eq!(pixel(&image, 4, 10), [0xD5, 0x5E, 0x00]);
+        assert_eq!(pixel(&image, 30, 10), [0, 0, 0]);
+    }
+
+    #[test]
+    fn strokes_and_shapes_draw_over_rects() {
+        let image = image(vec![
+            rect((0.0, 0.0, 20.0, 10.0), BLACK),
+            Mark::Polygon {
+                points: vec![(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0)],
+                color: RED,
+            },
+            Mark::Stroke {
+                points: vec![(0.0, 5.0), (8.0, 5.0)],
+                color: WHITE,
+                width: 2.0,
+            },
+        ]);
+        assert_eq!(pixel(&image, 30, 10), [0xD5, 0x5E, 0x00]);
+        assert_eq!(pixel(&image, 8, 10), [255, 255, 255]);
+        assert_eq!(pixel(&image, 8, 2), [0, 0, 0]);
+    }
+}

@@ -22,7 +22,8 @@ pub fn width(content: &str, size: f32, face: Face) -> f32 {
     <Renderer as text::Renderer>::Paragraph::with_text(text).min_width()
 }
 
-fn font(face: Face) -> iced::Font {
+/// The font of a face, as the app loads it.
+pub fn font(face: Face) -> iced::Font {
     match face {
         Face::Ui => font::UI,
         Face::UiStrong => font::UI_STRONG,

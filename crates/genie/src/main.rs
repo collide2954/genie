@@ -14,6 +14,7 @@ mod grip;
 mod help;
 mod hub;
 mod icon;
+mod image;
 mod location;
 mod logger;
 mod menu;
@@ -21,6 +22,7 @@ mod motion;
 mod navigator;
 mod palette;
 mod paths;
+mod picture;
 mod port;
 mod prepare;
 mod reading;
@@ -64,6 +66,9 @@ fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if arguments.first().is_some_and(|first| first == "snapshot") {
         return app::snapshot::command(&arguments[1..]);
+    }
+    if arguments.first().is_some_and(|first| first == "image") {
+        return image::command(&arguments[1..]);
     }
     match app::run() {
         Ok(()) => ExitCode::SUCCESS,
