@@ -712,6 +712,101 @@ The command to use depends on how you got genie:
 - genie writes one line for each region. If genie cannot make an image for a region, it writes the reason and continues with the next region.
 - The exit code is 0 if genie saved all images, and 1 if one or more images are missing. It is 2 if the command is not correct.
 
+## Web viewer
+
+The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the title line, the ruler, the sequence and the tracks, in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.
+
+The viewer has two scripts. `genie-wasm.js` holds the WASM module of genie, and `genie.js` loads it and gives the `genie` object. Put both in the page, before your own script:
+
+```html
+<div id="brca1" style="width: 800px"></div>
+<script src="genie-wasm.js"></script>
+<script src="genie.js"></script>
+<script>
+  const viewer = genie.mount(document.getElementById('brca1'), {
+    reference: { name: 'chr17', start: 43044295, sequence: piece },
+    title: 'BRCA1',
+    label: 'GRCh38',
+    tracks: [
+      { name: 'genes.bed', data: genes },
+      { name: 'calls.vcf', data: calls, fields: ['AF', 'IMPACT'], colorBy: 'IMPACT' },
+    ],
+  });
+</script>
+```
+
+| Option | Use |
+| --- | --- |
+| `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
+| `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
+| `title`, `label` | The words of the first line. `caption: false` removes the line. |
+| `tracks` | The tracks, with the options in the next table. The viewer shows BED and VCF files. |
+| `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
+| `width`, `height` | A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than `height` scrolls. |
+| `theme` | `light` (default) or `dark`. |
+| `onLocus` | A function that the viewer calls with the locus after each move. |
+| `wasm` | The address of `genie.wasm`, for a page on a server without `genie-wasm.js`. |
+
+| Track option | Use |
+| --- | --- |
+| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` sets the type when the name does not end in `.bed` or `.vcf`. |
+| `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
+| `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. |
+| `colors` | The colors of the file of a BED track, which show by default. With `false`, the features show in the color of the track. |
+| `keep`, `hide` | Rules of the filter, such as `'IMPACT: HIGH'`. A rule or a list of rules. |
+| `least`, `most` | Rules that keep the values of a field that are at least or at most a number, such as `'AF: 0.01'`. |
+| `label` | The field of a BED track that names its features. |
+| `fields` | The INFO fields of a VCF track that its cards show, in this order. |
+| `colorBy`, `colorTable` | An INFO field that sets the color of each variant, and the color of each value, for example `{ HIGH: 'vermillion', LOW: 'green' }`. |
+| `groupSamples`, `sortSamples`, `colorSamples` | The fields of the sample table that group, sort and color the rows of the samples of a VCF track. |
+
+`genie.mount` gives a viewer with these parts:
+
+- `ready`: a promise that resolves when the viewer shows its page, or rejects with the fault.
+- `goto(locus)` goes to a locus, and `locus()` gives the locus that shows.
+- `setTheme('dark')` and `setTheme('light')` change the theme.
+- `toSvg()` gives the page as SVG, with the fonts of genie in it. `toPng({ scale: 2 })` gives a PNG. Both take a `theme`.
+- `destroy()` removes the viewer from the page.
+
+Drag the page, or use the arrow keys, to move along the reference. Shift and an arrow key move one page. To zoom, use Ctrl and the wheel (Cmd on a Mac), double-click, or the + and - keys. The wheel alone scrolls the web page. To move with the wheel, turn it to the side or hold Shift. On a phone, move with one finger and zoom with two.
+
+Point at a feature or a variant to see its card, and click to keep the card open. Escape closes the card.
+
+Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
+
+Make the scripts with `tools/web.ps1`. The script writes them to `target/web` with their SHA-256 checksums in `SHA256SUMS`. The version of the two scripts must be the same. Each release of genie has these files.
+
+### Images of a web page
+
+`genie image` draws the page of a viewer in an SVG or PNG file, without a window. Use it for the PDF of a book, so that the print image and the web page look the same.
+
+```bash
+genie image brca1.json brca1.png
+```
+
+- The JSON file has the options of `genie.mount`. In it, a reference, a sample table or a track can have a `path` in place of its data. A path is relative to the JSON file.
+- `--width POINTS` sets the width, from 200 to 4,096. The default is the `width` of the options, else 1,280. A PNG image has two pixels for each point.
+- `--theme dark` uses the dark theme. The default is light.
+- On Windows, use `genie-cli.exe`, as for `genie snapshot`.
+
+## Quarto
+
+The genie extension for Quarto shows a web viewer in a Quarto document with one shortcode:
+
+```markdown
+{{< genie brca1.json >}}
+```
+
+The JSON file has the options of the viewer, as for `genie image`. In an HTML page, the extension puts the data of the files in the page, so the page works without a server. The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For that, `genie-cli` must be on the PATH.
+
+To add the extension to a Quarto project, use the zip file `genie-quarto-0.3.1.zip` that `tools/web.ps1` makes in `target/web`. Each release of genie has it too.
+
+```bash
+quarto add genie-quarto-0.3.1.zip
+```
+
+The folder `quarto` of the repository has the source of the extension and an example document.
+
 ## Commands from other programs
 
 While genie runs, programs on the same computer can control it through port 60151, as with the batch port of IGV. Examples of programs are R, Python and Jupyter. Send one command on each line. genie answers each line with `OK` or with the reason for a problem. It answers when the work is complete, for example when a new track is open and its data is loaded.
@@ -777,6 +872,12 @@ The tests give cut and damaged copies of each test file to the readers: 3 copies
 cargo test -p genie --bin genie sweep -- --ignored
 ```
 
+The tests of the web viewer open each page of `crates/genie-web/js/test` in Chrome or Edge, without a window. Run them with PowerShell (`pwsh` on macOS and Linux):
+
+```bash
+powershell -File tools/web.ps1 -Test
+```
+
 ## Proofs
 
 Verus proves parts of genie for all inputs, for example the regions of a contig. [VERIFICATION.md](VERIFICATION.md) tells what each proof shows, how to run the proofs, and which parts have no proof yet. With Verus 0.2026.11.02.8bf68ee in `~/tools/verus`:
@@ -811,8 +912,10 @@ genie runs without a window, and a script in `crates/genie/src/app/clips.rs` mov
 | --- | --- |
 | `genie-core` | Genomic coordinates, loci, alignments and the viewport |
 | `genie-formats` | Parsers and writers for genomic and image file formats, and an HTTP client for files on the web |
-| `genie-render` | Track layout and draw primitives |
+| `genie-render` | Track layout, draw primitives, and the menus and cards that the app and the web viewer share |
+| `genie-web` | The web viewer: genie-render and the readers in a WASM module, for web pages |
 | `genie` | The iced application |
+| `genie-cli` | A console program for terminals on Windows. It starts genie with its arguments. |
 
 ## License
 

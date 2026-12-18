@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web viewer · genie</title>
+<meta name="description" content="The genie manual on web viewer and quarto.">
+<meta property="og:title" content="Web viewer · genie">
+<meta property="og:description" content="The genie manual on web viewer and quarto.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://collide2954.github.io/genie/manual/web.html">
+<meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F8F8F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../images/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script src="../site.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="../index.html"><img src="../images/logo.svg" width="18" height="18" alt="">genie</a>
+    <nav aria-label="Site">
+      <a href="../tutorial.html">Tutorial</a>
+      <a href="../manual/index.html" aria-current="page">Manual</a>
+      <a href="../examples.html">Examples</a>
+      <a href="../keys.html">Keys</a>
+      <a href="../changelog.html">Changelog</a>
+      <a href="../faq.html">Help</a>
+      <a href="../index.html#download">Download</a>
+      <a href="https://github.com/collide2954/genie">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main>
+<div class="wrap manual">
+<aside>
+  <input class="search" type="search" placeholder="Find in the manual" aria-label="Find in the manual" data-index="search.json">
+  <ul class="results"></ul>
+  <nav aria-label="Manual">
+    <ul>
+      <li><a href="install.html">Install</a></li>
+      <li><a href="genomes.html">Genomes and tracks</a></li>
+      <li><a href="files.html">Files</a></li>
+      <li><a href="navigation.html">Navigation</a></li>
+      <li><a href="tracks.html">Tracks</a></li>
+      <li><a href="sessions.html">Sessions and images</a></li>
+      <li><a href="web.html" aria-current="page">Web viewer</a>
+        <ul>
+          <li><a href="#web-viewer">Web viewer</a></li>
+          <li><a href="#quarto">Quarto</a></li>
+        </ul>
+      </li>
+      <li><a href="automation.html">Automation</a></li>
+      <li><a href="settings.html">Settings and updates</a></li>
+      <li><a href="development.html">Development</a></li>
+    </ul>
+  </nav>
+</aside>
+<article class="prose">
+<h1 id="web-viewer">Web viewer</h1>
+<p>The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the title line, the ruler, the sequence and the tracks, in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.</p>
+<p>The viewer has two scripts. <code>genie-wasm.js</code> holds the WASM module of genie, and <code>genie.js</code> loads it and gives the <code>genie</code> object. Put both in the page, before your own script:</p>
+<pre><code>&lt;div id=&quot;brca1&quot; style=&quot;width: 800px&quot;&gt;&lt;/div&gt;
+&lt;script src=&quot;genie-wasm.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;genie.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+  const viewer = genie.mount(document.getElementById('brca1'), {
+    reference: { name: 'chr17', start: 43044295, sequence: piece },
+    title: 'BRCA1',
+    label: 'GRCh38',
+    tracks: [
+      { name: 'genes.bed', data: genes },
+      { name: 'calls.vcf', data: calls, fields: ['AF', 'IMPACT'], colorBy: 'IMPACT' },
+    ],
+  });
+&lt;/script&gt;</code></pre>
+<div class="table"><table>
+<thead><tr><th>Option</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>reference</code></td><td>The <code>name</code> of the sequence, the <code>start</code> of its first base (default 1) and the <code>sequence</code> as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome.</td></tr>
+<tr><td><code>locus</code></td><td>The locus at the start, for example <code>chr17:43,044,295-43,125,483</code>. The default is the full reference.</td></tr>
+<tr><td><code>title</code>, <code>label</code></td><td>The words of the first line. <code>caption: false</code> removes the line.</td></tr>
+<tr><td><code>tracks</code></td><td>The tracks, with the options in the next table. The viewer shows BED and VCF files.</td></tr>
+<tr><td><code>samples</code></td><td>A sample table for the VCF tracks, with a <code>name</code> and <code>data</code>, as in the app.</td></tr>
+<tr><td><code>width</code>, <code>height</code></td><td>A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than <code>height</code> scrolls.</td></tr>
+<tr><td><code>theme</code></td><td><code>light</code> (default) or <code>dark</code>.</td></tr>
+<tr><td><code>onLocus</code></td><td>A function that the viewer calls with the locus after each move.</td></tr>
+<tr><td><code>wasm</code></td><td>The address of <code>genie.wasm</code>, for a page on a server without <code>genie-wasm.js</code>.</td></tr>
+</tbody></table></div>
+<div class="table"><table>
+<thead><tr><th>Track option</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>name</code>, <code>data</code></td><td>The name of the file and its data: text, bytes or a data URL, plain or gzip. <code>type</code> sets the type when the name does not end in <code>.bed</code> or <code>.vcf</code>.</td></tr>
+<tr><td><code>color</code></td><td>The color of the track: <code>blue</code> (default), <code>green</code>, <code>orange</code>, <code>vermillion</code> or <code>purple</code>.</td></tr>
+<tr><td><code>mode</code>, <code>height</code></td><td>The mode of the rows (<code>expanded</code>, <code>squished</code> or <code>collapsed</code>) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app.</td></tr>
+<tr><td><code>colors</code></td><td>The colors of the file of a BED track, which show by default. With <code>false</code>, the features show in the color of the track.</td></tr>
+<tr><td><code>keep</code>, <code>hide</code></td><td>Rules of the filter, such as <code>'IMPACT: HIGH'</code>. A rule or a list of rules.</td></tr>
+<tr><td><code>least</code>, <code>most</code></td><td>Rules that keep the values of a field that are at least or at most a number, such as <code>'AF: 0.01'</code>.</td></tr>
+<tr><td><code>label</code></td><td>The field of a BED track that names its features.</td></tr>
+<tr><td><code>fields</code></td><td>The INFO fields of a VCF track that its cards show, in this order.</td></tr>
+<tr><td><code>colorBy</code>, <code>colorTable</code></td><td>An INFO field that sets the color of each variant, and the color of each value, for example <code>{ HIGH: 'vermillion', LOW: 'green' }</code>.</td></tr>
+<tr><td><code>groupSamples</code>, <code>sortSamples</code>, <code>colorSamples</code></td><td>The fields of the sample table that group, sort and color the rows of the samples of a VCF track.</td></tr>
+</tbody></table></div>
+<p><code>genie.mount</code> gives a viewer with these parts:</p>
+<ul>
+<li><code>ready</code>: a promise that resolves when the viewer shows its page, or rejects with the fault.</li>
+<li><code>goto(locus)</code> goes to a locus, and <code>locus()</code> gives the locus that shows.</li>
+<li><code>setTheme('dark')</code> and <code>setTheme('light')</code> change the theme.</li>
+<li><code>toSvg()</code> gives the page as SVG, with the fonts of genie in it. <code>toPng({ scale: 2 })</code> gives a PNG. Both take a <code>theme</code>.</li>
+<li><code>destroy()</code> removes the viewer from the page.</li>
+</ul>
+<p>Drag the page, or use the arrow keys, to move along the reference. Shift and an arrow key move one page. To zoom, use Ctrl and the wheel (Cmd on a Mac), double-click, or the + and - keys. The wheel alone scrolls the web page. To move with the wheel, turn it to the side or hold Shift. On a phone, move with one finger and zoom with two.</p>
+<p>Point at a feature or a variant to see its card, and click to keep the card open. Escape closes the card.</p>
+<p>Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and <code>genie image</code> draws the tracks as the options set them.</p>
+<p>Make the scripts with <code>tools/web.ps1</code>. The script writes them to <code>target/web</code> with their SHA-256 checksums in <code>SHA256SUMS</code>. The version of the two scripts must be the same. Each release of genie has these files.</p>
+<h3 id="images-of-a-web-page">Images of a web page</h3>
+<p><code>genie image</code> draws the page of a viewer in an SVG or PNG file, without a window. Use it for the PDF of a book, so that the print image and the web page look the same.</p>
+<pre><code>genie image brca1.json brca1.png</code></pre>
+<ul>
+<li>The JSON file has the options of <code>genie.mount</code>. In it, a reference, a sample table or a track can have a <code>path</code> in place of its data. A path is relative to the JSON file.</li>
+<li><code>--width POINTS</code> sets the width, from 200 to 4,096. The default is the <code>width</code> of the options, else 1,280. A PNG image has two pixels for each point.</li>
+<li><code>--theme dark</code> uses the dark theme. The default is light.</li>
+<li>On Windows, use <code>genie-cli.exe</code>, as for <code>genie snapshot</code>.</li>
+</ul>
+<h2 id="quarto">Quarto</h2>
+<p>The genie extension for Quarto shows a web viewer in a Quarto document with one shortcode:</p>
+<pre><code>{{&lt; genie brca1.json &gt;}}</code></pre>
+<p>The JSON file has the options of the viewer, as for <code>genie image</code>. In an HTML page, the extension puts the data of the files in the page, so the page works without a server. The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from <code>genie-cli image</code> in its place. For that, <code>genie-cli</code> must be on the PATH.</p>
+<p>To add the extension to a Quarto project, use the zip file <code>genie-quarto-0.3.1.zip</code> that <code>tools/web.ps1</code> makes in <code>target/web</code>. Each release of genie has it too.</p>
+<pre><code>quarto add genie-quarto-0.3.1.zip</code></pre>
+<p>The folder <code>quarto</code> of the repository has the source of the extension and an example document.</p>
+</article>
+</div>
+</main>
+<footer>
+  <div class="wrap">
+    <p>genie uses the Apache-2.0 license. The fonts Inter and JetBrains Mono use the SIL Open Font License 1.1.</p>
+    <p>The pictures show data from the UCSC Genome Browser, ClinVar, gnomAD, ENCODE, the GWAS Catalog, the 1000 Genomes Project and the JBrowse demo data.</p>
+  </div>
+</footer>
+</body>
+</html>

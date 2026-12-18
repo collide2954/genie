@@ -25,7 +25,7 @@ const MENU: [(&str, &str); 6] = [
 
 /// The pages of the manual, each with a file name, a title and the sections of the README in the
 /// page.
-const MANUAL: [(&str, &str, &[&str]); 9] = [
+const MANUAL: [(&str, &str, &[&str]); 10] = [
     ("install", "Install", &["Install", "Build from source"]),
     (
         "genomes",
@@ -76,6 +76,7 @@ const MANUAL: [(&str, &str, &[&str]); 9] = [
         "Sessions and images",
         &["Undo", "Sessions", "Export", "Images from the command line"],
     ),
+    ("web", "Web viewer", &["Web viewer", "Quarto"]),
     (
         "automation",
         "Automation",

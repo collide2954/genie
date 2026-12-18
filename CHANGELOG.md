@@ -63,6 +63,14 @@
 - Ctrl+E opens the export dialog. It gives the image a title, a scale bar and the regions in view as grey bands with their names. The session keeps the title and the settings.
 - `genie snapshot` gives each image the name of its region as the title.
 
+### Web viewer
+
+- The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the ruler, the sequence, and BED and VCF tracks in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.
+- The viewer moves, zooms and shows cards as the app does. The track menu and the menus of the fields in kept cards set the mode, the colors, the filter and the labels of a track. They also group, sort and color the samples of a VCF track.
+- `genie image` draws the page of a viewer in an SVG or PNG file. So the images in the PDF of a book look the same as the web page.
+- The genie extension for Quarto shows a viewer with one shortcode, `{{< genie brca1.json >}}`. In a PDF, it puts the image from `genie-cli image` in its place.
+- Each release has the scripts of the viewer and the extension, with their SHA-256 checksums.
+
 ### Website
 
 - A tutorial shows the main work in ten short clips of genie with real data. The clips open a genome, go to a gene, compare loci, add tracks, and move and zoom. They also open reads from the web, read cards, change a track, find a sequence and save the work.

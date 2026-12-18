@@ -46,6 +46,7 @@
       <li><a href="navigation.html">Navigation</a></li>
       <li><a href="tracks.html">Tracks</a></li>
       <li><a href="sessions.html">Sessions and images</a></li>
+      <li><a href="web.html">Web viewer</a></li>
       <li><a href="automation.html">Automation</a></li>
       <li><a href="settings.html">Settings and updates</a></li>
       <li><a href="development.html" aria-current="page">Development</a>
@@ -66,6 +67,8 @@
 <pre><code>cargo test --workspace</code></pre>
 <p>The tests give cut and damaged copies of each test file to the readers: 3 copies of each file. Each reader must give an error or data, and must not panic or hang. The full sweep makes about 24 copies of each file and takes a few minutes:</p>
 <pre><code>cargo test -p genie --bin genie sweep -- --ignored</code></pre>
+<p>The tests of the web viewer open each page of <code>crates/genie-web/js/test</code> in Chrome or Edge, without a window. Run them with PowerShell (<code>pwsh</code> on macOS and Linux):</p>
+<pre><code>powershell -File tools/web.ps1 -Test</code></pre>
 <h2 id="proofs">Proofs</h2>
 <p>Verus proves parts of genie for all inputs, for example the regions of a contig. <a href="https://github.com/collide2954/genie/blob/main/VERIFICATION.md">VERIFICATION.md</a> tells what each proof shows, how to run the proofs, and which parts have no proof yet. With Verus 0.2026.11.02.8bf68ee in <code>~/tools/verus</code>:</p>
 <pre><code>powershell -File tools/proofs.ps1</code></pre>
@@ -86,8 +89,10 @@
 <tbody>
 <tr><td><code>genie-core</code></td><td>Genomic coordinates, loci, alignments and the viewport</td></tr>
 <tr><td><code>genie-formats</code></td><td>Parsers and writers for genomic and image file formats, and an HTTP client for files on the web</td></tr>
-<tr><td><code>genie-render</code></td><td>Track layout and draw primitives</td></tr>
+<tr><td><code>genie-render</code></td><td>Track layout, draw primitives, and the menus and cards that the app and the web viewer share</td></tr>
+<tr><td><code>genie-web</code></td><td>The web viewer: genie-render and the readers in a WASM module, for web pages</td></tr>
 <tr><td><code>genie</code></td><td>The iced application</td></tr>
+<tr><td><code>genie-cli</code></td><td>A console program for terminals on Windows. It starts genie with its arguments.</td></tr>
 </tbody></table></div>
 <h2 id="license">License</h2>
 <p>Apache-2.0. Refer to <a href="https://github.com/collide2954/genie/blob/main/LICENSE">LICENSE</a>.</p>
