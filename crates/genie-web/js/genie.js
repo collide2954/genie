@@ -635,6 +635,9 @@
         this.host.style.height = Number(options.height) + 'px';
         this.host.style.overflowY = 'auto';
       }
+      // A right click on the viewer opens only the menus of genie. The browser shows no menu of its
+      // own on the page, the cards and the menus, also while the viewer loads or shows a fault.
+      this.host.addEventListener('contextmenu', (event) => event.preventDefault(), true);
       element.appendChild(this.host);
       this.root = this.host.attachShadow({ mode: 'open' });
       this.style = document.createElement('style');
@@ -878,8 +881,7 @@
         this.showMenu(menu, words.track, click.clientX, click.clientY);
       };
       const card = cardOf(this.module.look, words, true, () => this.unkeep(), pick);
-      // The kept card takes the events on it, so a press on it does not move the view. A right
-      // click on it opens the menu of the browser, to copy its words.
+      // The kept card takes the events on it, so a press on it does not move the view.
       ['pointerdown', 'pointermove', 'pointerup', 'dblclick', 'wheel', 'contextmenu'].forEach((type) => {
         card.addEventListener(type, (inner) => inner.stopPropagation());
       });
@@ -910,7 +912,6 @@
       if (track === null) {
         return;
       }
-      event.preventDefault();
       this.unhover();
       this.showMenu(this.module.menu(this.number, track), track, event.clientX, event.clientY);
     }

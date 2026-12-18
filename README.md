@@ -776,6 +776,8 @@ A VCF track with breakends (BND) shows them as arcs above its sites, as in the a
 
 Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
 
+A right click on the viewer opens only the menus of genie, and the browser shows no menu of its own there. To copy words from a kept card, select them and use Ctrl+C (Cmd+C on a Mac).
+
 Make the scripts with `tools/web.ps1`. The script writes them to `target/web` with their SHA-256 checksums in `SHA256SUMS`. The version of the two scripts must be the same. Each release of genie has these files.
 
 ### Images of a web page

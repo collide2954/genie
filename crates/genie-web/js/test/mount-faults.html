@@ -18,6 +18,15 @@
     return fault ? fault.textContent : '';
   };
 
+  // Sends a right click to a viewer. Gives true when the browser would show its own menu.
+  const rightClick = (id) => {
+    const host = document.getElementById(id).firstElementChild;
+    const target = host.shadowRoot.querySelector('.fault') || host;
+    return target.dispatchEvent(new MouseEvent('contextmenu', {
+      button: 2, bubbles: true, cancelable: true, composed: true,
+    }));
+  };
+
   let mounted = '';
   try {
     genie.mount(null, {});
@@ -35,11 +44,13 @@
     reference: { name: 'chr1', sequence: 'ACGT' },
     tracks: [{ name: 'calls.vcf', data: '', colorBy: 'IMPACT', colorTable: { HIGH: 'red' } }],
   });
+  check.equal('a right click on a viewer that loads shows no menu of the browser', rightClick('view'), false);
   viewer.ready.then(() => {
     check.fail('ready rejects', 'the viewer opened');
   }, (error) => {
     check.equal('ready rejects with the fault', error.message, 'The options have no reference.');
     check.equal('the viewer shows the fault', shown('view'), 'The options have no reference.');
+    check.equal('a right click on a fault shows no menu of the browser', rightClick('view'), false);
     return track.ready.then(() => {
       check.fail('a bad track rejects', 'the viewer opened');
     }, (error) => {
