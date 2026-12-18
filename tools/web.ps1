@@ -66,13 +66,28 @@ function Send-DevTools([string]$Address, [string]$Method, [hashtable]$Arguments)
     }
 }
 
+# Removes the data folder of the last browser. Windows can keep the files of a browser locked for
+# a short time after the browser stops, mostly when the computer is busy. So the removal tries
+# again for up to 10 seconds.
+function Remove-Data([string]$Data) {
+    $deadline = [DateTime]::Now.AddSeconds(10)
+    while (Test-Path $Data) {
+        try {
+            Remove-Item -Recurse -Force $Data -ErrorAction Stop
+        } catch {
+            if ([DateTime]::Now -ge $deadline) {
+                throw
+            }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+}
+
 # Opens a test page with no window and gives what <pre id="result"> shows when it starts with PASS
 # or FAIL. The wait is in real time, because the module compiles and the fonts load on other
 # threads of the browser.
 function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
-    if (Test-Path $Data) {
-        Remove-Item -Recurse -Force $Data
-    }
+    Remove-Data $Data
     $arguments = @(
         '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
         "--user-data-dir=$Data", '--remote-debugging-port=0', ([Uri]$Page).AbsoluteUri
@@ -135,6 +150,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
         }
         if (-not $process.WaitForExit(10000)) {
             Stop-Process -Id $process.Id -Force
+            $process.WaitForExit(10000) | Out-Null
         }
     }
 }
