@@ -92,6 +92,9 @@ pub enum Paint {
     Category(u8),
     /// A number of a sample field, from 0 for the smallest to 100 for the largest.
     Level(u8),
+    /// The color of the value of a field that colors the sites of variants, with the shade of the
+    /// site. The place picks one of the colors of sample values. A site without a value is muted.
+    Value(Option<u8>, Shade),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

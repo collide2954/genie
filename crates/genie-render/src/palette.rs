@@ -213,6 +213,15 @@ pub fn look(dark: bool) -> Look {
     }
 }
 
+/// A color in a shade.
+fn shaded(color: Rgba, shade: Shade) -> Rgba {
+    match shade {
+        Shade::Full => color,
+        Shade::Half => color.scale_alpha(HALF),
+        Shade::Faded => color.scale_alpha(FADED),
+    }
+}
+
 /// The color of a paint in a look.
 pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
     match paint {
@@ -225,11 +234,13 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
                 Allele::Inversion => data.hues[Hue::Green as usize],
                 Allele::Other => tokens.text,
             };
-            match shade {
-                Shade::Full => color,
-                Shade::Half => color.scale_alpha(HALF),
-                Shade::Faded => color.scale_alpha(FADED),
-            }
+            shaded(color, shade)
+        }
+        Paint::Value(place, shade) => {
+            let color = place.map_or(tokens.muted, |place| {
+                data.categories[usize::from(place) % data.categories.len()]
+            });
+            shaded(color, shade)
         }
         Paint::HomRef => data.codons[1],
         Paint::Base(base) => data.bases[base as usize],
@@ -401,6 +412,22 @@ mod tests {
         );
     }
 
+    /// The values of a field that colors variants take the colors of the values of sample fields.
+    /// Variants that fail their filters are faded, and variants without a value are muted.
+    #[test]
+    fn values_take_the_colors_of_sample_values_with_the_shade_of_the_variant() {
+        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
+            let value = |place, shade| color(Paint::Value(place, shade), tokens, data);
+            assert_eq!(value(Some(3), Shade::Full), data.categories[3]);
+            assert_eq!(value(Some(9), Shade::Full), data.categories[1]);
+            assert_eq!(value(None, Shade::Full), tokens.muted);
+            assert_eq!(
+                value(Some(0), Shade::Faded),
+                data.categories[0].scale_alpha(0.35)
+            );
+            assert_eq!(value(None, Shade::Half), tokens.muted.scale_alpha(0.5));
+        }
+    }
     #[test]
     fn sample_paints_take_eight_colors_or_a_ramp_to_blue() {
         for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {

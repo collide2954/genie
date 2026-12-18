@@ -84,6 +84,30 @@ pub fn strongest(calls: impl IntoIterator<Item = Call>) -> Call {
 }
 
 pub fn scene(viewport: Viewport, variants: &[Variant], mode: Mode, rows: &Rows) -> Vec<Primitive> {
+    sites(viewport, variants, mode, rows, None)
+}
+
+/// The scene of variants whose sites take the colors of the values of a field. For each variant,
+/// `values` has the place of the color of its value, as `Paint::Value` takes it.
+pub fn colored(
+    viewport: Viewport,
+    variants: &[Variant],
+    mode: Mode,
+    rows: &Rows,
+    values: &[Option<u8>],
+) -> Vec<Primitive> {
+    sites(viewport, variants, mode, rows, Some(values))
+}
+
+/// The scene of variants. Their sites have the colors of their changes, or the colors of their
+/// values when there are values.
+fn sites(
+    viewport: Viewport,
+    variants: &[Variant],
+    mode: Mode,
+    rows: &Rows,
+    values: Option<&[Option<u8>]>,
+) -> Vec<Primitive> {
     let (row, offset, mark) = shape(mode);
     let visible = viewport.visible();
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
@@ -94,7 +118,7 @@ pub fn scene(viewport: Viewport, variants: &[Variant], mode: Mode, rows: &Rows) 
     };
     let mut drawn: Vec<(i64, u8)> = vec![(i64::MIN, 0); members.len() + 1];
     let mut primitives = Vec::new();
-    for variant in variants {
+    for (number, variant) in variants.iter().enumerate() {
         let span = variant.span;
         if span.start() > visible.end() || span.end() < visible.start() {
             continue;
@@ -109,6 +133,10 @@ pub fn scene(viewport: Viewport, variants: &[Variant], mode: Mode, rows: &Rows) 
             Shade::Full
         } else {
             Shade::Faded
+        };
+        let site = match values {
+            Some(values) => Paint::Value(values.get(number).copied().flatten(), shade),
+            None => Paint::Allele(allele, shade),
         };
         let mut place = |slot: usize, power: u8| {
             let (last, strongest) = drawn[slot];
@@ -131,15 +159,10 @@ pub fn scene(viewport: Viewport, variants: &[Variant], mode: Mode, rows: &Rows) 
                 y: 1.0,
                 width,
                 height: SITE_HEIGHT - 2.0,
-                paint: Paint::Allele(allele, shade),
+                paint: site,
             });
             if let Some(structure) = &variant.structure {
-                primitives.extend(whiskers(
-                    viewport,
-                    span,
-                    structure,
-                    Paint::Allele(allele, shade),
-                ));
+                primitives.extend(whiskers(viewport, span, structure, site));
             }
         }
         for (index, part) in members.iter().enumerate() {
@@ -456,8 +479,8 @@ mod tests {
     use genie_core::review::Verdict;
 
     use super::{
-        BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, group, hit,
-        review_marks, row_height, rows_lowered, scene, trio_marks, verdict_paint,
+        BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, colored, group,
+        hit, review_marks, row_height, rows_lowered, scene, trio_marks, verdict_paint,
     };
     use crate::features::Mode;
     use crate::samples::{GROUP_GAP, Rows, STRIP};
@@ -502,6 +525,40 @@ mod tests {
             .collect()
     }
 
+    /// A field can color the sites in place of their changes. Each site has the color of its value,
+    /// with the shade of its filter.
+    #[test]
+    fn sites_can_take_the_colors_of_their_values() {
+        let mut low = variant(30, "A", "C", &[]);
+        low.filter = "LowQual".to_owned();
+        let sites = [variant(10, "A", "G", &[]), variant(20, "A", "T", &[]), low];
+        let values = [Some(3), None, Some(0)];
+        let found = rects(&colored(
+            view(0, 100),
+            &sites,
+            Mode::Expanded,
+            &Rows::default(),
+            &values,
+        ));
+        let paints: Vec<Paint> = found.iter().map(|(_, paint)| *paint).collect();
+        assert_eq!(
+            paints,
+            [
+                Paint::Value(Some(3), Shade::Full),
+                Paint::Value(None, Shade::Full),
+                Paint::Value(Some(0), Shade::Faded),
+            ]
+        );
+        let plain = rects(&scene(
+            view(0, 100),
+            &sites,
+            Mode::Expanded,
+            &Rows::default(),
+        ));
+        let places: Vec<[f32; 4]> = found.iter().map(|(place, _)| *place).collect();
+        let same: Vec<[f32; 4]> = plain.iter().map(|(place, _)| *place).collect();
+        assert_eq!(places, same);
+    }
     #[test]
     fn sites_take_the_color_of_their_change() {
         let mut low = variant(30, "A", "C", &[]);
