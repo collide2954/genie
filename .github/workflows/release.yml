@@ -35,6 +35,37 @@ jobs:
           test -s notes.md
           gh release create "$GITHUB_REF_NAME" --draft --title "genie $version" --notes-file notes.md
 
+  web:
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: pwsh tools/web.ps1 -Test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: |
+            target/web/genie.wasm
+            target/web/genie.js
+            target/web/genie-wasm.js
+            target/web/genie-quarto.js
+            target/web/genie-quarto-*.zip
+            target/web/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload to the draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: target/web
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+            genie.wasm genie.js genie-wasm.js genie-quarto.js genie-quarto-*.zip SHA256SUMS
+
   package:
     name: package (${{ matrix.os }})
     needs: draft

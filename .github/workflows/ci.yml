@@ -56,6 +56,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: pwsh tools/proofs.ps1 -Required
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p genie-web --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: pwsh tools/web.ps1 -Test
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: genie-web
+          path: |
+            target/web/genie.wasm
+            target/web/genie.js
+            target/web/genie-wasm.js
+            target/web/genie-quarto.js
+            target/web/genie-quarto-*.zip
+            target/web/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
   build:
     name: build (${{ matrix.os }})
     if: github.event_name == 'push'
