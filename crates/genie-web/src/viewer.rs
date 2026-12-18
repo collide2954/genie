@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use genie_core::variant::Variant;
 use genie_core::{Feature, Locus, Region, Span, Viewport};
+use genie_formats::fields::Rule;
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, fields};
@@ -45,6 +46,7 @@ impl Reference {
     }
 }
 
+#[derive(Clone)]
 pub enum Data {
     Features(Vec<Feature>),
     Variants {
@@ -55,6 +57,9 @@ pub enum Data {
 
 pub struct Track {
     pub name: String,
+    /// All the data of the file of the track.
+    pub all: Data,
+    /// The data that the filter of the track keeps.
     pub data: Data,
     pub hue: Hue,
     /// The INFO keys that the cards of a VCF track show. With none, its cards show all fields.
@@ -66,9 +71,52 @@ pub struct Track {
     pub mode: Option<Mode>,
     /// The height of the lane of the track. Without one, the lane fits its data.
     pub height: Option<f32>,
+    /// True when features show the colors of their file, as in the app.
+    pub colors: bool,
+    /// The rules of the filter of the track.
+    pub rules: Vec<Rule>,
+    /// The INFO key that colors the sites, and the hues of some of its values.
+    coloring: Option<Coloring>,
 }
 
 impl Track {
+    /// Makes the data of the track again from all the data of its file, for its filter and its
+    /// colors by a field.
+    fn derive(&mut self) {
+        self.data = match &self.all {
+            Data::Features(found) => Data::Features(
+                found
+                    .iter()
+                    .filter_map(|feature| {
+                        fields::kept(feature, &bed::fields(feature.extra()), &self.rules, None)
+                    })
+                    .collect(),
+            ),
+            Data::Variants { header, variants } => {
+                let rules = vcf::labeled_rules(&self.rules, &header.infos);
+                let kept = variants
+                    .iter()
+                    .filter(|variant| {
+                        let mut found = vcf::site_fields(variant);
+                        found.extend(vcf::info_fields(variant, &header.infos));
+                        fields::passes(&rules, &found)
+                    })
+                    .cloned()
+                    .collect();
+                Data::Variants {
+                    header: header.clone(),
+                    variants: kept,
+                }
+            }
+        };
+        self.values = match (&self.coloring, &self.data) {
+            (Some((key, table)), Data::Variants { variants, .. }) => {
+                Some(values_of(variants, key, table.as_deref()))
+            }
+            _ => None,
+        };
+    }
+
     /// The mode of the features of the track for their rows in view.
     fn feature_mode(&self, rows: usize) -> Mode {
         self.mode.unwrap_or_else(|| Mode::fit(rows)).shown(rows)
@@ -219,6 +267,13 @@ impl Viewer {
         }
         let coloring = coloring(options)?;
         let (mode, height) = (mode_of(options)?, height_of(options)?);
+        let colors = match options.get("colors") {
+            None => true,
+            Some(Json::Bool(colors)) if kind.eq_ignore_ascii_case("bed") => *colors,
+            Some(Json::Bool(_)) => return Err("Only BED tracks take colors.".to_owned()),
+            Some(_) => return Err("The colors of a track must be true or false.".to_owned()),
+        };
+        let rules = rules_of(options)?;
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
@@ -241,21 +296,21 @@ impl Viewer {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
         };
-        let values = match (coloring, &data) {
-            (Some((key, table)), Data::Variants { variants, .. }) => {
-                Some(values_of(variants, &key, table.as_deref()))
-            }
-            _ => None,
-        };
-        self.tracks.push(Track {
+        let mut track = Track {
             name,
-            data,
+            data: data.clone(),
+            all: data,
             hue,
             fields,
-            values,
+            values: None,
             mode,
             height,
-        });
+            colors,
+            rules,
+            coloring,
+        };
+        track.derive();
+        self.tracks.push(track);
         Ok(())
     }
 
@@ -356,7 +411,7 @@ impl Viewer {
                 let (rows, count) = packed(found, viewport.visible());
                 let mode = track.feature_mode(count);
                 let mut primitives =
-                    features::scene(viewport, found, &rows, mode, track.hue, false);
+                    features::scene(viewport, found, &rows, mode, track.hue, track.colors);
                 primitives.extend(features::more_rows(count, mode));
                 (features::shape(count, mode), Body::Scene(primitives))
             }
@@ -587,6 +642,36 @@ fn listed(names: &[&str], word: &str) -> String {
     }
 }
 
+/// The rules of the filter of a track from its options. Each of keep, hide, least and most takes
+/// a rule or a list of rules, as "IMPACT: HIGH", with the keys of sessions.
+fn rules_of(options: &Json) -> Result<Vec<Rule>, String> {
+    let mut rules = Vec::new();
+    for key in fields::RULE_KEYS {
+        let entries: Vec<&Json> = match options.get(key) {
+            None => continue,
+            Some(Json::List(items)) => items.iter().collect(),
+            Some(entry) => vec![entry],
+        };
+        for entry in entries {
+            let Json::Text(text) = entry else {
+                return Err(format!(
+                    "The {key} of a track must be a rule or a list of rules."
+                ));
+            };
+            let rule = fields::rule(key, text).ok_or_else(|| {
+                let example = if matches!(key, "least" | "most") {
+                    "a number, as \"AF: 0.01\""
+                } else {
+                    "a value, as \"IMPACT: HIGH\""
+                };
+                format!("\"{text}\" is not a rule. Write a field and {example}.")
+            })?;
+            rules.push(rule);
+        }
+    }
+    Ok(rules)
+}
+
 /// The mode of a track from its options, by the names of the modes in sessions.
 fn mode_of(options: &Json) -> Result<Option<Mode>, String> {
     let Some(value) = options.get("mode") else {
@@ -644,7 +729,7 @@ mod tests {
     use genie_render::scene::{Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
 
-    use super::{TYPES, Viewer};
+    use super::{Data, TYPES, Viewer};
     use crate::card::Card;
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
@@ -1060,6 +1145,101 @@ mod tests {
     }
 
     #[test]
+    fn features_take_the_colors_of_their_file_unless_the_options_turn_them_off() {
+        let bed = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t200,0,0\n";
+        let mut colored = viewer();
+        colored.add(r#"{"name": "a.bed"}"#, bed.as_bytes()).unwrap();
+        assert!(site_paints(&colored, 0).contains(&Paint::Rgb([200, 0, 0])));
+        let mut plain = viewer();
+        plain
+            .add(r#"{"name": "a.bed", "colors": false}"#, bed.as_bytes())
+            .unwrap();
+        assert!(!site_paints(&plain, 0).contains(&Paint::Rgb([200, 0, 0])));
+    }
+
+    /// Three variants, each with an AF and an IMPACT.
+    const IMPACTS: &str = "##fileformat=VCFv4.2\n\
+        ##INFO=<ID=AF,Number=A,Type=Float,Description=\"Allele frequency\">\n\
+        ##INFO=<ID=IMPACT,Number=1,Type=String,Description=\"Impact of the change\">\n\
+        #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+        chr17\t1005\tv1\tA\tG\t.\tPASS\tAF=0.5;IMPACT=HIGH\n\
+        chr17\t1010\tv2\tA\tG\t.\tPASS\tAF=0.01;IMPACT=LOW\n\
+        chr17\t1020\tv3\tA\tG\t.\tPASS\tAF=0.2;IMPACT=HIGH\n";
+
+    /// The names of the features or the IDs of the variants that the first track shows.
+    fn shown(viewer: &Viewer) -> Vec<String> {
+        match &viewer.tracks[0].data {
+            Data::Features(features) => features
+                .iter()
+                .map(|feature| feature.name().to_owned())
+                .collect(),
+            Data::Variants { variants, .. } => {
+                variants.iter().map(|variant| variant.id.clone()).collect()
+            }
+        }
+    }
+
+    #[test]
+    fn filters_keep_the_features_and_the_variants_whose_fields_pass() {
+        let cases = [
+            (
+                r#"{"name": "a.vcf", "keep": "IMPACT: HIGH"}"#,
+                vec!["v1", "v3"],
+            ),
+            (
+                r#"{"name": "a.vcf", "hide": "Impact of the change: HIGH"}"#,
+                vec!["v2"],
+            ),
+            (
+                r#"{"name": "a.vcf", "least": ["AF: 0.1"], "most": "AF: 0.3"}"#,
+                vec!["v3"],
+            ),
+        ];
+        for (options, ids) in cases {
+            let mut viewer = viewer();
+            viewer.add(options, IMPACTS.as_bytes()).unwrap();
+            assert_eq!(shown(&viewer), ids, "{options}");
+        }
+        let mut colored = viewer();
+        let options = r#"{"name": "a.vcf", "keep": "IMPACT: HIGH", "colorBy": "IMPACT"}"#;
+        colored.add(options, IMPACTS.as_bytes()).unwrap();
+        assert_eq!(colored.tracks[0].values.as_ref().map(Vec::len), Some(2));
+        let bed = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n\
+            chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n";
+        let mut features = viewer();
+        features
+            .add(
+                r#"{"name": "a.bed", "keep": "Column 13: coding"}"#,
+                bed.as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(shown(&features), ["A"]);
+    }
+
+    #[test]
+    fn filters_need_a_field_and_a_value() {
+        let cases = [
+            (
+                r#"{"name": "a.vcf", "keep": "HIGH"}"#,
+                "\"HIGH\" is not a rule. Write a field and a value, as \"IMPACT: HIGH\".",
+            ),
+            (
+                r#"{"name": "a.vcf", "least": "AF: some"}"#,
+                "\"AF: some\" is not a rule. Write a field and a number, as \"AF: 0.01\".",
+            ),
+            (
+                r#"{"name": "a.vcf", "keep": 7}"#,
+                "The keep of a track must be a rule or a list of rules.",
+            ),
+        ];
+        for (options, error) in cases {
+            let mut viewer = viewer();
+            let found = viewer.add(options, IMPACTS.as_bytes()).err();
+            assert_eq!(found.unwrap_or_default(), error, "{options}");
+        }
+    }
+
+    #[test]
     fn tracks_need_a_known_type_and_color() {
         let mut viewer = viewer();
         let error = viewer.add("{}", b"").err().unwrap_or_default();
@@ -1082,6 +1262,19 @@ mod tests {
             .err()
             .unwrap_or_default();
         assert!(error.starts_with("\"red\" is not a color."), "{error}");
+        for (options, fault) in [
+            (
+                r#"{"name": "a.vcf", "colors": false}"#,
+                "Only BED tracks take colors.",
+            ),
+            (
+                r#"{"name": "a.bed", "colors": "no"}"#,
+                "The colors of a track must be true or false.",
+            ),
+        ] {
+            let error = viewer.add(options, b"").err().unwrap_or_default();
+            assert_eq!(error, fault);
+        }
         assert!(
             viewer
                 .add(r#"{"name": "a.vcf.gz"}"#, &[0x1F, 0x8B, 0])

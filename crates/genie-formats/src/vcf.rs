@@ -9,7 +9,7 @@ use genie_core::variant::{Call, Fraction, Reads, Variant};
 use crate::annotations::{self, Layout};
 use crate::bgzf::Bgzf;
 use crate::features::Entry;
-use crate::fields::{self, Field};
+use crate::fields::{self, Field, Rule};
 use crate::sv;
 use crate::tabix::Index;
 use crate::table::Table;
@@ -46,6 +46,21 @@ fn label_at(at: usize, key: &str, labels: &[String]) -> String {
     } else {
         label.clone()
     }
+}
+
+/// The rules of a filter with the labels of the fields of a variant file. A rule that names an
+/// INFO key, as `EUR_AF`, takes the label of the field of that key.
+pub fn labeled_rules(rules: &[Rule], infos: &[(String, String)]) -> Vec<Rule> {
+    rules
+        .iter()
+        .map(|rule| match info_label(&rule.label, infos) {
+            Some(label) => Rule {
+                label,
+                test: rule.test.clone(),
+            },
+            None => rule.clone(),
+        })
+        .collect()
 }
 
 /// The label of the field of an INFO key, as `fields` gives it, or nothing for a key that the

@@ -2345,18 +2345,8 @@ impl Track {
 
     fn kept(&self, feature: &Feature) -> Option<Feature> {
         let fields = feature_fields(&self.source, feature);
-        if !fields::passes(&self.filter.rules, &fields) {
-            return None;
-        }
-        let label = self
-            .filter
-            .label
-            .as_ref()
-            .and_then(|label| fields.iter().find(|field| &field.label == label));
-        Some(match label {
-            Some(field) => feature.clone().with_name(field.value.clone()),
-            None => feature.clone(),
-        })
+        let label = self.filter.label.as_deref();
+        fields::kept(feature, &fields, &self.filter.rules, label)
     }
 
     pub fn slot(&self, panel: usize) -> &Slot {
@@ -3296,16 +3286,7 @@ pub fn labeled_rules(source: &Source, rules: &[fields::Rule]) -> Vec<fields::Rul
         Format::Variants(file) => file.infos(),
         _ => &[],
     };
-    rules
-        .iter()
-        .map(|rule| match vcf::info_label(&rule.label, infos) {
-            Some(label) => fields::Rule {
-                label,
-                test: rule.test.clone(),
-            },
-            None => rule.clone(),
-        })
-        .collect()
+    vcf::labeled_rules(rules, infos)
 }
 
 /// The fields of a variant for its card, its filters and the variant table. With the trios of

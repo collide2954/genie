@@ -1,3 +1,5 @@
+use genie_core::Feature;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub label: String,
@@ -36,6 +38,56 @@ impl Rule {
 
 pub fn passes(rules: &[Rule], fields: &[Field]) -> bool {
     rules.iter().all(|rule| rule.passes(fields))
+}
+
+/// The keys of the rules of a filter, in sessions and in the options of web pages.
+pub const RULE_KEYS: [&str; 4] = ["keep", "hide", "least", "most"];
+
+/// A rule of a filter from its key and its entry, as `keep` and `IMPACT: HIGH`. The entry of
+/// `least` or `most` needs a number.
+pub fn rule(key: &str, entry: &str) -> Option<Rule> {
+    let (label, value) = entry.split_once(':')?;
+    let value = value.trim();
+    let test = match key {
+        "keep" => Test::Keep(value.to_owned()),
+        "hide" => Test::Hide(value.to_owned()),
+        "least" => Test::AtLeast(number(value)?),
+        "most" => Test::AtMost(number(value)?),
+        _ => return None,
+    };
+    Some(Rule {
+        label: label.trim().to_owned(),
+        test,
+    })
+}
+
+/// The key and the entry of a rule of a filter, as sessions keep them.
+pub fn entry(rule: &Rule) -> (&'static str, String) {
+    let (key, value) = match &rule.test {
+        Test::Keep(value) => ("keep", value.clone()),
+        Test::Hide(value) => ("hide", value.clone()),
+        Test::AtLeast(bound) => ("least", bound.to_string()),
+        Test::AtMost(bound) => ("most", bound.to_string()),
+    };
+    (key, format!("{}: {value}", rule.label))
+}
+
+/// The feature that a filter keeps, or nothing. A filter keeps a feature whose fields pass all its
+/// rules. With a label, the feature takes the value of the field with that label as its name.
+pub fn kept(
+    feature: &Feature,
+    fields: &[Field],
+    rules: &[Rule],
+    label: Option<&str>,
+) -> Option<Feature> {
+    if !passes(rules, fields) {
+        return None;
+    }
+    let named = label.and_then(|label| fields.iter().find(|field| field.label == label));
+    Some(match named {
+        Some(field) => feature.clone().with_name(field.value.clone()),
+        None => feature.clone(),
+    })
 }
 
 pub fn items(value: &str) -> impl Iterator<Item = &str> {
@@ -291,10 +343,38 @@ pub fn plain(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use genie_core::{Feature, Region, Strand};
+
     use super::{
-        Field, Rule, Test, items, label, linked, listed, names_ontology, number, ontology, passes,
-        plain, shown,
+        Field, Rule, Test, entry, items, kept, label, linked, listed, names_ontology, number,
+        ontology, passes, plain, shown,
     };
+
+    #[test]
+    fn rules_read_and_write_their_entries() {
+        let least = super::rule("least", "AF: 0.01").unwrap();
+        let wanted = Rule {
+            label: "AF".to_owned(),
+            test: Test::AtLeast(0.01),
+        };
+        assert_eq!(least, wanted);
+        assert_eq!(entry(&least), ("least", "AF: 0.01".to_owned()));
+        assert_eq!(super::rule("keep", "HIGH"), None);
+        assert_eq!(super::rule("most", "AF: many"), None);
+        assert_eq!(super::rule("other", "AF: 1"), None);
+    }
+
+    #[test]
+    fn filters_keep_features_and_name_them_by_a_field() {
+        let feature = Feature::new("a", Region::between(0, 10), Strand::Unknown);
+        let found = fields(&[("Gene", "TP53")]);
+        let keep = [super::rule("keep", "Gene: TP53").unwrap()];
+        let named = kept(&feature, &found, &keep, Some("Gene")).unwrap();
+        assert_eq!(named.name(), "TP53");
+        assert_eq!(kept(&feature, &found, &keep, None).unwrap().name(), "a");
+        let hide = [super::rule("hide", "Gene: TP53").unwrap()];
+        assert!(kept(&feature, &found, &hide, None).is_none());
+    }
 
     fn fields(pairs: &[(&str, &str)]) -> Vec<Field> {
         pairs

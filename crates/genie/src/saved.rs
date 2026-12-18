@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use genie_core::review::Reviews;
 use genie_core::samples::Choice;
-use genie_formats::fields::{self, Rule, Test};
+use genie_formats::fields;
 use genie_formats::http::Url;
 use genie_formats::ini::{self, Document, Section};
 
@@ -391,7 +391,7 @@ fn saved_track(section: &Section, base: &Path) -> Option<SavedTrack> {
             rules: section
                 .entries
                 .iter()
-                .filter_map(|(key, value)| rule(key, value))
+                .filter_map(|(key, value)| fields::rule(key, value))
                 .collect(),
             label: section.value("label").map(str::to_owned),
         },
@@ -561,15 +561,7 @@ fn track_entries(track: &SavedTrack, base: &Path) -> Vec<(&'static str, String)>
     if !track.plot.colors {
         entries.push(("colors", "off".to_owned()));
     }
-    for rule in &track.filter.rules {
-        let (key, value) = match &rule.test {
-            Test::Keep(value) => ("keep", value.clone()),
-            Test::Hide(value) => ("hide", value.clone()),
-            Test::AtLeast(bound) => ("least", bound.to_string()),
-            Test::AtMost(bound) => ("most", bound.to_string()),
-        };
-        entries.push((key, format!("{}: {value}", rule.label)));
-    }
+    entries.extend(track.filter.rules.iter().map(fields::entry));
     if let Some(label) = &track.filter.label {
         entries.push(("label", label.clone()));
     }
@@ -773,22 +765,6 @@ fn option_entries(options: Options) -> Vec<(&'static str, String)> {
         entries.push(("failed", on()));
     }
     entries
-}
-
-fn rule(key: &str, entry: &str) -> Option<Rule> {
-    let (label, value) = entry.split_once(':')?;
-    let value = value.trim();
-    let test = match key {
-        "keep" => Test::Keep(value.to_owned()),
-        "hide" => Test::Hide(value.to_owned()),
-        "least" => Test::AtLeast(fields::number(value)?),
-        "most" => Test::AtMost(fields::number(value)?),
-        _ => return None,
-    };
-    Some(Rule {
-        label: label.trim().to_owned(),
-        test,
-    })
 }
 
 fn range(text: &str) -> Option<Scale> {
