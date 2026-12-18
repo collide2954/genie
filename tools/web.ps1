@@ -83,6 +83,16 @@ function Remove-Data([string]$Data) {
     }
 }
 
+# Gives the last lines that the browser wrote to its error output, for a page with no result.
+function Get-BrowserLog {
+    try {
+        $lines = @(Get-Content (Join-Path $out 'browser.log') -Tail 10 -ErrorAction Stop)
+    } catch {
+        return ''
+    }
+    return ($lines | Where-Object { $_.Trim() } | ForEach-Object { "`n$_" }) -join ''
+}
+
 # Opens a test page with no window and gives what <pre id="result"> shows when it starts with PASS
 # or FAIL. The wait is in real time, because the module compiles and the fonts load on other
 # threads of the browser.
@@ -100,8 +110,13 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
     $process = Start-Process -FilePath $Browser -ArgumentList $arguments -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $out 'browser-out.log') `
         -RedirectStandardError (Join-Path $out 'browser.log')
+    # Windows PowerShell 5.1 gives the exit code of a process that stopped only if the script read
+    # its handle before.
+    $null = $process.Handle
     $ports = Join-Path $Data 'DevToolsActivePort'
     $browser = $null
+    # The step that the test waits for. A page with no result names this step in its fault.
+    $step = 'the browser gives no DevTools port'
     try {
         $deadline = [DateTime]::Now.AddSeconds(30)
         while ([DateTime]::Now -lt $deadline) {
@@ -116,6 +131,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
                 }
                 $base = "127.0.0.1:$($lines[0])"
                 $browser = "ws://$base$($lines[1])"
+                $step = 'the browser shows no page of the test'
             }
             $expression = "(document.getElementById('result') || {}).textContent || ''"
             try {
@@ -127,6 +143,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
                 if (-not $tab) {
                     continue
                 }
+                $step = 'the page shows no result'
                 $answer = Send-DevTools $tab.webSocketDebuggerUrl 'Runtime.evaluate' @{
                     expression = $expression; returnByValue = $true
                 }
@@ -139,7 +156,11 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
                 return $text
             }
         }
-        return "FAIL`nnot ok the page shows no result in 30 seconds"
+        $fault = "FAIL`nnot ok $step in 30 seconds"
+        if ($process.HasExited) {
+            $fault += "`nThe browser stopped with exit code $($process.ExitCode)."
+        }
+        return $fault + (Get-BrowserLog)
     } finally {
         if ($browser) {
             try {
@@ -227,6 +248,7 @@ try {
         return
     }
     $browser = Find-Browser
+    "Browser: $browser"
     $tests = Join-Path $out 'test'
     if (Test-Path $tests) {
         Remove-Item -Recurse -Force $tests
