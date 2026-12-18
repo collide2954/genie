@@ -727,6 +727,7 @@
       host.addEventListener('dblclick', (event) => this.zoom(this.module.look.zoom, this.x(event)));
       host.addEventListener('keydown', (event) => this.key(event));
       host.addEventListener('contextmenu', (event) => this.context(event));
+      host.addEventListener('blur', () => this.ring(true));
       if (!(Number(this.options.width) >= 1) && typeof ResizeObserver === 'function') {
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(host);
@@ -749,9 +750,19 @@
       } catch (_) {
         // A pointer that the browser does not know cannot be captured. The drag still works.
       }
+      // A press gives the keys to the viewer without the ring of the keyboard focus, as in the
+      // app. The page can draw such a ring, and the style of the element is stronger.
+      this.ring(false);
       this.host.focus({ preventScroll: true });
       this.host.classList.add('genie-dragging');
       this.unhover();
+    }
+
+    // Shows or hides the ring around the viewer while it has the focus. A blur shows the ring
+    // again, for the next focus from the keyboard.
+    ring(shown) {
+      this.host.style.outline = shown ? '' : 'none';
+      this.host.style.boxShadow = shown ? '' : 'none';
     }
 
     // A pointer that is down drags the view. Else the pointer shows the card under it.

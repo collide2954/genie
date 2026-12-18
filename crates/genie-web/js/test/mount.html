@@ -86,6 +86,14 @@
     return frame();
   }).then(() => {
     check.equal('a drag to the right shows earlier bases', start(viewer.locus()), 1041);
+    // A page such as a Quarto page can draw a ring around each element with the focus. The app
+    // shows no ring after a click, but a focus from the keyboard must show where the keys go.
+    const host = element.firstElementChild;
+    check.truthy('a press gives the keys to the viewer', document.activeElement === host, 'no focus');
+    check.equal('a press shows no focus ring', getComputedStyle(host).outlineStyle, 'none');
+    host.blur();
+    host.focus();
+    check.equal('a focus without a press shows the ring', getComputedStyle(host).outlineStyle, 'solid');
     const before = viewer.locus();
     check.truthy('a plain wheel scrolls the page', !wheel(100), 'the viewer took the wheel');
     check.equal('a plain wheel does not zoom', viewer.locus(), before);
