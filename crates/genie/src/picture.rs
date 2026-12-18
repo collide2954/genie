@@ -75,7 +75,8 @@ impl<'a, Message: 'a> From<Drawing<'a>> for Element<'a, Message> {
 
 /// Draws marks inside a clip. The page is the area of the whole picture. Each run of marks
 /// between clips has a layer of its own, so a later run shows over an earlier one as in SVG. In
-/// one layer, iced draws text over shapes, as in the views of the app.
+/// one layer, iced draws text over shapes. So the background of a label starts a new run when it
+/// covers text of the run.
 fn draw(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark]) {
     let mut rest = marks;
     while let Some(first) = rest.first() {
@@ -87,14 +88,54 @@ fn draw(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark
             }
             rest = rest.get(end + 1..).unwrap_or_default();
         } else {
-            let end = rest
-                .iter()
-                .position(|mark| matches!(mark, Mark::Clip(_)))
+            let end = (0..rest.len())
+                .find(|&place| {
+                    matches!(rest[place], Mark::Clip(_))
+                        || covers_text(&rest[place], &rest[..place])
+                })
                 .unwrap_or(rest.len());
             renderer.with_layer(clip, |renderer| run(renderer, page, clip, &rest[..end]));
             rest = &rest[end..];
         }
     }
+}
+
+/// True for the background of a label over one of these texts. Backgrounds are the only boxes
+/// with round corners.
+fn covers_text(mark: &Mark, before: &[Mark]) -> bool {
+    let Mark::Rect {
+        area: (x, y, width, height),
+        radius,
+        ..
+    } = *mark
+    else {
+        return false;
+    };
+    let covers = |before: &Mark| {
+        let Mark::Text {
+            at,
+            content,
+            size,
+            align,
+            ..
+        } = before
+        else {
+            return false;
+        };
+        // No letter is wider than the size of its text.
+        let reach = content.chars().count() as f32 * size;
+        let start = match align {
+            Align::Start => at.0,
+            Align::Center => at.0 - reach / 2.0,
+            Align::End => at.0 - reach,
+        };
+        let (across, down) = (
+            start < x + width && x < start + reach,
+            (at.1 - y - height / 2.0).abs(),
+        );
+        across && down < f32::midpoint(height, *size)
+    };
+    radius > 0.0 && before.iter().any(covers)
 }
 
 /// The place of the unclip that ends the clip at the start of the marks. It is the end of the
@@ -260,6 +301,41 @@ mod tests {
         ]);
         assert_eq!(pixel(&image, 4, 10), [0xD5, 0x5E, 0x00]);
         assert_eq!(pixel(&image, 30, 10), [0, 0, 0]);
+    }
+
+    /// The background of a label covers the text under it, as in the SVG picture.
+    #[test]
+    fn later_boxes_cover_the_text_under_them() {
+        crate::font::load();
+        let text = |x: f32| Mark::Text {
+            at: (x, 5.0),
+            content: "WW".to_owned(),
+            size: 9.0,
+            face: genie_render::svg::Face::MonoStrong,
+            color: BLACK,
+            align: genie_render::scene::Align::Center,
+        };
+        let chip = |area| Mark::Rect {
+            area,
+            radius: 3.0,
+            color: RED,
+        };
+        let dark = |marks| {
+            let image = image(marks);
+            image.rgba.chunks(4).any(|pixel| pixel[0] < 100)
+        };
+        assert!(dark(vec![text(10.0)]));
+        assert!(!dark(vec![text(10.0), chip((0.0, 0.0, 20.0, 10.0))]));
+        // A text of the label stays over its background.
+        assert!(dark(vec![chip((0.0, 0.0, 20.0, 10.0)), text(10.0)]));
+        // The second label covers the first one.
+        let labels = vec![
+            text(10.0),
+            chip((0.0, 0.0, 20.0, 10.0)),
+            text(10.0),
+            chip((0.0, 0.0, 20.0, 10.0)),
+        ];
+        assert!(!dark(labels));
     }
 
     /// A text that is wider than the page stays on one line, as in the SVG picture and in the web

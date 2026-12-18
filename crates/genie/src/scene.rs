@@ -326,26 +326,22 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                         color(*paint, look),
                         text_clip(bounds, *x, content.chars().count() as f32 * size, *align),
                     ),
-                    Primitive::Label {
-                        x,
-                        y,
-                        content,
-                        size,
-                        align,
-                    } => label(
-                        renderer,
-                        bounds,
-                        (Point::new(*x, *y), *align),
-                        content,
-                        *size,
-                        tokens,
-                    ),
+                    Primitive::Label { .. } => {}
                 }
             }
             if let Some(frame) = marks {
                 renderer.draw_geometry(frame.into_geometry());
             }
         });
+        // In one layer, iced draws text over boxes. The labels have a layer of their own, so that
+        // their backgrounds cover the text under them.
+        if self.primitives.iter().any(is_label) {
+            renderer.with_layer(shown, |renderer| {
+                for primitive in &self.primitives {
+                    label(renderer, bounds, primitive, tokens);
+                }
+            });
+        }
     }
 }
 
@@ -431,14 +427,23 @@ fn text_clip(bounds: Rectangle, x: f32, ems: f32, align: Align) -> Rectangle {
     }
 }
 
-fn label(
-    renderer: &mut Renderer,
-    bounds: Rectangle,
-    (at, align): (Point, Align),
-    content: &str,
-    size: f32,
-    tokens: &Tokens,
-) {
+fn is_label(primitive: &Primitive) -> bool {
+    matches!(primitive, Primitive::Label { .. })
+}
+
+/// Draws a label with its background. Other primitives draw nothing here.
+fn label(renderer: &mut Renderer, bounds: Rectangle, primitive: &Primitive, tokens: &Tokens) {
+    let Primitive::Label {
+        x,
+        y,
+        content,
+        size,
+        align,
+    } = primitive
+    else {
+        return;
+    };
+    let (at, content, size, align) = (Point::new(*x, *y), content.as_ref(), *size, *align);
     let align_x = match align {
         Align::Start => text::Alignment::Left,
         Align::Center => text::Alignment::Center,
@@ -563,6 +568,41 @@ mod tests {
                 .filter(|&at| image.rgba[at] < 200)
                 .count();
             assert_eq!(under, 0);
+        }
+    }
+
+    /// The background of a label covers the text under it, as in the pictures of genie-render. An
+    /// example is the name of a species over the bases of its row.
+    #[test]
+    fn labels_cover_the_text_under_them() {
+        crate::font::load();
+        let text = genie_render::scene::Primitive::Text {
+            x: 50.0,
+            y: 10.0,
+            content: std::borrow::Cow::Borrowed("WW"),
+            size: 9.0,
+            paint: Paint::Text,
+            font: genie_render::scene::Font::MonoStrong,
+            align: genie_render::scene::Align::Center,
+        };
+        let label = genie_render::scene::Primitive::Label {
+            x: 50.0,
+            y: 10.0,
+            content: std::borrow::Cow::Borrowed("Mouse lemur"),
+            size: 12.0,
+            align: genie_render::scene::Align::Center,
+        };
+        let darkest = |primitives| {
+            let scene = container(view::<()>(primitives, 20.0)).width(100);
+            let image = crate::export::render(scene.into(), 100.0, &light()).unwrap();
+            image.rgba.chunks(4).map(|pixel| pixel[0]).min().unwrap()
+        };
+        let alone = darkest(vec![label.clone()]);
+        assert!(darkest(vec![text.clone()]) < alone - 20);
+        // The label shows on top also when the text comes after it.
+        for primitives in [vec![text.clone(), label.clone()], vec![label, text]] {
+            let over = darkest(primitives);
+            assert!(over + 20 > alone, "{over} {alone}");
         }
     }
 
