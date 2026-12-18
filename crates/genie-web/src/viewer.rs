@@ -16,6 +16,7 @@ use genie_render::card::{
 };
 use genie_render::features::{self, Mode};
 use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
+use genie_render::menu::{self as shared, Act, Item};
 use genie_render::palette;
 use genie_render::samples::Rows;
 use genie_render::scene::Hue;
@@ -23,6 +24,7 @@ use genie_render::svg::{Measure, Picture};
 use genie_render::{rows, sequence, variants};
 
 use crate::card::Card;
+use crate::menu::Menu;
 use crate::{data, fonts};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
@@ -179,6 +181,8 @@ pub struct Viewer {
     /// The top of the data of each track and its height, in pixels from the top of the page, as
     /// the page was last drawn.
     lanes: Vec<(f32, f32)>,
+    /// The box of the label of each track, as the page was last drawn.
+    names: Vec<(f32, f32, f32, f32)>,
     /// The sample table, with facts about the samples of VCF tracks.
     table: Option<Table>,
 }
@@ -294,6 +298,7 @@ impl Viewer {
             label: options.get("label").and_then(Json::text),
             caption: !matches!(options.get("caption"), Some(Json::Bool(false))),
             lanes: Vec::new(),
+            names: Vec::new(),
             table: None,
         };
         if let Some(locus) = options.get("locus").and_then(Json::text) {
@@ -513,6 +518,7 @@ impl Viewer {
         y = page.sequence(y, PADDING, &[(bases, Vec::new())], 0);
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
+        let mut names = Vec::with_capacity(self.tracks.len());
         for track in &self.tracks {
             let (shape, body) = self.lane(track);
             let height = track.height.unwrap_or(shape.height);
@@ -523,10 +529,114 @@ impl Viewer {
                 bodies: vec![body],
                 hidden: shape.hidden(height),
             };
+            names.push(page.label_box(y, &lane.names));
             y = page.lane(y, PADDING, &lane);
         }
         self.lanes = lanes;
+        self.names = names;
         (page, y)
+    }
+
+    /// The track whose name is at a point of the page, as the page was last drawn.
+    pub fn name_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.names.iter().position(|&(left, top, width, height)| {
+            x >= left && x < left + width && y >= top && y < top + height
+        })
+    }
+
+    /// The track whose lane is at a height of the page, as the page was last drawn. A lane has
+    /// the space above and under its data.
+    pub fn lane_at(&self, y: f32) -> Option<usize> {
+        self.lanes
+            .iter()
+            .position(|&(top, height)| y >= top - PADDING && y < top + height + PADDING)
+    }
+
+    /// The menu of a track, with the items of the menu of the app that a page can use. They set
+    /// the mode, the colors and the filter of the track, and the fields that arrange its samples.
+    pub fn menu(&self, place: usize) -> Option<Menu> {
+        let track = self.tracks.get(place)?;
+        let mut items = match &track.data {
+            Data::Features(found) => {
+                let (_, count) = packed(found, self.viewport.visible());
+                let mode = track.feature_mode(count);
+                [
+                    shared::modes(mode),
+                    shared::colors(Some(track.colors), track.hue),
+                ]
+                .concat()
+            }
+            Data::Variants { header, .. } => {
+                let mode = track.variant_mode(header.samples.len());
+                [shared::modes(mode), shared::arranged(&track.choice)].concat()
+            }
+        };
+        let filter = shared::filter(&track.rules, track.label.as_deref());
+        let width = if filter.is_empty() {
+            shared::WIDTH
+        } else {
+            shared::FILTER_WIDTH
+        };
+        items.extend(filter);
+        if items.last() == Some(&Item::Separator) {
+            items.pop();
+        }
+        Some(Menu {
+            width,
+            items,
+            clip: false,
+        })
+    }
+
+    /// The menu of an item of the value of a field in a kept card of a track, as in the app. A
+    /// field of the sample table arranges the samples, and another field filters the track.
+    pub fn field_menu(&self, place: usize, label: &str, item: &str, sample: bool) -> Option<Menu> {
+        let track = self.tracks.get(place)?;
+        let items = if sample {
+            shared::sample_field(label, &track.choice)
+        } else {
+            let features = matches!(track.data, Data::Features(_));
+            shared::field(label, item, features, track.label.as_deref())
+        };
+        Some(Menu {
+            width: shared::FIELD_WIDTH,
+            items,
+            clip: true,
+        })
+    }
+
+    /// Does the act of an item of a menu on a track, as the app does.
+    pub fn act(&mut self, place: usize, act: Act) -> Result<(), String> {
+        let Some(track) = self.tracks.get_mut(place) else {
+            return Err(format!("No track has the place {place}."));
+        };
+        match act {
+            Act::Mode(mode) => track.mode = Some(mode),
+            Act::Colors => track.colors = !track.colors,
+            Act::Hue(hue) => track.hue = hue,
+            Act::Add(rule) => {
+                if !track.rules.contains(&rule) {
+                    track.rules.push(rule);
+                }
+                track.derive();
+            }
+            Act::Remove(index) => {
+                if index < track.rules.len() {
+                    track.rules.remove(index);
+                    track.derive();
+                }
+            }
+            Act::Label(label) => {
+                track.label = label;
+                track.derive();
+            }
+            Act::Arrange(arranging) => {
+                track.choice.toggle(arranging);
+                track.arrange(self.table.as_ref(), &self.reference.name);
+                track.derive();
+            }
+        }
+        Ok(())
     }
 
     /// The shape of the data of a track, and what the data shows.
@@ -582,6 +692,8 @@ impl Viewer {
                     notes: Vec::new(),
                     others: None,
                     fields: bed::fields(feature.extra()),
+                    samples: 0,
+                    track: place,
                 })
             }
             Data::Variants {
@@ -604,6 +716,7 @@ impl Viewer {
                         .collect(),
                     _ => Vec::new(),
                 };
+                let samples = fields.len();
                 lines.extend(sample.map(|(name, call)| genotype(&name, call)));
                 lines.extend(match line {
                     None => group_lines(&track.arrangement, variant),
@@ -624,6 +737,8 @@ impl Viewer {
                     notes,
                     others,
                     fields,
+                    samples,
+                    track: place,
                 })
             }
         }
@@ -870,14 +985,19 @@ fn hue(name: &str) -> Option<Hue> {
 #[cfg(test)]
 mod tests {
     use genie_core::Region;
+    use genie_core::samples::Arranging;
+    use genie_formats::fields::{Rule, Test};
+    use genie_render::features::Mode;
     use genie_render::figure::Body;
+    use genie_render::menu::{Act, Item};
     use genie_render::samples::GROUP_GAP;
-    use genie_render::scene::{Paint, Primitive, Shade};
+    use genie_render::scene::{Hue, Paint, Primitive, Shade};
     use genie_render::svg::{Face, Mark};
     use genie_render::variants::SITE_HEIGHT;
 
-    use super::{Data, TYPES, Viewer};
+    use super::{Data, PADDING, TYPES, Viewer};
     use crate::card::Card;
+    use crate::menu::Menu;
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
         content.chars().count() as f32 * size * 0.6
@@ -1639,5 +1759,173 @@ mod tests {
         assert!(viewer.add(r#"{"name": "a.bed"}"#, b"").is_ok());
         let part = Region::new(1_000, 1_200).unwrap();
         assert_eq!(viewer.viewport.visible(), part);
+    }
+
+    /// The words of the items of a menu, with a star on chosen items and a dash for a separator.
+    fn menu_words(menu: &Menu) -> Vec<String> {
+        menu.items
+            .iter()
+            .map(|item| match item {
+                Item::Choice {
+                    words,
+                    chosen: true,
+                    ..
+                } => format!("{words} *"),
+                Item::Choice { words, .. } | Item::Heading(words) | Item::Rule { words, .. } => {
+                    words.clone()
+                }
+                Item::Swatches(hue) => format!("{hue:?} swatches"),
+                Item::Bounds { value, .. } => format!("{value} bounds"),
+                Item::Separator => "-".to_owned(),
+            })
+            .collect()
+    }
+
+    /// A click on the name of a track or a right click on its lane opens the menu of the app for
+    /// the track. Its items change the mode, the colors and the filter of the track.
+    #[test]
+    fn track_menus_change_the_modes_colors_and_filters_of_tracks() {
+        let mut genes = viewer();
+        let options = r#"{"name": "genes.bed", "keep": "Column 13: coding", "label": "Column 13"}"#;
+        genes.add(options, CODING.as_bytes()).unwrap();
+        assert_eq!(genes.name_at(3.0, 3.0), None, "the page is not drawn yet");
+        genes.page(false, estimate);
+        let top = genes.lanes[0].0 - PADDING;
+        assert_eq!(genes.name_at(3.0, top + 3.0), Some(0));
+        assert_eq!(genes.name_at(300.0, top + 3.0), None);
+        assert_eq!(genes.lane_at(top + 1.0), Some(0));
+        assert_eq!(genes.lane_at(top - 2.0), None);
+        let menu = genes.menu(0).unwrap();
+        assert_eq!(menu.width, genie_render::menu::FILTER_WIDTH);
+        assert!(!menu.clip);
+        let words = [
+            "Expanded *",
+            "Squished",
+            "Collapsed",
+            "-",
+            "Use file colors *",
+            "Blue swatches",
+            "-",
+            "Filter",
+            "Column 13 = coding",
+            "Label with name",
+        ];
+        assert_eq!(menu_words(&menu), words);
+        for act in [
+            Act::Mode(Mode::Collapsed),
+            Act::Colors,
+            Act::Hue(Hue::Orange),
+            Act::Remove(0),
+            Act::Label(None),
+        ] {
+            genes.act(0, act).unwrap();
+        }
+        assert_eq!(shown(&genes), ["A", "B"]);
+        let menu = genes.menu(0).unwrap();
+        let words = [
+            "Expanded",
+            "Squished",
+            "Collapsed *",
+            "-",
+            "Use file colors",
+            "Orange swatches",
+        ];
+        assert_eq!(menu_words(&menu), words);
+        assert_eq!(menu.width, genie_render::menu::WIDTH);
+        let hide = Rule {
+            label: "Column 13".to_owned(),
+            test: Test::Hide("coding".to_owned()),
+        };
+        genes.act(0, Act::Add(hide.clone())).unwrap();
+        genes.act(0, Act::Add(hide)).unwrap();
+        assert_eq!(genes.tracks[0].rules.len(), 1, "a rule shows once");
+        assert_eq!(shown(&genes), ["B"]);
+        assert_eq!(genes.menu(3), None);
+        let fault = "No track has the place 3.".to_owned();
+        assert_eq!(genes.act(3, Act::Colors), Err(fault));
+    }
+
+    /// A click on an item of a value in a kept card opens the menu of its field, as in the app.
+    /// Fields of the sample table arrange the samples, and other fields filter and label.
+    #[test]
+    fn field_menus_filter_and_label_tracks_and_arrange_samples() {
+        let mut genes = viewer();
+        genes
+            .add(r#"{"name": "genes.bed"}"#, CODING.as_bytes())
+            .unwrap();
+        let menu = genes.field_menu(0, "Column 13", "coding", false).unwrap();
+        assert_eq!(menu.width, genie_render::menu::FIELD_WIDTH);
+        assert!(menu.clip);
+        let words = [
+            "Column 13",
+            "Keep only coding",
+            "Hide coding",
+            "-",
+            "Label with this field",
+        ];
+        assert_eq!(menu_words(&menu), words);
+        let Item::Choice { act, .. } = menu.items[4].clone() else {
+            panic!("{menu:?}");
+        };
+        genes.act(0, act).unwrap();
+        assert_eq!(shown(&genes), ["coding", "noncoding"]);
+        let number = genes.field_menu(0, "Column 13", "500", false).unwrap();
+        assert!(menu_words(&number).contains(&"500 bounds".to_owned()));
+        let mut calls = viewer();
+        calls
+            .samples(r#"{"name": "groups.tsv"}"#, TABLE.as_bytes())
+            .unwrap();
+        let options = r#"{"name": "calls.vcf", "groupSamples": "pop"}"#;
+        calls.add(options, SAMPLES.as_bytes()).unwrap();
+        let words = [
+            "Expanded *",
+            "Squished",
+            "Collapsed",
+            "-",
+            "Group samples by pop *",
+        ];
+        assert_eq!(menu_words(&calls.menu(0).unwrap()), words);
+        let pop = calls.field_menu(0, "pop", "EUR", true).unwrap();
+        let words = [
+            "pop",
+            "Group by this field *",
+            "Sort by this field",
+            "Color by this field",
+        ];
+        assert_eq!(menu_words(&pop), words);
+        let group = Act::Arrange(Arranging::Group("pop".to_owned()));
+        calls.act(0, group).unwrap();
+        assert_eq!(calls.tracks[0].rows.groups, Vec::<(usize, String)>::new());
+        let words = ["Expanded *", "Squished", "Collapsed"];
+        assert_eq!(menu_words(&calls.menu(0).unwrap()), words);
+    }
+
+    /// A kept card knows its track, and the fields of the sample table come first in the card of
+    /// a row.
+    #[test]
+    fn cards_know_their_track_and_the_fields_of_the_sample_table() {
+        let mut calls = viewer();
+        calls
+            .samples(r#"{"name": "groups.tsv"}"#, TABLE.as_bytes())
+            .unwrap();
+        calls
+            .add(r#"{"name": "calls.vcf"}"#, SAMPLES.as_bytes())
+            .unwrap();
+        calls
+            .add(r#"{"name": "genes.bed"}"#, CODING.as_bytes())
+            .unwrap();
+        calls.page(false, estimate);
+        let top = calls.lanes[0].0;
+        let row = calls.card_at(9.0, top + SITE_HEIGHT + 6.0).unwrap();
+        assert_eq!((row.track, row.samples), (0, 2));
+        let kept = row.json(true);
+        assert!(
+            kept.contains(r#"["pop","EUR",true,[["EUR",true]]]"#),
+            "{kept}"
+        );
+        let site = calls.card_at(9.0, top + 2.0).unwrap();
+        assert_eq!((site.track, site.samples), (0, 0));
+        let gene = calls.card_at(40.0, calls.lanes[1].0 + 2.0).unwrap();
+        assert_eq!((gene.track, gene.samples), (1, 0));
     }
 }

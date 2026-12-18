@@ -338,13 +338,26 @@ impl Page {
         }
     }
 
-    fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Rgba)]) {
+    /// The box of the label of a lane that starts at a height, as `lane` draws it. A page can
+    /// find the label under the pointer with it.
+    pub fn label_box(&self, y: f32, names: &[(&str, Rgba)]) -> (f32, f32, f32, f32) {
+        let (_, width) = self.chip_widths(names);
+        (0.0, y, width, LABEL_SIZE * LINE_HEIGHT)
+    }
+
+    /// The width of each name of a chip, and the width of the chip.
+    fn chip_widths(&self, names: &[(&str, Rgba)]) -> (Vec<f32>, f32) {
         let widths: Vec<f32> = names
             .iter()
             .map(|(name, _)| self.svg.text_width(name, LABEL_SIZE, Face::Ui))
             .collect();
         let gaps = GAP * names.len().saturating_sub(1) as f32;
         let width = widths.iter().sum::<f32>() + gaps + 8.0;
+        (widths, width)
+    }
+
+    fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Rgba)]) {
+        let (widths, width) = self.chip_widths(names);
         let height = LABEL_SIZE * LINE_HEIGHT;
         let fill = self.look.0.canvas.scale_alpha(CHIP);
         self.svg.rounded((x, y, width, height), 3.0, fill);
@@ -541,5 +554,34 @@ mod tests {
         assert!(svg.contains(">a.bw</text>"), "{svg}");
         assert!(svg.contains(">b.bw</text>"), "{svg}");
         assert!(!svg.contains("rows</text>"), "{svg}");
+    }
+
+    /// The box of the label of a lane is the chip that the lane draws, so a page can find the
+    /// label under the pointer.
+    #[test]
+    fn label_boxes_are_the_chips_of_lanes() {
+        let (_, data) = palette::look(false);
+        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        page.record();
+        let names = vec![("a.bw", data.hues[0]), ("b.bw", data.hues[1])];
+        let label = page.label_box(30.0, &names);
+        assert_eq!(label, (0.0, 30.0, 62.0, 13.0));
+        let lane = Lane {
+            names,
+            height: 20.0,
+            bodies: vec![Body::Space],
+            hidden: 0,
+        };
+        let y = page.lane(30.0, 2.0, &lane);
+        let chips: Vec<(f32, f32, f32, f32)> = page
+            .picture(y)
+            .marks
+            .iter()
+            .filter_map(|mark| match mark {
+                Mark::Rect { area, radius, .. } if *radius > 0.0 => Some(*area),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(chips, [label]);
     }
 }
