@@ -326,7 +326,8 @@ impl Genie {
             return fs::write(path, self.figure(session))
                 .map_err(|error| format!("The image could not be saved. {error}"));
         }
-        let image = export::render(self.export_view(session), self.width, &self.theme())
+        let width = self.main_width(session);
+        let image = export::render(self.export_view(session), width, &self.theme())
             .ok_or_else(|| "The view could not be drawn.".to_owned())?;
         export::save(path, &image).map(|_| ())
     }

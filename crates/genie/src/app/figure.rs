@@ -30,7 +30,13 @@ impl Genie {
     fn page(&self, session: &Session, record: bool) -> (Page, f32) {
         let look = look(&self.theme());
         let widths = session.widths(self.width);
-        let mut page = Page::new(self.width, &widths, look, svg::width);
+        let mut page = Page::new(
+            self.width,
+            &widths,
+            session.drawing.labels,
+            look,
+            svg::width,
+        );
         if record {
             page.record();
         }
@@ -98,7 +104,7 @@ fn ruler(session: &Session, panel: usize, width: f32) -> Ruler {
     let (contig, viewport) = session.view(panel);
     if session.genome {
         let name = &session.reference.assembly.contigs()[contig].name;
-        Ruler::Name(whole::name(name, width))
+        Ruler::Name(whole::name(name, width, session.drawing.labels.ruler))
     } else {
         Ruler::Ticks(viewport)
     }

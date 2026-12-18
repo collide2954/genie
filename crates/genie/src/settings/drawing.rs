@@ -1,15 +1,17 @@
 //! The settings that change how the tracks load and draw, as one small value for the open session.
 
 use genie_render::alignments::Sizes;
+use genie_render::figure::{Labels, Names};
 
 use crate::track::Track;
 
-use super::Settings;
+use super::{NamePlace, Settings};
 
 /// How the tracks of a session load and draw. The default is the look of genie without settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drawing {
     pub reads: Sizes,
+    pub labels: Labels,
     /// The widest view that loads reads, in bp.
     widest: u64,
 }
@@ -22,7 +24,7 @@ impl Default for Drawing {
 
 impl Drawing {
     pub fn of(settings: &Settings) -> Self {
-        let reads = settings.reads;
+        let (reads, labels) = (settings.reads, settings.labels);
         Self {
             reads: Sizes {
                 coverage: f32::from(reads.coverage),
@@ -30,6 +32,15 @@ impl Drawing {
                 row: f32::from(reads.row),
                 squished: f32::from(reads.squished),
                 indel: u32::from(reads.indel),
+            },
+            labels: Labels {
+                size: f32::from(labels.size),
+                ruler: f32::from(labels.ruler),
+                names: match labels.names {
+                    NamePlace::Lanes => Names::Lanes,
+                    NamePlace::Left => Names::Side(f32::from(labels.column)),
+                    NamePlace::Hidden => Names::Hidden,
+                },
             },
             widest: u64::from(reads.span) * 1_000,
         }
@@ -48,6 +59,7 @@ impl Drawing {
 #[cfg(test)]
 mod tests {
     use genie_render::alignments::Sizes;
+    use genie_render::figure::{Labels, Names};
 
     use super::Drawing;
     use crate::settings::Settings;
@@ -59,6 +71,7 @@ mod tests {
     fn the_first_settings_are_the_look_without_settings() {
         let first = Drawing::default();
         assert_eq!(first.reads, Sizes::default());
+        assert_eq!(first.labels, Labels::default());
         assert_eq!(first.widest, ReadFile::SPAN);
     }
 
@@ -70,6 +83,9 @@ mod tests {
             ("coverage-share", "5"),
             ("read-height", "16"),
             ("indel-length", "50"),
+            ("label-size", "14"),
+            ("names", "left"),
+            ("names-width", "200"),
         ] {
             assert!(settings.set(key, value), "{key}");
         }
@@ -82,5 +98,11 @@ mod tests {
             ..Sizes::default()
         };
         assert_eq!(drawing.reads, wanted);
+        let wanted = Labels {
+            size: 14.0,
+            names: Names::Side(200.0),
+            ..Labels::default()
+        };
+        assert_eq!(drawing.labels, wanted);
     }
 }

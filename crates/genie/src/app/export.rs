@@ -13,7 +13,7 @@ use crate::icon::{self, Icon};
 use crate::paths::file_name;
 use crate::{export, font, menu, scene, style, track_dialog};
 
-use super::view::{HEADER_HEIGHT, RULER_HEIGHT, across, hairline, panel_label, ruler_view};
+use super::view::{HEADER_HEIGHT, across, after_names, hairline, panel_label, ruler_view};
 use super::{Genie, Message, Popup, Session};
 
 const DIALOG_WIDTH: f32 = 360.0;
@@ -211,34 +211,30 @@ impl Genie {
             return caption.into();
         }
         let (_, viewport) = session.view(0);
-        let bar = ruler::scale_bar(viewport, self.width - BAR_INSET, CAPTION_HEIGHT / 2.0);
+        let right = self.main_width(session) - BAR_INSET;
+        let bar = ruler::scale_bar(viewport, right, CAPTION_HEIGHT / 2.0);
         let bar = container(scene::view(bar, CAPTION_HEIGHT)).id("scale-bar");
         stack![caption, bar].into()
     }
 
     pub(super) fn export_view<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
         let mut page = column![self.caption(session), hairline()];
-        let portions = session.portions();
+        let (portions, labels) = (session.portions(), session.drawing.labels);
         if !one_caption(session) {
-            page = page
-                .push(across(&portions, HEADER_HEIGHT, |panel| {
-                    panel_head(session, panel)
-                }))
-                .push(hairline());
+            let heads = across(&portions, HEADER_HEIGHT, |panel| panel_head(session, panel));
+            page = page.push(after_names(labels, heads)).push(hairline());
         }
-        page = page
-            .push(across(&portions, RULER_HEIGHT, |panel| {
-                ruler_view(session, panel)
-            }))
-            .push(hairline());
+        let rulers = across(&portions, labels.ruler_height(), |panel| {
+            ruler_view(session, panel)
+        });
+        page = page.push(after_names(labels, rulers)).push(hairline());
         if let Some(rows) = band_rows(session) {
             let height = rows as f32 * bands::ROW_HEIGHT;
             let lane = across(&portions, height, |panel| {
                 scene::view(panel_bands(session, panel).0, height).into()
             });
-            page = page
-                .push(container(lane).id("figure-bands"))
-                .push(hairline());
+            let lane = container(lane).id("figure-bands");
+            page = page.push(after_names(labels, lane)).push(hairline());
         }
         page.push(self.tracks(session, true)).into()
     }
@@ -262,7 +258,8 @@ impl Genie {
                 .map_err(|error| format!("The image could not be saved. {error}"));
             return self.exported(result, false);
         }
-        if let Some(image) = export::render(self.export_view(session), self.width, &self.theme()) {
+        let width = self.main_width(session);
+        if let Some(image) = export::render(self.export_view(session), width, &self.theme()) {
             let cut = image.cut;
             Task::perform(
                 async move {

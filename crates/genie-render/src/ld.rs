@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use genie_core::Viewport;
 use genie_core::ld::Matrix;
 
-use crate::scene::{Align, Font, LABEL_INSET, Paint, Primitive};
+use crate::scene::{Align, Font, LABEL_INSET, LABEL_SIZE, Paint, Primitive};
 
 /// The height of the lane.
 pub const HEIGHT: f32 = 120.0;
@@ -19,7 +19,6 @@ pub const HEIGHT: f32 = 120.0;
 pub const MOST: usize = 200;
 /// What the lane says when it has no LD to show.
 pub const ZOOM_HINT: &str = "Zoom in to 200 variants or less to see LD";
-const LABEL_SIZE: f32 = 10.0;
 const RANGE: &str = "r² 0-1";
 
 /// The variants in view, by their place in `starts`, with the left and the right edge of the
@@ -47,14 +46,14 @@ fn slots(viewport: Viewport, starts: &[u64]) -> Vec<(usize, f32, f32)> {
         .collect()
 }
 
-/// The lane of the LD of the variants in view, and its label, such as "LD r² · EUR". `starts`
-/// gives the start of each variant of the matrix. Without a matrix or with more than `MOST`
-/// variants in view, the lane tells to zoom in.
+/// The lane of the LD of the variants in view, with its label, such as "LD r² · EUR", and the size
+/// of its labels. `starts` gives the start of each variant of the matrix. Without a matrix or with
+/// more than `MOST` variants in view, the lane tells to zoom in.
 pub fn lane(
     viewport: Viewport,
     starts: &[u64],
     matrix: Option<&Matrix>,
-    label: &str,
+    (label, size): (&str, f32),
 ) -> Vec<Primitive> {
     let width = viewport.width() as f32;
     let slots = slots(viewport, starts);
@@ -92,19 +91,19 @@ pub fn lane(
             align: Align::Center,
         }),
     }
-    let bottom = HEIGHT - LABEL_SIZE / 2.0 - 1.0;
+    let bottom = HEIGHT - size / 2.0 - 1.0;
     primitives.push(Primitive::Label {
         x: 4.0,
         y: bottom,
         content: Cow::Owned(label.to_owned()),
-        size: LABEL_SIZE,
+        size,
         align: Align::Start,
     });
     primitives.push(Primitive::Label {
         x: width - LABEL_INSET,
         y: bottom,
         content: Cow::Borrowed(RANGE),
-        size: LABEL_SIZE,
+        size,
         align: Align::End,
     });
     primitives
@@ -135,7 +134,7 @@ mod tests {
     use genie_core::{Region, Viewport};
 
     use super::{HEIGHT, ZOOM_HINT, hit, lane};
-    use crate::scene::{Paint, Primitive};
+    use crate::scene::{LABEL_SIZE, Paint, Primitive};
 
     fn ribbons(primitives: &[Primitive]) -> Vec<([(f32, f32); 4], Paint)> {
         primitives
@@ -159,7 +158,8 @@ mod tests {
     fn pairs_of_variants_are_cells_under_the_middle_between_them() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::between(0, 100));
         let starts = [10, 20, 40];
-        let found = ribbons(&lane(viewport, &starts, Some(&matrix()), "LD r² · all"));
+        let label = ("LD r² · all", LABEL_SIZE);
+        let found = ribbons(&lane(viewport, &starts, Some(&matrix()), label));
         assert_eq!(found.len(), 3);
         assert_eq!(
             found[0],
@@ -181,7 +181,7 @@ mod tests {
         let viewport = Viewport::new(100_000, 100.0).show(Region::between(0, 100_000));
         let many: Vec<u64> = (0..300).map(|index| index * 100).collect();
         for matrix in [None, Some(&Matrix::default())] {
-            let primitives = lane(viewport, &many, matrix, "LD");
+            let primitives = lane(viewport, &many, matrix, ("LD", LABEL_SIZE));
             let hint = primitives.iter().any(|primitive| {
                 matches!(primitive, Primitive::Text { content, .. } if content == ZOOM_HINT)
             });

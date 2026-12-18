@@ -572,7 +572,9 @@ impl Genie {
         let found = table.found();
         let header = bar(table, &track.name, found);
         let body: Element<'a, Message> = match found {
-            Some(found) if !found.rows.is_empty() => grid(table, session, found, self.width),
+            Some(found) if !found.rows.is_empty() => {
+                grid(table, session, found, self.main_width(session))
+            }
             _ => {
                 let hint = match table.found.as_ref().map(|(_, found)| found) {
                     Some(Err(hint)) => *hint,

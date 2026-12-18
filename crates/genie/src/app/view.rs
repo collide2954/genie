@@ -7,8 +7,8 @@ use genie_core::isoform::Isoform;
 use genie_core::pileup::sort_rows;
 use genie_core::{Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
-use genie_render::figure::Shape;
-use genie_render::scene::{Align, Font, Hue, Paint, Primitive};
+use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape};
+use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
 use genie_render::{
     alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
     ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
@@ -16,8 +16,8 @@ use genie_render::{
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, center, column, container, mouse_area, pin, row, scrollable, space, stack,
-    text, text_input, tooltip,
+    Column, Text, button, center, column, container, mouse_area, pin, row, scrollable, space,
+    stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Border, Element, Length, Padding, Point, Theme, mouse};
 
@@ -32,6 +32,7 @@ use crate::menu::{self, Place, Section};
 use crate::navigator::Navigator;
 use crate::reading;
 use crate::recent::Entry;
+use crate::settings::drawing::Drawing;
 use crate::theme::{Appearance, tokens};
 use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
@@ -43,15 +44,15 @@ use super::{
     Preparing, Renaming, Session, Status, Suggestion, Sweep, whole,
 };
 
-pub(super) use genie_render::figure::{
-    BASE_HEIGHT, EMPTY_HEIGHT, HEADER_HEIGHT, LABEL_SIZE, RULER_HEIGHT,
-};
+pub(super) use genie_render::figure::{BASE_HEIGHT, EMPTY_HEIGHT, HEADER_HEIGHT};
 
 const OVERVIEW_HEIGHT: f32 = 12.0;
 const NAME_WIDTH: f32 = 160.0;
 const TRACK_BUTTON: f32 = 16.0;
 const TRACK_ICON: f32 = 12.0;
 const EDGE: f32 = 4.0;
+/// The space over and under the name of a file that genie prepares.
+const PREPARING_PADDING: f32 = 2.0;
 const READ_HINT: &str = "Zoom in to see the reads";
 pub(super) const VARIANT_HINT: &str = "Zoom in to see the variants";
 pub(super) const SIGNAL_HINT: &str = "Zoom in to see the signal";
@@ -63,6 +64,7 @@ const CROWDED_HINT: &str = "There is too much to draw here. Zoom in.";
 const CROWDED_READS: &str = "There are too many reads to draw here. Zoom in.";
 const HINT_SIZE: f32 = 11.0;
 const FILTER_HINT: &str = "Zoom in to use the filter";
+const NAME_TIP: &str = "Drag to move · Double-click to rename · Right-click for options";
 const DRAW_LIMIT: usize = 200_000;
 const SPECIES_WIDTH: f32 = 72.0;
 const MENU_ROW: f32 = 24.0;
@@ -328,12 +330,28 @@ impl Genie {
         Some(reading::menu(session.reading, at, self.window))
     }
 
+    /// The place in the window where the data starts, after the tracks panel and the names.
+    fn data_left(&self, session: &Session) -> f32 {
+        let panel = if self.track_list.is_some() {
+            super::track_list::WIDTH + 1.0
+        } else {
+            0.0
+        };
+        panel + session.drawing.labels.column()
+    }
+
+    /// The width of the tracks with the column of their names.
+    pub(super) fn main_width(&self, session: &Session) -> f32 {
+        self.width + session.drawing.labels.column()
+    }
+
     fn track_menu(&self) -> Option<Element<'_, Message>> {
         let (id, at) = self.menu?;
         let session = self.session.as_ref()?;
         let position = session.tracks.iter().position(|track| track.id == id)?;
         let track = &session.tracks[position];
-        let (panel, x) = session.locate(at.x, self.width);
+        let x = (at.x - self.data_left(session)).max(0.0);
+        let (panel, x) = session.locate(x, self.width);
         let (contig, viewport) = session.view(panel);
         let place = Place {
             position,
@@ -586,7 +604,9 @@ impl Genie {
         }
         if !repack {
             for item in &session.preparing {
-                data = data.push(preparing_lane(item)).push(hairline());
+                data = data
+                    .push(preparing_lane(item, session.drawing.labels))
+                    .push(hairline());
             }
         }
         data.into()
@@ -615,22 +635,25 @@ impl Genie {
             }
             strands.into()
         });
-        let sequence = Context::new(
-            stack![
-                container(strands).padding([padding, 0.0]),
-                chrome::tip(
-                    label("Sequence"),
-                    "Right-click for the strand and reading frames",
-                    tooltip::Position::Right,
-                ),
-            ],
-            Message::SequenceMenu,
+        let spot = Spot {
+            labels: session.drawing.labels,
+            height: BASE_HEIGHT + codon_height,
+            padding,
+        };
+        let name = chrome::tip(
+            spot.names([text("Sequence").style(style::muted)]),
+            "Right-click for the strand and reading frames",
+            tooltip::Position::Right,
         );
+        let strands = container(strands).padding([padding, 0.0]);
+        let sequence = Context::new(spot.lane(name, strands), Message::SequenceMenu);
         container(sequence).id("sequence").into()
     }
 
     fn ruler_at<'a>(&self, session: &Session, panel: usize) -> Element<'a, Message> {
         let (_, viewport) = session.view(panel);
+        let labels = session.drawing.labels;
+        let height = labels.ruler_height();
         let mut primitives = Vec::new();
         if let Some((swept, start, end)) = self.sweep
             && swept == panel
@@ -641,14 +664,14 @@ impl Genie {
                 x: from,
                 y: 0.0,
                 width: to - from,
-                height: RULER_HEIGHT,
+                height,
                 paint: Paint::Selection,
             });
         }
         if !session.genome {
-            primitives.extend(ruler::scene(viewport, RULER_HEIGHT));
+            primitives.extend(ruler::scene(viewport, height, labels.ruler));
         }
-        let ruler = scene::view(primitives, RULER_HEIGHT)
+        let ruler = scene::view(primitives, height)
             .on_press(move |share| Message::Ruler(panel, Sweep::Pressed(share)))
             .on_drag(move |share| Message::Ruler(panel, Sweep::Dragged(share)))
             .on_release(Message::Ruler(panel, Sweep::Released))
@@ -656,10 +679,11 @@ impl Genie {
         if session.genome {
             let (contig, _) = session.view(panel);
             let contig = &session.reference.assembly.contigs()[contig].name;
-            let name = whole::name(contig, viewport.width() as f32).unwrap_or_default();
-            let label = container(text(name).size(11).style(style::muted))
+            let name = whole::name(contig, viewport.width() as f32, labels.ruler);
+            let name = text(name.unwrap_or_default()).size(labels.ruler);
+            let label = container(name.style(style::muted))
                 .center_x(Length::Fill)
-                .center_y(RULER_HEIGHT);
+                .center_y(height);
             return container(stack![ruler, label])
                 .id(format!("ruler-{panel}"))
                 .into();
@@ -686,30 +710,30 @@ impl Genie {
     }
 
     fn browser<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
-        let count = session.count();
+        let (count, labels) = (session.count(), session.drawing.labels);
         let portions = session.portions();
         let mut top = column![];
         if count == 1 {
-            top = top.push(Self::overview(session));
+            top = top.push(after_names(labels, Self::overview(session)));
         } else if !session.genome {
-            top = top
-                .push(across(&portions, HEADER_HEIGHT, |panel| {
-                    header(session, panel)
-                }))
-                .push(hairline());
+            let headers = across(&portions, HEADER_HEIGHT, |panel| header(session, panel));
+            top = top.push(after_names(labels, headers)).push(hairline());
         }
-        top = top.push(across(&portions, RULER_HEIGHT, |panel| {
+        let rulers = across(&portions, labels.ruler_height(), |panel| {
             self.ruler_at(session, panel)
-        }));
+        });
+        top = top.push(after_names(labels, rulers));
         if count == 1 {
-            top = top.push(self.bands(session));
+            let bands = self.bands(session);
+            top = top.push(bands.map(|bands| after_names(labels, bands)));
         }
         if let Some(bar) = self.find_bar() {
             top = top.push(hairline()).push(bar);
             if !session.genome {
-                top = top.push(across(&portions, matches::HEIGHT, |panel| {
+                let lane = across(&portions, matches::HEIGHT, |panel| {
                     self.find_lane(session, panel)
-                }));
+                });
+                top = top.push(after_names(labels, lane));
             }
         }
         if self.settings.tips {
@@ -728,11 +752,80 @@ impl Genie {
             )
             .height(Length::Fill);
         Navigator::new(tracks, self.width)
+            .inset(labels.column())
             .panels(count, PANEL_GAP)
             .on_pan(Message::Pan)
             .on_zoom(Message::Zoom)
             .on_resize(Message::Resized)
             .into()
+    }
+}
+
+/// A row of data without a name, after the space that the column of the names takes.
+pub(super) fn after_names<'a>(
+    labels: Labels,
+    data: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    match labels.names {
+        Names::Side(width) => row![space().width(width), data.into()].into(),
+        Names::Lanes | Names::Hidden => data.into(),
+    }
+}
+
+/// The place of the name of a lane, with the height of the data and the padding over and under it.
+#[derive(Debug, Clone, Copy)]
+struct Spot {
+    labels: Labels,
+    height: f32,
+    padding: f32,
+}
+
+impl Spot {
+    fn is_beside(self) -> bool {
+        matches!(self.labels.names, Names::Side(_))
+    }
+
+    /// The names of a lane in the look of their place. A lane with more than one name is an
+    /// overlay of tracks.
+    fn names<'a>(self, names: impl IntoIterator<Item = Text<'a>>) -> Element<'a, Message> {
+        let names = names.into_iter().map(|name| name.size(self.labels.size));
+        if !self.is_beside() {
+            return container(row(names.map(Element::from)).spacing(6))
+                .padding([0, 4])
+                .style(chip)
+                .into();
+        }
+        // The column cuts the lines that the lane has no height for.
+        let lines = self.labels.lines(self.height) as f32;
+        let names = names.map(|name| name.wrapping(text::Wrapping::WordOrGlyph).into());
+        let lines = container(column(names))
+            .height(lines * self.labels.size * LINE_HEIGHT)
+            .clip(true);
+        container(lines)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding([self.padding, NAME_INSET])
+            .into()
+    }
+
+    /// A lane with its name on its data, in the column at the left of the data, or without it.
+    fn lane<'a>(
+        self,
+        name: Element<'a, Message>,
+        data: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let width = match self.labels.names {
+            Names::Lanes => return stack![data.into(), name].into(),
+            Names::Hidden => return data.into(),
+            Names::Side(width) => width,
+        };
+        let height = self.height + 2.0 * self.padding;
+        let line = container(space())
+            .width(1)
+            .height(height)
+            .style(|theme| container::background(tokens(theme).line));
+        let name = container(name).width(width - 1.0).height(height).clip(true);
+        row![name, line, data.into()].into()
     }
 }
 
@@ -894,7 +987,8 @@ fn count_chip<'a>(session: &Session, track: &Track, panel: usize) -> Option<Elem
     if let Some(math) = track.plot.math {
         let other = session.tracks.iter().find(|other| other.id == math.other)?;
         let words = format!("{} to {}", math.operation.label(), other.name);
-        return Some(Context::left(label(words), move |at| Message::TrackMenu(id, at)).into());
+        let chip = label(words, session.drawing.labels.size);
+        return Some(Context::left(chip, move |at| Message::TrackMenu(id, at)).into());
     }
     if track.filter.rules.is_empty() {
         return None;
@@ -917,7 +1011,8 @@ fn count_chip<'a>(session: &Session, track: &Track, panel: usize) -> Option<Elem
         || FILTER_HINT.to_owned(),
         |(shown, total)| format!("{} of {}", grouped(shown as u64), grouped(total as u64)),
     );
-    Some(Context::left(label(words), move |at| Message::TrackMenu(id, at)).into())
+    let chip = label(words, session.drawing.labels.size);
+    Some(Context::left(chip, move |at| Message::TrackMenu(id, at)).into())
 }
 
 pub(super) fn body(
@@ -928,7 +1023,18 @@ pub(super) fn body(
     repack: bool,
 ) -> Body {
     let width = session.view(panel).1.width() as f32;
-    let body = drawing(session, track, panel, shape, repack);
+    let size = session.drawing.labels.size;
+    let body = match drawing(session, track, panel, shape, repack) {
+        Body::Scene(marks, height) => Body::Scene(relabeled(marks, height, size), height),
+        Body::Reads {
+            coverage: (marks, height),
+            reads,
+        } => Body::Reads {
+            coverage: (relabeled(marks, height, size), height),
+            reads: reads.map(|(marks, height)| (relabeled(marks, height, size), height)),
+        },
+        body => body,
+    };
     limited(body, width, DRAW_LIMIT)
 }
 
@@ -1059,6 +1165,8 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
             let mut primitives = contacts::scene(viewport, &contacts.map, map, full);
             if let Some(viewpoint) = track.plot.viewpoint {
                 let lane = contacts::viewpoint_lane(viewport, &contacts.map, viewpoint, track.hue);
+                let size = session.drawing.labels.size;
+                let lane = relabeled(lane, contacts::VIEWPOINT_HEIGHT, size);
                 let top = map + VIEWPOINT_GAP;
                 primitives.extend(lane.into_iter().map(|primitive| primitive.lowered(top)));
             }
@@ -1069,6 +1177,7 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
             manhattan_body((session, panel), found, track, (shape.height, faint))
         }
         Some(Content::Features(annotation)) => {
+            let mode = (mode, session.drawing.labels.size);
             features_body(viewport, track, annotation, mode, (shape, repack))
         }
         Some(Content::Reads(pile)) => reads_body(session, track, panel, pile, (shape, repack)),
@@ -1095,13 +1204,13 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
     }
 }
 
-/// The features of a track in their rows, packed again for the view when the rows change with
-/// it. A note tells when some rows do not show.
+/// The features of a track in their rows, with names of a size. With `repack` on, the rows are
+/// packed again for the view. A note tells when some rows do not show.
 fn features_body(
     viewport: Viewport,
     track: &Track,
     annotation: &track::Annotation,
-    mode: features::Mode,
+    mode: (features::Mode, f32),
     (shape, repack): (Shape, bool),
 ) -> Body {
     let packed;
@@ -1214,7 +1323,8 @@ fn ld_lane(session: &Session, track: &Track, panel: usize, data: &Loaded) -> Vec
     let (_, viewport) = session.view(panel);
     let samples = track.ld_group.as_deref().unwrap_or("all samples");
     let label = format!("LD r² · {samples}");
-    ld::lane(viewport, &ld_starts(data), data.ld.as_deref(), &label)
+    let label = (label.as_str(), session.drawing.labels.size);
+    ld::lane(viewport, &ld_starts(data), data.ld.as_deref(), label)
 }
 
 /// The LocusZoom colors of the dots of a GWAS track. They give the r² of each association with
@@ -1328,7 +1438,8 @@ fn fraction_lane(session: &Session, track: &Track, panel: usize, data: &Loaded) 
         .baf
         .and_then(|index| track.source.samples().get(index));
     let label = sample.map_or_else(String::new, |name| format!("B-allele frequency · {name}"));
-    fractions::lane(viewport, data.fractions.as_deref(), track.hue, &label)
+    let label = (label.as_str(), session.drawing.labels.size);
+    fractions::lane(viewport, data.fractions.as_deref(), track.hue, label)
 }
 
 /// The coverage of reads and its height.
@@ -1370,7 +1481,7 @@ fn reads_body(
         || !pile.junctions.is_empty()
         || lanes_height(track, pile) > 0.0;
     let reads = shown.then(|| {
-        let place = (panel, viewport, (mode, session.drawing.reads));
+        let place = (panel, viewport, (mode, session.drawing));
         (read_lane(track, place, pile, &looks, repack), height)
     });
     Body::Reads { coverage, reads }
@@ -1526,7 +1637,8 @@ pub(super) fn transcript_introns(
 /// line of the other reads.
 fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
     let rows = isoforms(session, panel, pile).features.len();
-    rows as f32 * features::Mode::Expanded.row_height() + OTHERS_HEIGHT
+    let row = features::Mode::Expanded.row_height(session.drawing.labels.size);
+    rows as f32 * row + OTHERS_HEIGHT
 }
 
 /// An isoform in view of a read track, with its place in the isoforms of the pile and its
@@ -1756,7 +1868,7 @@ fn isoform_body(session: &Session, track: &Track, panel: usize, pile: &Pile) -> 
     let (_, viewport) = session.view(panel);
     let coverage = coverage(session, viewport, pile);
     let shown = isoforms(session, panel, pile);
-    let mode = features::Mode::Expanded;
+    let mode = (features::Mode::Expanded, session.drawing.labels.size);
     let mut primitives = features::scene(
         viewport,
         &shown.features,
@@ -1765,7 +1877,7 @@ fn isoform_body(session: &Session, track: &Track, panel: usize, pile: &Pile) -> 
         track.hue,
         true,
     );
-    let rows = shown.features.len() as f32 * mode.row_height();
+    let rows = shown.features.len() as f32 * mode.0.row_height(mode.1);
     if !shown.others.is_empty() {
         primitives.push(Primitive::Text {
             x: 4.0,
@@ -1825,7 +1937,7 @@ fn manhattan_body(
 /// difference, and its reads.
 fn read_lane(
     track: &Track,
-    (panel, viewport, mode): (usize, Viewport, (features::Mode, alignments::Sizes)),
+    (panel, viewport, (mode, drawing)): (usize, Viewport, (features::Mode, Drawing)),
     pile: &Pile,
     looks: &[Option<alignments::ArcLook>],
     repack: bool,
@@ -1835,14 +1947,15 @@ fn read_lane(
     let mut lane = alignments::methylation(viewport, &lanes);
     if let Some(((a, b), differences)) = track.methylation_difference(pile) {
         let label = format!("{a} − {b}");
-        let bars = genie_render::difference::lane(viewport, &differences, &label);
+        let label = (label.as_str(), drawing.labels.size);
+        let bars = genie_render::difference::lane(viewport, &differences, label);
         lane.extend(bars.into_iter().map(|primitive| primitive.lowered(above)));
         above += genie_render::difference::HEIGHT + 1.0;
     }
     let height = alignments::JUNCTION_HEIGHT;
     let arcs = alignments::arcs_looked(viewport, &pile.junctions, height, looks);
     lane.extend(arcs.into_iter().map(|primitive| primitive.lowered(above)));
-    if mode.0 == features::Mode::Collapsed {
+    if mode == features::Mode::Collapsed {
         return lane;
     }
     let slot = track.slot(panel);
@@ -1861,6 +1974,7 @@ fn read_lane(
     };
     let top = above + pile.arc_height();
     let look = (track.plot.look, pile.hues.as_slice(), pile.mates);
+    let mode = (mode, drawing.reads);
     let reads = alignments::painted(viewport, &pile.reads, rows, groups, mode, look);
     lane.extend(reads.into_iter().map(|primitive| primitive.lowered(top)));
     lane
@@ -1883,15 +1997,19 @@ fn track_view<'a>(
     hovered: bool,
 ) -> Element<'a, Message> {
     let id = track.id;
+    let mut labels = session.drawing.labels;
     let (shapes, tallest) = shapes(session, track, repack);
     let height = track.height.unwrap_or(tallest.height);
-    let shape = tallest;
     let body = match genome_hint(session, track, &shapes, repack) {
         Some(words) => hint(words),
         None => across(&session.portions(), height, |panel| {
             track_body(session, track, panel, shapes[panel], repack)
         }),
     };
+    let body = container(body)
+        .height(height + 2.0 * padding)
+        .padding([padding, 0.0])
+        .clip(true);
     let edge = Grip::new(
         space().width(Length::Fill).height(EDGE),
         move |delta| Message::Lane(id, Lane::Resized(delta)),
@@ -1899,53 +2017,25 @@ fn track_view<'a>(
     )
     .on_double_click(Message::Lane(id, Lane::Fit))
     .interaction(mouse::Interaction::ResizingVertically);
-    let handle: Element<'a, Message> = if let Some(draft) = draft {
-        Escape::new(
-            text_input("Name", draft)
-                .id(TRACK_NAME)
-                .size(LABEL_SIZE)
-                .padding([0, 4])
-                .width(NAME_WIDTH)
-                .style(style::locus)
-                .on_input(|text| Message::Rename(Renaming::Draft(text)))
-                .on_submit(Message::Rename(Renaming::Done)),
-            Message::Rename(Renaming::Cancel),
-        )
-        .into()
-    } else {
-        let name = Grip::new(
-            chrome::tip(
-                name_label(session, track),
-                "Drag to move · Double-click to rename · Right-click for options",
-                tooltip::Position::Right,
-            ),
-            move |delta| Message::Lane(id, Lane::Moved(delta)),
-            Message::Lane(id, Lane::Dropped),
-        )
-        .on_double_click(Message::Rename(Renaming::Start(id)));
-        if hovered {
-            row![name, track_buttons(id)]
-                .spacing(2)
-                .align_y(Alignment::Center)
-                .into()
-        } else {
-            name.into()
-        }
+    // A hidden name shows while the pointer is on its track, and while somebody changes it.
+    if labels.names == Names::Hidden && (hovered || draft.is_some()) {
+        labels.names = Names::Lanes;
+    }
+    let spot = Spot {
+        labels,
+        height,
+        padding,
     };
     let mut layers = stack![
-        container(body)
-            .height(height + 2.0 * padding)
-            .padding([padding, 0.0])
-            .clip(true),
-        handle,
+        spot.lane(handle(session, track, spot, draft, hovered), body),
         container(edge)
             .height(Length::Fill)
             .align_bottom(Length::Fill),
     ];
-    let hidden = shape.hidden(height);
+    let hidden = tallest.hidden(height);
     if hidden > 0 {
         layers = layers.push(
-            container(note(hidden))
+            container(note(hidden, labels.size))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_right(Length::Fill)
@@ -1960,7 +2050,7 @@ fn track_view<'a>(
             ..Padding::ZERO
         };
         layers = layers.push(
-            container(text(range).size(signal::RANGE_SIZE).style(style::muted))
+            container(text(range).size(labels.size).style(style::muted))
                 .width(Length::Fill)
                 .align_right(Length::Fill)
                 .padding(inset),
@@ -1971,6 +2061,66 @@ fn track_view<'a>(
     mouse_area(lane)
         .on_enter(Message::Lane(id, Lane::Entered))
         .on_exit(Message::Lane(id, Lane::Left))
+        .into()
+}
+
+/// The name of a track, or the field for a new name. A drag on the name moves the track. The
+/// buttons of the track are beside the name while the pointer is on the track.
+fn handle<'a>(
+    session: &'a Session,
+    track: &'a Track,
+    spot: Spot,
+    draft: Option<&'a str>,
+    hovered: bool,
+) -> Element<'a, Message> {
+    let id = track.id;
+    let beside = spot.is_beside();
+    if let Some(draft) = draft {
+        let width = if beside {
+            Length::Fill
+        } else {
+            NAME_WIDTH.into()
+        };
+        let field = text_input("Name", draft)
+            .id(TRACK_NAME)
+            .size(spot.labels.size)
+            .padding([0, 4])
+            .width(width)
+            .style(style::locus)
+            .on_input(|text| Message::Rename(Renaming::Draft(text)))
+            .on_submit(Message::Rename(Renaming::Done));
+        return Escape::new(field, Message::Rename(Renaming::Cancel)).into();
+    }
+    // The column can cut a name, so its tip has the whole name.
+    let tip = if beside {
+        format!("{}\n{NAME_TIP}", track.name)
+    } else {
+        NAME_TIP.to_owned()
+    };
+    let name = Grip::new(
+        chrome::tip(
+            name_label(session, track, spot),
+            tip,
+            tooltip::Position::Right,
+        ),
+        move |delta| Message::Lane(id, Lane::Moved(delta)),
+        Message::Lane(id, Lane::Dropped),
+    )
+    .on_double_click(Message::Rename(Renaming::Start(id)));
+    if beside {
+        let buttons = hovered.then(|| {
+            container(track_buttons(id))
+                .width(Length::Fill)
+                .align_right(Length::Fill)
+        });
+        return stack![name].push(buttons).into();
+    }
+    if !hovered {
+        return name.into();
+    }
+    row![name, track_buttons(id)]
+        .spacing(2)
+        .align_y(Alignment::Center)
         .into()
 }
 
@@ -2129,7 +2279,7 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             } else {
                 annotation.count
             };
-            features::shape(rows, mode)
+            features::shape(rows, (mode, session.drawing.labels.size))
         }
         Some(Content::Variants(calls)) => {
             let arcs = variants::breakend_height(&calls.variants) + review_strip(track);
@@ -2283,7 +2433,8 @@ fn methylation_body(session: &Session, track: &Track, panel: usize) -> Body {
         return Body::Space(genie_render::difference::HEIGHT);
     };
     let label = format!("{a} − {b}");
-    let bars = genie_render::difference::lane(viewport, &differences, &label);
+    let label = (label.as_str(), session.drawing.labels.size);
+    let bars = genie_render::difference::lane(viewport, &differences, label);
     Body::Scene(bars, genie_render::difference::HEIGHT)
 }
 
@@ -2698,36 +2849,30 @@ const fn edge_padding() -> Padding {
     }
 }
 
-fn note<'a>(hidden: usize) -> Element<'a, Message> {
+fn note<'a>(hidden: usize, size: f32) -> Element<'a, Message> {
     let words = if hidden == 1 {
         "+1 row".to_owned()
     } else {
         format!("+{hidden} rows")
     };
-    container(text(words).size(LABEL_SIZE).style(style::muted))
-        .padding([0, 4])
-        .style(|theme| container::Style {
-            background: Some(tokens(theme).canvas.scale_alpha(scene::CHIP).into()),
-            border: Border::default().rounded(3),
-            ..container::Style::default()
-        })
-        .into()
+    label(words, size)
 }
 
 /// The ruler of a panel of an image. For the whole genome, the name of the chromosome.
 pub(super) fn ruler_view<'a>(session: &Session, panel: usize) -> Element<'a, Message> {
     let (contig, viewport) = session.view(panel);
+    let labels = session.drawing.labels;
+    let height = labels.ruler_height();
     let ruler = if session.genome {
         let contig = &session.reference.assembly.contigs()[contig].name;
-        let name = whole::name(contig, viewport.width() as f32).unwrap_or_default();
-        container(text(name).size(11).style(style::muted))
+        let name = whole::name(contig, viewport.width() as f32, labels.ruler);
+        let name = text(name.unwrap_or_default()).size(labels.ruler);
+        container(name.style(style::muted))
             .center_x(Length::Fill)
-            .center_y(RULER_HEIGHT)
+            .center_y(height)
     } else {
-        container(scene::view(
-            ruler::scene(viewport, RULER_HEIGHT),
-            RULER_HEIGHT,
-        ))
+        let ticks = ruler::scene(viewport, height, labels.ruler);
+        container(scene::view(ticks, height))
     };
     if panel > 0 {
         return ruler.id(format!("ruler-{panel}")).into();
@@ -2755,7 +2900,8 @@ fn indexing(name: &str, percent: u8) -> String {
     format!("Indexing {name}… {percent} %")
 }
 
-fn preparing_lane(item: &Preparing) -> Element<'_, Message> {
+/// A lane for a file that genie prepares, with the progress and a button that stops the work.
+fn preparing_lane(item: &Preparing, labels: Labels) -> Element<'_, Message> {
     let percent = (item.share * 100.0) as u8;
     let words = format!("{} {}… {percent} %", item.step.verb(), item.name);
     let stop = button(icon::view(Icon::Close, 10.0))
@@ -2765,16 +2911,17 @@ fn preparing_lane(item: &Preparing) -> Element<'_, Message> {
         .style(style::ghost)
         .on_press(Message::Preparing(item.id, Preparation::Stop));
     let stop = chrome::tip(stop, "Stop and remove the track", tooltip::Position::Left);
-    stack![
-        hint(words),
-        row![label(item.name.as_str()), space().width(Length::Fill), stop]
-            .padding(Padding {
-                right: scene::CHIP_EDGE,
-                ..Padding::ZERO
-            })
-            .align_y(Alignment::Start),
-    ]
-    .into()
+    let stop = row![space().width(Length::Fill), stop].padding(Padding {
+        right: scene::CHIP_EDGE,
+        ..Padding::ZERO
+    });
+    let spot = Spot {
+        labels,
+        height: EMPTY_HEIGHT - 2.0 * PREPARING_PADDING,
+        padding: PREPARING_PADDING,
+    };
+    let name = spot.names([text(item.name.as_str()).style(style::muted)]);
+    spot.lane(name, stack![hint(words), stop])
 }
 
 fn toasts<'a>(progress: Option<String>, notice: Option<&'a Notice>) -> Element<'a, Message> {
@@ -2822,31 +2969,26 @@ fn toasts<'a>(progress: Option<String>, notice: Option<&'a Notice>) -> Element<'
     .into()
 }
 
-fn label<'a>(name: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    container(text(name).size(LABEL_SIZE).style(style::muted))
+/// Words of a size on the background of a label.
+fn label<'a>(words: impl text::IntoFragment<'a>, size: f32) -> Element<'a, Message> {
+    container(text(words).size(size).style(style::muted))
         .padding([0, 4])
         .style(chip)
         .into()
 }
 
-fn name_label<'a>(session: &'a Session, track: &'a Track) -> Element<'a, Message> {
+/// The name of a track. The names of an overlay have the colors of their tracks.
+fn name_label<'a>(session: &'a Session, track: &'a Track, spot: Spot) -> Element<'a, Message> {
     let members = members(session, track);
     if members.is_empty() {
-        return label(track.name.as_str());
+        return spot.names([text(track.name.as_str()).style(style::muted)]);
     }
-    let names = std::iter::once(track).chain(members).map(|track| {
+    spot.names(std::iter::once(track).chain(members).map(|track| {
         let hue = track.hue;
-        text(track.name.as_str())
-            .size(LABEL_SIZE)
-            .style(move |theme: &Theme| text::Style {
-                color: Some(crate::theme::data(theme).hues[hue as usize]),
-            })
-            .into()
-    });
-    container(row(names).spacing(6))
-        .padding([0, 4])
-        .style(chip)
-        .into()
+        text(track.name.as_str()).style(move |theme: &Theme| text::Style {
+            color: Some(crate::theme::data(theme).hues[hue as usize]),
+        })
+    }))
 }
 
 fn chip(theme: &Theme) -> container::Style {

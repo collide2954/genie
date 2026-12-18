@@ -7,7 +7,7 @@ use genie_core::Viewport;
 use genie_core::pileup::{Coverage, Junction};
 
 use crate::alignments::ArcLook;
-use crate::scene::{Align, Font, Hue, LABEL_INSET, Paint, Primitive};
+use crate::scene::{Align, Font, Hue, LABEL_INSET, LABEL_SIZE, Paint, Primitive};
 
 /// The height of the band of arcs above the coverage, and of the band below it.
 pub const ARCS: f32 = 40.0;
@@ -19,7 +19,6 @@ const COUNT_GAP: f32 = 2.0;
 const LOW_RISE: f32 = 8.0;
 /// The highest rise that leaves room for the count of the widest arc in the band.
 const HIGH_RISE: f32 = ARCS - COUNT_SIZE - 5.0;
-const RANGE_SIZE: f32 = 10.0;
 const REACH: f32 = 2.0;
 
 /// The bars of the coverage in view, with their left edge, their width and their depth. A bar is
@@ -141,9 +140,9 @@ pub fn scene_looked(
     if !bars.is_empty() {
         primitives.push(Primitive::Label {
             x: viewport.width() as f32 - LABEL_INSET,
-            y: ARCS + RANGE_SIZE / 2.0 + 1.0,
+            y: ARCS + LABEL_SIZE / 2.0 + 1.0,
             content: Cow::Owned(format!("0-{top}")),
-            size: RANGE_SIZE,
+            size: LABEL_SIZE,
             align: Align::End,
         });
     }

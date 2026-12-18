@@ -14,7 +14,6 @@ pub const HEIGHT: f32 = 32.0;
 /// The p value under which a site gets a dot.
 pub const SIGNIFICANT: f64 = 0.05;
 const DOT: f32 = 3.0;
-const LABEL_SIZE: f32 = 10.0;
 /// The widest bar, in pixels from the middle line, for 100 percentage points.
 const REACH: f32 = HEIGHT / 2.0 - DOT - 2.0;
 const RANGE: &str = "±100 points";
@@ -61,8 +60,13 @@ fn columns(viewport: Viewport, differences: &[Difference]) -> Vec<Column> {
     found
 }
 
-/// The lane of the differences, with the label of the two groups, such as "HP 1 − HP 2".
-pub fn lane(viewport: Viewport, differences: &[Difference], label: &str) -> Vec<Primitive> {
+/// The lane of the differences, with the label of the two groups, such as "HP 1 − HP 2", and the
+/// size of its labels.
+pub fn lane(
+    viewport: Viewport,
+    differences: &[Difference],
+    (label, size): (&str, f32),
+) -> Vec<Primitive> {
     let middle = HEIGHT / 2.0;
     let mut primitives = vec![Primitive::Rect {
         x: 0.0,
@@ -102,16 +106,16 @@ pub fn lane(viewport: Viewport, differences: &[Difference], label: &str) -> Vec<
     }
     primitives.push(Primitive::Label {
         x: 4.0,
-        y: LABEL_SIZE / 2.0 + 1.0,
+        y: size / 2.0 + 1.0,
         content: Cow::Owned(label.to_owned()),
-        size: LABEL_SIZE,
+        size,
         align: Align::Start,
     });
     primitives.push(Primitive::Label {
         x: viewport.width() as f32 - LABEL_INSET,
-        y: LABEL_SIZE / 2.0 + 1.0,
+        y: size / 2.0 + 1.0,
         content: Cow::Borrowed(RANGE),
-        size: LABEL_SIZE,
+        size,
         align: Align::End,
     });
     primitives
@@ -137,7 +141,7 @@ mod tests {
     use genie_core::{Region, Viewport};
 
     use super::{HEIGHT, REACH, hit, lane};
-    use crate::scene::{Paint, Primitive};
+    use crate::scene::{LABEL_SIZE, Paint, Primitive};
 
     fn difference(position: u64, points: f32, p: f64) -> Difference {
         let site = Site {
@@ -176,7 +180,7 @@ mod tests {
     fn bars_go_up_for_group_a_and_dots_mark_tests() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::between(0, 10));
         let sites = [difference(2, 80.0, 0.001), difference(5, -50.0, 0.3)];
-        let primitives = lane(viewport, &sites, "HP 1 − HP 2");
+        let primitives = lane(viewport, &sites, ("HP 1 − HP 2", LABEL_SIZE));
         let found = rects(&primitives);
         let middle = HEIGHT / 2.0;
         assert_eq!(found[0], (0.0, middle, 100.0, 1.0, Paint::Line));
@@ -213,7 +217,7 @@ mod tests {
             difference(20, 20.0, 0.01),
             difference(500, -30.0, 0.2),
         ];
-        let found = rects(&lane(viewport, &sites, "A − B"));
+        let found = rects(&lane(viewport, &sites, ("A − B", LABEL_SIZE)));
         assert_eq!(found[1].4, Paint::Change(40));
         assert_eq!(found[2].4, Paint::Text);
         assert_eq!(found[3].4, Paint::Change(-30));

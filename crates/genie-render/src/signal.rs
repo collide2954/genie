@@ -3,11 +3,10 @@ use std::borrow::Cow;
 use genie_core::signal::{Bin, Summary, slice};
 use genie_core::{Region, Viewport};
 
-use crate::scene::{Align, Hue, LABEL_INSET, Paint, Primitive};
+use crate::scene::{Align, Hue, LABEL_INSET, LABEL_SIZE, Paint, Primitive};
 
 pub const HEIGHT: f32 = 48.0;
 
-pub const RANGE_SIZE: f32 = 10.0;
 const LINE: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -365,9 +364,9 @@ fn line(
 fn range_label(scale: Scale, width: f32) -> Primitive {
     Primitive::Label {
         x: width - LABEL_INSET,
-        y: RANGE_SIZE / 2.0 + 1.0,
+        y: LABEL_SIZE / 2.0 + 1.0,
         content: Cow::Owned(label(scale)),
-        size: RANGE_SIZE,
+        size: LABEL_SIZE,
         align: Align::End,
     }
 }

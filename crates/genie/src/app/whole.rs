@@ -2,23 +2,25 @@
 //! the bases.
 
 use genie_core::{Viewport, layout};
+use genie_render::ruler;
 use iced::Task;
 
 use super::{Genie, Message, PANEL_GAP, Panel, Session, panel_width};
 
 /// The least width of a chromosome in the whole-genome view, so that a click can reach it.
 const LEAST: f32 = 3.0;
-/// The width of a letter of a chromosome name.
+/// The width of a letter of a chromosome name of the first size of the ruler.
 const CHARACTER: f32 = 6.0;
 
-/// The name of a chromosome on the ruler of the whole-genome view, without "chr", if it fits
-/// in the width of the chromosome.
-pub(super) fn name(contig: &str, width: f32) -> Option<String> {
+/// The name of a chromosome on the ruler of the whole-genome view, without "chr". A name that
+/// does not fit in the width of the chromosome with letters of this size gives nothing.
+pub(super) fn name(contig: &str, width: f32, size: f32) -> Option<String> {
     let short = contig
         .strip_prefix("chr")
         .filter(|rest| !rest.is_empty())
         .unwrap_or(contig);
-    let fits = short.chars().count() as f32 * CHARACTER + 2.0 <= width;
+    let letter = CHARACTER * (size / ruler::LABEL_SIZE);
+    let fits = short.chars().count() as f32 * letter + 2.0 <= width;
     fits.then(|| short.to_owned())
 }
 
@@ -362,11 +364,13 @@ mod tests {
 
     #[test]
     fn chromosome_names_show_where_they_fit() {
-        assert_eq!(super::name("chr21", 18.0).as_deref(), Some("21"));
-        assert_eq!(super::name("chr1", 100.0).as_deref(), Some("1"));
-        assert_eq!(super::name("chrM", 3.0), None);
-        assert_eq!(super::name("2L", 30.0).as_deref(), Some("2L"));
-        assert_eq!(super::name("chrUn_scaffold", 30.0), None);
+        let name = |contig, width| super::name(contig, width, 11.0);
+        assert_eq!(name("chr21", 18.0).as_deref(), Some("21"));
+        assert_eq!(name("chr1", 100.0).as_deref(), Some("1"));
+        assert_eq!(name("chrM", 3.0), None);
+        assert_eq!(name("2L", 30.0).as_deref(), Some("2L"));
+        assert_eq!(name("chrUn_scaffold", 30.0), None);
+        assert_eq!(super::name("chr21", 18.0, 16.0), None, "larger letters");
     }
 
     #[test]

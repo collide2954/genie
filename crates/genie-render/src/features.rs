@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use genie_core::{Feature, Region, Strand, Viewport};
 
 use crate::figure;
-use crate::scene::{Align, Font, Hue, Paint, Primitive};
+use crate::scene::{Align, Font, Hue, LABEL_SIZE, Paint, Primitive};
 
 pub const LIMIT: usize = 10;
 /// The most rows that a track shows. An expanded track that needs more rows shows squished, and
@@ -12,7 +12,6 @@ pub const MOST_ROWS: usize = 100;
 /// The height of the note under the rows of a track that needs more than `MOST_ROWS` rows.
 pub const NOTE_HEIGHT: f32 = 14.0;
 
-const LABEL_SIZE: f32 = 10.0;
 const NOTE_INSET: f32 = 6.0;
 const LABEL_GAP: f32 = 6.0;
 const GLYPH_WIDTH: f32 = 0.6;
@@ -36,6 +35,7 @@ pub const MODES: [(&str, Mode); 3] = [
 ];
 
 struct Shape {
+    /// The height of a row without the names.
     row: f32,
     tall: (f32, f32),
     short: (f32, f32),
@@ -44,7 +44,7 @@ struct Shape {
 }
 
 const FULL: Shape = Shape {
-    row: 20.0,
+    row: 10.0,
     tall: (1.0, 9.0),
     short: (3.0, 5.0),
     line: 5.0,
@@ -79,8 +79,10 @@ impl Mode {
         }
     }
 
-    pub fn row_height(self) -> f32 {
-        self.shape().row
+    /// The height of a row with names of a size. Squished rows have no names.
+    pub fn row_height(self, label: f32) -> f32 {
+        let shape = self.shape();
+        shape.row + if shape.marks { label } else { 0.0 }
     }
 
     fn shape(self) -> &'static Shape {
@@ -91,18 +93,19 @@ impl Mode {
     }
 }
 
+/// The feature under a point of a lane of features in their rows, with names of a size.
 pub fn hit(
     viewport: Viewport,
     features: &[Feature],
     rows: &[usize],
-    mode: Mode,
+    (mode, label): (Mode, f32),
     x: f32,
     y: f32,
 ) -> Option<usize> {
     if y < 0.0 {
         return None;
     }
-    let row = (y / mode.shape().row) as usize;
+    let row = (y / mode.row_height(label)) as usize;
     if mode != Mode::Collapsed && row >= MOST_ROWS {
         return None;
     }
@@ -125,15 +128,16 @@ pub fn hit(
         .map(|(index, _)| index)
 }
 
+/// The marks of features in their rows, with names of a size.
 pub fn scene(
     viewport: Viewport,
     features: &[Feature],
     rows: &[usize],
-    mode: Mode,
+    (mode, label): (Mode, f32),
     hue: Hue,
     colors: bool,
 ) -> Vec<Primitive> {
-    let shape = mode.shape();
+    let (shape, row_height) = (mode.shape(), mode.row_height(label));
     let visible = viewport.visible();
     let width = viewport.width() as f32;
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
@@ -149,7 +153,10 @@ pub fn scene(
         }
     };
     let mut primitives = Vec::new();
-    let mut labels = Labels::default();
+    let mut labels = Labels {
+        size: label,
+        ..Labels::default()
+    };
     let mut narrow = Columns::default();
     for (feature, &row) in features.iter().zip(rows) {
         let span = feature.span();
@@ -164,7 +171,7 @@ pub fn scene(
         if narrow.taken(row, extent) {
             continue;
         }
-        let top = row as f32 * shape.row;
+        let top = row as f32 * row_height;
         let paint = feature
             .color()
             .filter(|_| colors)
@@ -212,7 +219,7 @@ pub fn scene(
             }
         }
         if shape.marks && !feature.name().is_empty() {
-            let y = top + shape.row - LABEL_SIZE / 2.0;
+            let y = top + row_height - label / 2.0;
             labels.place(feature.name(), row, extent, (width, y));
         }
     }
@@ -222,7 +229,7 @@ pub fn scene(
 
 /// The note under the rows of a track that needs more rows than it shows, as "900 more rows ·
 /// zoom in or filter". A collapsed track has no note.
-pub fn more_rows(rows: usize, mode: Mode) -> Option<Primitive> {
+pub fn more_rows(rows: usize, (mode, label): (Mode, f32)) -> Option<Primitive> {
     if mode == Mode::Collapsed || rows <= MOST_ROWS {
         return None;
     }
@@ -230,7 +237,7 @@ pub fn more_rows(rows: usize, mode: Mode) -> Option<Primitive> {
     let noun = if hidden == 1 { "row" } else { "rows" };
     Some(Primitive::Text {
         x: NOTE_INSET,
-        y: MOST_ROWS as f32 * mode.row_height() + NOTE_HEIGHT / 2.0,
+        y: MOST_ROWS as f32 * mode.row_height(label) + NOTE_HEIGHT / 2.0,
         content: Cow::Owned(format!(
             "{} more {noun} · zoom in or filter",
             genie_core::grouped(hidden as u64)
@@ -245,7 +252,7 @@ pub fn more_rows(rows: usize, mode: Mode) -> Option<Primitive> {
 /// The shape of a lane of features in their rows and a mode. A collapsed lane has one row. A
 /// lane shows at most [`MOST_ROWS`] rows, and a note under them counts the others.
 #[must_use]
-pub fn shape(rows: usize, mode: Mode) -> figure::Shape {
+pub fn shape(rows: usize, (mode, label): (Mode, f32)) -> figure::Shape {
     let rows = if mode == Mode::Collapsed {
         1
     } else {
@@ -253,7 +260,7 @@ pub fn shape(rows: usize, mode: Mode) -> figure::Shape {
     };
     let shown = rows.min(MOST_ROWS);
     let note = if rows > shown { NOTE_HEIGHT } else { 0.0 };
-    let row_height = mode.row_height();
+    let row_height = mode.row_height(label);
     figure::Shape {
         height: shown as f32 * row_height + note,
         rows: shown,
@@ -282,13 +289,14 @@ impl Columns {
 
 #[derive(Default)]
 struct Labels {
+    size: f32,
     edges: Vec<f32>,
     texts: Vec<Primitive>,
 }
 
 impl Labels {
     fn place(&mut self, name: &str, row: usize, (left, right): (f32, f32), (width, y): (f32, f32)) {
-        let half = name.chars().count() as f32 * LABEL_SIZE * GLYPH_WIDTH / 2.0;
+        let half = name.chars().count() as f32 * self.size * GLYPH_WIDTH / 2.0;
         let center = f32::midpoint(left.max(0.0), right.min(width));
         let center = if width > half * 2.0 {
             center.clamp(half, width - half)
@@ -304,7 +312,7 @@ impl Labels {
                 x: center,
                 y,
                 content: Cow::Owned(name.to_owned()),
-                size: LABEL_SIZE,
+                size: self.size,
                 paint: Paint::Text,
                 font: Font::Ui,
                 align: Align::Center,
@@ -346,9 +354,9 @@ fn chevrons(
 mod tests {
     use genie_core::{Feature, Region, Strand, Viewport};
 
-    use super::{LIMIT, MOST_ROWS, Mode, NOTE_HEIGHT, hit, more_rows, scene, shape};
+    use super::{LIMIT, MOST_ROWS, Mode, NOTE_HEIGHT};
     use crate::figure::Shape;
-    use crate::scene::{Hue, Paint, Primitive};
+    use crate::scene::{Hue, LABEL_SIZE, Paint, Primitive};
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
@@ -366,6 +374,36 @@ mod tests {
         Feature::new("ABC", region(10, 90), strand)
             .with_blocks(vec![region(10, 30), region(70, 90)])
             .with_coding(Some(region(20, 80)))
+    }
+
+    fn scene(
+        viewport: Viewport,
+        features: &[Feature],
+        rows: &[usize],
+        mode: Mode,
+        hue: Hue,
+        colors: bool,
+    ) -> Vec<Primitive> {
+        super::scene(viewport, features, rows, (mode, LABEL_SIZE), hue, colors)
+    }
+
+    fn hit(
+        viewport: Viewport,
+        features: &[Feature],
+        rows: &[usize],
+        mode: Mode,
+        x: f32,
+        y: f32,
+    ) -> Option<usize> {
+        super::hit(viewport, features, rows, (mode, LABEL_SIZE), x, y)
+    }
+
+    fn shape(rows: usize, mode: Mode) -> Shape {
+        super::shape(rows, (mode, LABEL_SIZE))
+    }
+
+    fn more_rows(rows: usize, mode: Mode) -> Option<Primitive> {
+        super::more_rows(rows, (mode, LABEL_SIZE))
     }
 
     fn draw(features: &[Feature], rows: &[usize], mode: Mode) -> Vec<Primitive> {
@@ -405,7 +443,7 @@ mod tests {
         assert_eq!(shape(3, Mode::Collapsed), collapsed);
         assert_eq!(shape(0, Mode::Expanded).rows, 1);
         let long = shape(MOST_ROWS + 5, Mode::Squished);
-        let height = MOST_ROWS as f32 * Mode::Squished.row_height() + NOTE_HEIGHT;
+        let height = MOST_ROWS as f32 * Mode::Squished.row_height(LABEL_SIZE) + NOTE_HEIGHT;
         assert_eq!((long.rows, long.height), (MOST_ROWS, height));
     }
 
@@ -515,7 +553,7 @@ mod tests {
         let features: Vec<Feature> = (0..150).map(|_| named("", 10, 20)).collect();
         let rows: Vec<usize> = (0..150).collect();
         let found = draw(&features, &rows, Mode::Squished);
-        let bottom = MOST_ROWS as f32 * Mode::Squished.row_height();
+        let bottom = MOST_ROWS as f32 * Mode::Squished.row_height(LABEL_SIZE);
         assert_eq!(found.len(), MOST_ROWS);
         assert!(found.iter().all(|primitive| match primitive {
             Primitive::Rect { y, .. } => *y < bottom,
@@ -582,6 +620,21 @@ mod tests {
     fn writes_labels_below_features() {
         let primitives = draw(&[transcript(Strand::Forward)], &[0], Mode::Expanded);
         assert_eq!(texts(&primitives), [("ABC".to_owned(), 50.0, 15.0)]);
+    }
+
+    #[test]
+    fn larger_names_make_higher_rows() {
+        let features = [named("a", 10, 20), named("b", 10, 20)];
+        let large = (Mode::Expanded, 14.0);
+        let found = super::scene(view(), &features, &[0, 1], large, Hue::Green, true);
+        let names = [("a".to_owned(), 15.0, 17.0), ("b".to_owned(), 15.0, 41.0)];
+        assert_eq!(texts(&found), names);
+        let tops: Vec<f32> = rects(&found).iter().map(|rect| rect[1]).collect();
+        assert_eq!(tops, [1.0, 25.0]);
+        assert_eq!(super::shape(2, large).height, 48.0);
+        let at = |y| super::hit(view(), &features, &[0, 1], large, 15.0, y);
+        assert_eq!((at(22.0), at(26.0)), (Some(0), Some(1)));
+        assert_eq!(super::shape(2, (Mode::Squished, 14.0)).height, 12.0);
     }
 
     #[test]

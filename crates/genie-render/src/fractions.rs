@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use genie_core::Viewport;
 use genie_core::variant::Fraction;
 
-use crate::scene::{Align, Font, Hue, LABEL_INSET, Paint, Primitive};
+use crate::scene::{Align, Font, Hue, LABEL_INSET, LABEL_SIZE, Paint, Primitive};
 
 /// The height of the lane.
 pub const HEIGHT: f32 = 40.0;
@@ -19,7 +19,6 @@ pub const ZOOM_HINT: &str = "Zoom in to see the B-allele frequency";
 const DOT: f32 = 3.0;
 /// The space above the dots of 1 and under the dots of 0.
 const INSET: f32 = 2.0;
-const LABEL_SIZE: f32 = 10.0;
 /// The farthest that the pointer can be from the edge of a dot to show its card.
 const REACH: f32 = 3.0;
 const RANGE: &str = "0-1";
@@ -35,12 +34,12 @@ fn middle(viewport: Viewport, position: u64) -> f32 {
 }
 
 /// The lane of the fractions of a sample, with its label, such as "B-allele frequency ·
-/// NA12878". Without fractions, the lane tells to zoom in.
+/// NA12878", and the size of its labels. Without fractions, the lane tells to zoom in.
 pub fn lane(
     viewport: Viewport,
     fractions: Option<&[Fraction]>,
     hue: Hue,
-    label: &str,
+    (label, size): (&str, f32),
 ) -> Vec<Primitive> {
     let width = viewport.width() as f32;
     let mut primitives = vec![Primitive::Rect {
@@ -81,19 +80,19 @@ pub fn lane(
             align: Align::Center,
         }),
     }
-    let bottom = HEIGHT - LABEL_SIZE / 2.0 - 1.0;
+    let bottom = HEIGHT - size / 2.0 - 1.0;
     primitives.push(Primitive::Label {
         x: 4.0,
         y: bottom,
         content: Cow::Owned(label.to_owned()),
-        size: LABEL_SIZE,
+        size,
         align: Align::Start,
     });
     primitives.push(Primitive::Label {
         x: width - LABEL_INSET,
         y: bottom,
         content: Cow::Borrowed(RANGE),
-        size: LABEL_SIZE,
+        size,
         align: Align::End,
     });
     primitives
@@ -126,7 +125,7 @@ mod tests {
     use genie_core::{Region, Viewport};
 
     use super::{HEIGHT, ZOOM_HINT, hit, lane, top};
-    use crate::scene::{Hue, Paint, Primitive};
+    use crate::scene::{Hue, LABEL_SIZE, Paint, Primitive};
 
     fn site(position: u64, value: f32) -> Fraction {
         Fraction {
@@ -163,7 +162,7 @@ mod tests {
             viewport,
             Some(&sites),
             Hue::Green,
-            "B-allele frequency · NA1",
+            ("B-allele frequency · NA1", LABEL_SIZE),
         );
         let found = rects(&primitives);
         assert_eq!(found[0], (0.0, 20.0, 100.0, 1.0, Paint::Line));
@@ -199,7 +198,8 @@ mod tests {
             site(300, 0.5),
             site(400, 0.0),
         ];
-        let found = rects(&lane(viewport, Some(&sites), Hue::Blue, "NA1"));
+        let label = ("NA1", LABEL_SIZE);
+        let found = rects(&lane(viewport, Some(&sites), Hue::Blue, label));
         assert_eq!(found.len(), 3);
         assert!((found[1].1 - top(0.5)).abs() < 1e-4);
         assert!((found[2].1 - top(0.0)).abs() < 1e-4);
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn lanes_without_fractions_tell_to_zoom_in() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::between(0, 1_000));
-        let primitives = lane(viewport, None, Hue::Blue, "NA1");
+        let primitives = lane(viewport, None, Hue::Blue, ("NA1", LABEL_SIZE));
         let hint = primitives.iter().any(|primitive| {
             matches!(primitive, Primitive::Text { content, .. } if content == ZOOM_HINT)
         });

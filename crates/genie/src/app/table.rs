@@ -340,7 +340,7 @@ impl Genie {
         .padding([4, 8]);
         let body = match rows {
             Some((built, order, widths)) if !order.is_empty() => {
-                grid(table, built, (order, widths), self.width)
+                grid(table, built, (order, widths), self.main_width(session))
             }
             _ => {
                 let hint = table.hint.unwrap_or(NONE_IN_VIEW);

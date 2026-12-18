@@ -13,6 +13,7 @@ type Zoom<'a, Message> = Box<dyn Fn(usize, f32, f32) -> Message + 'a>;
 pub struct Navigator<'a, Message> {
     content: Element<'a, Message>,
     width: f32,
+    /// The space at the left of the data, for the names of the tracks.
     inset: f32,
     panels: (usize, f32),
     on_pan: Option<Pan<'a, Message>>,
@@ -40,6 +41,7 @@ impl<'a, Message> Navigator<'a, Message> {
         }
     }
 
+    /// Puts a space at the left of the data.
     pub fn inset(mut self, inset: f32) -> Self {
         self.inset = inset;
         self
@@ -65,15 +67,17 @@ impl<'a, Message> Navigator<'a, Message> {
         self
     }
 
+    /// The panel under a place of the window, and the place in the panel. The space at the left of
+    /// the data stands for the left edge of the data.
     fn locate(&self, bounds: Rectangle, x: f32) -> (usize, f32) {
-        let x = x - bounds.x - self.inset;
+        let x = (x - bounds.x - self.inset).max(0.0);
         let (count, gap) = self.panels;
         if count == 1 {
             return (0, x);
         }
-        let width = bounds.width - 2.0 * self.inset;
+        let width = bounds.width - self.inset;
         let step = (width - gap * (count - 1) as f32) / count as f32 + gap;
-        let panel = ((x / step).max(0.0) as usize).min(count - 1);
+        let panel = ((x / step) as usize).min(count - 1);
         (panel, x - panel as f32 * step)
     }
 
@@ -148,7 +152,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        let width = bounds.width - 2.0 * self.inset;
+        let width = bounds.width - self.inset;
         if (width - self.width).abs() > 0.5
             && let Some(on_resize) = &self.on_resize
         {
@@ -310,7 +314,7 @@ mod tests {
 
     fn run_with(panels: usize, width: f32, at: Point, events: Vec<Event>) -> Vec<Probe> {
         let navigator = Navigator::new(space().width(Length::Fill).height(Length::Fill), width)
-            .inset(10.0)
+            .inset(20.0)
             .panels(panels, 1.0)
             .on_pan(Probe::Pan)
             .on_zoom(Probe::Zoom)
@@ -338,7 +342,7 @@ mod tests {
             panic!("expected one zoom, got {zoom:?}");
         };
         assert_eq!(*panel, 1);
-        assert!((anchor - 109.5).abs() < 0.01, "{anchor}");
+        assert!((anchor - 99.5).abs() < 0.01, "{anchor}");
         let drag = run_with(2, 380.0, at, vec![press(), moved(250.0), release()]);
         assert_eq!(drag, [Probe::Pan(1, -60.0)]);
     }
@@ -372,7 +376,14 @@ mod tests {
             panic!("expected one zoom, got {messages:?}");
         };
         assert!(*factor > 1.0);
-        assert!((anchor - 100.0).abs() < f32::EPSILON);
+        assert!((anchor - 90.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_space_before_the_data_stands_for_its_left_edge() {
+        let events = vec![press(), release(), press(), release()];
+        let messages = run(380.0, Point::new(5.0, 50.0), events);
+        assert_eq!(messages, [Probe::Zoom(0, 2.0, 0.0)]);
     }
 
     fn moved(x: f32) -> Event {
@@ -445,7 +456,7 @@ mod tests {
             Point::new(110.0, 50.0),
             vec![press(), release(), press(), release()],
         );
-        assert_eq!(messages, [Probe::Zoom(0, 2.0, 100.0)]);
+        assert_eq!(messages, [Probe::Zoom(0, 2.0, 90.0)]);
     }
 
     #[test]

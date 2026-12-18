@@ -56,6 +56,7 @@
 - **Use for new tracks** in the menu of a track makes new tracks of the same kind start with its look. The look has the rows, the color, the height, the groups, the filter and the other choices of the menu. The settings window shows these choices for reads, genes, signals, variants and Hi-C.
 - The settings have the heights of the read rows and of the coverage, and the share of other bases that colors the coverage. They also have the shortest insertions and deletions that show, and the widest view that loads reads, up to 500 kb.
 - The settings have the accent color of the window and the colors of the bases. The bases show in colors that are safe for color-blind people, as in IGV, or in colors of your own. Images that you export have the same colors.
+- The settings have the size of the labels and of the text on the ruler. The names of the tracks show on the tracks, in a column at their left, or only under the pointer.
 - **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
 
 ### Genomes
@@ -100,6 +101,7 @@
 - A menu that is taller than the window scrolls. Before, the items at its bottom, such as **Remove**, could be out of the window.
 - **View mate** of a spliced read, as in RNA-seq, shows the start of the read and the start of its mate. Before, genie used the length of the read with its introns, so the panels could show an intron and miss the mate.
 - A tall read track stops at the top of the variant table or the DMR table. Before, its reads could show over the table.
+- The menu of a track knows the base under the pointer also when the tracks panel is open. Before, **Sort by base** and **Virtual 4C from here** took a base too far to the right.
 - In a narrow window, a locus box with more than one locus keeps the window buttons in the window. Before, the buttons could go out of view.
 - In the narrowest window, the title bar hides the buttons that the genie menu also has: save, export, help, settings and the whole genome. Before, the bar was wider than the window, and the buttons at its right were out of view.
 - A Hi-C map of a whole chromosome is bright. The colors follow a curve when the contacts of near bins are much higher than the others. The curve gives the middle count a fifth of the full color. Before, only the diagonal had color. Views of 10 Mb and less keep almost the same colors.

@@ -7,7 +7,7 @@ use crate::saved::{self, HUES};
 use crate::theme::Appearance;
 
 use super::starts::TrackKind;
-use super::{Density, Rgb, Scheme, Settings};
+use super::{Density, NamePlace, Rgb, Scheme, Settings};
 
 pub const GNOMAD: &str = "gnomad";
 pub const GTEX: &str = "gtex";
@@ -16,6 +16,8 @@ pub const TIPS: &str = "tips";
 pub const GREY: &str = "grey";
 /// The choice that shows the own colors of the bases.
 const OWN: (&str, &str) = ("bases", "own");
+/// The choice that gives the names of the tracks a column.
+const LEFT: (&str, &str) = ("names", "left");
 
 /// A section of the settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -193,6 +195,7 @@ macro_rules! words {
 words!(Appearance { System => "system", Light => "light", Dark => "dark" });
 words!(Density { Compact => "compact", Comfortable => "comfortable" });
 words!(Scheme { Safe => "safe", Igv => "igv", Own => "own" });
+words!(NamePlace { Lanes => "lanes", Left => "left", Hidden => "hidden" });
 
 type Read = fn(&Settings) -> String;
 type Write = fn(&mut Settings, &str) -> bool;
@@ -397,6 +400,50 @@ pub const ROWS: &[Row] = &[
     base!("base-t", "Color of T", 3),
     base!("base-n", "Color of N", 4),
     row(
+        "label-size",
+        Group::Look,
+        (
+            "Label size",
+            "The size of the names of tracks and features, and of the ranges of values.",
+        ),
+        number(8, 16, 1, "px"),
+        field!(labels.size),
+    ),
+    row(
+        "ruler-size",
+        Group::Look,
+        ("Ruler text", "The size of the positions on the ruler."),
+        number(9, 16, 1, "px"),
+        field!(labels.ruler),
+    ),
+    row(
+        LEFT.0,
+        Group::Look,
+        (
+            "Track names",
+            "Where the names show. Hidden names show while the pointer is on the track.",
+        ),
+        Kind::Choice(&[
+            ("lanes", "On the tracks"),
+            (LEFT.1, "At the left"),
+            ("hidden", "Hidden"),
+        ]),
+        field!(labels.names),
+    ),
+    Row {
+        needs: Some(LEFT),
+        ..row(
+            "names-width",
+            Group::Look,
+            (
+                "Width of the names",
+                "The width of the column of the names at the left.",
+            ),
+            number(60, 300, 20, "px"),
+            field!(labels.column),
+        )
+    },
+    row(
         "density",
         Group::Look,
         ("Density", "The space over and under the data of a track."),
@@ -418,7 +465,7 @@ pub const ROWS: &[Row] = &[
         Group::Look,
         (
             "Tips",
-            "The line under the tracks with the main mouse actions.",
+            "The line over the tracks with the main mouse actions.",
         ),
         Kind::Switch,
         field!(tips),

@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use genie_core::Viewport;
 use genie_core::depth::{Bin, Segment};
 
-use crate::scene::{Align, LABEL_INSET, Paint, Primitive};
+use crate::scene::{Align, LABEL_INSET, LABEL_SIZE, Paint, Primitive};
 
 /// The height of the lane.
 pub const HEIGHT: f32 = 120.0;
@@ -19,7 +19,6 @@ const DOT: f32 = 3.0;
 const INSET: f32 = 6.0;
 /// The thickness of the line of a segment.
 const LINE: f32 = 2.0;
-const LABEL_SIZE: f32 = 10.0;
 /// The farthest that the pointer can be from a dot or a line to show its card.
 const REACH: f32 = 3.0;
 

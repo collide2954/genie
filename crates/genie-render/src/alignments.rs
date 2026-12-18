@@ -8,7 +8,7 @@ use genie_core::{Region, Strand, Viewport};
 
 use crate::features::Mode;
 use crate::ruler::MONO_ADVANCE;
-use crate::scene::{Align, Base, Font, Hue, LABEL_INSET, Paint, Primitive, Shade};
+use crate::scene::{Align, Base, Font, Hue, LABEL_INSET, LABEL_SIZE, Paint, Primitive, Shade};
 
 pub const COVERAGE_HEIGHT: f32 = 36.0;
 pub const JUNCTION_HEIGHT: f32 = 32.0;
@@ -23,7 +23,6 @@ const GAPS_FROM: f64 = 6.0;
 const LETTERS_FROM: f64 = 8.0;
 /// The smallest and the largest size of the letters of bases that differ from the reference.
 const LETTERS: (f32, f32) = (8.0, 12.0);
-const RANGE_SIZE: f32 = 10.0;
 const REACH: f32 = 2.0;
 const BASES: [Base; 5] = [Base::A, Base::C, Base::G, Base::T, Base::N];
 
@@ -181,9 +180,9 @@ pub fn coverage(
     }
     primitives.push(Primitive::Label {
         x: viewport.width() as f32 - LABEL_INSET,
-        y: RANGE_SIZE / 2.0 + 1.0,
+        y: LABEL_SIZE / 2.0 + 1.0,
         content: Cow::Owned(format!("0-{max}")),
-        size: RANGE_SIZE,
+        size: LABEL_SIZE,
         align: Align::End,
     });
     primitives
@@ -255,9 +254,9 @@ pub fn methylation(viewport: Viewport, lanes: &[MethylationLane]) -> Vec<Primiti
     if !lanes.is_empty() {
         primitives.push(Primitive::Label {
             x: viewport.width() as f32 - LABEL_INSET,
-            y: RANGE_SIZE / 2.0 + 1.0,
+            y: LABEL_SIZE / 2.0 + 1.0,
             content: Cow::Borrowed(PERCENT_RANGE),
-            size: RANGE_SIZE,
+            size: LABEL_SIZE,
             align: Align::End,
         });
     }

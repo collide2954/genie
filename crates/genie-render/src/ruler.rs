@@ -9,7 +9,8 @@ const MAJOR_HEIGHT: f32 = 8.0;
 const MINOR_HEIGHT: f32 = 4.0;
 const LABEL_SPACING: f64 = 100.0;
 const MINOR_SPACING: f64 = 10.0;
-const LABEL_SIZE: f32 = 11.0;
+/// The first size of the positions on the ruler.
+pub const LABEL_SIZE: f32 = 11.0;
 const LABEL_OFFSET: f32 = 4.0;
 pub(crate) const MONO_ADVANCE: f32 = 0.6;
 const BAR_SHARE: f32 = 1.0 / 6.0;
@@ -18,9 +19,11 @@ const BAR_MOST: f32 = 120.0;
 const BAR_TICK: f32 = 6.0;
 const BAR_GAP: f32 = 6.0;
 
-pub fn scene(viewport: Viewport, height: f32) -> Vec<Primitive> {
+/// The ticks of a ruler of a height, with positions of a size at the large ticks. Larger
+/// positions stand at larger steps.
+pub fn scene(viewport: Viewport, height: f32, size: f32) -> Vec<Primitive> {
     let scale = viewport.scale();
-    let major = major_step(scale, LABEL_SPACING);
+    let major = major_step(scale, LABEL_SPACING * f64::from(size / LABEL_SIZE));
     let minor = minor_step(major, scale, MINOR_SPACING).unwrap_or(major);
     let first = viewport.start().max(0.0);
     let last = viewport.end().min(viewport.length() as f64);
@@ -32,13 +35,13 @@ pub fn scene(viewport: Viewport, height: f32) -> Vec<Primitive> {
         if position.is_multiple_of(major) {
             primitives.push(tick(x, height, MAJOR_HEIGHT, Paint::Muted));
             let text = label(position, major);
-            let size = text.chars().count() as f32 * MONO_ADVANCE * LABEL_SIZE;
-            if x + LABEL_OFFSET + size <= width {
+            let room = text.chars().count() as f32 * MONO_ADVANCE * size;
+            if x + LABEL_OFFSET + room <= width {
                 primitives.push(Primitive::Text {
                     x: x + LABEL_OFFSET,
                     y: (height - MAJOR_HEIGHT) / 2.0,
                     content: Cow::Owned(text),
-                    size: LABEL_SIZE,
+                    size,
                     paint: Paint::Muted,
                     font: Font::Mono,
                     align: Align::Start,
@@ -146,7 +149,7 @@ fn steps() -> impl Iterator<Item = u64> {
 mod tests {
     use genie_core::{Region, Viewport};
 
-    use super::{label, major_step, minor_step, scale_bar, scene};
+    use super::{LABEL_SIZE, label, major_step, minor_step, scale_bar, scene};
     use crate::scene::{Paint, Primitive};
 
     fn ticks(primitives: &[Primitive], paint: Paint) -> Vec<(f32, f32)> {
@@ -181,7 +184,7 @@ mod tests {
     #[test]
     fn scene_labels_major_ticks() {
         let viewport = Viewport::new(1_000, 100.0).show(Region::new(400, 500).unwrap());
-        let primitives = scene(viewport, 24.0);
+        let primitives = scene(viewport, 24.0, LABEL_SIZE);
         assert_eq!(positions(&ticks(&primitives, Paint::Muted)), [0.0, 100.0]);
         assert_eq!(labels(&primitives), [(4.0, "400".to_owned())]);
         assert_eq!(ticks(&primitives, Paint::Line).len(), 9);
@@ -190,7 +193,7 @@ mod tests {
     #[test]
     fn labels_end_inside_the_view() {
         let viewport = Viewport::new(120_000, 999.5).show(Region::between(4_999, 8_000));
-        let found = labels(&scene(viewport, 20.0));
+        let found = labels(&scene(viewport, 20.0, LABEL_SIZE));
         assert!(found.iter().any(|(_, text)| text == "7,500"), "{found:?}");
         for (x, text) in found {
             let end = x + text.chars().count() as f32 * 0.6 * 11.0;
@@ -199,14 +202,25 @@ mod tests {
     }
 
     #[test]
+    fn larger_positions_stand_at_larger_steps() {
+        let viewport = Viewport::new(10_000, 1_000.0).show(Region::between(0, 1_000));
+        let positions = |size| {
+            let found = labels(&scene(viewport, 25.0, size));
+            found.into_iter().map(|(_, text)| text).nth(1)
+        };
+        assert_eq!(positions(LABEL_SIZE).as_deref(), Some("100"));
+        assert_eq!(positions(16.0).as_deref(), Some("200"));
+    }
+
+    #[test]
     fn scene_stays_inside_the_contig() {
-        let primitives = scene(Viewport::new(1_000, 100.0), 24.0);
+        let primitives = scene(Viewport::new(1_000, 100.0), 24.0, LABEL_SIZE);
         assert_eq!(positions(&ticks(&primitives, Paint::Muted)), [0.0, 100.0]);
     }
 
     #[test]
     fn major_ticks_are_taller_than_minor_ticks() {
-        let primitives = scene(Viewport::new(1_000, 100.0), 24.0);
+        let primitives = scene(Viewport::new(1_000, 100.0), 24.0, LABEL_SIZE);
         let major = ticks(&primitives, Paint::Muted)[0].1;
         let minor = ticks(&primitives, Paint::Line)[0].1;
         assert!(major > minor);

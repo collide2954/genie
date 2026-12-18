@@ -125,6 +125,40 @@ impl ColorSettings {
     }
 }
 
+/// Where the names of the tracks show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NamePlace {
+    /// On the lanes, over the data.
+    #[default]
+    Lanes,
+    /// In a column at the left of the data.
+    Left,
+    Hidden,
+}
+
+/// The settings of the names of the tracks and of the text on the tracks, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelSettings {
+    /// The size of the names of tracks and features, and of the ranges of values.
+    pub size: u16,
+    /// The size of the positions on the ruler.
+    pub ruler: u16,
+    pub names: NamePlace,
+    /// The width of the column of the names.
+    pub column: u16,
+}
+
+impl Default for LabelSettings {
+    fn default() -> Self {
+        Self {
+            size: 10,
+            ruler: 11,
+            names: NamePlace::Lanes,
+            column: 120,
+        }
+    }
+}
+
 /// The settings of the reads of all tracks. Heights are in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadSettings {
@@ -164,6 +198,7 @@ pub struct Settings {
     pub motion: bool,
     pub appearance: Appearance,
     pub colors: ColorSettings,
+    pub labels: LabelSettings,
     pub port: bool,
     pub tips: bool,
     pub reads: ReadSettings,
@@ -188,6 +223,7 @@ impl Default for Settings {
             motion: true,
             appearance: Appearance::System,
             colors: ColorSettings::default(),
+            labels: LabelSettings::default(),
             port: true,
             tips: true,
             reads: ReadSettings::default(),
@@ -353,7 +389,8 @@ mod tests {
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
     use super::{
-        ColorSettings, Density, NO_SETTINGS, ReadSettings, Rgb, Saves, Scheme, Settings, size_text,
+        ColorSettings, Density, LabelSettings, NO_SETTINGS, NamePlace, ReadSettings, Rgb, Saves,
+        Scheme, Settings, size_text,
     };
     use crate::recent::Recent;
     use crate::scratch::Scratch;
@@ -370,6 +407,12 @@ mod tests {
                 accent: Some(Hue::Purple),
                 scheme: Scheme::Own,
                 own: [1, 2, 3, 4, 250].map(|part| Rgb([part, 0, 10 * (part % 20)])),
+            },
+            labels: LabelSettings {
+                size: 14,
+                ruler: 12,
+                names: NamePlace::Left,
+                column: 200,
             },
             port: false,
             tips: false,

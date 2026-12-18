@@ -216,7 +216,31 @@ impl Primitive {
     }
 }
 
+/// The marks of a lane of this height with another size for the ranges of values at its right. A
+/// range has [`LABEL_SIZE`] at first. It grows away from the nearer edge of the lane, so it stays
+/// inside.
+#[must_use]
+pub fn relabeled(mut primitives: Vec<Primitive>, height: f32, size: f32) -> Vec<Primitive> {
+    let grown = (size - LABEL_SIZE) / 2.0;
+    for primitive in &mut primitives {
+        if let Primitive::Label {
+            y,
+            size: own,
+            align: Align::End,
+            ..
+        } = primitive
+            && (*own - LABEL_SIZE).abs() < 0.01
+        {
+            *own = size;
+            *y += if *y < height / 2.0 { grown } else { -grown };
+        }
+    }
+    primitives
+}
+
 const ARC_STEPS: usize = 24;
+/// The first size of the labels of lanes, as the names of tracks and the ranges of values.
+pub const LABEL_SIZE: f32 = 10.0;
 pub const LABEL_INSET: f32 = 12.0;
 /// The alpha of the background of a label. A little of the data shows through the background.
 pub const CHIP: f32 = 0.85;
@@ -231,7 +255,29 @@ pub const CHIP_LINE: f32 = 1.3;
 mod tests {
     use std::borrow::Cow;
 
-    use super::{Align, Font, Paint, Primitive};
+    use super::{Align, Font, LABEL_SIZE, Paint, Primitive, relabeled};
+
+    #[test]
+    fn larger_ranges_stay_inside_their_lane() {
+        let at = |align, y, size| Primitive::Label {
+            x: 1.0,
+            y,
+            content: Cow::Borrowed("0-9"),
+            size,
+            align,
+        };
+        let range = |y, size| at(Align::End, y, size);
+        let name = at(Align::Start, 6.0, LABEL_SIZE);
+        let marks = vec![
+            range(6.0, LABEL_SIZE),
+            range(74.0, LABEL_SIZE),
+            range(6.0, 9.0),
+            name.clone(),
+        ];
+        let wanted = [range(8.0, 14.0), range(72.0, 14.0), range(6.0, 9.0), name];
+        assert_eq!(relabeled(marks.clone(), 80.0, 14.0), wanted);
+        assert_eq!(relabeled(marks.clone(), 80.0, LABEL_SIZE), marks);
+    }
 
     #[test]
     fn lowered_primitives_move_down() {

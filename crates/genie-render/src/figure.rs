@@ -4,7 +4,7 @@
 use genie_core::Viewport;
 
 use crate::palette::{Look, Rgba};
-use crate::scene::{Align, CHIP, CHIP_EDGE, Primitive};
+use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
 use crate::{ruler, translation};
 
@@ -18,19 +18,72 @@ pub const TITLE_SIZE: f32 = 12.0;
 pub const BAR_INSET: f32 = 8.0;
 /// The height of the line over each panel, with the locus of the panel.
 pub const HEADER_HEIGHT: f32 = 20.0;
-pub const RULER_HEIGHT: f32 = 20.0;
+/// The height of the ruler with positions of the first size.
+const RULER_HEIGHT: f32 = 20.0;
 /// The height of the bases of the sequence.
 pub const BASE_HEIGHT: f32 = 16.0;
 /// The height of a lane with no data.
 pub const EMPTY_HEIGHT: f32 = 20.0;
-/// The size of the text of the labels of the lanes.
-pub const LABEL_SIZE: f32 = 10.0;
 /// The width of the line between two panels.
 pub const PANEL_GAP: f32 = 1.0;
-const LINE_HEIGHT: f32 = 1.3;
+/// The space at each side of the names in the column at the left of the data.
+pub const NAME_INSET: f32 = 6.0;
+/// The height of a line of a label, as a part of the size of its text.
+pub const LINE_HEIGHT: f32 = 1.3;
 const HINT_SIZE: f32 = 11.0;
 const GAP: f32 = 6.0;
 const LOCUS_INSET: f32 = 10.0;
+
+/// Where the names of the lanes show.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Names {
+    /// On the lanes, over the data.
+    #[default]
+    Lanes,
+    /// In a column of this width at the left of the data.
+    Side(f32),
+    Hidden,
+}
+
+/// The sizes of the text of a page, and the place of the names of its lanes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Labels {
+    /// The size of the names of tracks and features, and of the ranges of values.
+    pub size: f32,
+    /// The size of the positions on the ruler.
+    pub ruler: f32,
+    pub names: Names,
+}
+
+impl Default for Labels {
+    fn default() -> Self {
+        Self {
+            size: LABEL_SIZE,
+            ruler: ruler::LABEL_SIZE,
+            names: Names::Lanes,
+        }
+    }
+}
+
+impl Labels {
+    pub fn ruler_height(self) -> f32 {
+        RULER_HEIGHT + self.ruler - ruler::LABEL_SIZE
+    }
+
+    /// The width of the names at the left of the data.
+    pub fn column(self) -> f32 {
+        match self.names {
+            Names::Side(width) => width,
+            Names::Lanes | Names::Hidden => 0.0,
+        }
+    }
+
+    /// The number of whole lines of a name that a height shows. It is at least one.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn lines(self, height: f32) -> usize {
+        (height / (self.size * LINE_HEIGHT)).floor().max(1.0) as usize
+    }
+}
 
 /// What the first line of a figure says.
 pub struct Caption<'a> {
@@ -121,13 +174,16 @@ pub struct Page {
     width: f32,
     /// The left edge and the width of each panel.
     panels: Vec<(f32, f32)>,
+    labels: Labels,
     look: Look,
 }
 
 impl Page {
-    /// A page of a width with panels of these widths, side by side.
-    pub fn new(width: f32, widths: &[f32], look: Look, measure: Measure) -> Self {
-        let mut left = 0.0;
+    /// A page for data of a width, with panels of these widths side by side. Names at the left of
+    /// the data make the page wider.
+    pub fn new(width: f32, widths: &[f32], labels: Labels, look: Look, measure: Measure) -> Self {
+        let mut left = labels.column();
+        let width = width + left;
         let panels = widths
             .iter()
             .map(|width| {
@@ -140,6 +196,7 @@ impl Page {
             svg: Svg::new(width, measure),
             width,
             panels,
+            labels,
             look,
         }
     }
@@ -204,24 +261,25 @@ impl Page {
     /// The ruler of each panel.
     pub fn rulers(&mut self, y: f32, rulers: &[Ruler]) -> f32 {
         let muted = self.look.0.muted;
+        let (size, height) = (self.labels.ruler, self.labels.ruler_height());
         for (panel, shown) in rulers.iter().enumerate() {
             match shown {
                 Ruler::Ticks(viewport) => {
-                    let ticks = ruler::scene(*viewport, RULER_HEIGHT);
-                    self.draw_in(panel, (y, RULER_HEIGHT), &[(&ticks, y)]);
+                    let ticks = ruler::scene(*viewport, height, size);
+                    self.draw_in(panel, (y, height), &[(&ticks, y)]);
                 }
                 Ruler::Name(Some(name)) => {
                     let (left, width) = self.panels[panel];
-                    let at = (left + width / 2.0, y + RULER_HEIGHT / 2.0);
+                    let at = (left + width / 2.0, y + height / 2.0);
                     self.svg
-                        .text(at, name, CAPTION_SIZE, Face::Ui, muted, Align::Center);
+                        .text(at, name, size, Face::Ui, muted, Align::Center);
                 }
                 Ruler::Name(None) => {}
             }
         }
-        self.gaps(y, RULER_HEIGHT);
-        self.hairline(y + RULER_HEIGHT);
-        y + RULER_HEIGHT + 1.0
+        self.gaps(y, height);
+        self.hairline(y + height);
+        y + height + 1.0
     }
 
     /// The bands of the regions in each panel, in rows of this height in all.
@@ -251,8 +309,8 @@ impl Page {
         }
         self.gaps(top, block);
         let muted = self.look.0.muted;
-        self.chip((0.0, y), &[("Sequence", muted)]);
         let bottom = y + block + 2.0 * padding;
+        self.names((y, bottom), padding, &[("Sequence", muted)]);
         self.hairline(bottom);
         bottom + 1.0
     }
@@ -288,18 +346,19 @@ impl Page {
             self.svg.unclip();
         }
         self.gaps(top, lane.height);
-        self.chip((0.0, y), &lane.names);
         let bottom = y + lane.height + 2.0 * padding;
+        self.names((y, bottom), padding, &lane.names);
         if lane.hidden > 0 {
             let words = if lane.hidden == 1 {
                 "+1 row".to_owned()
             } else {
                 format!("+{} rows", lane.hidden)
             };
-            let width = self.svg.text_width(&words, LABEL_SIZE, Face::Ui) + 8.0;
+            let size = self.labels.size;
+            let width = self.svg.text_width(&words, size, Face::Ui) + 8.0;
             let at = (
                 self.width - CHIP_EDGE - width,
-                bottom - 1.0 - LABEL_SIZE * LINE_HEIGHT,
+                bottom - 1.0 - size * LINE_HEIGHT,
             );
             self.chip(at, &[(&words, muted)]);
         }
@@ -340,18 +399,50 @@ impl Page {
         }
     }
 
-    /// The box of the label of a lane that starts at a height, as `lane` draws it. A page can
-    /// find the label under the pointer with it.
+    /// The names of a lane between two heights, on the lane or at its left.
+    fn names(&mut self, (top, bottom): (f32, f32), padding: f32, names: &[(&str, Rgba)]) {
+        let width = match self.labels.names {
+            Names::Lanes => return self.chip((0.0, top), names),
+            Names::Hidden => return,
+            Names::Side(width) => width,
+        };
+        let size = self.labels.size;
+        let line = size * LINE_HEIGHT;
+        let room = width - 1.0 - 2.0 * NAME_INSET;
+        let lines: Vec<(String, Rgba)> = names
+            .iter()
+            .flat_map(|(name, color)| {
+                let lines = wrapped(name, room, |text| self.svg.text_width(text, size, Face::Ui));
+                lines.into_iter().map(|line| (line, *color))
+            })
+            .take(self.labels.lines(bottom - top - 2.0 * padding))
+            .collect();
+        self.svg.clip((0.0, top, width, bottom - top));
+        let mut y = top + padding + line / 2.0;
+        for (words, color) in lines {
+            let at = (NAME_INSET, y);
+            self.svg
+                .text(at, &words, size, Face::Ui, color, Align::Start);
+            y += line;
+        }
+        self.svg.unclip();
+        let edge = (width - 1.0, top, 1.0, bottom - top);
+        self.svg
+            .rect(edge.0, edge.1, edge.2, edge.3, self.look.0.line);
+    }
+
+    /// The box of the label of a lane that starts at a height, as `lane` draws it on the lane. A
+    /// page can find the label under the pointer with it.
     pub fn label_box(&self, y: f32, names: &[(&str, Rgba)]) -> (f32, f32, f32, f32) {
         let (_, width) = self.chip_widths(names);
-        (0.0, y, width, LABEL_SIZE * LINE_HEIGHT)
+        (0.0, y, width, self.labels.size * LINE_HEIGHT)
     }
 
     /// The width of each name of a chip, and the width of the chip.
     fn chip_widths(&self, names: &[(&str, Rgba)]) -> (Vec<f32>, f32) {
         let widths: Vec<f32> = names
             .iter()
-            .map(|(name, _)| self.svg.text_width(name, LABEL_SIZE, Face::Ui))
+            .map(|(name, _)| self.svg.text_width(name, self.labels.size, Face::Ui))
             .collect();
         let gaps = GAP * names.len().saturating_sub(1) as f32;
         let width = widths.iter().sum::<f32>() + gaps + 8.0;
@@ -360,14 +451,15 @@ impl Page {
 
     fn chip(&mut self, (x, y): (f32, f32), names: &[(&str, Rgba)]) {
         let (widths, width) = self.chip_widths(names);
-        let height = LABEL_SIZE * LINE_HEIGHT;
+        let text = self.labels.size;
+        let height = text * LINE_HEIGHT;
         let fill = self.look.0.canvas.scale_alpha(CHIP);
         self.svg.rounded((x, y, width, height), 3.0, fill);
         let mut at = x + 4.0;
         for ((name, color), size) in names.iter().zip(widths) {
             let center = (at, y + height / 2.0);
             self.svg
-                .text(center, name, LABEL_SIZE, Face::Ui, *color, Align::Start);
+                .text(center, name, text, Face::Ui, *color, Align::Start);
             at += size + GAP;
         }
     }
@@ -386,6 +478,31 @@ impl Page {
     }
 }
 
+/// The lines of a name in a column of a width. A line ends at a space, or at any letter when it has
+/// no space, because names of files have none.
+fn wrapped(name: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut rest = name.trim();
+    while !rest.is_empty() {
+        let fits = rest
+            .char_indices()
+            .map(|(at, letter)| at + letter.len_utf8())
+            .take_while(|end| measure(&rest[..*end]) <= width)
+            .last();
+        let first = rest.chars().next().map_or(0, char::len_utf8);
+        let mut end = fits.unwrap_or(first);
+        if end < rest.len()
+            && !rest[end..].starts_with(' ')
+            && let Some(space) = rest[..end].rfind(' ')
+        {
+            end = space;
+        }
+        lines.push(rest[..end].trim_end().to_owned());
+        rest = rest[end..].trim_start();
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use genie_core::{Region, Viewport};
@@ -394,7 +511,7 @@ mod tests {
     use crate::scene::{Hue, Paint, Primitive};
     use crate::svg::{Face, Mark};
 
-    use super::{Body, Caption, Header, Lane, Page, Ruler, Shape};
+    use super::{Body, Caption, Header, Labels, Lane, Names, Page, Ruler, Shape, wrapped};
 
     #[test]
     fn shapes_count_the_rows_that_a_height_hides() {
@@ -414,6 +531,11 @@ mod tests {
         content.chars().count() as f32 * size * 0.6
     }
 
+    /// A light page with one panel of 200 pixels.
+    fn page(labels: Labels) -> Page {
+        Page::new(200.0, &[200.0], labels, palette::look(false), estimate)
+    }
+
     fn view() -> Viewport {
         Viewport::part(Region::new(1_000, 1_100).unwrap(), 200.0)
     }
@@ -431,7 +553,7 @@ mod tests {
     #[test]
     fn pages_can_give_their_marks() {
         let look = palette::look(false);
-        let mut page = Page::new(200.0, &[200.0], look, estimate);
+        let mut page = Page::new(200.0, &[200.0], Labels::default(), look, estimate);
         page.record();
         let y = page.caption(&Caption {
             title: Some("BRCA1"),
@@ -458,7 +580,7 @@ mod tests {
     #[test]
     fn a_page_has_a_caption_a_ruler_the_sequence_and_lanes() {
         let (tokens, _) = palette::look(false);
-        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let mut page = page(Labels::default());
         let mut y = page.caption(&Caption {
             title: Some("BRCA1"),
             reference: Some("GRCh38"),
@@ -497,7 +619,7 @@ mod tests {
 
     #[test]
     fn a_caption_shows_only_the_parts_that_it_has() {
-        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let mut page = page(Labels::default());
         let caption = Caption {
             title: None,
             reference: None,
@@ -512,7 +634,13 @@ mod tests {
 
     #[test]
     fn panels_have_headers_and_lines_between_them() {
-        let mut page = Page::new(201.0, &[100.0, 100.0], palette::look(true), estimate);
+        let mut page = Page::new(
+            201.0,
+            &[100.0, 100.0],
+            Labels::default(),
+            palette::look(true),
+            estimate,
+        );
         let headers = [
             Header {
                 locus: "chr1:1-10".to_owned(),
@@ -543,7 +671,7 @@ mod tests {
     #[test]
     fn lanes_show_hints_and_name_each_track_of_an_overlay() {
         let (_, data) = palette::look(false);
-        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let mut page = page(Labels::default());
         let lane = Lane {
             names: vec![("a.bw", data.hues[0]), ("b.bw", data.hues[1])],
             height: 20.0,
@@ -558,12 +686,92 @@ mod tests {
         assert!(!svg.contains("rows</text>"), "{svg}");
     }
 
+    /// A text with its place.
+    type Words = (String, (f32, f32));
+
+    /// The width of a page with two lanes, and its texts.
+    fn texts(labels: Labels) -> (f32, Vec<Words>) {
+        let muted = palette::look(false).0.muted;
+        let mut page = page(labels);
+        page.record();
+        let mut y = page.rulers(0.0, &[Ruler::Name(Some("chr1".to_owned()))]);
+        y = page.sequence(y, 2.0, &[(Vec::new(), Vec::new())], 0);
+        for (name, height) in [("genes.bed", 16.0), ("HG002_SNRPN.bam", 60.0)] {
+            let lane = Lane {
+                names: vec![(name, muted)],
+                height,
+                bodies: vec![Body::Scene(block())],
+                hidden: 0,
+            };
+            y = page.lane(y, 2.0, &lane);
+        }
+        let picture = page.picture(y);
+        let texts = picture.marks.iter().filter_map(|mark| match mark {
+            Mark::Text { content, at, .. } => Some((content.clone(), *at)),
+            _ => None,
+        });
+        (picture.width, texts.collect())
+    }
+
+    #[test]
+    fn names_show_on_the_lanes_at_their_left_or_not_at_all() {
+        let words = |labels| -> Vec<String> {
+            texts(labels)
+                .1
+                .into_iter()
+                .map(|(words, _)| words)
+                .collect()
+        };
+        let named = |names| Labels {
+            names,
+            ..Labels::default()
+        };
+        let lanes = ["chr1", "Sequence", "genes.bed", "HG002_SNRPN.bam"];
+        assert_eq!(words(named(Names::Lanes)), lanes);
+        assert_eq!(words(named(Names::Hidden)), ["chr1"]);
+        let (width, side) = texts(named(Names::Side(74.0)));
+        assert_eq!(width, 274.0);
+        let shown: Vec<&str> = side.iter().map(|(words, _)| words.as_str()).collect();
+        let wanted = ["chr1", "Sequence", "genes.bed", "HG002_SNRP", "N.bam"];
+        assert_eq!(shown, wanted);
+        assert_eq!(side[0].1.0, 174.0, "the data starts after the names");
+        let places: Vec<f32> = side[1..].iter().map(|(_, at)| at.0).collect();
+        assert_eq!(places, [6.0; 4]);
+    }
+
+    #[test]
+    fn larger_text_makes_a_higher_ruler() {
+        let large = Labels {
+            size: 13.0,
+            ruler: 15.0,
+            names: Names::Lanes,
+        };
+        assert_eq!(page(large).rulers(0.0, &[Ruler::Name(None)]), 25.0);
+        let (_, _, _, height) = page(large).label_box(0.0, &[]);
+        assert!((height - 16.9).abs() < 1e-3, "{height}");
+        assert_eq!((large.lines(40.0), large.lines(5.0)), (2, 1));
+    }
+
+    #[test]
+    fn long_names_wrap_at_spaces_or_at_any_letter() {
+        let lines = |name: &str| wrapped(name, 5.0, |text| text.chars().count() as f32);
+        assert_eq!(lines("two words"), ["two", "words"]);
+        assert_eq!(lines("a b c d"), ["a b c", "d"]);
+        assert_eq!(lines("abcdefgh.bam"), ["abcde", "fgh.b", "am"]);
+        assert_eq!(lines("µµµµµµ"), ["µµµµµ", "µ"]);
+        assert_eq!(lines(" "), [""; 0]);
+        assert_eq!(
+            wrapped("abc", 0.5, |text| text.len() as f32),
+            ["a", "b", "c"]
+        );
+    }
+
     /// The box of the label of a lane is the chip that the lane draws, so a page can find the
     /// label under the pointer.
     #[test]
     fn label_boxes_are_the_chips_of_lanes() {
         let (_, data) = palette::look(false);
-        let mut page = Page::new(200.0, &[200.0], palette::look(false), estimate);
+        let mut page = page(Labels::default());
         page.record();
         let names = vec![("a.bw", data.hues[0]), ("b.bw", data.hues[1])];
         let label = page.label_box(30.0, &names);

@@ -3194,7 +3194,8 @@ ORIGIN
         let session = genie.session.as_ref().unwrap();
         assert_eq!(session.tracks[0].mode_at(0, 0), Rows::Squished);
         let (shapes, _) = super::view::shapes(session, &session.tracks[0], false);
-        let rows = genie_render::features::MOST_ROWS as f32 * Rows::Squished.row_height();
+        let label = genie_render::scene::LABEL_SIZE;
+        let rows = genie_render::features::MOST_ROWS as f32 * Rows::Squished.row_height(label);
         assert!(
             (shapes[0].height - rows - genie_render::features::NOTE_HEIGHT).abs() < 0.01,
             "{}",
@@ -5215,6 +5216,101 @@ ORIGIN
 
     fn last(genie: &Genie) -> &crate::track::Track {
         genie.session.as_ref().unwrap().tracks.last().unwrap()
+    }
+
+    /// Gives a setting a value, as the settings window does.
+    fn prefer(genie: &mut Genie, key: &'static str, value: &str) {
+        let change = super::Preferring::Set(key, value.to_owned());
+        let _ = genie.update(Message::Preferences(change));
+    }
+
+    /// The place of a part of the window with this ID.
+    fn bounds(genie: &Genie, id: &str) -> iced::Rectangle {
+        let id = iced::widget::Id::from(id.to_owned());
+        let mut ui = simulator(genie.view());
+        ui.find(selector::id(id)).unwrap().bounds()
+    }
+
+    #[test]
+    fn track_names_show_on_the_tracks_at_their_left_or_under_the_pointer() {
+        let mut genie = with_track();
+        let name = genie.session.as_ref().unwrap().tracks[0].name.clone();
+        let place = |genie: &Genie| {
+            let mut ui = simulator(genie.view());
+            ui.find(name.as_str()).unwrap().bounds()
+        };
+        assert_eq!(
+            (bounds(&genie, "ruler").x, bounds(&genie, "overview").x),
+            (0.0, 0.0)
+        );
+        prefer(&mut genie, "names", "left");
+        prefer(&mut genie, "names-width", "140");
+        assert_eq!(
+            (bounds(&genie, "ruler").x, bounds(&genie, "overview").x),
+            (140.0, 140.0)
+        );
+        let (lane, found) = (bounds(&genie, "lane-0"), place(&genie));
+        assert!(lane.x == 0.0 && found.x >= lane.x && found.x + found.width < 140.0);
+        assert!(shows(&genie, "Sequence"));
+        prefer(&mut genie, "names", "hidden");
+        assert!(!shows(&genie, &name) && !shows(&genie, "Sequence"));
+        assert_eq!(bounds(&genie, "ruler").x, 0.0);
+        let _ = genie.update(Message::Lane(0, Lane::Entered));
+        assert!(shows(&genie, &name));
+    }
+
+    /// The menu acts on the base under the pointer, also when the tracks panel or the names take
+    /// the left of the window.
+    #[test]
+    fn the_track_menu_finds_its_base_beside_the_tracks_panel_and_the_names() {
+        let mut genie = with_reads();
+        let open = |genie: &mut Genie, x: f32| {
+            let _ = genie.update(Message::TrackMenu(0, Point::new(x, 200.0)));
+        };
+        open(&mut genie, 300.0);
+        assert!(shows(&genie, "Sort by base at 301"));
+        let _ = genie.update(Message::TrackList(super::Listing::Toggle));
+        open(&mut genie, 541.0);
+        assert!(shows(&genie, "Sort by base at 301"));
+        prefer(&mut genie, "names", "left");
+        open(&mut genie, 661.0);
+        assert!(shows(&genie, "Sort by base at 301"));
+        open(&mut genie, 250.0);
+        assert!(
+            shows(&genie, "Sort by base at 1"),
+            "the names stand for the first base"
+        );
+    }
+
+    #[test]
+    fn larger_labels_give_the_rows_of_features_more_height() {
+        let mut genie = with_two_features();
+        let height = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            super::view::body_height(session, &session.tracks[0])
+        };
+        let before = height(&genie);
+        prefer(&mut genie, "label-size", "14");
+        assert!(height(&genie) > before, "{before}");
+        let ruler = bounds(&genie, "ruler").height;
+        prefer(&mut genie, "ruler-size", "15");
+        assert_eq!(bounds(&genie, "ruler").height, ruler + 4.0);
+    }
+
+    #[test]
+    fn images_have_the_names_at_the_left_as_the_view_does() {
+        let mut genie = with_track();
+        let sizes = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            let width = genie.main_width(session);
+            let image = export::render(genie.export_view(session), width, &genie.theme());
+            (genie.figure_marks(session).width, image.unwrap().width)
+        };
+        let (marks, pixels) = sizes(&genie);
+        prefer(&mut genie, "names", "left");
+        let wide = sizes(&genie);
+        assert_eq!(wide.0, marks + 120.0);
+        assert!(wide.1 > pixels, "{wide:?} {pixels}");
     }
 
     #[test]

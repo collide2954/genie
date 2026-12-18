@@ -894,9 +894,13 @@ The sections of the settings window for these kinds show the same choices, so yo
 | Color of G | Six hex digits, such as 009E73 | E69F00 |
 | Color of T | Six hex digits, such as 009E73 | D55E00 |
 | Color of N | Six hex digits, such as 009E73 | 8C8C8C |
+| Label size | The size of the names of tracks and features, and of the ranges of values | 10 px |
+| Ruler text | The size of the positions on the ruler | 11 px |
+| Track names | Where the names show. Hidden names show while the pointer is on the track | On the tracks |
+| Width of the names | The width of the column of the names at the left | 120 px |
 | Density | The space over and under the data of a track | Compact |
 | Motion | The view glides when you move and zoom with the keys | On |
-| Tips | The line under the tracks with the main mouse actions | On |
+| Tips | The line over the tracks with the main mouse actions | On |
 
 ### Reads
 

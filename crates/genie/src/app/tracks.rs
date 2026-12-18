@@ -497,8 +497,9 @@ impl Genie {
         let mut file_fields = Vec::new();
         let detail = match &data.content {
             Content::Features(annotation) => {
-                let index =
-                    features::hit(viewport, &annotation.features, &annotation.rows, mode, x, y)?;
+                let shown = (mode, session.drawing.labels.size);
+                let (found, rows) = (&annotation.features, &annotation.rows);
+                let index = features::hit(viewport, found, rows, shown, x, y)?;
                 Detail::Feature(annotation.features[index].clone())
             }
             Content::Reads(pile) => pile_detail(
@@ -1428,7 +1429,7 @@ fn pile_detail(
     }
     if track.plot.isoforms {
         let shown = super::view::isoforms(session, panel, pile);
-        let expanded = features::Mode::Expanded;
+        let expanded = (features::Mode::Expanded, session.drawing.labels.size);
         let index = features::hit(viewport, &shown.features, &shown.rows, expanded, x, y)?;
         return Some(Detail::Feature(shown.features[index].clone()));
     }

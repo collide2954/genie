@@ -15,11 +15,13 @@ use genie_render::card::{
     annotations, feature_words, genotype, group_lines, row_call, trio_lines, variant_words,
 };
 use genie_render::features::{self, Mode};
-use genie_render::figure::{BASE_HEIGHT, Body, Caption, Lane, MIN_HEIGHT, Page, Ruler, Shape};
+use genie_render::figure::{
+    BASE_HEIGHT, Body, Caption, Labels, Lane, MIN_HEIGHT, Page, Ruler, Shape,
+};
 use genie_render::menu::{self as shared, Act, Item};
 use genie_render::palette;
 use genie_render::samples::Rows;
-use genie_render::scene::Hue;
+use genie_render::scene::{Hue, LABEL_SIZE};
 use genie_render::svg::{Measure, Picture};
 use genie_render::{rows, sequence, variants};
 
@@ -498,7 +500,7 @@ impl Viewer {
     fn draw(&mut self, dark: bool, measure: Measure, record: bool) -> (Page, f32) {
         let look = palette::look(dark);
         let width = self.viewport.width() as f32;
-        let mut page = Page::new(width, &[width], look, measure);
+        let mut page = Page::new(width, &[width], Labels::default(), look, measure);
         if record {
             page.record();
         }
@@ -646,10 +648,11 @@ impl Viewer {
             Data::Features(found) => {
                 let (rows, count) = packed(found, viewport.visible());
                 let mode = track.feature_mode(count);
+                let shown = (mode, LABEL_SIZE);
                 let mut primitives =
-                    features::scene(viewport, found, &rows, mode, track.hue, track.colors);
-                primitives.extend(features::more_rows(count, mode));
-                (features::shape(count, mode), Body::Scene(primitives))
+                    features::scene(viewport, found, &rows, shown, track.hue, track.colors);
+                primitives.extend(features::more_rows(count, shown));
+                (features::shape(count, shown), Body::Scene(primitives))
             }
             Data::Variants {
                 header,
@@ -690,7 +693,8 @@ impl Viewer {
             Data::Features(found) => {
                 let (rows, count) = packed(found, viewport.visible());
                 let mode = track.feature_mode(count);
-                let feature = &found[features::hit(viewport, found, &rows, mode, x, y - top)?];
+                let shown = (mode, LABEL_SIZE);
+                let feature = &found[features::hit(viewport, found, &rows, shown, x, y - top)?];
                 let (title, lines) = feature_words(feature);
                 Some(Card {
                     title,
