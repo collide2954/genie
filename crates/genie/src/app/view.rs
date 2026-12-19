@@ -49,6 +49,7 @@ use super::{
 
 pub(super) use genie_render::figure::{BASE_HEIGHT, EMPTY_HEIGHT, HEADER_HEIGHT};
 
+const OWN_HINT: &str = "Draw a feature with the Feature tool, or copy one from its card.";
 const OVERVIEW_HEIGHT: f32 = 12.0;
 const NAME_WIDTH: f32 = 160.0;
 const TRACK_BUTTON: f32 = 16.0;
@@ -777,7 +778,11 @@ impl Genie {
             .height(Length::Fill);
         let tracks = top
             .push(hairline())
-            .push(self.striped(session, tracks, self.sweep))
+            .push(self.striped(
+                session,
+                tracks,
+                self.sweep.or_else(|| self.labels.drawn(&session.marks)),
+            ))
             .height(Length::Fill);
         let navigator = Navigator::new(tracks, self.width)
             .inset(labels.column())
@@ -1163,8 +1168,10 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
     let mode = track.mode_at(panel, contig);
-    if let Some(error) = &slot.error {
-        return Body::Hint(error.clone());
+    let empty = track.source.own().is_some_and(<[_]>::is_empty);
+    let hint = slot.error.as_deref().or(empty.then_some(OWN_HINT));
+    if let Some(words) = hint {
+        return Body::Hint(words.to_owned());
     }
     if viewport.visible().len() > session.drawing.span(track) {
         let words = if track.source.has_reads() {
@@ -2840,6 +2847,11 @@ pub(super) fn links(session: &Session, track: &Track) -> Vec<Section> {
 /// signal track has the operations of its comparison, the tracks that overlay it, or the tracks to
 /// overlay or to compare with.
 fn kind_links(session: &Session, track: &Track) -> Vec<Section> {
+    if let Some(own) = track.source.own() {
+        let export = Message::Own(super::Owning::Export(track.id));
+        let export = (!own.is_empty()).then(|| ("Export features…".to_owned(), export));
+        return vec![Section::new("My features", export.into_iter().collect())];
+    }
     if track.source.has_variants() {
         return trio_section(track).into_iter().collect();
     }

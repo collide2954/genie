@@ -103,7 +103,8 @@ impl FeatureFile {
     pub fn span(&self) -> u64 {
         match self {
             Self::Indexed { index, .. } if !index.has_counts() => FEATURE_SPAN,
-            Self::Made(_) | Self::Domains(_) => FEATURE_SPAN,
+            Self::Made(file) if !file.is_own() => FEATURE_SPAN,
+            Self::Domains(_) => FEATURE_SPAN,
             Self::Motifs(file) => file.span(),
             _ => u64::MAX,
         }
@@ -227,7 +228,8 @@ impl FeatureFile {
         match self {
             Self::Indexed { kind, .. } => features::names(*kind, Bgzf::new(location.open()?)),
             Self::Table { names, .. } | Self::Records { names, .. } => Ok(names.clone()),
-            Self::Made(_) | Self::Motifs(_) | Self::Domains(_) => Ok(Vec::new()),
+            Self::Made(file) => Ok(file.names()),
+            Self::Motifs(_) | Self::Domains(_) => Ok(Vec::new()),
             Self::BigBed { index } => {
                 let size = location.size().unwrap_or(u64::MAX);
                 if index.has_lookup() || size > PLAIN_LIMIT {

@@ -302,6 +302,12 @@ pub fn look(dark: bool) -> Look {
 /// The least difference between the parts of a color that is not a grey.
 const COLORFUL: u8 = 24;
 
+/// The hue that has exactly a color of a file. It has the right shade in each theme.
+pub fn exact(color: [u8; 3]) -> Option<Hue> {
+    let same = |hue: &Hue| LIGHT_DATA.hues[*hue as usize].to_rgb8() == color;
+    Hue::ALL.into_iter().find(same)
+}
+
 /// The hue that is nearest to a color of a file. A grey has none.
 pub fn nearest(color: [u8; 3]) -> Option<Hue> {
     let (least, most) = (color.iter().min()?, color.iter().max()?);
@@ -664,5 +670,12 @@ mod tests {
             color(Paint::Rgb([255, 0, 0]), &DARK, &DARK_DATA),
             Rgba::hex(0xFF0000, 1.0)
         );
+    }
+
+    #[test]
+    fn exact_colors_have_their_hue() {
+        let own = LIGHT_DATA.hues[Hue::ALL[1] as usize].to_rgb8();
+        assert_eq!(super::exact(own), Some(Hue::ALL[1]));
+        assert_eq!(super::exact([1, 2, 3]), None);
     }
 }

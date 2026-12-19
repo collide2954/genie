@@ -28,6 +28,7 @@ pub enum Icon {
     Text,
     Arrow,
     Bracket,
+    Feature,
     Trash,
     Link,
     Layers,
@@ -78,6 +79,18 @@ const BRACKET: &[Shape] = &[Shape::Polyline(&[
     [21.0, 8.0],
     [21.0, 16.0],
 ])];
+/// Two parts of a feature with a line between them.
+const FEATURE: &[Shape] = &[
+    Shape::Polyline(&[[2.0, 8.0], [9.0, 8.0], [9.0, 16.0], [2.0, 16.0], [2.0, 8.0]]),
+    Shape::Polyline(&[[9.0, 12.0], [15.0, 12.0]]),
+    Shape::Polyline(&[
+        [15.0, 8.0],
+        [22.0, 8.0],
+        [22.0, 16.0],
+        [15.0, 16.0],
+        [15.0, 8.0],
+    ]),
+];
 const TRASH: &[Shape] = &[
     Shape::Polyline(&[[4.0, 6.0], [20.0, 6.0]]),
     Shape::Polyline(&[[9.0, 6.0], [9.0, 3.0], [15.0, 3.0], [15.0, 6.0]]),
@@ -161,6 +174,7 @@ impl Icon {
             Self::Text => TEXT,
             Self::Arrow => ARROW,
             Self::Bracket => BRACKET,
+            Self::Feature => FEATURE,
             Self::Trash => TRASH,
             Self::Layers => &[
                 Shape::Polyline(&[
@@ -380,7 +394,7 @@ impl<Message> canvas::Program<Message> for Program {
 mod tests {
     use super::{Icon, Shape};
 
-    const ICONS: [Icon; 28] = [
+    const ICONS: [Icon; 29] = [
         Icon::Down,
         Icon::Help,
         Icon::More,
@@ -395,6 +409,7 @@ mod tests {
         Icon::Text,
         Icon::Arrow,
         Icon::Bracket,
+        Icon::Feature,
         Icon::Trash,
         Icon::Back,
         Icon::Forward,

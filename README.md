@@ -331,10 +331,10 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 
 - Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.
 - Click a region to go to it. The region that you clicked has squares for its color and a field for a note. Double-click a region to change its name, then push Enter.
-- Type words in **Find** to see only the annotations with these words in the name, the note or the locus.
+- Type words in **Find** to see only the annotations with these words in the name, the type, the note or the locus.
 - A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.
 - Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.
-- To put a text, an arrow or a bracket on a track, click **+** in the annotations. A bar opens with the tools **Region**, **Text**, **Arrow** and **Bracket**, and with the colors. You can also right-click a track and add a label at that place.
+- To put a text, an arrow or a bracket on a track, click **+** in the annotations. A bar opens with the tools **Region**, **Feature**, **Text**, **Arrow** and **Bracket**, and with the colors. You can also right-click a track and add a label at that place.
 - Click a tool, then click or drag on a track. Drag an arrow from its tip to its text, and drag a bracket from one end to the other. Type the text in the bar, then push Enter.
 - Click a label to change its text or its color. Drag a label to move it, or drag its handles to move its ends. The button with the bin removes it. Escape closes the bar.
 - A label stays at its bases and at its height in the track. It goes away when you close the track. The view of the whole genome does not show labels.
@@ -343,6 +343,16 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 - Click a note in the annotations to go to its read or its variant. There you can also change or remove the note. genie finds a read by its name and its bases, and a variant by its bases and its alleles. The notes of a track go away when you close the track.
 - **Lift…** moves the regions from a different assembly to the assembly in view with a chain file (see [Liftover](#liftover)).
 - Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes. They keep the labels and the notes of the tracks too.
+
+### Your own features
+
+- The track **My features** shows the features that you make. Examples are an enhancer, and a transcript that you see in your reads.
+- To draw a feature, click **+** in the annotations, click the tool **Feature** and drag over the bases on a track. Type the name in the bar. You can also right-click a track and click **Add a feature here…**. The first feature adds the track.
+- To copy a feature from a different track, open its card and click **Copy to My features**. The copy keeps the strand, the parts and the coding part.
+- Click a feature on the track to open its card. Its fields change the name, the type, the strand, the parts, the coding part and the note. The squares change the color, and the button with the bin removes the feature. Write the parts as ranges, for example "101-200, 301-450".
+- The annotations list your features, and the locus bar finds them by name. Sessions keep them. They go away when you close the track.
+- To write the features to a file, right-click the track and click **Export features…**. A GFF3 file keeps all the fields. A BED file does not have the type and the note.
+- A second track can keep a different set of features. To add it, click **New feature track** in the genie menu. A feature that you draw on this track goes there. All others go to the first track.
 
 ## Copy
 

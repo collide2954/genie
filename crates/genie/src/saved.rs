@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use genie_core::review::Reviews;
 use genie_core::samples::Choice;
-use genie_core::{Form, Item, Mark, Place, Region};
+use genie_core::{
+    Counting, Form, Item, Mark, Model, Place, Region, Strand, ranges_text, read_ranges,
+};
 use genie_formats::fields;
 use genie_formats::http::Url;
 use genie_formats::ini::{self, Document, Section};
@@ -52,6 +54,7 @@ pub struct Saved {
     pub labels: Vec<SavedLabel>,
     /// The notes on reads and variants.
     pub notes: Vec<SavedNote>,
+    pub features: Vec<SavedFeature>,
     /// The track hubs that the session shows in the Tracks menu.
     pub hubs: Vec<Location>,
     /// The sample table of the session.
@@ -127,6 +130,39 @@ impl SavedNote {
                 track: 0,
                 item: self.item.clone(),
             },
+        }
+    }
+}
+
+/// A feature of a track of own features.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedFeature {
+    /// The place of the track in the list of the tracks.
+    pub track: usize,
+    pub locus: String,
+    pub name: String,
+    pub model: Model,
+    pub hue: Option<Hue>,
+    pub note: String,
+}
+
+impl SavedFeature {
+    /// The feature at its bases. Its track comes later, when the track is open.
+    pub fn mark(&self, (contig, span): (usize, Region)) -> Mark {
+        let inside = |part: &Region| part.intersection(span);
+        let model = Model {
+            parts: self.model.parts.iter().filter_map(inside).collect(),
+            coding: self.model.coding.as_ref().and_then(inside),
+            ..self.model.clone()
+        };
+        Mark {
+            id: 0,
+            name: self.name.clone(),
+            contig,
+            span,
+            hue: self.hue,
+            note: self.note.clone(),
+            place: Place::Feature { track: 0, model },
         }
     }
 }
@@ -264,6 +300,8 @@ impl Saved {
             .collect();
         let labels = document.sections("label").filter_map(saved_label).collect();
         let notes = document.sections("note").filter_map(saved_note).collect();
+        let features = document.sections("feature");
+        let features = features.filter_map(saved_feature).collect();
         let samples = document
             .section("samples")
             .and_then(|section| section.value("file"))
@@ -280,6 +318,7 @@ impl Saved {
             regions,
             labels,
             notes,
+            features,
             hubs,
             samples,
             figure: Figure {
@@ -331,6 +370,9 @@ impl Saved {
         }
         for note in &self.notes {
             sections.push(section("note", note_entries(note)));
+        }
+        for feature in &self.features {
+            sections.push(section("feature", feature_entries(feature)));
         }
         for hub in &self.hubs {
             sections.push(section("hub", vec![("file", written(hub, base))]));
@@ -815,6 +857,54 @@ fn note_entries(note: &SavedNote) -> Vec<(&'static str, String)> {
     entries
 }
 
+/// An own feature of a session file. A feature without a track or a place stays away.
+fn saved_feature(section: &Section) -> Option<SavedFeature> {
+    let track = section.value("track")?.parse::<usize>().ok()?;
+    let text = |key| section.value(key).unwrap_or_default().to_owned();
+    let ranges = |key| read_ranges(section.value(key)?, Counting::One, u64::MAX);
+    Some(SavedFeature {
+        track: track.checked_sub(1)?,
+        locus: section.value("locus")?.to_owned(),
+        name: text("name"),
+        model: Model {
+            kind: text("type"),
+            strand: match section.value("strand") {
+                Some("forward") => Strand::Forward,
+                Some("reverse") => Strand::Reverse,
+                _ => Strand::Unknown,
+            },
+            parts: ranges("parts").unwrap_or_default(),
+            coding: ranges("coding").and_then(|coding| coding.into_iter().reduce(Region::hull)),
+        },
+        hue: section.value("color").and_then(|name| find(&HUES, name)),
+        note: text("note"),
+    })
+}
+
+fn feature_entries(feature: &SavedFeature) -> Vec<(&'static str, String)> {
+    let model = &feature.model;
+    let strand = match model.strand {
+        Strand::Forward => "forward",
+        Strand::Reverse => "reverse",
+        Strand::Unknown => "",
+    };
+    let coding = model.coding.as_slice();
+    let hue = feature.hue.map(|hue| name(&HUES, hue));
+    let entries = vec![
+        ("track", (feature.track + 1).to_string()),
+        ("locus", feature.locus.clone()),
+        ("name", feature.name.clone()),
+        ("type", model.kind.clone()),
+        ("strand", strand.to_owned()),
+        ("parts", ranges_text(&model.parts, Counting::One)),
+        ("coding", ranges_text(coding, Counting::One)),
+        ("note", feature.note.clone()),
+        ("color", hue.unwrap_or_default().to_owned()),
+    ];
+    let filled = |entry: &(&str, String)| !entry.1.is_empty();
+    entries.into_iter().filter(filled).collect()
+}
+
 fn section(name: &str, entries: Vec<(&str, String)>) -> Section {
     Section {
         name: name.to_owned(),
@@ -1003,6 +1093,7 @@ fn range(text: &str) -> Option<Scale> {
 
 #[cfg(test)]
 mod tests {
+    use genie_core::{Model, Region, Strand};
     use std::path::{Path, PathBuf};
 
     use genie_render::alignments::Look;
@@ -1017,7 +1108,8 @@ mod tests {
     use genie_core::Form;
 
     use super::{
-        Saved, SavedLabel, SavedNote, SavedRegion, SavedTrack, is_session, saved_label, saved_note,
+        Saved, SavedFeature, SavedLabel, SavedNote, SavedRegion, SavedTrack, is_session,
+        saved_label, saved_note,
     };
     use crate::export::Figure;
     use crate::location::Location;
@@ -1122,6 +1214,28 @@ mod tests {
                 top: 0.0,
                 form: Form::Bracket,
             },
+        ]
+    }
+
+    fn features() -> Vec<SavedFeature> {
+        let region = Region::between;
+        let model = Model {
+            kind: "mRNA".to_owned(),
+            strand: Strand::Reverse,
+            parts: vec![region(1_000, 1_200), region(1_500, 1_800)],
+            coding: Some(region(1_100, 1_700)),
+        };
+        let feature = |name: &str, model, hue, note: &str| SavedFeature {
+            track: 1,
+            locus: "chr1:1,001-1,800".to_owned(),
+            name: name.to_owned(),
+            model,
+            hue,
+            note: note.to_owned(),
+        };
+        vec![
+            feature("tx = 1; a # b", model, Some(Hue::ALL[2]), "from the paper"),
+            feature("peak", Model::new(""), None, ""),
         ]
     }
 
@@ -1238,6 +1352,7 @@ mod tests {
             ],
             labels: labels(),
             notes: notes(),
+            features: Vec::new(),
             hubs: vec![
                 Location::File(base().join("hubs").join("hub.txt")),
                 Location::parse("https://example.org/hub.txt").unwrap(),
@@ -1664,5 +1779,19 @@ mod tests {
         assert!(is_session(Path::new("/a/b.genie")));
         assert!(is_session(Path::new("B.GENIE")));
         assert!(!is_session(Path::new("b.fa")));
+    }
+
+    #[test]
+    fn own_features_are_sections() {
+        let saved = Saved {
+            features: features(),
+            ..saved()
+        };
+        let base = Path::new("data");
+        let text = saved.text(base);
+        let parts = "parts = 1,001-1,200, 1,501-1,800\ncoding = 1,101-1,700\n";
+        assert!(text.contains(parts), "{text}");
+        let back = Saved::parse(&text, base).unwrap();
+        assert_eq!(back.features, saved.features);
     }
 }

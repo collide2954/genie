@@ -70,6 +70,7 @@ mod navigation;
 mod notes;
 mod offline;
 mod orders;
+mod own;
 mod palette;
 mod preferences;
 mod primers;
@@ -106,6 +107,7 @@ pub(crate) use lift::Lifting;
 pub(crate) use made::{Making, additions};
 pub(crate) use motifs::Motifing;
 use orders::Answer;
+pub(crate) use own::Owning;
 pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
 pub(crate) use review::Reviewing;
@@ -189,6 +191,8 @@ pub struct Genie {
     palette: Option<crate::palette::State>,
     finder: Option<find::Finder>,
     labels: labels::Bar,
+    /// The typed ranges of own features.
+    own: own::Drafts,
     table: Option<table::VariantTable>,
     /// The table of the DMRs of the methylation difference of a track.
     dmrs: Option<dmrs::DmrTable>,
@@ -324,6 +328,7 @@ impl Default for Genie {
             palette: None,
             finder: None,
             labels: labels::Bar::default(),
+            own: own::Drafts::default(),
             table: None,
             dmrs: None,
             isoforms: None,
@@ -912,6 +917,7 @@ pub enum Message {
     Cells(Celling),
     /// Adds or changes a track that genie makes from the reference.
     Made(Making),
+    Own(Owning),
     /// Picks the motifs of a motif track, or changes its threshold.
     Motifs(Motifing),
     /// Picks the species of a track of a multiple alignment.
@@ -1239,6 +1245,7 @@ impl Genie {
         let before = self.undo_point(&message);
         let task = self.handle(message);
         self.keep_step(before);
+        let own = self.refresh_own();
         self.refresh_table();
         self.refresh_dmrs();
         self.refresh_isoforms();
@@ -1246,7 +1253,7 @@ impl Genie {
         let plot = self.refresh_plot();
         self.answer();
         self.stats.update = started.elapsed();
-        Task::batch([task, plot])
+        Task::batch([task, own, plot])
     }
 
     /// Sends each message to the work that it asks for, with one arm for each kind of message.
@@ -1287,6 +1294,7 @@ impl Genie {
             Message::Jump(id, forward) => return self.jump(id, forward),
             Message::Jumped(id, forward, result) => return self.jumped(id, forward, result),
             Message::Regions(action) => return self.regions(action),
+            Message::Own(action) => return self.owning(action),
             Message::Label(action) => return self.labeling(action),
             Message::Lift(lifting) => return self.lift(lifting),
             Message::Table(_)
@@ -4036,6 +4044,252 @@ ORIGIN
     }
 
     /// The notes on the reads and the variants of a track.
+    mod own {
+        use genie_core::{Mark, Model, Place};
+
+        use crate::app::labels::{Labeling, Pane, Tool};
+        use crate::app::own::Ranges;
+        use crate::app::{Owning, Popup, Regions};
+        use crate::board::Touch;
+        use crate::card::Detail;
+        use crate::track::{Content, Track};
+
+        use super::*;
+
+        const PANE: Pane = Pane {
+            track: 0,
+            panel: 0,
+            height: 60.0,
+        };
+        const HINT: &str = "Draw a feature with the Feature tool, or copy one from its card.";
+
+        fn features(genie: &Genie) -> Vec<Mark> {
+            let marks = genie.session.as_ref().unwrap().marks.all().iter();
+            let own = |mark: &&Mark| matches!(mark.place, Place::Feature { .. });
+            marks.filter(own).cloned().collect()
+        }
+
+        fn model(genie: &Genie) -> Model {
+            match &features(genie)[0].place {
+                Place::Feature { model, .. } => model.clone(),
+                place => panic!("{place:?}"),
+            }
+        }
+
+        fn own_track(genie: &Genie) -> &Track {
+            let mut tracks = genie.session.as_ref().unwrap().tracks.iter();
+            tracks.find(|track| track.source.own().is_some()).unwrap()
+        }
+
+        /// The names of the features in the lane of the own track.
+        fn lane(genie: &Genie) -> Vec<String> {
+            match own_track(genie).slot(0).data(0).map(|data| &data.content) {
+                Some(Content::Features(annotation)) => {
+                    let features = annotation.features.iter();
+                    features.map(|feature| feature.name().to_owned()).collect()
+                }
+                _ => Vec::new(),
+            }
+        }
+
+        fn touch(genie: &mut Genie, touches: &[Touch]) {
+            for touch in touches {
+                let _ = genie.update(Message::Label(Labeling::Touch(PANE, *touch)));
+            }
+        }
+
+        /// Draws a feature over the bases 101 to 300 with the tool, and gives it a name.
+        fn draw(genie: &mut Genie, name: &str) -> u64 {
+            let _ = genie.update(Message::Label(Labeling::Tool(Tool::Feature)));
+            let (from, to) = ((100.0, 20.0), (300.0, 24.0));
+            touch(genie, &[Touch::Add(from), Touch::Drag(to), Touch::Drop]);
+            let _ = genie.update(Message::Label(Labeling::Text(name.to_owned())));
+            features(genie).last().unwrap().id
+        }
+
+        fn change(genie: &mut Genie, owning: Owning) {
+            let _ = genie.update(Message::Own(owning));
+        }
+
+        #[test]
+        fn a_drawn_feature_shows_on_a_track_of_its_own() {
+            let mut genie = with_features();
+            let _ = genie.update(Message::Label(Labeling::Tool(Tool::Feature)));
+            touch(
+                &mut genie,
+                &[Touch::Add((100.0, 20.0)), Touch::Drag((300.0, 24.0))],
+            );
+            // Its bases show through all tracks while somebody draws it.
+            let drawn = |genie: &Genie| genie.labels.drawn(&genie.session.as_ref().unwrap().marks);
+            let (panel, start, end) = drawn(&genie).unwrap();
+            assert!(panel == 0 && (99.0..=101.0).contains(&start));
+            assert!((299.0..=301.0).contains(&end), "{end}");
+            touch(&mut genie, &[Touch::Drop]);
+            assert_eq!(drawn(&genie), None);
+            assert_eq!(lane(&genie), ["Feature 1"]);
+            let _ = genie.update(Message::Label(Labeling::Text("enhancer".to_owned())));
+            assert_eq!(lane(&genie), ["enhancer"]);
+            draw(&mut genie, "second");
+            let tracks = &genie.session.as_ref().unwrap().tracks;
+            assert_eq!((tracks.len(), &*tracks[1].name), (2, "My features"));
+            assert_eq!(lane(&genie), ["enhancer", "second"]);
+            // The search of the locus bar knows the names.
+            go(&mut genie, "second");
+            settle(&mut genie);
+            let (_, viewport) = genie.session.as_ref().unwrap().view(0);
+            assert!(viewport.visible().len() < 900, "{viewport:?}");
+        }
+
+        #[test]
+        fn the_open_card_changes_a_feature() {
+            let mut genie = with_features();
+            let id = draw(&mut genie, "tx");
+            let track = own_track(&genie).id;
+            let _ = genie.update(Message::TrackClicked(track, 0, over(200.0, 5.0)));
+            assert!(has_id(&genie, "own-name") && has_id(&genie, "own-parts"));
+            assert!(!shows(&genie, "Copy to My features"));
+            change(&mut genie, Owning::Kind(id, "mRNA".to_owned()));
+            for message in click_id(&genie, "own-strand-1") {
+                let _ = genie.update(message);
+            }
+            let typed = |text: &str, which| Owning::Ranges(id, which, text.to_owned());
+            change(&mut genie, typed("101-150, 201-400", Ranges::Parts));
+            change(&mut genie, typed("121-250", Ranges::Coding));
+            let region = Region::between;
+            let wanted = Model {
+                kind: "mRNA".to_owned(),
+                strand: Strand::Reverse,
+                parts: vec![region(100, 150), region(200, 400)],
+                coding: Some(region(120, 250)),
+            };
+            assert_eq!(model(&genie), wanted);
+            assert_eq!(features(&genie)[0].span, region(100, 400));
+            let Some(Detail::Feature(feature)) = genie.pinned.as_ref().map(|card| &card.detail)
+            else {
+                panic!("The card closed.");
+            };
+            assert_eq!(feature.blocks(), [region(100, 150), region(200, 400)]);
+            assert!(shows(&genie, "300 bp \u{b7} reverse strand \u{b7} 2 exons"));
+            assert!(!shows(&genie, "Coding 121-250"));
+            // A text that is not ready changes nothing. It stays in the field, with a hint.
+            change(&mut genie, typed("101-150, 201-", Ranges::Parts));
+            assert!(shows(&genie, "Write ranges such as 101-200, 301-450."));
+            change(&mut genie, typed("900-950", Ranges::Coding));
+            assert_eq!(model(&genie), wanted);
+            change(&mut genie, typed("", Ranges::Coding));
+            assert_eq!(model(&genie).coding, None);
+            for message in click_id(&genie, "own-remove") {
+                let _ = genie.update(message);
+            }
+            assert!(genie.pinned.is_none() && features(&genie).is_empty());
+            assert!(shows(&genie, HINT));
+        }
+
+        #[test]
+        fn a_card_copies_its_feature() {
+            let mut genie = with_features();
+            let _ = genie.update(Message::TrackClicked(0, 0, over(15.0, 5.0)));
+            press(&mut genie, "Copy to My features");
+            let copy = &features(&genie)[0];
+            assert_eq!((&*copy.name, copy.span), ("BRCA1", Region::between(10, 20)));
+            assert_eq!(model(&genie).strand, Strand::Reverse);
+            assert_eq!(lane(&genie), ["BRCA1"]);
+            // The card of the copy is open, with its fields.
+            let track = own_track(&genie).id;
+            assert_eq!(genie.pinned.as_ref().unwrap().track, track);
+            assert!(has_id(&genie, "own-name"));
+        }
+
+        #[test]
+        fn undo_takes_back_own_features() {
+            let mut genie = with_features();
+            let id = draw(&mut genie, "a");
+            for name in ["ab", "abc"] {
+                change(&mut genie, Owning::Name(id, name.to_owned()));
+            }
+            let undo = |genie: &mut Genie| {
+                let _ = genie.update(Message::Command(Command::Undo));
+            };
+            undo(&mut genie);
+            assert_eq!(lane(&genie), ["a"]);
+            let _ = genie.update(Message::Command(Command::Redo));
+            assert_eq!(lane(&genie), ["abc"]);
+            for _ in 0..3 {
+                undo(&mut genie);
+            }
+            assert_eq!(genie.session.as_ref().unwrap().tracks.len(), 1);
+            assert_eq!(features(&genie), []);
+        }
+
+        #[test]
+        fn sessions_and_files_keep_own_features() {
+            let mut genie = with_features();
+            let id = draw(&mut genie, "tx");
+            let parts = "101-150, 201-300".to_owned();
+            change(&mut genie, Owning::Ranges(id, Ranges::Parts, parts));
+            let note = Regions::Note(id, "from a paper".to_owned());
+            let _ = genie.update(Message::Regions(note));
+            let saved = genie.saved().unwrap();
+            let mut restored = Genie::default();
+            let _ = restored.restore(saved.clone());
+            let _ = restored.update(Message::Opened(Ok(reference())));
+            assert_eq!(lane(&restored), ["tx"]);
+            let (one, two) = (&features(&genie)[0], &features(&restored)[0]);
+            assert_eq!((one.span, &one.note), (two.span, &two.note));
+            assert_eq!(model(&genie), model(&restored));
+
+            let session = genie.session.as_ref().unwrap();
+            let track = own_track(&genie).id;
+            let text = session.write_own(track, false).unwrap();
+            let line =
+                "\tgenie\ttranscript\t101\t300\t.\t.\t.\tID=feature1;Name=tx;Note=from a paper\n";
+            assert!(
+                text.contains(line) && text.contains("\texon\t201\t300\t"),
+                "{text}"
+            );
+            let text = session.write_own(track, true).unwrap();
+            assert!(
+                text.contains("\t100\t300\ttx\t0\t.\t100\t100\t0\t2\t50,100,\t0,100,\n"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn the_panel_lists_own_features() {
+            let mut genie = with_features();
+            let id = draw(&mut genie, "near the gene");
+            change(&mut genie, Owning::Kind(id, "enhancer".to_owned()));
+            let _ = genie.update(Message::Label(Labeling::Done));
+            let _ = genie.update(Message::Regions(Regions::Toggle));
+            settle(&mut genie);
+            assert!(shows(&genie, "near the gene") && shows(&genie, "enhancer, My features"));
+            let _ = genie.update(Message::Regions(Regions::Find("silencer".to_owned())));
+            assert!(!shows(&genie, "near the gene"));
+            let _ = genie.update(Message::Regions(Regions::Find("ENHANCER".to_owned())));
+            let _ = genie.update(Message::Regions(Regions::Choose(id)));
+            assert!(has_id(&genie, "feature-name"));
+            let _ = genie.update(Message::Regions(Regions::Paint(id, Some(Hue::ALL[1]))));
+            assert!(own_track(&genie).source.has_colors());
+            let _ = genie.update(Message::Regions(Regions::Remove));
+            assert_eq!(features(&genie), []);
+        }
+
+        #[test]
+        fn own_tracks_can_be_empty_or_hidden() {
+            let mut genie = with_features();
+            for name in ["My features", "My features 2"] {
+                genie.popup = Some(Popup::AppMade);
+                press(&mut genie, "New feature track");
+                let tracks = &genie.session.as_ref().unwrap().tracks;
+                assert_eq!(tracks.last().unwrap().name, name);
+            }
+            assert!(shows(&genie, HINT));
+            genie.session.as_mut().unwrap().tracks[1].hidden = true;
+            draw(&mut genie, "tx");
+            assert!(!own_track(&genie).hidden);
+            assert_eq!(lane(&genie), ["tx"]);
+        }
+    }
     mod notes {
         use std::sync::Arc;
 
@@ -5297,6 +5551,7 @@ ORIGIN
             regions: Vec::new(),
             labels: Vec::new(),
             notes: Vec::new(),
+            features: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),
@@ -5404,6 +5659,7 @@ ORIGIN
             regions: Vec::new(),
             labels: Vec::new(),
             notes: Vec::new(),
+            features: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),

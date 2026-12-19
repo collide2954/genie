@@ -136,10 +136,10 @@
 <ul>
 <li>Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.</li>
 <li>Click a region to go to it. The region that you clicked has squares for its color and a field for a note. Double-click a region to change its name, then push Enter.</li>
-<li>Type words in <b>Find</b> to see only the annotations with these words in the name, the note or the locus.</li>
+<li>Type words in <b>Find</b> to see only the annotations with these words in the name, the type, the note or the locus.</li>
 <li>A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.</li>
 <li>Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.</li>
-<li>To put a text, an arrow or a bracket on a track, click <b>+</b> in the annotations. A bar opens with the tools <b>Region</b>, <b>Text</b>, <b>Arrow</b> and <b>Bracket</b>, and with the colors. You can also right-click a track and add a label at that place.</li>
+<li>To put a text, an arrow or a bracket on a track, click <b>+</b> in the annotations. A bar opens with the tools <b>Region</b>, <b>Feature</b>, <b>Text</b>, <b>Arrow</b> and <b>Bracket</b>, and with the colors. You can also right-click a track and add a label at that place.</li>
 <li>Click a tool, then click or drag on a track. Drag an arrow from its tip to its text, and drag a bracket from one end to the other. Type the text in the bar, then push Enter.</li>
 <li>Click a label to change its text or its color. Drag a label to move it, or drag its handles to move its ends. The button with the bin removes it. Escape closes the bar.</li>
 <li>A label stays at its bases and at its height in the track. It goes away when you close the track. The view of the whole genome does not show labels.</li>
@@ -148,6 +148,16 @@
 <li>Click a note in the annotations to go to its read or its variant. There you can also change or remove the note. genie finds a read by its name and its bases, and a variant by its bases and its alleles. The notes of a track go away when you close the track.</li>
 <li><b>Lift…</b> moves the regions from a different assembly to the assembly in view with a chain file (see <a href="tracks.html#liftover">Liftover</a>).</li>
 <li>Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes. They keep the labels and the notes of the tracks too.</li>
+</ul>
+<h3 id="your-own-features">Your own features</h3>
+<ul>
+<li>The track <b>My features</b> shows the features that you make. Examples are an enhancer, and a transcript that you see in your reads.</li>
+<li>To draw a feature, click <b>+</b> in the annotations, click the tool <b>Feature</b> and drag over the bases on a track. Type the name in the bar. You can also right-click a track and click <b>Add a feature here…</b>. The first feature adds the track.</li>
+<li>To copy a feature from a different track, open its card and click <b>Copy to My features</b>. The copy keeps the strand, the parts and the coding part.</li>
+<li>Click a feature on the track to open its card. Its fields change the name, the type, the strand, the parts, the coding part and the note. The squares change the color, and the button with the bin removes the feature. Write the parts as ranges, for example &quot;101-200, 301-450&quot;.</li>
+<li>The annotations list your features, and the locus bar finds them by name. Sessions keep them. They go away when you close the track.</li>
+<li>To write the features to a file, right-click the track and click <b>Export features…</b>. A GFF3 file keeps all the fields. A BED file does not have the type and the note.</li>
+<li>A second track can keep a different set of features. To add it, click <b>New feature track</b> in the genie menu. A feature that you draw on this track goes there. All others go to the first track.</li>
 </ul>
 <h2 id="copy">Copy</h2>
 <ul>

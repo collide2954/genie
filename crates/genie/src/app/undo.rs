@@ -194,6 +194,9 @@ fn gesture(message: &Message) -> Option<Gesture> {
             Some((0, 5))
         }
         Message::Label(super::Labeling::Text(_)) => Some((0, 6)),
+        Message::Own(super::Owning::Name(id, _)) => Some((*id, 7)),
+        Message::Own(super::Owning::Kind(id, _)) => Some((*id, 8)),
+        Message::Own(super::Owning::Ranges(id, which, _)) => Some((*id, 9 + *which as u8)),
         _ => None,
     }
 }
@@ -234,6 +237,7 @@ fn records(message: &Message) -> bool {
         | Message::TrackList(..)
         | Message::Folder(..)
         | Message::Made(..)
+        | Message::Own(..)
         | Message::Motifs(..)
         | Message::Species(..)
         | Message::Review(..)

@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::{self, Write};
 
-use genie_core::{Feature, Region, Strand};
+use genie_core::{Feature, Model, Region, Strand};
 
 use crate::fields::{self, Field};
 use crate::{
@@ -111,6 +113,105 @@ pub fn parse(line: &str) -> Result<Option<Record>, Reason> {
         text: text(&attributes),
         attributes,
     }))
+}
+
+/// A feature for a GFF3 file, with its type and its note.
+#[derive(Debug, Clone, Copy)]
+pub struct Row<'a> {
+    pub contig: &'a str,
+    pub kind: &'a str,
+    pub feature: &'a Feature,
+    pub note: &'a str,
+}
+
+/// Writes features as GFF3. A feature with parts has a line for each part, as an exon. A feature
+/// with a coding part also has a line for each piece of it.
+pub fn write<'a>(
+    mut writer: impl Write,
+    rows: impl IntoIterator<Item = Row<'a>>,
+) -> io::Result<()> {
+    writeln!(writer, "##gff-version 3")?;
+    for (at, row) in rows.into_iter().enumerate() {
+        let (feature, id) = (row.feature, at + 1);
+        let span = feature.span();
+        let strand = match feature.strand() {
+            Strand::Forward => '+',
+            Strand::Reverse => '-',
+            Strand::Unknown => '.',
+        };
+        let mut line = |kind: &str, span: Region, phase: &str, attributes: &str| {
+            let (contig, start, end) = (row.contig, span.start() + 1, span.end());
+            writeln!(
+                writer,
+                "{contig}\tgenie\t{kind}\t{start}\t{end}\t.\t{strand}\t{phase}\t{attributes}"
+            )
+        };
+        let model = Model::of(feature);
+        let kind = match (row.kind.trim(), model.kind.as_str()) {
+            ("", "") => Model::KIND.to_owned(),
+            ("", usual) => usual.to_owned(),
+            (kind, _) => encode(kind),
+        };
+        line(&kind, span, ".", &attributes(row, id))?;
+        let coding = model.coding;
+        if model.parts.is_empty() && coding.is_none() {
+            continue;
+        }
+        let parent = format!("Parent=feature{id}");
+        for part in feature.blocks() {
+            line("exon", *part, ".", &parent)?;
+        }
+        let pieces = feature.blocks().iter();
+        let pieces: Vec<Region> = pieces
+            .filter_map(|part| part.intersection(coding?))
+            .collect();
+        for (piece, phase) in pieces.iter().zip(phases(&pieces, feature.strand())) {
+            line("CDS", *piece, &phase.to_string(), &parent)?;
+        }
+    }
+    writer.flush()
+}
+
+fn attributes(row: Row, id: usize) -> String {
+    let mut text = format!("ID=feature{id}");
+    for (key, value) in [("Name", row.feature.name()), ("Note", row.note)] {
+        if !value.trim().is_empty() {
+            let _ = write!(text, ";{key}={}", encode(value.trim()));
+        }
+    }
+    if let Some([red, green, blue]) = row.feature.color() {
+        let _ = write!(text, ";color=#{red:02x}{green:02x}{blue:02x}");
+    }
+    text
+}
+
+/// The phase of each coding piece of a transcript. This is the number of bases at its start, in
+/// the direction of the strand, that belong to a codon of the piece before it.
+fn phases(pieces: &[Region], strand: Strand) -> Vec<u64> {
+    let mut phases = vec![0; pieces.len()];
+    let mut before = 0;
+    for step in 0..pieces.len() {
+        let at = match strand {
+            Strand::Reverse => pieces.len() - 1 - step,
+            Strand::Forward | Strand::Unknown => step,
+        };
+        phases[at] = (3 - before % 3) % 3;
+        before += pieces[at].len();
+    }
+    phases
+}
+
+/// A text with the characters that GFF3 uses for itself as numbers.
+fn encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for letter in text.chars() {
+        if letter.is_ascii_control() || matches!(letter, '%' | ';' | '=' | '&' | ',') {
+            let _ = write!(encoded, "%{:02X}", letter as u32);
+        } else {
+            encoded.push(letter);
+        }
+    }
+    encoded
 }
 
 pub(crate) fn text(pairs: &[(String, String)]) -> String {
@@ -408,5 +509,60 @@ mod tests {
                 Feature::new("", region(1000, 1200), Strand::Forward).with_extra("Parent=t1"),
             ]
         );
+    }
+    /// The rows read back with genie's own reader.
+    #[test]
+    fn written_features_read_back() {
+        let region = Region::between;
+        let plain = Feature::new("5-HTTLPR; long = L", region(100, 200), Strand::Reverse)
+            .with_color(Some([0, 114, 178]));
+        let model = Feature::new("tx, first", region(300, 900), Strand::Forward)
+            .with_blocks(vec![region(300, 400), region(500, 651), region(800, 900)])
+            .with_coding(Some(region(350, 850)));
+        let row = |contig, kind, feature, note| super::Row {
+            contig,
+            kind,
+            feature,
+            note,
+        };
+        let rows = [
+            row("chr1", "repeat_region", &plain, "14 % of\treaders"),
+            row("chr2", "mRNA", &model, ""),
+        ];
+        let mut bytes = Vec::new();
+        super::write(&mut bytes, rows).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let lines = text.lines().map(|line| super::parse(line).unwrap());
+        let records: Vec<super::Record> = lines.flatten().collect();
+        assert_eq!(records[0].get("Note"), Some("14 % of\treaders"), "{text}");
+        assert_eq!(records[0].get("color"), Some("#0072b2"));
+        assert_eq!(records[0].kind, "repeat_region");
+        let back = super::assemble(&records);
+        let shown = |feature: &Feature| {
+            let blocks = feature.blocks().to_vec();
+            let name = feature.name().to_owned();
+            (name, feature.span(), feature.strand(), blocks)
+        };
+        assert_eq!(back.len(), 2);
+        assert_eq!(shown(&back[0]), shown(&plain));
+        assert_eq!(shown(&back[1]), shown(&model));
+        assert_eq!(back[1].coding(), model.coding());
+        // The first exon has 50 coding bases. So the second exon starts with the last base of a
+        // codon, and the third exon starts with a codon.
+        for line in [
+            "351\t400\t.\t+\t0",
+            "501\t651\t.\t+\t1",
+            "801\t850\t.\t+\t0",
+        ] {
+            let line = format!("chr2\tgenie\tCDS\t{line}\tParent=feature2\n");
+            assert!(text.contains(&line), "{line}{text}");
+        }
+    }
+
+    #[test]
+    fn phases_follow_the_strand() {
+        let pieces = [Region::between(0, 10), Region::between(20, 25)];
+        assert_eq!(super::phases(&pieces, Strand::Forward), [0, 2]);
+        assert_eq!(super::phases(&pieces, Strand::Reverse), [1, 0]);
     }
 }

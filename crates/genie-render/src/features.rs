@@ -175,7 +175,9 @@ pub fn scene(
         let paint = feature
             .color()
             .filter(|_| colors)
-            .map_or(Paint::Hue(hue), Paint::Rgb);
+            .map_or(Paint::Hue(hue), |color| {
+                crate::palette::exact(color).map_or(Paint::Rgb(color), Paint::Hue)
+            });
         let blocks = feature.blocks();
         for pair in blocks.windows(2) {
             let (left, right) = (px(pair[0].end()), px(pair[1].start()));

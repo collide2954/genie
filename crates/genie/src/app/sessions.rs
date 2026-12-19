@@ -7,7 +7,7 @@ use iced::Task;
 use crate::genome::{self, Genome};
 use crate::location::Location;
 use crate::paths::{self, file_name};
-use crate::saved::{self, Saved, SavedLabel, SavedNote, SavedRegion, SavedTrack};
+use crate::saved::{self, Saved, SavedFeature, SavedLabel, SavedNote, SavedRegion, SavedTrack};
 use crate::settings::Start;
 use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
@@ -101,6 +101,23 @@ impl Session {
             })
         };
         self.on_tracks().filter_map(note).collect()
+    }
+
+    fn saved_features(&self) -> Vec<SavedFeature> {
+        let feature = |(track, mark): (usize, &Mark)| {
+            let Place::Feature { model, .. } = &mark.place else {
+                return None;
+            };
+            Some(SavedFeature {
+                track,
+                locus: self.locus_of(mark),
+                name: mark.name.clone(),
+                model: model.clone(),
+                hue: mark.hue,
+                note: mark.note.clone(),
+            })
+        };
+        self.on_tracks().filter_map(feature).collect()
     }
 
     /// Puts the labels and the notes that wait for a track on it, now that it is open.
@@ -204,7 +221,11 @@ impl Genie {
             let (location, place) = at(note.track, &note.locus)?;
             Some((location, note.mark(place)))
         });
-        session.unplaced = labels.chain(notes).collect();
+        let features = saved.features.iter().filter_map(|feature| {
+            let (location, place) = at(feature.track, &feature.locus)?;
+            Some((location, feature.mark(place)))
+        });
+        session.unplaced = labels.chain(notes).chain(features).collect();
     }
 
     /// What a session keeps of an open track, with the places of the tracks that it links to.
@@ -322,6 +343,7 @@ impl Genie {
                 .collect(),
             labels: session.saved_labels(),
             notes: session.saved_notes(),
+            features: session.saved_features(),
             hubs: self.hubs.iter().map(|hub| hub.location.clone()).collect(),
             samples: session
                 .samples

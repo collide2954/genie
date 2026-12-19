@@ -3,7 +3,7 @@
 //! a track.
 
 use crate::variant::Variant;
-use crate::{Hue, Region};
+use crate::{Hue, Model, Region};
 
 const PREFIX: &str = "Region ";
 
@@ -53,6 +53,8 @@ pub enum Place {
     Label { track: u64, top: f32, form: Form },
     /// At a read or at a variant of a track.
     Item { track: u64, item: Item },
+    /// A feature that somebody adds to a track of their own.
+    Feature { track: u64, model: Model },
 }
 
 impl Place {
@@ -60,7 +62,9 @@ impl Place {
     pub fn track(&self) -> Option<u64> {
         match self {
             Self::Range => None,
-            Self::Label { track, .. } | Self::Item { track, .. } => Some(*track),
+            Self::Label { track, .. } | Self::Item { track, .. } | Self::Feature { track, .. } => {
+                Some(*track)
+            }
         }
     }
 
@@ -75,6 +79,10 @@ impl Place {
                 form,
             },
             Self::Item { item, .. } => Self::Item { track: other, item },
+            Self::Feature { model, .. } => Self::Feature {
+                track: other,
+                model,
+            },
         }
     }
 }
@@ -202,6 +210,13 @@ impl Marks {
         self.list
             .iter()
             .filter(move |mark| mark.place.track() == Some(track) && mark.contig == contig)
+    }
+
+    /// The own features of a track, on all contigs.
+    pub fn features(&self, track: u64) -> impl Iterator<Item = &Mark> {
+        self.list.iter().filter(
+            move |mark| matches!(mark.place, Place::Feature { track: own, .. } if own == track),
+        )
     }
 
     /// The note of a read or of a variant of a track, also before it has a text.

@@ -51,6 +51,7 @@
 - The list of the regions is now the panel of the annotations. A region can have a color and a note. A region with a color shows through all tracks, in the window and in images. The pointer on its band shows the note. A search finds annotations by name, note or locus. BED files keep the colors, and sessions keep all of it.
 - Tracks can have labels, which are texts, arrows and brackets. A bar has the tools, and the menu of a track adds a label at its place. You can drag a label and change its text and its color. Images show the labels, and sessions keep them.
 - Reads and variants can have notes. The open card has a field for the note and squares for its color. A dot marks the read or the variant, and images also show the text of the note. The panel lists the notes, and sessions keep them.
+- The track **My features** shows the features that you make. Draw a feature with the tool **Feature**, or copy one from its card on a different track. The open card changes its name, type, strand, parts, coding part, color and note. The annotations list the features, the locus bar finds them by name, and sessions keep them. **Export features…** in the track menu writes a GFF3 or BED file.
 - The choice **Region bands** in the export dialog is now **Annotations**, for the regions, the labels and the notes.
 
 ### Undo

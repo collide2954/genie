@@ -17,7 +17,7 @@ use crate::{font, style};
 use super::labels::Pane;
 use super::regions::{SQUARE, color, has_words, note_part, row_style, swatches};
 use super::view::{lanes_height, read_rows, review_strip};
-use super::{Genie, Message, Regions, Session};
+use super::{Genie, Message, Owning, Regions, Session};
 
 /// The field of the note in the open card.
 const FIELD: &str = "card-note";
@@ -65,9 +65,17 @@ impl Genie {
     /// What a card shows of its note. The open card has the field and the colors.
     pub(super) fn noted(&self, card: &Card, open: bool) -> Noted<'_> {
         let session = self.session.as_ref();
+        if let Some(mark) = session.and_then(|session| session.own_of(card)) {
+            return if open {
+                self.own_editor(mark)
+            } else {
+                Noted::Nothing
+            };
+        }
         match session.and_then(|session| session.note_of(card)) {
             Some(mark) if open => Noted::Field(field(mark)),
             Some(mark) if mark.shows() => Noted::Text(&mark.note),
+            _ if open && matches!(card.detail, Detail::Feature(_)) => Noted::Copy,
             _ => Noted::Nothing,
         }
     }
@@ -96,7 +104,8 @@ impl Session {
             let track = self.tracks.iter().find(|other| other.id == *track)?;
             let place = self.region_text(mark.contig, mark.span);
             let found = has_words(mark, &format!("{place}\n{}", track.name), query);
-            (found && (chosen || mark.shows())).then(|| note_row(mark, &track.name, place, chosen))
+            (found && (chosen || mark.shows()))
+                .then(|| note_row(mark, track.name.clone(), place, chosen))
         };
         self.marks.all().iter().filter_map(row).collect()
     }
@@ -166,9 +175,9 @@ impl Session {
 }
 
 /// A note in the list of annotations, with its read or its variant, its place and its track.
-fn note_row<'a>(
+pub(super) fn note_row<'a>(
     mark: &'a Mark,
-    track: &'a str,
+    track: String,
     place: String,
     chosen: bool,
 ) -> Element<'a, Message> {
@@ -177,10 +186,16 @@ fn note_row<'a>(
         .width(SQUARE)
         .height(SQUARE)
         .style(move |theme| style::square(color(theme, hue)));
-    let name = text(mark.name.as_str())
-        .size(12)
-        .width(Length::Fill)
-        .wrapping(Wrapping::WordOrGlyph);
+    let name: Element<'a, Message> = if chosen && matches!(mark.place, Place::Feature { .. }) {
+        let change = move |text| Message::Own(Owning::Name(id, text));
+        super::own::field(("feature-name", "Name", &mark.name), change)
+    } else {
+        text(mark.name.as_str())
+            .size(12)
+            .width(Length::Fill)
+            .wrapping(Wrapping::WordOrGlyph)
+            .into()
+    };
     let first = row![square, name].spacing(6).align_y(Alignment::Center);
     let track = text(track)
         .size(11)

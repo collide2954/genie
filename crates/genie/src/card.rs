@@ -19,7 +19,7 @@ use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
 
-use crate::app::{Choice, Message, Regions};
+use crate::app::{Choice, Message, Owning, Regions};
 use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::{font, style};
@@ -29,6 +29,9 @@ const BASE_HEIGHT: f32 = 52.0;
 const LINE_HEIGHT: f32 = 16.0;
 /// The height of the field of a note with the colors under it.
 const NOTE_HEIGHT: f32 = 48.0;
+/// The height of the button that copies a feature, with the space under it.
+const COPY_HEIGHT: f32 = 20.0;
+const COPY: &str = "Copy to My features";
 const TIP_WIDTH: f32 = 120.0;
 const CHARACTER: f32 = 6.0;
 const TITLE_CHARACTER: f32 = 7.0;
@@ -419,6 +422,10 @@ pub enum Noted<'a> {
     Text(&'a str),
     /// The field and the colors, in an open card.
     Field(Element<'a, Message>),
+    /// The button that copies a feature of another track, in its open card.
+    Copy,
+    /// The fields of an own feature with their height, in its open card.
+    Editor(Element<'a, Message>, f32),
 }
 
 impl<'a> Noted<'a> {
@@ -427,14 +434,43 @@ impl<'a> Noted<'a> {
             Self::Nothing => 0.0,
             Self::Text(note) => LINE_HEIGHT * wrapped(&noted(note), width, CHARACTER) as f32,
             Self::Field(_) => NOTE_HEIGHT,
+            Self::Copy => COPY_HEIGHT,
+            Self::Editor(_, height) => *height,
         }
+    }
+
+    fn is_editor(&self) -> bool {
+        matches!(self, Self::Editor(..))
+    }
+
+    /// The lines under the locus. A field shows the coding part of an own feature already.
+    fn lines(&self, mut lines: Vec<String>) -> Vec<String> {
+        if self.is_editor() {
+            lines.truncate(1);
+        }
+        lines
+    }
+
+    /// The fields of the card. An own feature has fields that change it in their place.
+    fn rows(&self, card: &Card, pinned: bool, most: usize) -> (Vec<(String, String, bool)>, usize) {
+        if self.is_editor() {
+            return (Vec::new(), 0);
+        }
+        shown_fields(card, pinned, most)
     }
 
     fn view(self) -> Option<Element<'a, Message>> {
         match self {
             Self::Nothing => None,
             Self::Text(note) => Some(text(noted(note)).size(TEXT_SIZE).wrapping(WRAP).into()),
-            Self::Field(field) => Some(field),
+            Self::Copy => Some(
+                button(text(COPY).size(TEXT_SIZE))
+                    .padding([1, 6])
+                    .style(style::ghost)
+                    .on_press(Message::Own(Owning::Copy))
+                    .into(),
+            ),
+            Self::Field(field) | Self::Editor(field, _) => Some(field),
         }
     }
 }
@@ -1352,6 +1388,11 @@ pub struct Showing {
     pub counting: Counting,
 }
 
+/// True for a card without fields.
+fn is_plain(card: &Card, note: &Noted) -> bool {
+    !note.is_editor() && card.fields.is_empty() && card.samples.is_empty()
+}
+
 /// The fields of a card that show. A pinned card shows all of them, and other cards show the
 /// first ones. The fields of the sample come first, and each row says if it is a field of the
 /// sample.
@@ -1394,14 +1435,15 @@ pub fn view_with<'a>(
         counting,
     } = showing;
     let (title, span, lines) = content(&card.detail, counting);
+    let lines = note.lines(lines);
     let parts = other_parts(&card.detail);
-    let plain = card.fields.is_empty() && card.samples.is_empty() && parts.is_empty();
+    let plain = is_plain(card, &note) && parts.is_empty();
     let width = if plain && services.gtex.is_none() {
         WIDTH
     } else {
         WIDE
     };
-    let (rows, hidden) = shown_fields(card, pinned, fields);
+    let (rows, hidden) = note.rows(card, pinned, fields);
     let (notes, others) = annotations(&card.detail);
     let value_width = WIDE - 2.0 * PADDING - LABEL_WIDTH - FIELD_GAP;
     let count = lines.len() + wrapped(&title, width - 2.0 * PADDING, TITLE_CHARACTER) - 1

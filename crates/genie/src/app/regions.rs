@@ -62,7 +62,7 @@ impl Genie {
                         sidebar.editing = sidebar.editing.take().filter(|(at, _)| *at == id);
                     }
                     let span = match (&mark.place, &self.session) {
-                        (Place::Item { .. }, Some(session)) => {
+                        (Place::Item { .. } | Place::Feature { .. }, Some(session)) => {
                             around(session.viewport.visible().len(), mark.span)
                         }
                         _ => Span::Region(mark.span),
@@ -340,7 +340,13 @@ impl Genie {
             .collect();
         let labels = session.label_rows(query, self.labels.chosen());
         let notes = session.note_rows(query, chosen);
-        let parts = [("Regions", regions), ("Labels", labels), ("Notes", notes)];
+        let features = session.feature_rows(query, chosen);
+        let parts = [
+            ("Regions", regions),
+            ("Labels", labels),
+            ("Features", features),
+            ("Notes", notes),
+        ];
         let filled = parts.iter().filter(|(_, rows)| !rows.is_empty()).count();
         if filled == 0 && session.marks.is_empty() {
             return self.no_annotations();
@@ -383,7 +389,7 @@ impl Genie {
         };
         let lines = [
             region,
-            "Right-click a track to add a label.".to_owned(),
+            "Right-click a track to add a label or a feature.".to_owned(),
             "Click a read or a variant, and then Note, to add a note.".to_owned(),
         ];
         let lines = lines.map(|words| text(words).size(11).style(style::muted).into());

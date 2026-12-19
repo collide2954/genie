@@ -354,7 +354,7 @@ fn sequence_actions(keys: &Keys) -> [Action; 3] {
 }
 
 /// The actions that add the tracks that genie makes from the reference.
-fn made_additions() -> [Action; 5] {
+fn made_additions() -> [Action; 6] {
     let add = |made| Message::Made(Making::Add(made));
     [
         Action::new("Add a GC % track", "", add(Made::Gc(made::WINDOW))),
@@ -366,6 +366,7 @@ fn made_additions() -> [Action; 5] {
             "",
             Message::Made(Making::Enzymes(None)),
         ),
+        Action::new("Add a track for your own features", "", add(Made::Own(1))),
     ]
 }
 

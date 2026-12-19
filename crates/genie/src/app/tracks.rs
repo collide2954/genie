@@ -682,7 +682,7 @@ impl Genie {
         }
     }
 
-    fn fetch_tracks(&mut self, only: Option<u64>) -> Task<Message> {
+    pub(super) fn fetch_tracks(&mut self, only: Option<u64>) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
@@ -739,6 +739,10 @@ impl Genie {
             .filter_map(|track| {
                 let name = track.contigs[contig].clone()?;
                 track.slot_mut(panel).wanted = Some((contig, wanted));
+                if track.source.own().is_some() {
+                    super::own::load(track, (panel, contig), (&name, wanted), (step, length));
+                    return None;
+                }
                 let (id, source, options) = (track.id, Arc::clone(&track.source), track.options);
                 let (reference, rules) = (Arc::clone(reference), track.filter.rules.clone());
                 let (detail, lift) = (source.detailed(visible), track.lift.clone());

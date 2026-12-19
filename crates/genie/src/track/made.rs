@@ -1,13 +1,15 @@
-//! Tracks that genie makes from the bases of the reference, with no file. They show the GC
+//! Tracks with no file. Most of them come from the bases of the reference. They show the GC
 //! content of windows, CpG islands, soft-masked repeats, tandem repeats and the cuts of
-//! restriction enzymes.
+//! restriction enzymes. One kind shows the features that somebody adds.
 
 use std::sync::Arc;
 
 use genie_core::enzyme::{self, Enzyme};
 use genie_core::signal::Summary;
-use genie_core::{Feature, Region, Strand, composition, cpg, grouped};
+use genie_core::{Feature, Mark, Place, Region, Strand, composition, cpg, grouped};
+use genie_formats::features::Entry;
 use genie_formats::fields::Field;
+use genie_render::palette::LIGHT_DATA;
 
 use crate::reference::Reference;
 
@@ -21,6 +23,9 @@ const MARGIN: u64 = 20_000;
 const ISLAND_FIELDS: [&str; 5] = ["CpGs", "C and G", "CpG (%)", "GC (%)", "Observed/expected"];
 const SITE_FIELDS: [&str; 4] = ["Site", "Cut after", "Fragment before", "Fragment after"];
 const TANDEM_FIELDS: [&str; 3] = ["Motif", "Copies", "Length"];
+const OWN_FIELDS: [&str; 2] = ["Type", "Note"];
+/// The key of a track of own features in a session.
+const OWN: &str = "features";
 /// The mark of a repeat that goes on past the bases that genie read.
 const EDGE: &str = "edge";
 const NOTE: &str = "The repeat goes on past the bases that genie read.";
@@ -46,6 +51,8 @@ pub enum Made {
     Tandem,
     /// The cuts of restriction enzymes.
     Sites(Vec<Enzyme>),
+    /// The features that somebody adds. The number keeps two such tracks apart.
+    Own(u64),
 }
 
 impl Made {
@@ -58,6 +65,8 @@ impl Made {
             Self::Repeats => "repeats".to_owned(),
             Self::Tandem => "tandem repeats".to_owned(),
             Self::Sites(enzymes) => format!("sites {}", names(enzymes).join(" ")),
+            Self::Own(1) => OWN.to_owned(),
+            Self::Own(number) => format!("{OWN} {number}"),
         }
     }
 
@@ -66,6 +75,13 @@ impl Made {
         if let Some(window) = key.strip_prefix("gc ") {
             let window = window.trim().parse().ok().filter(|&window| window > 0);
             return window.map(Self::Gc);
+        }
+        if let Some(number) = key.strip_prefix(OWN) {
+            let number = match number.trim() {
+                "" => Some(1),
+                number => number.parse().ok().filter(|&number| number > 0),
+            };
+            return number.map(Self::Own);
         }
         match key {
             "cpg islands" => Some(Self::Islands),
@@ -94,8 +110,28 @@ impl Made {
                 format!("{} sites", names(enzymes).join(", "))
             }
             Self::Sites(enzymes) => format!("Sites of {} enzymes", enzymes.len()),
+            Self::Own(1) => "My features".to_owned(),
+            Self::Own(number) => format!("My features {number}"),
         }
     }
+}
+
+/// The feature that a mark of a track of own features shows. Its extra text has the number of the
+/// mark, the type and the note.
+pub fn own(mark: &Mark) -> Option<Feature> {
+    let Place::Feature { model, .. } = &mark.place else {
+        return None;
+    };
+    let color = |hue| LIGHT_DATA.hues[hue as usize].to_rgb8();
+    let clean = |text: &str| text.replace('\t', " ");
+    let extra = format!("{}\t{}\t{}", mark.id, clean(&model.kind), clean(&mark.note));
+    let feature = model.feature(&mark.name, mark.span);
+    Some(feature.with_color(mark.hue.map(color)).with_extra(extra))
+}
+
+/// The number of the mark of an own feature.
+pub fn own_id(feature: &Feature) -> Option<u64> {
+    feature.extra().split('\t').next()?.parse().ok()
 }
 
 fn names(enzymes: &[Enzyme]) -> Vec<&str> {
@@ -108,6 +144,8 @@ pub struct MadeFile {
     pub made: Made,
     reference: Arc<Reference>,
     contigs: Vec<String>,
+    /// The own features of the track.
+    pub own: Vec<Mark>,
 }
 
 impl MadeFile {
@@ -122,16 +160,54 @@ impl MadeFile {
             made,
             reference,
             contigs,
+            own: Vec::new(),
         }
+    }
+
+    /// The same track with other own features.
+    pub fn with_own(&self, own: Vec<Mark>) -> Self {
+        Self {
+            made: self.made.clone(),
+            reference: Arc::clone(&self.reference),
+            contigs: self.contigs.clone(),
+            own,
+        }
+    }
+
+    pub fn is_own(&self) -> bool {
+        matches!(self.made, Made::Own(_))
+    }
+
+    /// The names of the own features, for the search.
+    pub fn names(&self) -> Vec<Entry> {
+        let entry = |mark: &Mark| {
+            Some(Entry {
+                name: mark.name.clone(),
+                contig: self.contigs.get(mark.contig)?.clone(),
+                span: mark.span,
+            })
+        };
+        self.own.iter().filter_map(entry).collect()
+    }
+
+    /// The own features that touch a region, in the order of their places.
+    fn own_features(&self, contig: &str, region: Region) -> Vec<Feature> {
+        let contig = self.reference.assembly.find(contig);
+        let here = |mark: &&Mark| Some(mark.contig) == contig && mark.span.overlaps(region);
+        let mut found: Vec<Feature> = self.own.iter().filter(here).filter_map(own).collect();
+        found.sort_by_key(|feature| (feature.span().start(), feature.span().end()));
+        found
     }
 
     pub fn contigs(&self) -> &[String] {
         &self.contigs
     }
 
-    /// True for the cuts of more than one enzyme, which have a color for each enzyme.
+    /// True for the cuts of more than one enzyme, which have a color for each enzyme, and for own
+    /// features with colors.
     pub fn has_colors(&self) -> bool {
         matches!(&self.made, Made::Sites(enzymes) if enzymes.len() > 1)
+            || self.own.iter().any(|mark| mark.hue.is_some())
     }
 
     /// The bases of a region of a contig, cut to the contig, with the region and the length of
@@ -167,13 +243,16 @@ impl MadeFile {
 
     /// The CpG islands, the repeats or the cuts that touch a region.
     pub fn features(&self, contig: &str, region: Region) -> Result<(Region, Vec<Feature>), String> {
+        if self.is_own() {
+            return Ok((region, self.own_features(contig, region)));
+        }
         let wide = Region::between(
             region.start().saturating_sub(MARGIN),
             region.end().saturating_add(MARGIN),
         );
         let (bases, read, length) = self.read(contig, wide)?;
         let features: Vec<Feature> = match &self.made {
-            Made::Gc(_) => Vec::new(),
+            Made::Gc(_) | Made::Own(_) => Vec::new(),
             Made::Islands => cpg::islands(&bases, read.start())
                 .iter()
                 .map(island)
@@ -198,10 +277,16 @@ impl MadeFile {
 
     /// The fields of a feature for its card and the filters.
     pub fn fields(&self, extra: &str) -> Vec<Field> {
+        // The first word of an own feature is its number.
+        let extra = match extra.split_once('\t') {
+            Some((_, rest)) if self.is_own() => rest,
+            _ => extra,
+        };
         let labels: &[&str] = match &self.made {
             Made::Islands => &ISLAND_FIELDS,
             Made::Sites(_) => &SITE_FIELDS,
             Made::Tandem => &TANDEM_FIELDS,
+            Made::Own(_) => &OWN_FIELDS,
             Made::Repeats if extra == EDGE => {
                 return vec![Field {
                     label: "Note".to_owned(),
@@ -495,5 +580,19 @@ mod tests {
         assert!(!one.has_colors());
         let (_, features) = one.features("chr1", Region::between(0, 200)).unwrap();
         assert_eq!(features[0].color(), None);
+    }
+
+    #[test]
+    fn tracks_of_own_features_have_numbers() {
+        let tracks = [
+            (Made::Own(1), "features", "My features"),
+            (Made::Own(3), "features 3", "My features 3"),
+        ];
+        for (made, key, name) in tracks {
+            assert_eq!((&*made.key(), &*made.name()), (key, name));
+            assert_eq!(Made::parse(key), Some(made));
+        }
+        assert_eq!(Made::parse("features 0"), None);
+        assert_eq!(Made::parse("features x"), None);
     }
 }

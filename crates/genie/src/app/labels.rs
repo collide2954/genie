@@ -35,17 +35,26 @@ const SLOP: f32 = 3.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Region,
+    /// A feature on a track of own features.
+    Feature,
     Text,
     Arrow,
     Bracket,
 }
 
 impl Tool {
-    const ALL: [Self; 4] = [Self::Region, Self::Text, Self::Arrow, Self::Bracket];
+    const ALL: [Self; 5] = [
+        Self::Region,
+        Self::Feature,
+        Self::Text,
+        Self::Arrow,
+        Self::Bracket,
+    ];
 
     fn word(self) -> &'static str {
         match self {
             Self::Region => "Region",
+            Self::Feature => "Feature",
             Self::Text => "Text",
             Self::Arrow => "Arrow",
             Self::Bracket => "Bracket",
@@ -55,6 +64,7 @@ impl Tool {
     fn icon(self) -> Icon {
         match self {
             Self::Region => Icon::Span,
+            Self::Feature => Icon::Feature,
             Self::Text => Icon::Text,
             Self::Arrow => Icon::Arrow,
             Self::Bracket => Icon::Bracket,
@@ -65,16 +75,18 @@ impl Tool {
     fn hint(self) -> &'static str {
         match self {
             Self::Region => "Drag over the bases of the region.",
+            Self::Feature => "Drag over the bases of the feature.",
             Self::Text => "Click where the text goes.",
             Self::Arrow => "Drag from the tip of the arrow to its text.",
             Self::Bracket => "Drag over the bases of the bracket.",
         }
     }
 
-    /// The first form of a new label. A region has none, because it is on no track.
+    /// The first form of a new label. A region has none, because it is on no track. A feature has
+    /// none, because its track draws it.
     fn form(self) -> Option<Form> {
         match self {
-            Self::Region => None,
+            Self::Region | Self::Feature => None,
             Self::Text => Some(Form::Text),
             Self::Arrow => Some(Form::Arrow {
                 right: 0.0,
@@ -136,6 +148,8 @@ struct Held {
     /// True for a label that the press added.
     new: bool,
     moved: bool,
+    /// The panel where somebody draws a feature.
+    panel: usize,
 }
 
 /// What the tracks show of the bar.
@@ -179,6 +193,14 @@ impl Bar {
         self.held = None;
         self.chosen = self.chosen.filter(|id| marks.get(*id).is_some());
     }
+
+    /// The panel and the bases of an own feature while somebody draws it.
+    pub(super) fn drawn(&self, marks: &Marks) -> Option<(usize, f64, f64)> {
+        let held = self.held.as_ref().filter(|held| held.new && held.moved)?;
+        let mark = marks.get(held.mark.id)?;
+        let (start, end) = (mark.span.start() as f64, mark.span.end() as f64);
+        matches!(mark.place, Place::Feature { .. }).then_some((held.panel, start, end))
+    }
 }
 
 impl Genie {
@@ -218,8 +240,8 @@ impl Genie {
                 self.close_menus();
                 if let Some((pane, at)) = self.labels.aim.take() {
                     self.labels.tool = Some(tool);
-                    let _ = self.touch_label(pane, Touch::Add(at));
-                    return self.touch_label(pane, Touch::Drop);
+                    let added = self.touch_label(pane, Touch::Add(at));
+                    return Task::batch([added, self.touch_label(pane, Touch::Drop)]);
                 }
             }
         }
@@ -274,6 +296,9 @@ impl Genie {
             Some(Place::Range) => session
                 .marks
                 .change(id, |mark| "Region".clone_into(&mut mark.name)),
+            Some(Place::Feature { .. }) => session
+                .marks
+                .change(id, |mark| "Feature".clone_into(&mut mark.name)),
             _ => {}
         }
     }
@@ -288,6 +313,9 @@ impl Genie {
             }
             Touch::Add(from) => {
                 self.let_go();
+                if self.labels.tool == Some(Tool::Feature) {
+                    return self.draw_feature(pane, from);
+                }
                 let (Some(session), Some(tool)) = (&mut self.session, self.labels.tool) else {
                     return Task::none();
                 };
@@ -306,15 +334,29 @@ impl Genie {
         Task::none()
     }
 
+    /// Adds a feature to a track of own features, and gives its end to the pointer.
+    fn draw_feature(&mut self, pane: Pane, from: (f32, f32)) -> Task<Message> {
+        let (track, task) = self.own_track(pane.track);
+        if let (Some(session), Some(track)) = (&mut self.session, track) {
+            let id = session.add_feature(pane, track, from.0, self.labels.hue);
+            self.hold(id, Part::End, from, true);
+            if let Some(held) = &mut self.labels.held {
+                held.panel = pane.panel;
+            }
+        }
+        task
+    }
+
     /// Chooses a label and gives a part of it to the pointer.
     fn hold(&mut self, id: u64, part: Part, from: (f32, f32), new: bool) {
         let session = self.session.as_ref();
         let Some(mark) = session.and_then(|session| session.marks.get(id)).cloned() else {
             return;
         };
-        // The panel shows one choice, which is a region or a label.
+        // The panel shows one choice, which is a region, an own feature or a label.
         if let Some(sidebar) = &mut self.sidebar {
-            sidebar.chosen = (mark.place == Place::Range).then_some(id);
+            let listed = matches!(mark.place, Place::Range | Place::Feature { .. });
+            sidebar.chosen = listed.then_some(id);
             sidebar.editing = None;
         }
         self.labels.chosen = Some(id);
@@ -325,6 +367,7 @@ impl Genie {
             mark,
             new,
             moved: false,
+            panel: 0,
         });
     }
 
@@ -553,6 +596,7 @@ pub(super) fn section() -> Section {
         ("Add a label here…", Tool::Text),
         ("Add an arrow here…", Tool::Arrow),
         ("Add a bracket here…", Tool::Bracket),
+        ("Add a feature here…", Tool::Feature),
     ];
     let item = |(words, tool): (&str, Tool)| {
         let message = Message::Label(Labeling::Here(tool));
@@ -608,7 +652,7 @@ fn focus() -> Task<Message> {
 fn label(mark: &Mark) -> Label<'_> {
     let (top, form) = match mark.place {
         Place::Label { top, form, .. } => (top, form),
-        Place::Range | Place::Item { .. } => (0.0, Form::Bracket),
+        Place::Range | Place::Item { .. } | Place::Feature { .. } => (0.0, Form::Bracket),
     };
     Label {
         span: mark.span,

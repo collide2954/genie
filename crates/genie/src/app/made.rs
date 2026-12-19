@@ -74,6 +74,7 @@ impl Genie {
     pub(super) fn making(&mut self, making: Making) -> Task<Message> {
         let state = &mut self.enzymes;
         match making {
+            Making::Add(Made::Own(_)) => return self.add_own(),
             Making::Add(made) => return self.add_made(made),
             Making::Window(id, window) => return self.remake(id, Made::Gc(window)),
             Making::Enzymes(track) => return self.open_enzymes(track),

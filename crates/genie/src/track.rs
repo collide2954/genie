@@ -229,6 +229,27 @@ impl Source {
         matches!(self.format, Format::Features(FeatureFile::Domains(_)))
     }
 
+    /// The own features of a track for them. Other tracks have none.
+    pub fn own(&self) -> Option<&[genie_core::Mark]> {
+        match &self.format {
+            Format::Features(FeatureFile::Made(file)) if file.is_own() => Some(&file.own),
+            _ => None,
+        }
+    }
+
+    /// The same track of own features with other features.
+    pub fn with_own(&self, own: Vec<genie_core::Mark>) -> Option<Self> {
+        let Format::Features(FeatureFile::Made(file)) = &self.format else {
+            return None;
+        };
+        Some(Self {
+            location: self.location.clone(),
+            data: self.data.clone(),
+            name: self.name.clone(),
+            format: Format::Features(FeatureFile::Made(file.with_own(own))),
+        })
+    }
+
     pub fn has_segments(&self) -> bool {
         matches!(self.format, Format::Segments(_))
     }

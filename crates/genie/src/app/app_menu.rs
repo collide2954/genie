@@ -9,7 +9,8 @@ use crate::shortcuts::Command;
 use crate::style;
 
 use super::hubs::Hubbing;
-use super::{Genie, Message, Popup, Updating, additions};
+use super::{Genie, Making, Message, Popup, Updating, additions};
+use crate::track::Made;
 
 const WIDTH: f32 = 200.0;
 const RECENT_WIDTH: f32 = 280.0;
@@ -152,6 +153,7 @@ impl Genie {
             self.popup == Some(Popup::AppMade),
             session.then_some(Message::MadeMenu(true)),
         );
+        let own = Message::Made(Making::Add(Made::Own(1)));
         Column::new()
             .spacing(1)
             .push(self.command_item("Open file…", Command::Open, true))
@@ -166,6 +168,10 @@ impl Genie {
             .push(self.command_item("Export image…", Command::Export, session))
             .push(self.command_item("Find a sequence…", Command::Find, session))
             .push(mouse_area(made).on_enter(Message::MadeMenu(true)))
+            .push(hover(
+                menu::item("New feature track", own, false, session),
+                false,
+            ))
             .push(self.command_item("Show the whole genome", Command::Genome, session))
             .push(menu::separator())
             .push(self.command_item("Keys and mouse…", Command::Help, true))
