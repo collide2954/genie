@@ -17,7 +17,7 @@ pub const GNOMAD: &str = "gnomad";
 pub const GTEX: &str = "gtex";
 pub const TIPS: &str = "tips";
 /// The word for the accent without a hue.
-pub const GREY: &str = "grey";
+pub const GRAY: &str = "gray";
 /// The choice that shows the own colors of the bases.
 const OWN: (&str, &str) = ("bases", "own");
 /// The choice that gives the names of the tracks a column.
@@ -141,7 +141,7 @@ pub enum Kind {
     Number(Range),
     /// One of the colors of tracks.
     Hue,
-    /// Grey or one of the colors of tracks.
+    /// Gray or one of the colors of tracks.
     Accent,
     /// Any color, as six hex digits.
     Color,
@@ -200,14 +200,14 @@ impl Value for Rgb {
 
 impl Value for Option<Hue> {
     fn read(text: &str) -> Option<Self> {
-        if text == GREY {
+        if text == GRAY {
             return Some(None);
         }
         saved::find(&HUES, text).map(Some)
     }
 
     fn text(&self) -> String {
-        self.map_or(GREY, |hue| saved::name(&HUES, hue)).to_owned()
+        self.map_or(GRAY, |hue| saved::name(&HUES, hue)).to_owned()
     }
 }
 
@@ -370,7 +370,7 @@ macro_rules! rest {
             key: concat!(stringify!($kind), " rest"),
             group: Group::$kind,
             label: "Other settings",
-            about: "More that “Use for new tracks” in the menu of a track kept.",
+            about: "More that \"Use for new tracks\" in the menu of a track kept.",
             kind: Kind::Rest,
             entry: Some((TrackKind::$kind, "")),
             needs: None,
@@ -966,7 +966,7 @@ pub const ROWS: &[Row] = &[
         "key-export",
         WORK,
         "Export an image",
-        "Saves the view as an image."
+        "Saves the view as an image or as a file for the web viewer."
     ),
     keys!(
         "key-copy",
@@ -1085,7 +1085,7 @@ pub const ROWS: &[Row] = &[
         Group::Files,
         (
             "Requests at one time",
-            "How many requests genie sends to one server at one time.",
+            "The number of requests to one server at one time.",
         ),
         number(1, 8, 1, ""),
         field!(files.requests),
@@ -1243,7 +1243,7 @@ mod tests {
                 .unwrap_or_default(),
             Kind::Number(range) => format!("{value} {}", range.unit).trim().to_owned(),
             Kind::Hue => "Blue".to_owned(),
-            Kind::Accent => "Grey".to_owned(),
+            Kind::Accent => "Gray".to_owned(),
             Kind::Color => value,
             Kind::Keys(_) if value.is_empty() => "None".to_owned(),
             Kind::Keys(_) => value.replace(' ', " or "),

@@ -427,7 +427,7 @@ impl Genie {
 mod tests {
     use std::ffi::OsString;
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use genie_core::Region;
     use genie_formats::features::Entry;
@@ -779,13 +779,8 @@ mod tests {
     /// the page. Nothing else differs.
     const TEXT_PIXELS: usize = 5;
 
-    /// The web viewer draws the page of the app. Both draw one page from the same files, in the
-    /// light and the dark look. The two pages have the same marks. The app draws its PNG with its
-    /// own widgets. That PNG differs from the PNG of the web viewer only in a few pixels of text.
-    #[test]
-    fn the_web_viewer_draws_the_page_of_the_app() {
-        font::load();
-        let scratch = Scratch::new("parity");
+    /// A session with a page of features, variants and breakends. `more` has other sections.
+    fn page_session(scratch: &Scratch, more: &str) -> PathBuf {
         let bases = "ACGT".repeat(250);
         scratch.file("ref.fa", format!(">chr1\n{bases}\n"));
         scratch.file("ref.fa.fai", FAI);
@@ -798,58 +793,129 @@ mod tests {
         let groups =
             "sample\tpop\tFather\tMother\nNA1\tEUR\tNA2\tNA3\nNA2\tAFR\t\t\nNA3\tEUR\t\t\n";
         scratch.file("groups.tsv", groups);
-        let session = scratch.file(
-            "work.genie",
+        let session = format!(
             "[session]\nreference = ref.fa\nlocus = chr1:1-1000\n[samples]\nfile = groups.tsv\n\
              [track]\nfile = genes.bed\n[track]\nfile = calls.vcf\ngroup samples = pop\n\
-             color samples = pop\n[track]\nfile = breaks.vcf\n",
+             color samples = pop\n[track]\nfile = breaks.vcf\n{more}"
         );
+        scratch.file("work.genie", session)
+    }
+
+    /// The app with the page of a session, in the light or the dark look.
+    fn page_view(session: &Path, dark: bool) -> Genie {
+        let mut genie = Genie::default();
+        genie.settings.motion = false;
+        genie.settings.appearance = if dark {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        };
+        genie
+            .open_now(Saved::load(session).unwrap(), &mut |_| {})
+            .unwrap();
+        let _ = genie.update(Message::Resized(800.0));
+        genie.on_session(|session| session.figure.title = "geneA".to_owned());
+        genie.visit(&entry("geneA", "chr1", 50, 450)).unwrap();
+        genie
+    }
+
+    /// Checks that the two pages have the same marks. The app draws its PNG with its own widgets.
+    /// That PNG differs from the PNG of the web viewer only in a few pixels of text.
+    fn same_pages(genie: &Genie, viewer: &mut Viewer, dark: bool) {
+        let shown = genie.session.as_ref().unwrap();
+        let (ours, theirs) = (genie.figure_marks(shown), viewer.picture(dark, svg::width));
+        assert_eq!(
+            (ours.width, ours.height, ours.background),
+            (theirs.width, theirs.height, theirs.background)
+        );
+        let first = ours
+            .marks
+            .iter()
+            .zip(&theirs.marks)
+            .position(|(a, b)| a != b);
+        let differ = first.map(|at| (&ours.marks[at], &theirs.marks[at]));
+        assert_eq!(differ, None, "the first mark that differs, dark {dark}");
+        assert_eq!(ours.marks.len(), theirs.marks.len(), "dark {dark}");
+        let app = export::render(genie.export_view(shown), genie.width, &genie.theme()).unwrap();
+        let web = crate::image::png(viewer, dark).unwrap();
+        assert_eq!((app.width, app.height), (web.width, web.height));
+        let far = app
+            .rgba
+            .chunks(4)
+            .zip(web.rgba.chunks(4))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 32))
+            .count();
+        let all = app.rgba.len() / 4;
+        assert!(
+            far * 1000 <= all * TEXT_PIXELS,
+            "{far} of {all} pixels differ, dark {dark}"
+        );
+    }
+
+    /// The web viewer draws the page of the app. Both draw one page from the same files, in the
+    /// light and the dark look.
+    #[test]
+    fn the_web_viewer_draws_the_page_of_the_app() {
+        font::load();
+        let scratch = Scratch::new("parity");
+        let session = page_session(&scratch, "");
         let folder = session.parent().unwrap().to_owned();
         let read = |name: &str| fs::read(folder.join(name)).map_err(|error| error.to_string());
         for dark in [false, true] {
-            let mut genie = Genie::default();
-            genie.settings.motion = false;
-            genie.settings.appearance = if dark {
-                Appearance::Dark
-            } else {
-                Appearance::Light
-            };
-            genie
-                .open_now(Saved::load(&session).unwrap(), &mut |_| {})
-                .unwrap();
-            let _ = genie.update(Message::Resized(800.0));
-            genie.on_session(|session| session.figure.title = "geneA".to_owned());
-            genie.visit(&entry("geneA", "chr1", 50, 450)).unwrap();
-            let shown = genie.session.as_ref().unwrap();
+            let genie = page_view(&session, dark);
             let mut viewer = Viewer::from_page(PAGE, &read).unwrap();
-            let (ours, theirs) = (genie.figure_marks(shown), viewer.picture(dark, svg::width));
-            assert_eq!(
-                (ours.width, ours.height, ours.background),
-                (theirs.width, theirs.height, theirs.background)
-            );
-            let first = ours
-                .marks
-                .iter()
-                .zip(&theirs.marks)
-                .position(|(a, b)| a != b);
-            let differ = first.map(|at| (&ours.marks[at], &theirs.marks[at]));
-            assert_eq!(differ, None, "the first mark that differs, dark {dark}");
-            assert_eq!(ours.marks.len(), theirs.marks.len(), "dark {dark}");
-            let app =
-                export::render(genie.export_view(shown), genie.width, &genie.theme()).unwrap();
-            let web = crate::image::png(&mut viewer, dark).unwrap();
-            assert_eq!((app.width, app.height), (web.width, web.height));
-            let far = app
-                .rgba
-                .chunks(4)
-                .zip(web.rgba.chunks(4))
-                .filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 32))
-                .count();
-            let all = app.rgba.len() / 4;
-            assert!(
-                far * 1000 <= all * TEXT_PIXELS,
-                "{far} of {all} pixels differ, dark {dark}"
-            );
+            same_pages(&genie, &mut viewer, dark);
+        }
+    }
+
+    /// A fourth track and annotations for the page. One region starts before the page.
+    const ANNOTATED: &str = "[track]\nfile = genes.gff3\ncolor = green\n\
+        [region]\nlocus = chr1:21-80\nname = Promoter\ncolor = blue\n\
+        [region]\nlocus = chr1:101-180\nname = Exon 1\ncolor = orange\nnote = The first exon\n\
+        [region]\nlocus = chr1:301-420\nname = Exon 2\n\
+        [label]\ntrack = 1\nlocus = chr1:200-300\nshape = bracket\ntop = 2\ntext = Intron\n\
+        color = purple\n\
+        [label]\ntrack = 2\nlocus = chr1:240-240\nshape = arrow\ntop = 6\ntail = -60, 30\n\
+        text = A rare variant\n\
+        [label]\ntrack = 4\nlocus = chr1:320-330\nshape = text\ntop = 0\ntext = Last exon\n\
+        [note]\ntrack = 2\nlocus = chr1:250-250\nvariant = C>T\ntext = Check the reads\n\
+        color = vermillion\n";
+
+    const GENES: &str = "##gff-version 3\n\
+        chr1\ttest\tgene\t101\t400\t.\t-\t.\tID=g1;Name=GENE1;biotype=protein_coding\n\
+        chr1\ttest\tmRNA\t101\t400\t.\t-\t.\tID=t1;Parent=g1;Name=GENE1-1;level=2\n\
+        chr1\ttest\texon\t101\t200\t.\t-\t.\tID=e1;Parent=t1\n\
+        chr1\ttest\tCDS\t151\t200\t.\t-\t0\tID=c1;Parent=t1\n\
+        chr1\ttest\texon\t301\t400\t.\t-\t.\tID=e2;Parent=t1\n\
+        chr1\ttest\tCDS\t301\t350\t.\t-\t1\tID=c1;Parent=t1\n";
+
+    /// The file for the web viewer gives the page of the app. The session has annotations and the
+    /// features of a GFF3 file.
+    #[test]
+    fn written_pages_draw_the_page_of_the_app() {
+        font::load();
+        let scratch = Scratch::new("written-page");
+        let session = page_session(&scratch, ANNOTATED);
+        scratch.file("genes.gff3", GENES);
+        for dark in [false, true] {
+            let genie = page_view(&session, dark);
+            let shown = genie.session.as_ref().unwrap();
+            let page = shown.page().unwrap();
+            assert_eq!(page.note, "");
+            let text = page.text(&shown.reference).unwrap();
+            for part in [
+                "\"start\": 51",
+                "\"locus\": \"chr1:101-180\"",
+                "\"tail\": [-60, 30]",
+                "\"variant\": \"C>T\"",
+                "\"columns\": [",
+            ] {
+                assert!(text.contains(part), "{part} is not in\n{text}");
+            }
+            let text = text.replacen('{', "{\"width\": 800,", 1);
+            let none = |name: &str| Err(format!("{name} is not in the page"));
+            let mut viewer = Viewer::from_page(&text, &none).unwrap();
+            same_pages(&genie, &mut viewer, dark);
         }
     }
 }

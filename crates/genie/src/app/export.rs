@@ -23,13 +23,15 @@ const EXPORT_CUT: &str = "The view is too tall. The image shows only the top par
 /// The changes of the export dialog.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Figuring {
+    /// Chooses the file of the web viewer, or an image.
+    Web(bool),
     /// A new title of the image.
     Title(String),
     /// Shows or hides the scale bar.
     Scale,
     /// Shows or hides the annotations, which are the bands of the regions and the labels.
     Bands,
-    /// Closes the dialog and asks where to save the image.
+    /// Closes the dialog and asks where to save the file.
     Export,
 }
 
@@ -95,13 +97,17 @@ impl Genie {
             self.close_menus();
             return self.export();
         }
+        if let Figuring::Web(web) = figuring {
+            self.web = web;
+            return Task::none();
+        }
         self.on_session(|session| {
             let figure = &mut session.figure;
             match figuring {
                 Figuring::Title(title) => figure.title = title,
                 Figuring::Scale => figure.scale = !figure.scale,
                 Figuring::Bands => figure.bands = !figure.bands,
-                Figuring::Export => {}
+                Figuring::Web(_) | Figuring::Export => {}
             }
         });
         Task::none()
@@ -120,11 +126,15 @@ impl Genie {
             .style(style::ghost)
             .on_press(Message::MenuDismissed);
         let heading = row![
-            text("Export image").font(font::UI_STRONG).size(13),
+            text("Export view").font(font::UI_STRONG).size(13),
             space::horizontal(),
             close
         ]
         .align_y(Alignment::Center);
+        let files = [("Image", false), ("Web viewer", true)].map(|(label, web)| {
+            let message = Message::Figure(Figuring::Web(web));
+            menu::item(label, message, self.web == web, true)
+        });
         let title = text_input("No title", &figure.title)
             .id(TITLE_FIELD)
             .size(12)
@@ -137,7 +147,7 @@ impl Genie {
                 "Scale bar",
                 Message::Figure(Figuring::Scale),
                 figure.scale,
-                true
+                !self.web
             ),
             menu::item(
                 "Annotations",
@@ -152,6 +162,7 @@ impl Genie {
             .style(style::primary)
             .on_press(Message::Figure(Figuring::Export));
         let body = column![
+            track_dialog::line("File", row(files).spacing(2)),
             track_dialog::line("Title", title),
             track_dialog::line("Show", parts),
             row![space::horizontal(), container(export).id("figure-export")],
@@ -249,8 +260,13 @@ impl Genie {
             return Task::none();
         };
         let contig = &session.reference.assembly.contigs()[session.contig].name;
-        let name = export::file_name(contig, session.viewport.visible());
-        Task::perform(save_as(name), Message::ExportPicked)
+        let region = session.viewport.visible();
+        if self.web {
+            let name = format!("{}.json", export::stem(contig, region));
+            return Task::perform(save_as(name, true), Message::PagePicked);
+        }
+        let name = export::file_name(contig, region);
+        Task::perform(save_as(name, false), Message::ExportPicked)
     }
 
     pub(super) fn export_to(&mut self, path: Option<PathBuf>) -> Task<Message> {
@@ -293,13 +309,19 @@ pub(super) fn is_svg(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
-async fn save_as(name: String) -> Option<PathBuf> {
-    rfd::AsyncFileDialog::new()
-        .set_title("Export image")
-        .set_file_name(name)
-        .add_filter("PNG image", &["png"])
-        .add_filter("SVG image", &["svg"])
-        .save_file()
-        .await
-        .map(|file| file.path().to_owned())
+/// Asks where to save an image, or the file of the web viewer.
+async fn save_as(name: String, web: bool) -> Option<PathBuf> {
+    let dialog = rfd::AsyncFileDialog::new().set_file_name(name);
+    let dialog = if web {
+        dialog
+            .set_title("Export for the web viewer")
+            .add_filter("File of the web viewer", &["json"])
+    } else {
+        dialog
+            .set_title("Export image")
+            .add_filter("PNG image", &["png"])
+            .add_filter("SVG image", &["svg"])
+    };
+    let file = dialog.save_file().await?;
+    Some(file.path().to_owned())
 }

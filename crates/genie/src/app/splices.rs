@@ -525,7 +525,7 @@ fn cell_texts(contig: &str, line: &Line, counting: Counting) -> [String; 7] {
 
 /// The rows of the table under a row of column names that sort them. The rows fill the width of
 /// the panel, and a scroll bar moves them to the side when the columns are wider. The rows of
-/// the junctions that do not differ are grey.
+/// the junctions that do not differ are gray.
 fn grid<'a>(
     table: &SpliceTable,
     session: &Session,

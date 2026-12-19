@@ -146,6 +146,12 @@ pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
 }
 
 pub fn fields(extra: &str) -> Vec<Field> {
+    named_fields(extra, &[])
+}
+
+/// The fields of the columns after the twelfth, with the names that the columns have. A column
+/// without a name has its number.
+pub fn named_fields(extra: &str, names: &[String]) -> Vec<Field> {
     if extra.is_empty() {
         return Vec::new();
     }
@@ -154,7 +160,10 @@ pub fn fields(extra: &str) -> Vec<Field> {
         .enumerate()
         .filter(|(_, value)| fields::shown(value))
         .map(|(place, value)| Field {
-            label: format!("Column {}", COLUMNS + 1 + place),
+            label: names
+                .get(place)
+                .cloned()
+                .unwrap_or_else(|| format!("Column {}", COLUMNS + 1 + place)),
             value: fields::plain(value),
         })
         .collect()

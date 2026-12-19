@@ -103,7 +103,7 @@ impl Rgb {
 /// The colors that the settings change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorSettings {
-    /// The hue of the accent, or nothing for grey.
+    /// The hue of the accent, or nothing for gray.
     pub accent: Option<Hue>,
     pub scheme: Scheme,
     /// The own colors of A, C, G, T and N.

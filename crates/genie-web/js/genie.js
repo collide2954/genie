@@ -676,6 +676,7 @@
         label: options.label,
         caption: options.caption,
         locus: options.locus,
+        regions: options.regions,
       };
       let sequence = null;
       if (reference && typeof reference === 'object') {

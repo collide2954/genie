@@ -69,6 +69,11 @@ pub fn layouts(infos: &[(String, String)]) -> Vec<Layout> {
 }
 
 impl Layout {
+    /// The INFO key of the annotations.
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
     /// The layout of an INFO field whose description lists its columns, as in "Format:
     /// Allele|Consequence|…" (VEP, bcftools) or "Functional annotations: 'Allele | Annotation
     /// | …'" (`SnpEff`). A field without a column of consequences holds no annotations.
@@ -327,6 +332,106 @@ fn unescaped(text: &str) -> String {
         }
     }
     String::from_utf8(found).unwrap_or_else(|_| text.to_owned())
+}
+
+/// The columns of each annotation that genie keeps, with the names of VEP.
+const COLUMNS: [&str; 8] = [
+    "Allele",
+    "Consequence",
+    "IMPACT",
+    "SYMBOL",
+    "Feature",
+    "BIOTYPE",
+    "HGVSc",
+    "HGVSp",
+];
+
+/// The columns of the annotations in a file that genie writes.
+pub(crate) struct Columns {
+    /// The INFO key of the annotations.
+    id: String,
+    /// The other columns, which only the first annotation of a variant has.
+    others: Vec<String>,
+}
+
+impl Columns {
+    /// The columns for the annotations of some variants, from the INFO fields of their file. None
+    /// when no variant has annotations.
+    pub(crate) fn of<'a>(
+        infos: &[(String, String)],
+        noted: impl Iterator<Item = &'a Annotations> + Clone,
+    ) -> Option<Self> {
+        let id = layouts(infos).first()?.id.clone();
+        if noted
+            .clone()
+            .all(|annotations| annotations.first.is_empty())
+        {
+            return None;
+        }
+        let mut others: Vec<String> = Vec::new();
+        for (label, _) in noted.flat_map(|annotations| &annotations.fields) {
+            let name = label
+                .strip_prefix(&id)
+                .and_then(|rest| rest.strip_prefix(' '));
+            if let Some(name) = name
+                && !others.iter().any(|other| other == name)
+            {
+                others.push(name.to_owned());
+            }
+        }
+        Some(Self { id, others })
+    }
+
+    /// The line of the annotations in the header of a VCF file.
+    pub(crate) fn line(&self) -> String {
+        let others = self.others.iter().map(String::as_str);
+        let names: Vec<&str> = COLUMNS.into_iter().chain(others).collect();
+        format!(
+            "##INFO=<ID={},Number=.,Type=String,Description=\"The most severe annotations. \
+             Format: {}\">",
+            self.id,
+            names.join("|")
+        )
+    }
+
+    /// The annotations of a variant as an entry of its INFO text.
+    pub(crate) fn entry(&self, annotations: &Annotations) -> Option<String> {
+        let item = |(at, one): (usize, &Annotation)| {
+            let mut cells = vec![
+                one.allele.clone(),
+                one.consequences.join("&"),
+                one.impact.word().to_owned(),
+                one.gene.clone(),
+                one.transcript.clone(),
+                one.biotype.clone(),
+                escaped(&one.coding),
+                escaped(&one.protein),
+            ];
+            if at == 0 {
+                cells.extend(self.others.iter().map(|name| self.other(annotations, name)));
+            }
+            cells.join("|")
+        };
+        let items: Vec<String> = annotations.first.iter().enumerate().map(item).collect();
+        (!items.is_empty()).then(|| format!("{}={}", self.id, items.join(",")))
+    }
+
+    /// The value of one of the other columns for the first annotation of a variant.
+    fn other(&self, annotations: &Annotations, name: &str) -> String {
+        let label = format!("{} {name}", self.id);
+        let mut fields = annotations.fields.iter();
+        let value = fields.find(|(own, _)| *own == label);
+        value.map_or_else(String::new, |(_, value)| escaped(&value.replace(", ", "&")))
+    }
+}
+
+/// Writes the characters that separate annotations and their columns as VCF does.
+fn escaped(text: &str) -> String {
+    let mut escaped = text.replace('%', "%25");
+    for (mark, code) in [(',', "%2C"), (';', "%3B"), ('|', "%7C"), (':', "%3A")] {
+        escaped = escaped.replace(mark, code);
+    }
+    escaped
 }
 
 #[cfg(test)]

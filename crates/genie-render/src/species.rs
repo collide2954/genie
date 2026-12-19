@@ -1,5 +1,5 @@
 //! Species tracks have a row for each species of a multiple alignment, under the reference. Views
-//! of single bases show the bases that differ from the reference. In wide views, greys show how
+//! of single bases show the bases that differ from the reference. In wide views, grays show how
 //! many bases align and how many of them are the same.
 
 use std::borrow::Cow;
@@ -21,13 +21,13 @@ const NAME_SIZE: f32 = 9.0;
 const NAME_INSET: f32 = 4.0;
 /// The most columns of all rows of a wide view. Many rows get wider columns.
 const COLUMNS: f64 = 60_000.0;
-/// The grey of aligned bases that are all the same as the reference.
+/// The gray of aligned bases that are all the same as the reference.
 const DARKEST: f32 = 75.0;
-/// The grey of aligned bases that are no more like the reference than other bases.
+/// The gray of aligned bases that are no more like the reference than other bases.
 const LIGHTEST: f32 = 10.0;
-/// The share of the same bases that gets the lightest grey.
+/// The share of the same bases that gets the lightest gray.
 const UNLIKE: f32 = 0.4;
-/// Greys go in steps of this size, so that neighbor columns can be one bar.
+/// Grays go in steps of this size, so that neighbor columns can be one bar.
 const STEP: f32 = 5.0;
 /// The fewest bases that tell how like the reference a species is. A column with fewer bases also
 /// counts the bases near it.
@@ -46,7 +46,7 @@ enum Column {
     Empty,
     /// Only bases of the reference that the species does not have.
     Gaps,
-    /// The grey of the aligned bases.
+    /// The gray of the aligned bases.
     Bar(u8),
 }
 
@@ -77,7 +77,7 @@ pub fn scene(
                     (&mut primitives, &mut marks),
                 );
             } else {
-                primitives.extend(greys(viewport, comparison, (lane, rows.len()), space));
+                primitives.extend(grays(viewport, comparison, (lane, rows.len()), space));
             }
         }
     }
@@ -230,7 +230,7 @@ fn inserted(lane: &Lane, shown: Region) -> &[(u64, u32)] {
 
 /// The bars of a species in a wide view. A bar is darker when more bases of the reference align,
 /// and when more of them are the same.
-fn greys(
+fn grays(
     viewport: Viewport,
     comparison: &Comparison,
     (lane, rows): (usize, usize),
@@ -483,7 +483,7 @@ mod tests {
     /// of the mouse has 4 of 5 bases that align, or 4 of 6 with bins of 2 bases. Near them, 8 bases
     /// align, and 6 of those are the same.
     #[test]
-    fn wide_views_show_greys_for_the_bases_that_align() {
+    fn wide_views_show_grays_for_the_bases_that_align() {
         let region = Region::between(100, 110);
         for (step, ink) in [(1, 40), (2, 30)] {
             let drawn = scene(
@@ -522,9 +522,9 @@ mod tests {
             &rows(&[Some(0)]),
             Mode::Squished,
         );
-        let greys: Vec<Paint> = rects(&drawn).into_iter().map(|(_, paint)| paint).collect();
+        let grays: Vec<Paint> = rects(&drawn).into_iter().map(|(_, paint)| paint).collect();
         assert_eq!(
-            greys,
+            grays,
             [Paint::Stain(75), Paint::Stain(70), Paint::Stain(75)]
         );
     }

@@ -17,7 +17,7 @@
 
   <h2>Files and data</h2>
   <h3>File formats</h3>
-  <p>genie opens sequences in FASTA and 2bit, features in BED, GFF3, GTF and bigBed, and reads in BAM and CRAM 3.0 and 3.1. It opens variants in VCF and BCF, signal in bigWig, bedGraph and bedMethyl, and Hi-C maps of Juicer. It also opens interactions in BEDPE and bigInteract, copy numbers in SEG, GWAS summary statistics and tables with a tabix index. The <a href="manual/files.html">Files</a> page of the manual lists the details.</p>
+  <p>genie opens sequences in FASTA and 2bit, features in BED, GFF3, GTF and bigBed, and reads in BAM and CRAM 3.0 and 3.1. It opens variants in VCF and BCF, signal in bigWig, bedGraph and bedMethyl, and Hi-C maps of Juicer. It also opens interactions in BEDPE and bigInteract, copy numbers in SEG and tables with a tabix index. It shows the summary statistics of a genome-wide association study (GWAS) too. The <a href="manual/files.html">Files</a> page of the manual lists the details.</p>
   <h3>Files without an index</h3>
   <p>genie makes the index in its cache folder for BAM files, and for VCF, BED, GFF3, GTF and bedGraph files compressed with bgzip. Plain and gzip files of any size open too. For them, genie makes a sorted copy, compressed with bgzip, in its cache folder. A file on the web without an index downloads into the cache first, up to 1 GB.</p>
   <h3>Files on the web</h3>

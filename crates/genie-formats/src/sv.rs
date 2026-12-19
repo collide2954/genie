@@ -1,7 +1,7 @@
 //! The type, the length and the ends of the structural variants in VCF records.
 
 use genie_core::Region;
-use genie_core::variant::{Structure, Sv};
+use genie_core::variant::{Structure, Sv, Variant};
 
 /// The structure of a record that is a structural variant. Such a record has SVTYPE, a symbolic
 /// allele such as `<DEL>`, or a breakend such as `G]17:198982]`.
@@ -51,6 +51,41 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
         around: [value("CIPOS"), value("CIEND")].map(|text| text.and_then(interval)),
         precise: !info.split(';').any(|entry| entry == "IMPRECISE"),
     })
+}
+
+/// The INFO entries that give the structure and the end of a variant again.
+pub fn entries(variant: &Variant) -> Vec<String> {
+    let Some(structure) = &variant.structure else {
+        return Vec::new();
+    };
+    let kind = match structure.kind {
+        Sv::Deletion => "DEL",
+        Sv::Duplication => "DUP",
+        Sv::Inversion => "INV",
+        Sv::Insertion => "INS",
+        Sv::CopyNumber => "CNV",
+        Sv::Breakend => "BND",
+        Sv::Complex => "CPX",
+    };
+    let mut entries = vec![format!("SVTYPE={kind}")];
+    entries.extend(structure.length.map(|length| format!("SVLEN={length}")));
+    if structure.kind != Sv::Breakend {
+        entries.push(format!("END={}", variant.span.end()));
+    }
+    // An allele with brackets has its other end in it.
+    let mut alternates = variant.alternates.iter();
+    let inside = alternates.any(|alternate| alternate.contains(['[', ']']));
+    if let Some((contig, position)) = structure.mate.as_ref().filter(|_| !inside) {
+        entries.push(format!("CHR2={contig}"));
+        entries.push(format!("POS2={}", position + 1));
+    }
+    for (key, around) in ["CIPOS", "CIEND"].into_iter().zip(&structure.around) {
+        entries.extend(around.map(|(low, high)| format!("{key}={low},{high}")));
+    }
+    if !structure.precise {
+        entries.push("IMPRECISE".to_owned());
+    }
+    entries
 }
 
 /// Whether a record is a breakend, which is one base that joins another place of the genome. Its
@@ -258,5 +293,32 @@ mod tests {
         assert_eq!(sv("A", "*", ".", (9, 10)), None);
         let deletion = sv("AC", "A", "SVTYPE=DEL;END=11", (9, 11)).unwrap();
         assert_eq!(deletion.mate, None);
+    }
+
+    #[test]
+    fn entries_give_the_structure_again() {
+        for (alternate, info) in [
+            (
+                "<DEL>",
+                "SVTYPE=DEL;SVLEN=-50;END=150;CIPOS=-5,5;CIEND=-2,2",
+            ),
+            ("<DUP:TANDEM>", "END=180;IMPRECISE"),
+            ("N", "SVTYPE=INV;END=300"),
+            ("<INS>", "SVLEN=30"),
+            ("<CNV>", "END=200"),
+            ("N", "SVTYPE=CPX"),
+            ("<BND>", "CHR2=chr5;POS2=900"),
+            ("N", "SVTYPE=TRA;CHR2=chr5;END=900"),
+            ("N]chr5:900]", "SVTYPE=BND"),
+        ] {
+            let read = |info: &str| {
+                let line = format!("chr1\t100\t.\tN\t{alternate}\t.\t.\t{info}");
+                crate::vcf::parse(&line, &[]).unwrap().unwrap().1
+            };
+            let variant = read(info);
+            let again = read(&super::entries(&variant).join(";"));
+            assert_eq!(again.span, variant.span, "{alternate} {info}");
+            assert_eq!(again.structure, variant.structure, "{alternate} {info}");
+        }
     }
 }

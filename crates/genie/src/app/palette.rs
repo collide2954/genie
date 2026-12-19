@@ -581,7 +581,7 @@ impl Genie {
         if let Some(session) = &self.session {
             let commands = [
                 ("Save session", Command::SaveSession),
-                ("Export image…", Command::Export),
+                ("Export view…", Command::Export),
                 ("Zoom in", Command::Zoom(2.0)),
                 ("Zoom out", Command::Zoom(0.5)),
                 ("Show the whole chromosome", Command::Whole),

@@ -65,7 +65,7 @@
 <h1>Development</h1>
 <h2 id="test">Test</h2>
 <pre><code>cargo test --workspace</code></pre>
-<p>The tests give cut and damaged copies of each test file to the readers: 3 copies of each file. Each reader must give an error or data, and must not panic or hang. The full sweep makes about 24 copies of each file and takes a few minutes:</p>
+<p>The tests give 3 cut and damaged copies of each test file to the readers. Each reader must give an error or data, and must not panic or hang. The full sweep makes about 24 copies of each file and takes more time:</p>
 <pre><code>cargo test -p genie --bin genie sweep -- --ignored</code></pre>
 <p>The tests of the web viewer open each page of <code>crates/genie-web/js/test</code> in Chrome or Edge, without a window. Run them with PowerShell (<code>pwsh</code> on macOS and Linux):</p>
 <pre><code>powershell -File tools/web.ps1 -Test</code></pre>

@@ -61,7 +61,7 @@ fn step(r2: Option<f32>) -> u8 {
 }
 
 /// The LocusZoom color of an r² with the lead. The color is red from 0.8, orange from 0.6, green
-/// from 0.4, light blue from 0.2, dark blue under 0.2, and grey without an r².
+/// from 0.4, light blue from 0.2, dark blue under 0.2, and gray without an r².
 pub fn locuszoom(r2: Option<f32>) -> Paint {
     match step(r2) {
         5 => Paint::Rgb([212, 63, 58]),

@@ -223,7 +223,7 @@ pub const REVIEW_HEIGHT: f32 = 4.0;
 const REVIEW_WIDTH: f32 = 7.0;
 
 /// The color of the review mark of a verdict, which is green for true, vermillion for false and
-/// grey for not sure.
+/// gray for not sure.
 pub fn verdict_paint(verdict: Verdict) -> Paint {
     match verdict {
         Verdict::True => Paint::Hue(Hue::Green),

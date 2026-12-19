@@ -32,7 +32,7 @@ const MARGIN: f64 = 0.02;
 /// A zoom leaves out the parts of the other row at its two ends that hold one aligned base in
 /// this number.
 const TRIM: u64 = 20;
-/// The two greys of the sequences of a row, one after the other.
+/// The two grays of the sequences of a row, one after the other.
 const STAINS: [u8; 2] = [30, 50];
 
 /// The two rows of the view in a scene, in pixels.
@@ -144,7 +144,7 @@ fn fitted(name: &str, room: f32) -> Option<String> {
     (wide(short) <= room).then(|| short.to_owned())
 }
 
-/// A row of sequences in their two greys, with the names that fit at `names`.
+/// A row of sequences in their two grays, with the names that fit at `names`.
 fn row(
     sequences: &[Sequence],
     region: Region,

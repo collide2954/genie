@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use genie_formats::fields::{self, Field};
+pub(crate) use genie_formats::json::quoted;
 use genie_render::card::{HOVER_FIELDS, more, short};
 
 /// The words of a card.
@@ -103,25 +104,6 @@ fn list(out: &mut String, lines: &[String]) {
         quoted(out, line);
     }
     out.push(']');
-}
-
-/// Writes a text as a string of JSON.
-pub(crate) fn quoted(out: &mut String, text: &str) {
-    out.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            control if u32::from(control) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", u32::from(control));
-            }
-            other => out.push(other),
-        }
-    }
-    out.push('"');
 }
 
 #[cfg(test)]

@@ -142,7 +142,7 @@ pub enum Bases {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Colors {
     pub bases: Bases,
-    /// The hue of the accent, or nothing for the grey of genie.
+    /// The hue of the accent, or nothing for the gray of genie.
     pub accent: Option<Hue>,
 }
 

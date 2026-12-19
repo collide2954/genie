@@ -73,17 +73,27 @@
 <p>A session keeps the reference, the tracks, the view, the regions, the track hubs and the sample table. The tracks keep their names, colors, ranges, overlays, sample fields and chain files. To save a session, push Ctrl+S (Cmd+S on macOS) or click the save button. To open a session, open its <code>.genie</code> file. genie keeps the last session when you close it, and the start view can restore it. To open it at each start, set <b>At the start</b> in the <a href="settings.html#settings">settings</a> to <b>Last session</b>.</p>
 <p>If a file is in the folder of the session file, the session file has its path relative to that folder.</p>
 <h2 id="export">Export</h2>
-<p>To save the view as an image, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:</p>
+<p>To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:</p>
 <ul>
+<li><b>File</b> is an image, or the file of the <a href="web.html#web-viewer">web viewer</a>.</li>
 <li><b>Title</b> is the title at the start of the first line of the image. Keep it empty for no title.</li>
-<li><b>Scale bar</b> is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar.</li>
-<li><b>Annotations</b> shows the labels and the notes on the tracks (see <a href="navigation.html#annotations">Annotations</a>). It also shows the regions in view as bands under the ruler, grey or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.</li>
+<li><b>Scale bar</b> is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar. The web viewer always has a scale bar.</li>
+<li><b>Annotations</b> shows the labels and the notes on the tracks (see <a href="navigation.html#annotations">Annotations</a>). It also shows the regions in view as bands under the ruler, gray or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.</li>
 </ul>
 <p>Push Enter or click Export…, then select the file. The session keeps the title and the two settings.</p>
 <p>The image shows the locus, the ruler and all tracks, also the tracks that are not on the screen. If the view has more than one locus, the image shows each panel with its locus and its ruler. In the whole-genome view, the image shows the name of each chromosome. The image uses the current theme.</p>
 <ul>
 <li>If the file name ends with <code>.svg</code>, genie saves an SVG image. The SVG has shapes and text that you can edit, for example in Inkscape or Illustrator. The text uses the fonts Inter and JetBrains Mono. If a computer does not have these fonts, it uses similar fonts.</li>
 <li>Other names give a PNG image. The scale of a PNG image is 2. Its maximum height is 16,384 px. If the view is taller, the image shows only the top part, and genie tells you.</li>
+</ul>
+<h3 id="files-for-the-web-viewer">Files for the web viewer</h3>
+<p>With <b>Web viewer</b>, genie writes a JSON file with the options of the <a href="web.html#web-viewer">web viewer</a>. Show the file in a <a href="web.html#quarto">Quarto</a> document, draw it with <code>genie image</code>, or give its options to <code>genie.mount</code>. The file has the bases, the features and the variants in view, so it needs no other files. It also has the title, the look of each track, the sample table and the annotations.</p>
+<ul>
+<li>The view can have up to 1 Mb, because the file has each base in view.</li>
+<li>The file has only the features and the variants that the filters of the tracks keep. The cards of the features have the same fields as in the app.</li>
+<li>The genotypes have no phase. A variant has its three most severe annotations.</li>
+<li>The web viewer shows features and variants. If the view has other tracks, such as reads or signals, genie tells you that they are not in the file.</li>
+<li>If the view has more than one locus, the file has the first.</li>
 </ul>
 <h2 id="images-from-the-command-line">Images from the command line</h2>
 <p>To save one image for each region in a BED file, without a window:</p>

@@ -482,7 +482,7 @@ pub(super) fn swatches<'a>(
     Row::with_children(squares).spacing(6).into()
 }
 
-/// The color of an annotation in the panel and under the ruler. It is grey without a hue.
+/// The color of an annotation in the panel and under the ruler. It is gray without a hue.
 pub(super) fn color(theme: &Theme, hue: Option<Hue>) -> iced::Color {
     hue.map_or(tokens(theme).muted, |hue| data(theme).hues[hue as usize])
 }

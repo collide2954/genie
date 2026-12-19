@@ -1,4 +1,7 @@
-//! A small JSON reader for the answers of web services, such as the BLAT server of UCSC.
+//! A small JSON reader for the answers of web services, such as the BLAT server of UCSC. A writer
+//! makes the files of the web viewer.
+
+use std::fmt::Write as _;
 
 /// A JSON value.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +41,92 @@ impl Json {
             _ => None,
         }
     }
+
+    /// The value as the text of a JSON file. A list or an object that is short is on one line, else
+    /// each of its items has its own line.
+    pub fn write(&self) -> String {
+        let mut out = String::new();
+        self.put(&mut out, 0);
+        out.push('\n');
+        out
+    }
+
+    fn put(&self, out: &mut String, depth: usize) {
+        let line = self.line();
+        let (open, close, items): (_, _, Vec<(Option<&String>, &Json)>) = match self {
+            Self::List(items) if line.len() > LINE => {
+                ('[', ']', items.iter().map(|item| (None, item)).collect())
+            }
+            Self::Object(entries) if line.len() > LINE => {
+                let entries = entries.iter().map(|(key, value)| (Some(key), value));
+                ('{', '}', entries.collect())
+            }
+            _ => {
+                out.push_str(&line);
+                return;
+            }
+        };
+        out.push(open);
+        for (index, (key, value)) in items.into_iter().enumerate() {
+            out.push_str(if index == 0 { "\n" } else { ",\n" });
+            out.push_str(&"  ".repeat(depth + 1));
+            if let Some(key) = key {
+                quoted(out, key);
+                out.push_str(": ");
+            }
+            value.put(out, depth + 1);
+        }
+        out.push('\n');
+        out.push_str(&"  ".repeat(depth));
+        out.push(close);
+    }
+
+    /// The value on one line. A number that JSON does not have gives null.
+    fn line(&self) -> String {
+        let mut out = String::new();
+        match self {
+            Self::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
+            Self::Number(number) if number.is_finite() => out = number.to_string(),
+            Self::Null | Self::Number(_) => out.push_str("null"),
+            Self::Text(text) => quoted(&mut out, text),
+            Self::List(items) => {
+                let items: Vec<String> = items.iter().map(Self::line).collect();
+                out = format!("[{}]", items.join(", "));
+            }
+            Self::Object(entries) => {
+                let entry = |(key, value): &(String, Json)| {
+                    let mut entry = String::new();
+                    quoted(&mut entry, key);
+                    entry + ": " + &value.line()
+                };
+                let entries: Vec<String> = entries.iter().map(entry).collect();
+                out = format!("{{{}}}", entries.join(", "));
+            }
+        }
+        out
+    }
+}
+
+/// The longest list or object that a JSON file has on one line.
+const LINE: usize = 90;
+
+/// Writes a text as a string of JSON.
+pub fn quoted(out: &mut String, text: &str) {
+    out.push('"');
+    for letter in text.chars() {
+        match letter {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            letter if letter.is_control() => {
+                let _ = write!(out, "\\u{:04x}", u32::from(letter));
+            }
+            letter => out.push(letter),
+        }
+    }
+    out.push('"');
 }
 
 /// The deepest lists and objects in lists and objects that genie reads.
@@ -275,5 +364,39 @@ mod tests {
     fn deep_nesting_stops_without_a_crash() {
         let deep = "[".repeat(10_000);
         assert!(parse(&deep).is_err());
+    }
+
+    #[test]
+    fn written_values_read_back() {
+        let text = |words: &str| super::Json::Text(words.to_owned());
+        let place = super::Json::Object(vec![
+            ("name".to_owned(), text("chr17")),
+            ("start".to_owned(), super::Json::Number(1_001.0)),
+        ]);
+        assert_eq!(place.write(), "{\"name\": \"chr17\", \"start\": 1001}\n");
+        let odd = text("a \"name\"\tC:\\data\n\u{1} é → <b>");
+        let list = super::Json::List(vec![
+            super::Json::Bool(true),
+            super::Json::Null,
+            super::Json::Number(-0.25),
+            odd,
+        ]);
+        let long = super::Json::Object(vec![
+            ("reference".to_owned(), place),
+            ("sequence".to_owned(), text(&"ACGT".repeat(40))),
+            (
+                "tracks".to_owned(),
+                super::Json::List(vec![list.clone(), list]),
+            ),
+            ("none".to_owned(), super::Json::List(Vec::new())),
+        ]);
+        let file = long.write();
+        assert_eq!(super::parse(&file).unwrap(), long);
+        let starts: Vec<&str> = file
+            .lines()
+            .map(|line| line.split(':').next().unwrap_or_default())
+            .collect();
+        assert_eq!(starts[..3], ["{", "  \"reference\"", "  \"sequence\""]);
+        assert_eq!(super::Json::Number(f64::NAN).write(), "null\n");
     }
 }

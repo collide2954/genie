@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn bands_are_grey_blocks_with_a_narrow_centromere() {
+    fn bands_are_gray_blocks_with_a_narrow_centromere() {
         let bands = [
             band(0, 400, Stain::Gneg),
             band(400, 500, Stain::Acen),

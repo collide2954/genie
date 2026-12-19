@@ -1584,8 +1584,8 @@ pub(super) fn shown_splicing(
 }
 
 /// The looks of the arcs of junctions for a splicing difference. A junction that differs has the
-/// color of the difference, and the others are grey. The words give the difference in points.
-/// A junction without a difference is grey, without words.
+/// color of the difference, and the others are gray. The words give the difference in points.
+/// A junction without a difference is gray, without words.
 pub(super) fn splice_looks(
     junctions: &[genie_core::pileup::Junction],
     differences: &[genie_core::splicing::Difference],

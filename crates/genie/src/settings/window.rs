@@ -16,7 +16,7 @@ use crate::saved::HUES;
 use crate::theme::tokens;
 use crate::{chrome, font, style};
 
-use super::rows::{GREY, Group, Kind, Range, Row, found};
+use super::rows::{GRAY, Group, Kind, Range, Row, found};
 use super::{Rgb, Settings, Store, size_text};
 
 /// The ID of the search field.
@@ -156,8 +156,8 @@ fn chord<'a>(key: &'static str, at: usize, words: String, waits: bool) -> Elemen
     container(chord).id(format!("{key}-{at}")).into()
 }
 
-/// The colors of tracks as squares, with a grey square before them for the accent.
-fn swatches<'a>(key: &'static str, value: &str, has_grey: bool) -> Element<'a, Message> {
+/// The colors of tracks as squares, with a gray square before them for the accent.
+fn swatches<'a>(key: &'static str, value: &str, has_gray: bool) -> Element<'a, Message> {
     let square = |word: &'static str, hue: Option<Hue>| {
         let chosen = word == value;
         button(space())
@@ -166,14 +166,14 @@ fn swatches<'a>(key: &'static str, value: &str, has_grey: bool) -> Element<'a, M
             .padding(0)
             .style(move |theme, status| match hue {
                 Some(hue) => style::swatch(theme, status, hue, chosen),
-                None => style::grey_swatch(theme, status, chosen),
+                None => style::gray_swatch(theme, status, chosen),
             })
             .on_press(set(key, word))
             .into()
     };
-    let grey = has_grey.then(|| square(GREY, None));
+    let gray = has_gray.then(|| square(GRAY, None));
     let hues = HUES.map(|(word, hue)| square(word, Some(hue)));
-    Line::new().extend(grey).extend(hues).spacing(6).into()
+    Line::new().extend(gray).extend(hues).spacing(6).into()
 }
 
 /// A field in which somebody types a value.

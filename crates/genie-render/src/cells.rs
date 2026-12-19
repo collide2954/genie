@@ -64,7 +64,7 @@ pub fn scale_text(top: f64) -> String {
     }
 }
 
-/// The paint of a lane, with a color for each of the first lanes and grey for the lane "Other".
+/// The paint of a lane, with a color for each of the first lanes and gray for the lane "Other".
 fn paint(lane: usize) -> Paint {
     if lane >= LANES {
         Paint::Line

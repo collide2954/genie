@@ -19,14 +19,14 @@
 - **B-allele frequency** in the menu of a variant track shows a lane for one sample. The lane shows the fraction of the reads with an allele other than the reference allele, from AD or else VAF, AF or BAF. It shows the sites with a call and 10 reads or more. The lane also shows under the density of a wide view, up to a whole chromosome. So a gain or a loss of heterozygosity is easy to see.
 - **Compare depth with** in the menu of a read track adds a depth ratio track. It shows the log2 ratio of the depths of two read files in bins, as tumor over normal, and the segments of one ratio. Wide views get the depths from the BAI or CRAI indexes alone, as goleft indexcov does. So a whole chromosome needs no reads, also on the web. Views of 1 Mb or less count the reads.
 - **Review variants…** in the menu of a variant track opens a bar that goes from variant to variant with N and P. It marks each one true, false or not sure with T, F and U, with a note. The marks show in a strip over the sites, in the cards and in the variant table. Filters and **Next variant** can use them. Sessions and undo keep them. **Export…** saves a TSV file or a copy of the VCF file with REVIEW and REVIEW_NOTE.
-- **LD** in the menu of a variant track shows the r² of the pairs of variants in view, as Haploview does. The r² values make a triangle under the sites. They come from the genotypes of all samples or of a group of the samples, such as EUR. While a track shows its LD, the dots of GWAS tracks take the LocusZoom colors of their r² with the top dot. **Lead** in the card of a dot picks another lead.
+- **LD** in the menu of a variant track shows the linkage disequilibrium (LD) of the pairs of variants in view as r², as Haploview does. The r² values make a triangle under the sites. They come from the genotypes of all samples or of a group of the samples, such as EUR. While a track shows its LD, the dots of GWAS tracks take the LocusZoom colors of their r² with the top dot. **Lead** in the card of a dot picks another lead.
 - **Phase by** in the menu of a read track gives a haplotype to the reads without an HP tag. The haplotype comes from the phased SNVs of a sample of a variant track. The bases of a read with a quality of 20 or more vote in each phase set. A read needs 2 votes or more and twice the votes of the other haplotype. The sample is the sample with the name of the reads (SM), else the first sample. Then **Group by phase**, **Methylation difference** and the **DMR table** work for reads without HP tags. The haplotypes from the VCF take the names of the HP tags of the other reads. In a phase set where most reads with both disagree, genie swaps haplotype 1 and 2 of the VCF. Sessions keep the variant track and the sample.
 - **Group by epiallele** in the menu of a read track puts reads with the same pattern of CpG methylation in rows, the most methylated first. The 2, 3 or 4 epialleles come from k-modes on the 5mC calls of the reads. The name of each epiallele gives its methylation, its reads of each haplotype with Fisher's exact test, and its cell types. The methylation lanes, the methylation difference and the DMR table compare the epialleles.
 - The card of a tandem repeat gives the alleles of the long reads that span it. Repeats come from a TRGT or STRchive catalog, a BED of motifs, the Simple Repeats of UCSC or the new **Tandem repeats** reference track. The alleles are in copies of the motif, with a histogram, by haplotype or by length. **Group reads** in the card puts the reads in rows by allele.
 - genie opens protein domain files as a track, from InterProScan (TSV output) and from `pfam_scan.pl`. Each domain goes on the coding exons of the transcripts in view whose protein ID or transcript ID it names. The protein must have the length of the coding part. The card of a variant names the domain of its protein change, as "in P53 (PF00870, aa 95-289)".
 - **Cell types…** in the menu of a read track opens a table of the cells of single-cell data. Examples are the meta.data of Seurat and the obs of Scanpy. **Group by cell type** puts the reads in rows by the cell type of their barcode (CB or XC). **Coverage by cell type** shows the coverage per cell of each of the 12 largest cell types, on one scale, as Signac does. Barcodes find their cells also with a sample prefix or another suffix. Sessions keep the table and its column.
 - genie opens the fragment files of single-cell ATAC-seq (`fragments.tsv.gz` of Cell Ranger ATAC) as a track of fragment coverage. It shows one lane of all fragments, or a lane for each cell type of a cell table.
-- genie opens multiple alignments as species tracks, from bigMaf files of UCSC and from MAF files up to 50 MB. A row for each species shows the bases that differ from the reference, the gaps and the insertions. In wide views, greys show how like the reference each species is. At first, a track shows up to 15 well-known species, from chimp to zebrafish. **Species…** in the track menu chooses others. The card gives the base, its place in the other assembly and the share of the same bases.
+- genie opens multiple alignments as species tracks, from bigMaf files of UCSC and from multiple alignment format (MAF) files up to 50 MB. A row for each species shows the bases that differ from the reference, the gaps and the insertions. In wide views, grays show how like the reference each species is. At first, a track shows up to 15 well-known species, from chimp to zebrafish. **Species…** in the track menu chooses others. The card gives the base, its place in the other assembly and the share of the same bases.
 - genie opens motif files of MEME, JASPAR and HOMER. A dialog finds motifs by name or ID. The track shows the sites of the picked motifs on the two strands, as FIMO finds them. A site has an exact p-value under 0.0001 by default. The track menu changes the motifs and the threshold.
 - **Reference tracks** in the sequence menu, the genie menu and the palette make tracks from the bases of the reference, without a file. **GC %** shows the GC content in windows of 5 to 1,000 bases, and **CpG islands** finds islands as UCSC does. **Repeats** shows the soft-masked bases. **Restriction sites…** shows the sites of 60 common enzymes or of typed sites, with the fragment lengths between the cuts in the cards.
 - genie opens cooler files (`.cool` and `.mcool`) as Hi-C tracks, with their balancing weights as normalizations. It has its own reader of the HDF5 files that cooler writes.
@@ -36,7 +36,7 @@
 - genie opens PAF files from minimap2, wfmash and other aligners. Each alignment shows on the reference in view with the name of its query, in blocks between the long deletions of its CIGAR. Its card shows the place on the query, the identity, MAPQ and the tags. genie sorts and indexes large PAF files in its cache.
 - **Dot plot** in the menu of a PAF track shows its alignments in place of the tracks. The reference goes across and the queries go down. A forward alignment is a blue line, and a reverse alignment a vermillion line. Drag a box to zoom in, and put the pointer on a line to see its card. Click a line to show the alignment in the tracks. Back returns to the plot. **Color by identity** colors the lines from light to dark.
 - **Ask gnomAD** in the open card of a variant on hg38 or hg19 shows its allele frequency in gnomAD (v4.1 or v2.1.1). It also shows the frequency of each genetic ancestry group, from the gnomAD API. The questions go to the gnomAD API only after you turn on **gnomAD** (also in Settings). Only the cards that you keep open ask, at most 8 times a minute.
-- **Ask gnomAD** and **Ask GTEx** in the open card of a gene on a human genome show its constraint and its expression. gnomAD gives LOEUF, pLI, the missense Z score and the loss-of-function variants. GTEx v10 gives the median TPM of 54 tissues, with bars for the 8 highest. The name of the gene goes to a service only after you turn the service on, also in Settings. Only the cards that you keep open ask.
+- **Ask gnomAD** and **Ask GTEx** in the open card of a gene on a human genome show its constraint and its expression. gnomAD gives LOEUF, pLI, the missense Z score and the loss-of-function variants. GTEx v10 gives the median expression of 54 tissues in transcripts per million (TPM), with bars for the 8 highest. The name of the gene goes to a service only after you turn the service on, also in Settings. Only the cards that you keep open ask.
 - **Synteny view** in the bar of the dot plot shows the targets in the top row and the queries in the bottom row. A band joins the two parts of each alignment. An inversion shows as a band that crosses over itself. Drag along a row to zoom in, and the other row shows the parts that align.
 - A family variant track checks the calls of each child against its parents. The father and the mother come from the sample table, for example a PLINK `.ped` file. The field Inheritance tells the Mendelian errors and the de novo variants, and a frame shows around the call of the child. The track menu has **Only de novo variants** and **Only Mendelian errors**. genie checks X only for daughters.
 
@@ -65,12 +65,12 @@
 - The settings have the heights of the read rows and of the coverage, and the share of other bases that colors the coverage. They also have the shortest insertions and deletions that show, and the widest view that loads reads, up to 500 kb.
 - The settings have the accent color of the window and the colors of the bases. The bases show in colors that are safe for color-blind people, as in IGV, or in colors of your own. Images that you export have the same colors.
 - The settings have the size of the labels and of the text on the ruler. The names of the tracks show on the tracks, in a column at their left, or only under the pointer.
-- The settings turn the chromosome band, the ruler, the tips and the cards under the pointer on and off. They can also show lines through the tracks. The lines stand at the positions of the ruler and at the middle of the view. The cards have a delay and a number of fields.
+- The settings turn the chromosome band, the ruler, the tips and the cards under the pointer on and off. They can also show lines through the tracks. The lines stand at the positions of the ruler and at the middle of the view. They also set the delay of the cards and the number of their fields.
 - The positions on the screen can count from 0, as in BED files. Sessions, saved tables and the commands of other programs still count from 1.
 - The settings choose what the mouse does on the tracks. The wheel scrolls or zooms, and a drag moves the view or zooms to a range. Ctrl (Cmd on macOS) gives the other action, so Ctrl and a drag on the tracks zooms to a range. The speed of the zoom is a setting too.
 - **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
 - Each command can have your own keys. The section **Keys** of the settings shows all commands with their keys. Click keys to change them, or add more. Commands that had no keys can get some, such as the whole genome, the grid lines and the theme. The menus, the tips and the list of F1 show your keys.
-- The settings choose what genie opens at the start, which is the start view, the last session or a genome. The cache can have a limit in GB and a folder of your own, for example on another drive. You can also set how many requests genie sends to one server at one time.
+- The settings choose what genie opens at the start, which is the start view, the last session or a genome. The cache can have a limit in GB and a folder of your own, for example on another drive. You can also set the number of requests to one server at one time.
 
 ### Genomes
 
@@ -84,13 +84,15 @@
 
 ### Images
 
-- Ctrl+E opens the export dialog. It gives the image a title, a scale bar and the regions in view as grey bands with their names. The session keeps the title and the settings.
+- Ctrl+E opens the export dialog. It gives the image a title, a scale bar and the regions in view as gray bands with their names. The session keeps the title and the settings.
 - `genie snapshot` gives each image the name of its region as the title.
 
 ### Web viewer
 
 - The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the ruler, the sequence, and BED and VCF tracks in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.
 - The viewer moves, zooms and shows cards as the app does. The track menu and the menus of the fields in kept cards set the mode, the colors, the filter and the labels of a track. They also group, sort and color the samples of a VCF track.
+- The export dialog writes the view in one JSON file for the web viewer, the Quarto extension and `genie image`. The file has the bases, the features and the variants in view. It also has the look of each track, the sample table and the annotations. The command is now **Export view**.
+- The viewer shows regions, labels and the notes on variants, as the app does. A BED track can name its columns after the twelfth.
 - VCF tracks show their breakends (BND) as arcs above their sites, as in the app. A breakend to another chromosome gives a stub, and an arc or a stub gives the card of its breakend.
 - `genie image` draws the page of a viewer in an SVG or PNG file. So the images in the PDF of a book look the same as the web page.
 - The genie extension for Quarto shows a viewer with one shortcode, `{{< genie brca1.json >}}`. In a PDF, it puts the image from `genie-cli image` in its place.
@@ -110,7 +112,7 @@
 - A name or a text that is wider than its lane stays on one line in the app and in PNG images. The edges of the lane cut it, as in SVG images and the web viewer. Before, a long name of a feature broke into two lines, and the next lane cut the second line.
 - The colors of a Hi-C map come from the contacts 2 bins or more from the diagonal. So far contacts show also when the diagonal is much higher. **Full color at** in the track menu takes a count of your own, and sessions keep it.
 - A 2bit file on the web opens with the contig sizes of the `.chrom.sizes` file beside it, as at UCSC. Before, genie read the length of each contig from the 2bit file: about 10 MB in 100 requests for hg38.
-- A feature track shows at most 100 rows. An expanded track with more rows shows squished, and a line counts the other rows, as "242 more rows · zoom in or filter". Before, a track with many sites on one place, such as the JASPAR track of UCSC, could be thousands of points tall.
+- A feature track shows at most 100 rows. An expanded track with more rows shows squished, and a line counts the other rows, as "242 more rows · zoom in or filter". Before, a dense track, such as the JASPAR track of UCSC, could be thousands of points tall.
 - A filter rule in a session file can name an INFO key of a VCF track, for example `least = EUR_AF: 0.05`. Before, genie looked only for the label of the field, so such a rule hid all variants.
 - A menu that is taller than the window scrolls. Before, the items at its bottom, such as **Remove**, could be out of the window.
 - **View mate** of a spliced read, as in RNA-seq, shows the start of the read and the start of its mate. Before, genie used the length of the read with its introns, so the panels could show an intron and miss the mate.
@@ -196,7 +198,7 @@ genie shows methylation, structural variants, Hi-C maps, Sashimi plots and GWAS 
 ### Copy number
 
 - genie opens copy number segment files as heatmap tracks. The files are SEG files (as from TCGA, DNAcopy or GISTIC), CNVkit `.cns` and `.cnr` files, and GATK ModelSegments `.seg` files.
-- Each sample has a row. A loss is blue, a gain vermillion, and a value near 0 light grey. The full colors start at a log2 value of ±1.5. The track menu sets a different range.
+- Each sample has a row. A loss is blue, a gain vermillion, and a value near 0 light gray. The full colors start at a log2 value of ±1.5. The track menu sets a different range.
 - Up to 20 samples show their names. More samples get thinner rows, down to 1 px.
 - The card of a segment shows its sample, its length, its markers and its value.
 
@@ -234,7 +236,7 @@ genie shows methylation, structural variants, Hi-C maps, Sashimi plots and GWAS 
 ### Sample groups
 
 - genie opens sample tables. These are tab or comma separated files with a header line and the `.panel` files of the 1000 Genomes Project. IGV sample information files and PLINK `.fam` and `.ped` files also open. One table applies to all variant and copy number tracks of the session.
-- Genotype and copy number cards show the fields of their sample. Click a field to group, sort or color the rows by it. A group has a band with its value and its number of samples. A strip at the left of each row shows the 8 most common values in 8 colors. For numbers, the strip is a ramp from grey to blue.
+- Genotype and copy number cards show the fields of their sample. Click a field to group, sort or color the rows by it. A group has a band with its value and its number of samples. A strip at the left of each row shows the 8 most common values in 8 colors. For numbers, the strip is a ramp from gray to blue.
 - While a field groups a variant track, the card of a site shows the allele frequency of each group. An example is "EUR · AF 0.12 · 1,006 alleles".
 - The track menu and the palette turn the fields on and off. Sessions keep the table and the fields of each track.
 - genie opens clinical files from cBioPortal as sample tables, with the names of their first line. Values such as `[Not Available]` count as missing.
@@ -281,14 +283,14 @@ genie shows methylation, structural variants, Hi-C maps, Sashimi plots and GWAS 
 
 ### Hi-C contact maps
 
-- genie opens the `.hic` files of Juicer (versions 6 to 9) as Hi-C tracks, also from the web and from track hubs (type `hic`). The contacts show as a triangle over the diagonal, from light grey to vermillion.
+- genie opens the `.hic` files of Juicer (versions 6 to 9) as Hi-C tracks, also from the web and from track hubs (type `hic`). The contacts show as a triangle over the diagonal, from light gray to vermillion.
 - The size of the bins follows the zoom. genie reads only the blocks of the matrix that the view needs.
 - The track menu selects the normalization of the file (for example KR or SCALE, or none) and observed/expected ratios in blue and vermillion. Sessions keep both.
 - The card of a contact shows its two bins, their distance, the value and the normalization.
 
 ### Structural variants
 
-- Structural variants show over their full length in the colors of their type. Deletions are dark grey, duplications vermillion, inversions green and insertions purple. genie finds them by SVTYPE, by symbolic alleles such as `<DEL>`, and by breakends.
+- Structural variants show over their full length in the colors of their type. Deletions are dark gray, duplications vermillion, inversions green and insertions purple. genie finds them by SVTYPE, by symbolic alleles such as `<DEL>`, and by breakends.
 - Lines with ends show the confidence intervals of the start and the end (CIPOS and CIEND).
 - Breakends (BND) are arcs to their other ends in a lane above the sites, or stubs when the other end is on another chromosome.
 - genie finds the other end of a breakend in its alternate allele. It also finds it in CHR2 with POS2, END2 or END, as gnomAD-SV and other callers write it. A breakend takes one base, also when its END is on the other side. CTX translocations are breakends too.

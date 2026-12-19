@@ -191,7 +191,7 @@ impl Genie {
         let lost: Vec<String> = Group::Keys
             .rows()
             .filter(|row| row.key != key && row.value(&self.settings) != row.value(&before))
-            .map(|row| format!("“{}”", row.label))
+            .map(|row| format!("\"{}\"", row.label))
             .collect();
         self.preferences.note = (!lost.is_empty()).then(|| Note {
             text: format!("These keys were for {} before.", named(&lost)),
@@ -668,7 +668,10 @@ mod tests {
         push(&mut genie, "Ctrl+F");
         assert_eq!(keys_of(&genie, "key-left"), "Left Ctrl+F");
         assert_eq!(keys_of(&genie, "key-next"), "");
-        assert!(shows(&genie, "These keys were for “Next feature” before."));
+        assert!(shows(
+            &genie,
+            "These keys were for \"Next feature\" before."
+        ));
         let before = genie.preferences.note.clone().and_then(|note| note.before);
         ask(&mut genie, Preferring::Restore(before.unwrap()));
         assert_eq!(keys_of(&genie, "key-left"), "Left");
@@ -677,7 +680,7 @@ mod tests {
         ask(&mut genie, Preferring::Set("key-left", "Ctrl+F".to_owned()));
         ask(&mut genie, Preferring::Reset("key-next"));
         assert_eq!(keys_of(&genie, "key-left"), "");
-        assert!(shows(&genie, "These keys were for “Move left” before."));
+        assert!(shows(&genie, "These keys were for \"Move left\" before."));
         ask(&mut genie, Preferring::ResetGroup(Group::Keys));
         assert_eq!(genie.settings, Settings::default());
     }

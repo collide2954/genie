@@ -15,7 +15,7 @@ const INSET: f32 = 3.0;
 const GAP: f32 = 6.0;
 const LEAST: f32 = 2.0;
 const MOST_ROWS: usize = 4;
-/// The grey of a band, a quarter of the way from the color of lines to that of text.
+/// The gray of a band, a quarter of the way from the color of lines to that of text.
 const INK: u8 = 25;
 
 /// A marked range of the reference.
@@ -23,7 +23,7 @@ const INK: u8 = 25;
 pub struct Range<'a> {
     pub span: Region,
     pub name: &'a str,
-    /// The color of the range. Without one, its band is grey.
+    /// The color of the range. Without one, its band is gray.
     pub hue: Option<Hue>,
 }
 
@@ -85,20 +85,45 @@ fn row(edges: &mut Vec<f32>, start: f32) -> usize {
         .unwrap_or(0)
 }
 
+/// The bands in view from the left to the right, and the number of their rows. Each band has the
+/// place of its range in the list and its row.
+fn placed<'a>(viewport: Viewport, ranges: &[Range<'a>]) -> (Vec<(usize, usize, Band<'a>)>, usize) {
+    let mut bands: Vec<(usize, Band)> = ranges
+        .iter()
+        .enumerate()
+        .filter_map(|(at, range)| Some((at, place(viewport, range)?)))
+        .collect();
+    bands.sort_by(|a, b| a.1.reach.0.total_cmp(&b.1.reach.0));
+    let mut edges = Vec::new();
+    let bands = bands
+        .into_iter()
+        .map(|(at, band)| {
+            let row = row(&mut edges, band.reach.0);
+            edges[row] = edges[row].max(band.reach.1);
+            (at, row, band)
+        })
+        .collect();
+    (bands, edges.len())
+}
+
+/// The place in the list of the range whose band or name is at a point of the lane of the bands.
+pub fn at(viewport: Viewport, ranges: &[Range], (x, y): (f32, f32)) -> Option<usize> {
+    let (bands, _) = placed(viewport, ranges);
+    let mut bands = bands.iter().rev();
+    let found = bands.find(|(_, row, band)| {
+        let top = *row as f32 * ROW_HEIGHT;
+        (top..top + ROW_HEIGHT).contains(&y) && (band.reach.0..=band.reach.1).contains(&x)
+    })?;
+    Some(found.0)
+}
+
 /// The bands of the ranges in view, in rows so that no two bands or names touch, and the number
 /// of rows. The number is 0 when no range is in view. A name goes in its band when it fits, else
 /// next to it.
 pub fn scene(viewport: Viewport, ranges: &[Range]) -> (Vec<Primitive>, usize) {
-    let mut bands: Vec<Band> = ranges
-        .iter()
-        .filter_map(|range| place(viewport, range))
-        .collect();
-    bands.sort_by(|a, b| a.reach.0.total_cmp(&b.reach.0));
-    let mut edges = Vec::new();
+    let (bands, rows) = placed(viewport, ranges);
     let mut primitives = Vec::new();
-    for band in bands {
-        let row = row(&mut edges, band.reach.0);
-        edges[row] = edges[row].max(band.reach.1);
+    for (_, row, band) in bands {
         let top = row as f32 * ROW_HEIGHT + (ROW_HEIGHT - BAND_HEIGHT) / 2.0;
         primitives.push(Primitive::Rect {
             x: band.left,
@@ -119,7 +144,7 @@ pub fn scene(viewport: Viewport, ranges: &[Range]) -> (Vec<Primitive>, usize) {
             });
         }
     }
-    (primitives, edges.len())
+    (primitives, rows)
 }
 
 #[cfg(test)]
@@ -252,5 +277,25 @@ mod tests {
         let (primitives, rows) = scene(view(), &regions);
         assert_eq!(rows, 4);
         assert_eq!(bands(&primitives).len(), 6);
+    }
+
+    #[test]
+    fn a_point_finds_the_band_or_its_name() {
+        let viewport = genie_core::Viewport::part(genie_core::Region::between(0, 1_000), 1_000.0);
+        let range = |start, end, name| super::Range {
+            span: genie_core::Region::between(start, end),
+            name,
+            hue: None,
+        };
+        let ranges = [
+            range(200, 400, "B"),
+            range(100, 300, "A"),
+            range(600, 602, "exon"),
+        ];
+        let at = |x, y| super::at(viewport, &ranges, (x, y));
+        assert_eq!((at(150.0, 5.0), at(250.0, 5.0)), (Some(1), Some(1)));
+        assert_eq!(at(250.0, super::ROW_HEIGHT + 5.0), Some(0));
+        assert_eq!((at(350.0, 5.0), at(500.0, 5.0)), (None, None));
+        assert_eq!(at(612.0, 5.0), Some(2), "the name beside a short band");
     }
 }

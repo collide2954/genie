@@ -6,6 +6,7 @@ pub mod data;
 mod exports;
 pub mod fonts;
 pub mod look;
+mod marks;
 pub mod menu;
 pub mod viewer;
 

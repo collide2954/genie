@@ -19,7 +19,11 @@
     'chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n';
   const viewer = genie.mount(document.getElementById('view'), {
     reference: reference,
-    tracks: [{ name: 'genes.bed', data: coding, label: 'Column 13', keep: 'Column 13: coding' }],
+    regions: [{ locus: 'chr17:1021-1060', name: 'Exon 1', color: 'orange' }],
+    tracks: [{
+      name: 'genes.bed', data: coding, columns: ['Kind'], label: 'Kind', keep: 'Kind: coding',
+      labels: [{ locus: 'chr17:1121-1140', text: 'Look here' }],
+    }],
   });
   // The calls of three samples, and a sample table with their populations.
   const calls = '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\tNA3\n' +
@@ -36,6 +40,7 @@
     [{ colors: 'no' }, 'The colors of a track must be true or false.'],
     [{ keep: 'HIGH' }, '"HIGH" is not a rule.'],
     [{ label: 13 }, 'The label of a track must be the name of a field.'],
+    [{ columns: 13 }, 'The columns of a track must be a list of names.'],
   ];
   const mounted = faults.map(([option]) => {
     const element = document.createElement('div');
@@ -48,6 +53,8 @@
     check.truthy('the label of a track names its features', text.includes('>coding<'), 'no coding');
     const hidden = text.includes('>noncoding<') || text.includes('>B<');
     check.truthy('the filter of a track hides features', !hidden, 'B shows');
+    const noted = text.includes('>Exon 1<') && text.includes('>Look here<');
+    check.truthy('regions and labels show', noted, 'no annotations');
     return grouped.ready;
   }).then(() => {
     const text = document.getElementById('groups').firstElementChild.shadowRoot.innerHTML;

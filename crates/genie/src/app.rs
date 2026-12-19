@@ -89,6 +89,7 @@ mod ucsc;
 mod undo;
 mod updates;
 mod view;
+mod web;
 mod whole;
 
 pub(crate) use assemblies::Assembling;
@@ -131,6 +132,8 @@ pub struct Genie {
     /// What the settings window shows.
     preferences: settings::window::State,
     popup: Option<Popup>,
+    /// True when the export dialog writes the file of the web viewer.
+    web: bool,
     system: Mode,
     status: Status,
     session: Option<Session>,
@@ -271,6 +274,7 @@ impl Default for Genie {
             saves: Arc::default(),
             preferences: settings::window::State::default(),
             popup: None,
+            web: false,
             system: Mode::default(),
             status: Status::default(),
             session: None,
@@ -857,8 +861,12 @@ pub enum Message {
     Looked(Option<Named>, String),
     Figure(Figuring),
     ExportPicked(Option<PathBuf>),
+    /// The path for the file of the web viewer.
+    PagePicked(Option<PathBuf>),
     SessionPicked(Option<PathBuf>),
     Exported(Result<PathBuf, String>, bool),
+    /// The path of a written file for the web viewer, and what the file does not have.
+    PageExported(Result<PathBuf, String>, String),
     NoticeExpired(u64),
     Indexing(String, u8),
     SequenceMenu(Point),
@@ -1375,8 +1383,10 @@ impl Genie {
             Message::Ruler(panel, sweep) => return self.sweep_ruler(panel, sweep),
             Message::Figure(figuring) => return self.figuring(figuring),
             Message::ExportPicked(path) => return self.export_to(path),
+            Message::PagePicked(path) => return self.export_page(path),
             Message::SessionPicked(path) => return self.session_picked(path),
             Message::Exported(result, cut) => return self.exported(result, cut),
+            Message::PageExported(result, note) => return self.page_exported(result, &note),
             Message::NoticeExpired(id) => self.expire(id),
         }
         Task::none()
@@ -3528,7 +3538,7 @@ ORIGIN
             ("Open URL…", Message::Command(Command::OpenUrl)),
             ("Open a track hub…", Message::Hub(super::hubs::Hubbing::Ask)),
             ("Save session", Message::Command(Command::SaveSession)),
-            ("Export image…", Message::Command(Command::Export)),
+            ("Export view…", Message::Command(Command::Export)),
             ("Keys and mouse…", Message::Command(Command::Help)),
             ("Settings…", Message::Command(Command::Settings)),
             (
@@ -10846,7 +10856,10 @@ ORIGIN
         let mut genie = with_track();
         let _ = genie.update(Message::Command(Command::Export));
         for text in [
-            "Export image",
+            "Export view",
+            "File",
+            "Image",
+            "Web viewer",
             "Title",
             "Scale bar",
             "Annotations",
@@ -10867,13 +10880,35 @@ ORIGIN
             }
         );
         let _ = genie.update(Message::Figure(Figuring::Export));
-        assert!(!shows(&genie, "Export image"));
+        assert!(!shows(&genie, "Export view"));
         let saved = genie.saved().unwrap();
         assert_eq!(saved.figure.title, "TP53 promoter");
         let mut restored = Genie::default();
         let _ = restored.restore(saved);
         let _ = restored.update(Message::Opened(Ok(reference())));
         assert!(!restored.session.as_ref().unwrap().figure.scale);
+    }
+
+    #[test]
+    fn the_export_dialog_writes_the_file_of_the_web_viewer() {
+        let mut genie = with_signal();
+        let _ = genie.update(Message::Command(Command::Export));
+        let _ = genie.update(Message::Figure(Figuring::Web(true)));
+        assert!(genie.web);
+        let note =
+            "1 track is not in the file, because the web viewer shows features and variants.";
+        let page = genie.session.as_ref().unwrap().page().unwrap();
+        assert_eq!(page.note, note);
+        let path = PathBuf::from("/data/view.json");
+        let _ = genie.update(Message::PageExported(Ok(path.clone()), page.note));
+        assert!(shows(&genie, &format!("Saved view.json. {note}")));
+        let _ = genie.update(Message::PageExported(Ok(path.clone()), String::new()));
+        assert!(shows(&genie, "Saved view.json."));
+        // The whole genome is too wide for the web viewer.
+        genie.session.as_mut().unwrap().genome = true;
+        let _ = genie.update(Message::PagePicked(Some(path)));
+        let fault = "The web viewer shows 1 Mb or less. Zoom in, then export again.";
+        assert!(shows(&genie, fault));
     }
 
     /// A genie with a track and a region in view that exports a figure with a title.

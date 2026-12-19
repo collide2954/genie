@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::trio::{self, Trio};
 use genie_core::variant::Variant;
-use genie_core::{Counting, Feature, Locus, Region, Span, Viewport};
+use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
@@ -18,16 +18,17 @@ use genie_render::features::{self, Mode};
 use genie_render::figure::{
     BASE_HEIGHT, Body, Caption, Labels, Lane, MIN_HEIGHT, Page, Ruler, Shape,
 };
+use genie_render::guides::Guides;
 use genie_render::menu::{self as shared, Act, Item};
 use genie_render::palette;
 use genie_render::samples::Rows;
-use genie_render::scene::{Hue, LABEL_SIZE};
+use genie_render::scene::{Hue, LABEL_SIZE, Primitive};
 use genie_render::svg::{Measure, Picture};
-use genie_render::{rows, sequence, variants};
+use genie_render::{bands, guides, labels, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
-use crate::{data, fonts};
+use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
 /// format of track there.
@@ -75,6 +76,8 @@ pub struct Track {
     pub hue: Hue,
     /// The INFO keys that the cards of a VCF track show. With none, its cards show all fields.
     pub fields: Option<Vec<String>>,
+    /// The names of the columns after the twelfth of a BED track.
+    pub columns: Vec<String>,
     /// The place of the color of the value of each variant, when an INFO key colors the sites.
     pub values: Option<Vec<Option<u8>>>,
     /// The mode of the rows of the track. Without one, the track takes the mode that fits its
@@ -110,7 +113,7 @@ impl Track {
                 found
                     .iter()
                     .filter_map(|feature| {
-                        let found = bed::fields(feature.extra());
+                        let found = bed::named_fields(feature.extra(), &self.columns);
                         fields::kept(feature, &found, &self.rules, self.label.as_deref())
                     })
                     .collect(),
@@ -187,6 +190,10 @@ pub struct Viewer {
     names: Vec<(f32, f32, f32, f32)>,
     /// The sample table, with facts about the samples of VCF tracks.
     table: Option<Table>,
+    /// The annotations of the page. The track of a label or of a note is its place in `tracks`.
+    marks: Marks,
+    /// The top and the height of the bands of the ranges, as the page was last drawn.
+    bands: Option<(f32, f32)>,
 }
 
 impl Viewer {
@@ -302,7 +309,12 @@ impl Viewer {
             lanes: Vec::new(),
             names: Vec::new(),
             table: None,
+            marks: Marks::default(),
+            bands: None,
         };
+        for range in marks::ranges(options, &|locus| viewer.span_of(locus))? {
+            viewer.marks.insert(range);
+        }
         if let Some(locus) = options.get("locus").and_then(Json::text) {
             viewer.goto(&locus)?;
         }
@@ -347,7 +359,13 @@ impl Viewer {
         if kind.is_empty() {
             return Err(format!("The track needs a type, {}.", listed(&TYPES, "or")));
         }
-        let fields = named(options)?;
+        let wrong = "The fields of a track must be a list of INFO keys.";
+        let fields = named(options, "fields", wrong)?;
+        let wrong = "The columns of a track must be a list of names.";
+        let columns = named(options, "columns", wrong)?.unwrap_or_default();
+        if !columns.is_empty() && !kind.eq_ignore_ascii_case("bed") {
+            return Err("Only BED tracks take columns.".to_owned());
+        }
         if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take fields.".to_owned());
         }
@@ -370,6 +388,8 @@ impl Viewer {
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
+        let place = self.tracks.len() as u64;
+        let found = marks::of_track(options, (place, &kind), &|locus| self.span_of(locus))?;
         let text = data::text(bytes)?;
         let contig = &self.reference.name;
         let data = match kind.to_ascii_lowercase().as_str() {
@@ -395,6 +415,7 @@ impl Viewer {
             all: data,
             hue,
             fields,
+            columns,
             values: None,
             mode,
             height,
@@ -410,6 +431,9 @@ impl Viewer {
         track.arrange(self.table.as_ref(), &self.reference.name);
         track.derive();
         self.tracks.push(track);
+        for mark in found {
+            self.marks.insert(mark);
+        }
         Ok(())
     }
 
@@ -447,13 +471,27 @@ impl Viewer {
         Ok(Choice { group, sort, color })
     }
 
-    /// Shows a locus of the contig of the reference.
-    pub fn goto(&mut self, locus: &str) -> Result<(), String> {
+    /// The bases of a locus of the contig of the reference.
+    fn span_of(&self, locus: &str) -> Result<Region, String> {
+        Ok(match self.place_of(locus)? {
+            Span::Whole => self.reference.part(),
+            Span::Position(position) => Region::between(position, position + 1),
+            Span::Region(region) => region,
+        })
+    }
+
+    /// The place of a locus on the contig of the reference.
+    fn place_of(&self, locus: &str) -> Result<Span, String> {
         let locus: Locus = locus.parse().map_err(|error| format!("{error}"))?;
         if !data::same_contig(&locus.name, &self.reference.name) {
             return Err(format!("The reference has only {}.", self.reference.name));
         }
-        self.viewport = self.viewport.jump(locus.span);
+        Ok(locus.span)
+    }
+
+    /// Shows a locus of the contig of the reference.
+    pub fn goto(&mut self, locus: &str) -> Result<(), String> {
+        self.viewport = self.viewport.jump(self.place_of(locus)?);
         Ok(())
     }
 
@@ -515,13 +553,25 @@ impl Viewer {
             });
         }
         y = page.rulers(y, &[Ruler::Ticks(self.viewport)]);
+        let colored = self.marks.ranges();
+        let colored = colored.filter_map(|mark| Some((mark.span, mark.hue?)));
+        page.guides(vec![Guides {
+            ranges: guides::ranges(self.viewport, colored),
+            ..Guides::default()
+        }]);
+        let (shown, rows) = bands::scene(self.viewport, &self.ranges());
+        let height = rows as f32 * bands::ROW_HEIGHT;
+        let band = (rows > 0).then_some((y, height));
+        if band.is_some() {
+            y = page.bands(y, height, &[shown]);
+        }
         let piece = [(self.reference.start, &self.reference.bases[..])];
         let bases = sequence::scene(self.viewport, piece, BASE_HEIGHT, false);
         y = page.sequence(y, PADDING, &[(bases, Vec::new())], 0);
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
         let mut names = Vec::with_capacity(self.tracks.len());
-        for track in &self.tracks {
+        for (place, track) in self.tracks.iter().enumerate() {
             let (shape, body) = self.lane(track);
             let height = track.height.unwrap_or(shape.height);
             lanes.push((y + PADDING, height));
@@ -529,7 +579,7 @@ impl Viewer {
                 names: vec![(track.name.as_str(), muted)],
                 height,
                 bodies: vec![body],
-                notes: Vec::new(),
+                notes: vec![self.notes((place, track), (height, measure))],
                 hidden: shape.hidden(height),
             };
             names.push(page.label_box(y, &lane.names));
@@ -537,6 +587,7 @@ impl Viewer {
         }
         self.lanes = lanes;
         self.names = names;
+        self.bands = band;
         (page, y)
     }
 
@@ -642,6 +693,73 @@ impl Viewer {
         Ok(())
     }
 
+    /// The ranges of the page, in the order of `marks`.
+    fn ranges(&self) -> Vec<bands::Range<'_>> {
+        let ranges = self.marks.ranges().map(|mark| bands::Range {
+            span: mark.span,
+            name: &mark.name,
+            hue: mark.hue,
+        });
+        ranges.collect()
+    }
+
+    /// The notes of the variants of a track and its labels, as in the images of the app.
+    fn notes(
+        &self,
+        (place, track): (usize, &Track),
+        (height, measure): (f32, Measure),
+    ) -> Vec<Primitive> {
+        let viewport = self.viewport;
+        let lane = labels::Lane {
+            viewport,
+            height,
+            size: LABEL_SIZE,
+            measure,
+        };
+        let own = || self.marks.of_track(place as u64, 0);
+        let mut primitives = Vec::new();
+        if let Data::Variants {
+            variants: found, ..
+        } = &track.data
+        {
+            let (arcs, visible) = (variants::breakend_height(found), viewport.visible());
+            let in_view =
+                |span: Region| span.start() <= visible.end() && span.end() >= visible.start();
+            for mark in own().filter(|mark| mark.shows()) {
+                let mut variants = found.iter();
+                let noted = variants.find(|one| marks::is_of(mark, one) && in_view(one.span));
+                let at = noted.and_then(|one| variants::note_at(viewport, one.span));
+                if let Some((x, y)) = at {
+                    let text = Some(mark.note.trim());
+                    lane.note((x, y + arcs), mark.hue, text, &mut primitives);
+                }
+            }
+        }
+        primitives.extend(lane.scene(own().filter_map(marks::label)));
+        primitives
+    }
+
+    /// The card of the range whose band or name is at a point of the page.
+    fn range_at(&self, x: f32, y: f32) -> Option<Card> {
+        let (top, height) = self.bands?;
+        if y < top || y >= top + height {
+            return None;
+        }
+        let at = bands::at(self.viewport, &self.ranges(), (x, y - top))?;
+        let mark = self.marks.ranges().nth(at)?;
+        let note = (!mark.note.is_empty()).then(|| mark.note.clone());
+        Some(Card {
+            title: mark.name.clone(),
+            locus: locus(&self.reference.name, mark.span),
+            lines: Vec::new(),
+            notes: note.into_iter().collect(),
+            others: None,
+            fields: Vec::new(),
+            samples: 0,
+            track: 0,
+        })
+    }
+
     /// The shape of the data of a track, and what the data shows.
     fn lane(&self, track: &Track) -> (Shape, Body) {
         let viewport = self.viewport;
@@ -679,9 +797,12 @@ impl Viewer {
         }
     }
 
-    /// The card of the feature or the variant at a point of the page, as the page was last drawn.
-    /// The point is in pixels from the top left corner of the page.
+    /// The card of the feature, the variant or the range at a point of the page, as the page was
+    /// last drawn. The point is in pixels from the top left corner of the page.
     pub fn card_at(&self, x: f32, y: f32) -> Option<Card> {
+        if let Some(card) = self.range_at(x, y) {
+            return Some(card);
+        }
         let place = self
             .lanes
             .iter()
@@ -703,7 +824,7 @@ impl Viewer {
                     lines,
                     notes: Vec::new(),
                     others: None,
-                    fields: bed::fields(feature.extra()),
+                    fields: bed::named_fields(feature.extra(), &track.columns),
                     samples: 0,
                     track: place,
                 })
@@ -742,7 +863,12 @@ impl Viewer {
                         trio_lines(&track.trios, members, variant)
                     }),
                 });
-                let (notes, others) = annotations(variant);
+                let (mut notes, others) = annotations(variant);
+                let mut own = self.marks.of_track(place as u64, 0);
+                let note = own.find(|mark| mark.shows() && marks::is_of(mark, variant));
+                if let Some(mark) = note {
+                    notes.insert(0, mark.note.trim().to_owned());
+                }
                 if let Some(keys) = &track.fields {
                     fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
                 } else {
@@ -772,23 +898,17 @@ fn locus(contig: &str, region: Region) -> String {
     .to_string()
 }
 
-/// The INFO keys that the options of a track name for its cards.
-fn named(options: &Json) -> Result<Option<Vec<String>>, String> {
-    const WRONG: &str = "The fields of a track must be a list of INFO keys.";
-    let Some(fields) = options.get("fields") else {
+/// A list of names in the options of a track. `wrong` is the fault of other values.
+fn named(options: &Json, key: &str, wrong: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(names) = options.get(key) else {
         return Ok(None);
     };
-    let keys = fields.list().ok_or(WRONG)?;
-    keys.iter()
-        .map(|key| {
-            if let Json::Text(key) = key {
-                Ok(key.clone())
-            } else {
-                Err(WRONG.to_owned())
-            }
-        })
-        .collect::<Result<Vec<String>, String>>()
-        .map(Some)
+    let names = names.list().ok_or(wrong)?;
+    let read = |name: &Json| match name {
+        Json::Text(name) => Ok(name.clone()),
+        _ => Err(wrong.to_owned()),
+    };
+    names.iter().map(read).collect::<Result<_, _>>().map(Some)
 }
 
 /// The coloring that the options of a track give, if any.
@@ -870,7 +990,7 @@ fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
         .filter(|value| fields::shown(value))
 }
 
-fn not_a_color(name: &str) -> String {
+pub(crate) fn not_a_color(name: &str) -> String {
     format!("\"{name}\" is not a color. The colors are blue, green, orange, vermillion and purple.")
 }
 /// The rows of the features in view, packed for the view, and the number of rows.
@@ -989,7 +1109,7 @@ fn kind_of(name: &str) -> String {
         .map_or_else(String::new, |(_, extension)| extension.to_owned())
 }
 
-fn hue(name: &str) -> Option<Hue> {
+pub(crate) fn hue(name: &str) -> Option<Hue> {
     Some(match name.to_ascii_lowercase().as_str() {
         "blue" => Hue::Blue,
         "green" => Hue::Green,
@@ -1984,5 +2104,36 @@ mod tests {
         assert_eq!((site.track, site.samples), (0, 0));
         let gene = calls.card_at(40.0, calls.lanes[1].0 + 2.0).unwrap();
         assert_eq!((gene.track, gene.samples), (1, 0));
+    }
+
+    #[test]
+    fn columns_name_the_fields_of_features() {
+        let data = b"chr17\t1010\t1150\tA\t0\t+\t1010\t1150\t0\t1\t140,\t0,\tcoding\t2\t7\n\
+                     chr17\t1020\t1160\tB\t0\t+\t1020\t1160\t0\t1\t140,\t0,\tlncRNA\t1\t7\n";
+        let options = r#"{"name": "genes.bed", "columns": ["Gene type", "Level"],
+            "keep": "Gene type: coding"}"#;
+        let mut viewer = viewer();
+        viewer.add(options, data).unwrap();
+        viewer.page(false, estimate);
+        let card = viewer.card_at(60.0, viewer.lanes[0].0 + 5.0).unwrap();
+        assert_eq!(card.title, "A");
+        let fields = card.fields.iter();
+        let fields: Vec<(&str, &str)> = fields.map(|one| (&*one.label, &*one.value)).collect();
+        assert_eq!(
+            fields,
+            [("Gene type", "coding"), ("Level", "2"), ("Column 15", "7")]
+        );
+        for (options, fault) in [
+            (
+                r#"{"name": "genes.bed", "columns": [7]}"#,
+                "The columns of a track must be a list of names.",
+            ),
+            (
+                r#"{"name": "calls.vcf", "columns": ["Level"]}"#,
+                "Only BED tracks take columns.",
+            ),
+        ] {
+            assert_eq!(viewer.add(options, data).err().as_deref(), Some(fault));
+        }
     }
 }

@@ -165,7 +165,7 @@ impl Genie {
             .push(hover(recent.into(), true))
             .push(menu::separator())
             .push(self.command_item("Save session", Command::SaveSession, session))
-            .push(self.command_item("Export image…", Command::Export, session))
+            .push(self.command_item("Export view…", Command::Export, session))
             .push(self.command_item("Find a sequence…", Command::Find, session))
             .push(mouse_area(made).on_enter(Message::MadeMenu(true)))
             .push(hover(

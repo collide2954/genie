@@ -1,5 +1,5 @@
 //! The LD lane of a variant track has a triangle under the sites, with a cell for each pair of
-//! variants in view. The color of a cell shows the r² of the pair, from light grey for 0 to
+//! variants in view. The color of a cell shows the r² of the pair, from light gray for 0 to
 //! vermillion for 1. Each variant has a slot from the middle between it and the variant before
 //! it to the middle between it and the variant after it. The cell of two variants is their two
 //! slots turned by 45 degrees, as in Haploview and the Hi-C maps. The cell is under the middle

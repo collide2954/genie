@@ -95,7 +95,7 @@ pub struct Mark {
     pub name: String,
     pub contig: usize,
     pub span: Region,
-    /// The color. Without one, the annotation is grey.
+    /// The color. Without one, the annotation is gray.
     pub hue: Option<Hue>,
     /// The text of a note. Empty for none.
     pub note: String,

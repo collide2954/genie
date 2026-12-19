@@ -110,8 +110,8 @@ pub fn swatch(theme: &Theme, status: button::Status, hue: Hue, chosen: bool) -> 
     filled(theme, status, data(theme).hues[hue as usize], chosen)
 }
 
-/// A button with the grey that the accent has at first.
-pub fn grey_swatch(theme: &Theme, status: button::Status, chosen: bool) -> button::Style {
+/// A button with the gray that the accent has at first.
+pub fn gray_swatch(theme: &Theme, status: button::Status, chosen: bool) -> button::Style {
     let first = if theme.extended_palette().is_dark {
         DARK.accent
     } else {

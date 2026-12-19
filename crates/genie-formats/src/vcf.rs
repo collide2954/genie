@@ -7,7 +7,7 @@ use genie_core::review::{Key, Reviews};
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Call, Fraction, Reads, Variant};
 
-use crate::annotations::{self, Layout};
+use crate::annotations::{self, Columns, Layout};
 use crate::bgzf::Bgzf;
 use crate::features::Entry;
 use crate::fields::{self, Field, Rule};
@@ -596,6 +596,99 @@ pub(crate) fn extent(start: u64, reference: &str, info: &str) -> Region {
     Region::between(start, end)
 }
 
+/// The INFO key for the number of the annotations that a written file does not have.
+const OTHERS: &str = "OTHER_ANNOTATIONS";
+
+/// Writes variants of a contig as a VCF file, with the samples and the INFO fields of their file.
+/// The file has what genie keeps. These are the genotypes of the samples without their phase, the
+/// start of a long INFO text, and the most severe annotations.
+pub fn write(
+    mut writer: impl Write,
+    (samples, infos): (&[String], &[(String, String)]),
+    contig: &str,
+    variants: &[&Variant],
+) -> std::io::Result<()> {
+    let layouts = annotations::layouts(infos);
+    let annotated = |id: &str| layouts.iter().any(|layout| layout.id() == id);
+    writeln!(writer, "##fileformat=VCFv4.2")?;
+    for (id, about) in infos.iter().filter(|(id, _)| !annotated(id)) {
+        let about = about.replace('\\', "\\\\").replace('"', "\\\"");
+        writeln!(
+            writer,
+            "##INFO=<ID={id},Number=.,Type=String,Description=\"{about}\">"
+        )?;
+    }
+    let mut noted = variants.iter().map(|variant| &variant.annotations);
+    let columns = Columns::of(infos, noted.clone());
+    if let Some(columns) = &columns {
+        writeln!(writer, "{}", columns.line())?;
+    }
+    if noted.any(|annotations| annotations.others > 0) {
+        writeln!(
+            writer,
+            "##INFO=<ID={OTHERS},Number=1,Type=Integer,Description=\"The number of the other \
+             annotations\">"
+        )?;
+    }
+    write!(writer, "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO")?;
+    if !samples.is_empty() {
+        write!(writer, "\tFORMAT\t{}", samples.join("\t"))?;
+    }
+    writeln!(writer)?;
+    for variant in variants {
+        let quality = variant.quality.map(|quality| quality.to_string());
+        write!(
+            writer,
+            "{contig}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            variant.span.start() + 1,
+            or_dot(&variant.id),
+            variant.reference,
+            or_dot(&variant.alternates.join(",")),
+            or_dot(&quality.unwrap_or_default()),
+            or_dot(&variant.filter),
+            or_dot(&info_text(variant, columns.as_ref())),
+        )?;
+        if !samples.is_empty() {
+            write!(writer, "\tGT")?;
+        }
+        for sample in 0..samples.len() {
+            let call = match variant.calls.get(sample) {
+                None | Some(Call::Missing) => "./.",
+                Some(Call::Reference) => "0/0",
+                Some(Call::Het) => "0/1",
+                Some(Call::Alternate) => "1/1",
+            };
+            write!(writer, "\t{call}")?;
+        }
+        writeln!(writer)?;
+    }
+    writer.flush()
+}
+
+/// A text of a column, or the dot of an empty column.
+fn or_dot(text: &str) -> &str {
+    if text.is_empty() { "." } else { text }
+}
+
+/// The INFO text of a variant in a written file. For a long text, of which genie keeps only the
+/// start, it begins with the type and the end of a structural variant.
+fn info_text(variant: &Variant, columns: Option<&Columns>) -> String {
+    let own = variant.info.split(';');
+    let own: Vec<&str> = own.filter(|entry| !matches!(*entry, "" | ".")).collect();
+    let mut entries = Vec::new();
+    if own.last() == Some(&MORE) {
+        let key = |entry: &str| entry.split('=').next().map(str::to_owned);
+        let lost = |entry: &String| own.iter().all(|one| key(one) != key(entry));
+        entries.extend(sv::entries(variant).into_iter().filter(lost));
+    }
+    entries.extend(columns.and_then(|columns| columns.entry(&variant.annotations)));
+    if variant.annotations.others > 0 {
+        entries.push(format!("{OTHERS}={}", variant.annotations.others));
+    }
+    entries.extend(own.into_iter().map(str::to_owned));
+    entries.join(";")
+}
+
 fn field<'a>(fields: &mut Split<'a, char>) -> Result<&'a str, Reason> {
     fields.next().ok_or(Reason::MissingField)
 }
@@ -1127,5 +1220,47 @@ mod tests {
         assert_eq!(header(text.as_bytes()).unwrap().samples, ["NA1", "NA2"]);
         let sites = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
         assert_eq!(header(sites.as_bytes()).unwrap().samples, [] as [String; 0]);
+    }
+
+    /// A written file gives the same variants again, also with their annotations.
+    #[test]
+    fn written_variants_read_back() {
+        let item = "|missense_variant&splice_region_variant|MODERATE|BRCA1|ENSG1|ENST1|\
+                    protein_coding|ENST1:c.5C>T|ENSP1:p.Arg2%3D|tolerated(0.3)&low";
+        let long = "x".repeat(super::INFO_LIMIT - 8);
+        let text = format!(
+            "##fileformat=VCFv4.2\n\
+             ##INFO=<ID=DP,Number=1,Type=Integer,Description=\"The \\\"depth\\\"\">\n\
+             ##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Annotations from VEP. Format: \
+             Allele|Consequence|IMPACT|SYMBOL|Gene|Feature|BIOTYPE|HGVSc|HGVSp|SIFT\">\n\
+             #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\n\
+             chr1\t150\trs1\tA\tG,T\t29.5\tPASS\tDP=9;CSQ=G{item}\tGT:DP\t0|1:4\t./.:0\n\
+             chr1\t300\t.\tN\t<DEL>\t.\tq10\tSVTYPE=DEL;SVLEN=-100\tGT\t1/1\t0/0\n\
+             chr1\t500\t.\tC\tT\t.\t.\tCSQ=T{item},T{item},T{item},T{item},T{item}\tGT\t0/0\t0/1\n\
+             chr1\t600\t.\tN\t<DUP>\t.\t.\tNOTE={long};END=700;CIPOS=-5,5;IMPRECISE\tGT\t0/1\t0/0\n"
+        );
+        let region = Region::between(0, 1_000);
+        let (header, table) = super::read_table(text.as_bytes()).unwrap();
+        let variants = table.query("chr1", region);
+        let shown: Vec<&super::Variant> = variants.iter().collect();
+        let mut bytes = Vec::new();
+        let names = (&header.samples[..], &header.infos[..]);
+        super::write(&mut bytes, names, "chr1", &shown).unwrap();
+        let written = String::from_utf8(bytes).unwrap();
+        let (again, table) = super::read_table(written.as_bytes()).unwrap();
+        assert_eq!(again.samples, header.samples);
+        assert_eq!(again.infos[0], header.infos[0]);
+        let read = table.query("chr1", region);
+        assert_eq!(read[0], variants[0], "{written}");
+        assert_eq!(read[1], variants[1]);
+        let place = |variant: &super::Variant| (variant.span, variant.calls.clone());
+        // genie keeps three of the five annotations, and the file has the number of the others.
+        assert_eq!(read[2].annotations.first, variants[2].annotations.first);
+        assert_eq!(read[2].info, "OTHER_ANNOTATIONS=2");
+        assert_eq!(place(&read[2]), place(&variants[2]));
+        // genie keeps only the note of the long text, and the file has the end again.
+        assert_eq!(variants[3].info, format!("NOTE={long};{}", super::MORE));
+        assert_eq!(read[3].structure, variants[3].structure);
+        assert_eq!(place(&read[3]), place(&variants[3]));
     }
 }

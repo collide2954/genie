@@ -1496,7 +1496,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_of_colored_tag_values_take_their_hue_and_others_are_grey() {
+    fn reads_of_colored_tag_values_take_their_hue_and_others_are_gray() {
         let block = || read(10, 0, vec![(Op::Match, 10)], &[b'A'; 10]);
         let mut repeat = block();
         repeat.alignment.mapq = 0;

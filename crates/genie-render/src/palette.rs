@@ -299,7 +299,7 @@ pub fn look(dark: bool) -> Look {
     }
 }
 
-/// The least difference between the parts of a color that is not a grey.
+/// The least difference between the parts of a color that is not a gray.
 const COLORFUL: u8 = 24;
 
 /// The hue that has exactly a color of a file. It has the right shade in each theme.
@@ -308,7 +308,7 @@ pub fn exact(color: [u8; 3]) -> Option<Hue> {
     Hue::ALL.into_iter().find(same)
 }
 
-/// The hue that is nearest to a color of a file. A grey has none.
+/// The hue that is nearest to a color of a file. A gray has none.
 pub fn nearest(color: [u8; 3]) -> Option<Hue> {
     let (least, most) = (color.iter().min()?, color.iter().max()?);
     if most - least < COLORFUL {
@@ -545,15 +545,15 @@ mod tests {
     }
 
     #[test]
-    fn copy_number_changes_go_from_grey_to_blue_or_vermillion() {
+    fn copy_number_changes_go_from_gray_to_blue_or_vermillion() {
         let paint = |share| color(Paint::Change(share), &DARK, &DARK_DATA);
         assert_eq!(paint(0), DARK.line);
         assert_eq!(paint(-100), DARK_DATA.hues[Hue::Blue as usize]);
         assert_eq!(paint(100), DARK_DATA.hues[Hue::Vermillion as usize]);
         let half = paint(50);
-        let (grey, red) = (DARK.line, DARK_DATA.hues[Hue::Vermillion as usize]);
+        let (gray, red) = (DARK.line, DARK_DATA.hues[Hue::Vermillion as usize]);
         assert!(
-            (half.r - f32::midpoint(grey.r, red.r)).abs() < 0.001,
+            (half.r - f32::midpoint(gray.r, red.r)).abs() < 0.001,
             "{half:?}"
         );
     }
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn stains_blend_from_the_line_grey_to_the_text_grey() {
+    fn stains_blend_from_the_line_gray_to_the_text_gray() {
         for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
             assert_eq!(color(Paint::Stain(0), tokens, data), tokens.line);
             assert_eq!(color(Paint::Stain(100), tokens, data), tokens.text);

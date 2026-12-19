@@ -1,5 +1,5 @@
 //! Copy number segment tracks have a row for each sample, blue for a loss, red for a gain and
-//! light grey near 0.
+//! light gray near 0.
 
 use std::borrow::Cow;
 
