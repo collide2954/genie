@@ -46,7 +46,7 @@ pub struct Figure {
     pub title: String,
     /// A scale bar at the end of the caption, or of the header of each panel.
     pub scale: bool,
-    /// The regions in view, as bands under the ruler.
+    /// The annotations, which are the regions as bands under the ruler, and the labels.
     pub bands: bool,
 }
 

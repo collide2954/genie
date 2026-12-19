@@ -30,7 +30,7 @@ use crate::prepare::{Step, Work};
 use crate::reading::{self, Reading};
 use crate::recent::{self, Hubs, Recent};
 use crate::reference::Reference;
-use crate::saved::{Saved, SavedTrack};
+use crate::saved::{Saved, SavedLabel, SavedTrack};
 use crate::scene::Pointer;
 use crate::settings::drawing::Drawing;
 use crate::settings::{self, Settings};
@@ -62,6 +62,7 @@ mod guides;
 mod hover;
 mod hubs;
 mod isoforms;
+mod labels;
 mod lift;
 mod made;
 mod motifs;
@@ -99,6 +100,7 @@ pub(crate) use genie_core::samples::Arranging;
 pub(crate) use genie_render::menu::arranging_words;
 pub(crate) use gnomad::Gnomading;
 pub(crate) use isoforms::Isoforming;
+use labels::Labeling;
 pub(crate) use lift::Lifting;
 pub(crate) use made::{Making, additions};
 pub(crate) use motifs::Motifing;
@@ -185,6 +187,7 @@ pub struct Genie {
     track_draft: Option<crate::track_dialog::Draft>,
     palette: Option<crate::palette::State>,
     finder: Option<find::Finder>,
+    labels: labels::Bar,
     table: Option<table::VariantTable>,
     /// The table of the DMRs of the methylation difference of a track.
     dmrs: Option<dmrs::DmrTable>,
@@ -319,6 +322,7 @@ impl Default for Genie {
             track_draft: None,
             palette: None,
             finder: None,
+            labels: labels::Bar::default(),
             table: None,
             dmrs: None,
             isoforms: None,
@@ -399,6 +403,8 @@ struct Session {
     reading: Reading,
     history: History,
     marks: Marks,
+    /// The labels of a session whose tracks are not open yet, with the places of these tracks.
+    unplaced: Vec<(Location, SavedLabel)>,
     panels: Vec<Panel>,
     preparing: Vec<Preparing>,
     /// The whole-genome view. Its panels show the main chromosomes, each by its length.
@@ -459,6 +465,7 @@ impl Session {
             reading: Reading::default(),
             history: History::default(),
             marks: Marks::default(),
+            unplaced: Vec::new(),
             panels: Vec::new(),
             preparing: Vec::new(),
             genome: false,
@@ -830,6 +837,7 @@ pub enum Message {
     Jump(u64, bool),
     Jumped(u64, bool, Result<Option<(usize, Region)>, String>),
     Regions(Regions),
+    Label(Labeling),
     Lift(Lifting),
     Table(Tabling),
     Address(Address),
@@ -1196,6 +1204,7 @@ impl Genie {
         if let Some(sidebar) = &mut self.sidebar {
             *sidebar = Sidebar::default();
         }
+        self.labels = labels::Bar::default();
         self.forget_matches();
         self.session = Some(Session {
             drawing: Drawing::of(&self.settings),
@@ -1274,6 +1283,7 @@ impl Genie {
             Message::Jump(id, forward) => return self.jump(id, forward),
             Message::Jumped(id, forward, result) => return self.jumped(id, forward, result),
             Message::Regions(action) => return self.regions(action),
+            Message::Label(action) => return self.labeling(action),
             Message::Lift(lifting) => return self.lift(lifting),
             Message::Table(_)
             | Message::Plot(_)
@@ -4021,6 +4031,332 @@ ORIGIN
         assert_eq!(marks(&genie)[0].hue, None);
     }
 
+    /// The labels on tracks, with their bar.
+    mod labels {
+        use std::sync::Arc;
+
+        use genie_core::{Form, Mark, Place};
+        use genie_render::labels::Part;
+        use genie_render::scene::Hue;
+        use iced::Point;
+
+        use super::{
+            AtomicBool, Genie, Message, Preparation, Regions, go, has_id, prepare, preparing_genie,
+            preparing_id, reference, settle, shows, simulator, source, with_features,
+        };
+        use crate::app::Figuring;
+        use crate::app::labels::{Labeling, Pane, Tool};
+        use crate::board::Touch;
+        use crate::saved::{SavedLabel, SavedTrack};
+        use crate::shortcuts::Command;
+        use crate::track::Change;
+
+        /// The first track in the first panel, with 100 pixels of data.
+        fn pane(genie: &Genie) -> Pane {
+            Pane {
+                track: genie.session.as_ref().unwrap().tracks[0].id,
+                panel: 0,
+                height: 100.0,
+            }
+        }
+
+        fn send(genie: &mut Genie, actions: impl IntoIterator<Item = Labeling>) {
+            for action in actions {
+                let _ = genie.update(Message::Label(action));
+            }
+        }
+
+        /// What the pointer does on the labels of the first track.
+        fn touch(genie: &mut Genie, touches: &[Touch]) {
+            let pane = pane(genie);
+            send(
+                genie,
+                touches.iter().map(|touch| Labeling::Touch(pane, *touch)),
+            );
+        }
+
+        /// Adds a label with a click at a place of the first track.
+        fn add(genie: &mut Genie, tool: Tool, at: (f32, f32)) {
+            send(genie, [Labeling::Tool(tool)]);
+            touch(genie, &[Touch::Add(at), Touch::Drop]);
+        }
+
+        /// The text and the span of an annotation. A label also has its top and its form.
+        type Added = (String, (u64, u64), Option<(f32, Form)>);
+
+        fn added(genie: &Genie) -> Vec<Added> {
+            let marks = genie.session.as_ref().unwrap().marks.all().iter();
+            let added = marks.map(|mark| {
+                let place = match mark.place {
+                    Place::Label { top, form, .. } => Some((top, form)),
+                    _ => None,
+                };
+                let span = (mark.span.start(), mark.span.end());
+                (mark.name.clone(), span, place)
+            });
+            added.collect()
+        }
+
+        fn hue(genie: &Genie) -> Option<Hue> {
+            genie.session.as_ref().unwrap().marks.all()[0].hue
+        }
+
+        #[test]
+        fn a_tool_puts_a_label_on_a_track() {
+            let mut genie = with_features();
+            send(&mut genie, [Labeling::Toggle]);
+            assert!(shows(&genie, "Take a tool, or click a label to change it."));
+            send(&mut genie, [Labeling::Tool(Tool::Arrow)]);
+            assert!(shows(&genie, "Drag from the tip of the arrow to its text."));
+            let drag = [
+                Touch::Add((100.0, 40.0)),
+                Touch::Drag((130.0, 30.0)),
+                Touch::Drag((140.0, 20.0)),
+                Touch::Drop,
+            ];
+            touch(&mut genie, &drag);
+            let form = Form::Arrow {
+                right: 40.0,
+                down: -20.0,
+            };
+            let arrow = |text: &str| vec![(text.to_owned(), (100, 101), Some((40.0, form)))];
+            assert_eq!(added(&genie), arrow("Label"));
+            // The tool is away, and the bar has the text of the new label.
+            assert!(has_id(&genie, "label-text"));
+            touch(&mut genie, &[Touch::Add((300.0, 40.0))]);
+            assert_eq!(added(&genie).len(), 1);
+
+            let id = genie.session.as_ref().unwrap().marks.all()[0].id;
+            touch(&mut genie, &[Touch::Open(id)]);
+            let typed = |text: &str| Labeling::Text(text.to_owned());
+            send(&mut genie, [typed("P"), typed("Peak")]);
+            send(&mut genie, [Labeling::Paint(Some(Hue::Green))]);
+            assert_eq!(added(&genie), arrow("Peak"));
+            assert_eq!(hue(&genie), Some(Hue::Green));
+
+            // The color, the typing and the drag are one step each.
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(hue(&genie), None);
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(added(&genie), arrow("Label"));
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(added(&genie), []);
+            assert!(!has_id(&genie, "label-text"));
+        }
+
+        /// A click gives a label its first size. A click on the label then does not move it.
+        #[test]
+        fn the_pointer_moves_a_label() {
+            let mut genie = with_features();
+            add(&mut genie, Tool::Bracket, (200.0, 50.0));
+            let bracket = |span, top| vec![("Label".to_owned(), span, Some((top, Form::Bracket)))];
+            assert_eq!(added(&genie), bracket((170, 231), 50.0));
+            let id = genie.session.as_ref().unwrap().marks.all()[0].id;
+            let take = Touch::Take(id, Part::Whole, (200.0, 50.0));
+            touch(&mut genie, &[take, Touch::Drag((201.0, 51.0)), Touch::Drop]);
+            assert_eq!(added(&genie), bracket((170, 231), 50.0));
+            touch(&mut genie, &[take, Touch::Drag((300.0, 40.0)), Touch::Drop]);
+            assert_eq!(added(&genie), bracket((270, 331), 40.0));
+            assert!(has_id(&genie, "label-text"));
+            touch(&mut genie, &[Touch::Leave]);
+            assert!(!has_id(&genie, "label-text"));
+            touch(&mut genie, &[Touch::Open(id)]);
+            send(&mut genie, [Labeling::Remove]);
+            assert_eq!(added(&genie), []);
+        }
+
+        #[test]
+        fn the_menu_of_a_track_adds_a_label_at_its_place() {
+            let mut genie = with_features();
+            touch(&mut genie, &[Touch::Aim((300.0, 30.0))]);
+            let track = pane(&genie).track;
+            let _ = genie.update(Message::TrackMenu(track, Point::new(300.0, 200.0)));
+            assert!(shows(&genie, "Add a label here…"));
+            send(&mut genie, [Labeling::Here(Tool::Text)]);
+            assert!(!shows(&genie, "Add a label here…"));
+            let text = ("Label".to_owned(), (300, 301), Some((30.0, Form::Text)));
+            assert_eq!(added(&genie), [text]);
+            assert!(has_id(&genie, "label-text"));
+        }
+
+        /// A text without words shows nothing, so it does not stay in the list.
+        #[test]
+        fn a_text_without_words_goes_away() {
+            let mut genie = with_features();
+            add(&mut genie, Tool::Text, (300.0, 30.0));
+            send(&mut genie, [Labeling::Text(String::new()), Labeling::Done]);
+            assert_eq!(added(&genie), []);
+        }
+
+        #[test]
+        fn a_tool_makes_a_region_in_its_color() {
+            let mut genie = with_features();
+            send(
+                &mut genie,
+                [
+                    Labeling::Paint(Some(Hue::Orange)),
+                    Labeling::Tool(Tool::Region),
+                ],
+            );
+            let drag = [
+                Touch::Add((100.0, 40.0)),
+                Touch::Drag((200.0, 10.0)),
+                Touch::Drop,
+            ];
+            touch(&mut genie, &drag);
+            let (_, span, place) = added(&genie).remove(0);
+            assert_eq!((span, place), ((100, 201), None));
+            assert_eq!(hue(&genie), Some(Hue::Orange));
+        }
+
+        #[test]
+        fn a_closed_track_takes_its_labels_along() {
+            let mut genie = with_features();
+            add(&mut genie, Tool::Text, (300.0, 30.0));
+            let track = pane(&genie).track;
+            let _ = genie.update(Message::TrackChanged(track, Change::Remove));
+            assert_eq!(added(&genie), []);
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(added(&genie).len(), 1);
+        }
+
+        #[test]
+        fn escape_puts_the_tool_away_and_then_the_bar() {
+            let mut genie = with_features();
+            let _ = genie.update(Message::Command(Command::Annotate));
+            send(&mut genie, [Labeling::Tool(Tool::Text)]);
+            let _ = genie.update(Message::Command(Command::Dismiss));
+            assert!(shows(&genie, "Take a tool, or click a label to change it."));
+            let _ = genie.update(Message::Command(Command::Dismiss));
+            assert!(!has_id(&genie, "label-bar"));
+        }
+
+        /// The names of the files of the tracks that have the labels.
+        fn owners(genie: &Genie) -> Vec<String> {
+            let session = genie.session.as_ref().unwrap();
+            let owner = |mark: &Mark| {
+                let Place::Label { track, .. } = mark.place else {
+                    return None;
+                };
+                let track = session.tracks.iter().find(|other| other.id == track)?;
+                Some(track.source.name.clone())
+            };
+            session.marks.all().iter().filter_map(owner).collect()
+        }
+
+        /// The tracks can open in a different order than in the session.
+        #[test]
+        fn sessions_keep_the_labels_on_their_tracks() {
+            let mut genie = with_features();
+            let _ = genie.update(Message::TrackOpened(Ok(source("other.gff3.gz"))));
+            add(&mut genie, Tool::Bracket, (200.0, 50.0));
+            let other = Pane {
+                track: genie.session.as_ref().unwrap().tracks[1].id,
+                ..pane(&genie)
+            };
+            let drag = [
+                Touch::Add((100.0, 40.0)),
+                Touch::Drag((140.0, 20.0)),
+                Touch::Drop,
+            ];
+            send(&mut genie, [Labeling::Tool(Tool::Arrow)]);
+            send(&mut genie, drag.map(|touch| Labeling::Touch(other, touch)));
+            send(&mut genie, [Labeling::Paint(Some(Hue::Orange))]);
+            let labels = added(&genie);
+            assert_eq!(labels.len(), 2);
+            assert_eq!(owners(&genie)[0], "other.gff3.gz");
+
+            let mut restored = Genie::default();
+            let _ = restored.restore(genie.saved().unwrap());
+            let _ = restored.update(Message::Opened(Ok(reference())));
+            assert_eq!(added(&restored), []);
+            for track in genie.session.as_ref().unwrap().tracks.iter().rev() {
+                let _ = restored.update(Message::TrackOpened(Ok(Arc::clone(&track.source))));
+            }
+            assert_eq!(added(&restored), labels);
+            assert_eq!(owners(&restored), owners(&genie));
+            assert_eq!(hue(&restored), Some(Hue::Orange));
+        }
+
+        /// A session that genie saves before the index of a track is ready keeps the labels too.
+        #[test]
+        fn labels_wait_for_a_track_that_genie_prepares() {
+            let (mut genie, _scratch, work) = preparing_genie("app-prepare-labels");
+            let location = work.location.clone();
+            let cache = genie.cache.clone().unwrap();
+            let prepared = prepare::run(&work, &cache, &mut |_, _| {}, &AtomicBool::new(false));
+            let label = SavedLabel {
+                track: 0,
+                locus: "chr1:101-200".to_owned(),
+                text: "Peak".to_owned(),
+                hue: None,
+                top: 20.0,
+                form: Form::Bracket,
+            };
+            let mut saved = genie.saved().unwrap();
+            saved.tracks = vec![SavedTrack::plain(location.clone())];
+            saved.labels = vec![label.clone()];
+            genie.restoring = Some(saved);
+            genie.waiting = 1;
+            genie.resume();
+            let _ = genie.update(Message::Prepare(work));
+            assert_eq!(added(&genie), []);
+            let kept = std::slice::from_ref(&label);
+            assert_eq!(genie.saved().unwrap().labels, kept);
+
+            let id = preparing_id(&genie);
+            let source = crate::track::open_with(location, Some(prepared.unwrap())).map(Arc::new);
+            let _ = genie.update(Message::Preparing(id, Preparation::Opened(source)));
+            assert_eq!(added(&genie).len(), 1);
+            assert_eq!(genie.saved().unwrap().labels, kept);
+        }
+
+        #[test]
+        fn images_show_the_labels() {
+            let mut genie = with_features();
+            add(&mut genie, Tool::Text, (300.0, 30.0));
+            send(&mut genie, [Labeling::Text("Peak".to_owned())]);
+            let svg = |genie: &Genie| genie.figure(genie.session.as_ref().unwrap());
+            assert!(svg(&genie).contains(">Peak</text>"), "{}", svg(&genie));
+            let _ = genie.update(Message::Figure(Figuring::Bands));
+            assert!(!svg(&genie).contains("Peak"));
+        }
+
+        /// A click on a label in the panel goes to it and opens it in the bar.
+        #[test]
+        fn the_panel_lists_the_labels() {
+            let mut genie = with_features();
+            add(&mut genie, Tool::Text, (300.0, 30.0));
+            let peak = Labeling::Text("Peak".to_owned());
+            send(&mut genie, [peak, Labeling::Done, Labeling::Toggle]);
+            assert!(!has_id(&genie, "label-bar"));
+            let _ = genie.update(Message::Command(Command::Regions));
+            settle(&mut genie);
+            assert!(shows(&genie, "Peak") && !shows(&genie, "Labels"));
+            let _ = genie.update(Message::Command(Command::AddRegion));
+            assert!(shows(&genie, "Regions") && shows(&genie, "Labels"));
+            go(&mut genie, "chr2");
+            let mut ui = simulator(genie.view());
+            ui.click("Peak").unwrap();
+            for message in ui.into_messages() {
+                let _ = genie.update(message);
+            }
+            settle(&mut genie);
+            let session = genie.session.as_ref().unwrap();
+            let (contig, viewport) = session.view(0);
+            assert_eq!(contig, 0);
+            assert!((0.0..1000.0).contains(&viewport.to_px(300.0)));
+            assert!(has_id(&genie, "label-text"));
+
+            // The panel has one choice, which is the label and then the region.
+            let region = session.marks.ranges().next().unwrap().id;
+            assert_eq!(genie.sidebar.as_ref().unwrap().chosen, None);
+            let _ = genie.update(Message::Regions(Regions::Choose(region)));
+            assert!(!has_id(&genie, "label-text"));
+            assert_eq!(genie.sidebar.as_ref().unwrap().chosen, Some(region));
+        }
+    }
+
     #[test]
     fn the_panel_finds_annotations_by_their_words() {
         let mut genie = with_regions();
@@ -4736,6 +5072,7 @@ ORIGIN
             reading: crate::reading::Reading::default(),
             tracks: vec![saved_track("a.bed.gz"), saved_track("b.bed.gz")],
             regions: Vec::new(),
+            labels: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),
@@ -4841,6 +5178,7 @@ ORIGIN
                 ..crate::saved::SavedTrack::plain(PathBuf::from("/data/reads.bam").into())
             }],
             regions: Vec::new(),
+            labels: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),
@@ -7840,7 +8178,7 @@ ORIGIN
             let _ = genie.update(Message::WindowResized(Size::new(1024.0, 768.0)));
             let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
             let session = genie.session.as_ref().unwrap();
-            let sections = super::view::links(session, &session.tracks[0]);
+            let sections = super::view::sections(session, &session.tracks[0]);
             let full = menu::height(&session.tracks[0], &sections);
             let expected = full.min(menu::room(genie.window));
             let mut ui = simulator(genie.view());
@@ -9435,7 +9773,8 @@ ORIGIN
 
     #[test]
     fn only_feature_tracks_offer_colors() {
-        for mut other in [with_reads(), with_variants()] {
+        for make in [with_reads as fn() -> Genie, with_variants] {
+            let mut other = make();
             let _ = other.update(Message::TrackMenu(0, Point::new(100.0, 200.0)));
             assert!(shows(&other, "Squished"));
             assert!(
@@ -9980,7 +10319,7 @@ ORIGIN
             "Export image",
             "Title",
             "Scale bar",
-            "Region bands",
+            "Annotations",
             "Export…",
         ] {
             assert!(shows(&genie, text), "{text}");

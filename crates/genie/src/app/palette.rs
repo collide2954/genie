@@ -590,6 +590,7 @@ impl Genie {
                 ("Go to a locus or a name", Command::FocusLocus),
                 ("Add the view to the regions", Command::AddRegion),
                 ("Show the annotations", Command::Regions),
+                ("Add labels to the tracks", Command::Annotate),
                 ("Show the tracks", Command::TrackList),
                 ("Show or hide the grid lines", Command::Flip("grid")),
                 ("Show or hide the center line", Command::Flip("center")),

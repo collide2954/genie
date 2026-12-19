@@ -27,7 +27,7 @@ pub enum Figuring {
     Title(String),
     /// Shows or hides the scale bar.
     Scale,
-    /// Shows or hides the region bands.
+    /// Shows or hides the annotations, which are the bands of the regions and the labels.
     Bands,
     /// Closes the dialog and asks where to save the image.
     Export,
@@ -132,7 +132,6 @@ impl Genie {
             .style(style::locus)
             .on_input(|title| Message::Figure(Figuring::Title(title)))
             .on_submit(Message::Figure(Figuring::Export));
-        let regions = session.marks.ranges().next().is_some();
         let parts = row![
             menu::item(
                 "Scale bar",
@@ -141,10 +140,10 @@ impl Genie {
                 true
             ),
             menu::item(
-                "Region bands",
+                "Annotations",
                 Message::Figure(Figuring::Bands),
                 figure.bands,
-                regions
+                !session.marks.is_empty()
             ),
         ]
         .spacing(2);

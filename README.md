@@ -334,8 +334,12 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 - Type words in **Find** to see only the annotations with these words in the name, the note or the locus.
 - A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.
 - Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.
+- To put a text, an arrow or a bracket on a track, click **+** in the annotations. A bar opens with the tools **Region**, **Text**, **Arrow** and **Bracket**, and with the colors. You can also right-click a track and add a label at that place.
+- Click a tool, then click or drag on a track. Drag an arrow from its tip to its text, and drag a bracket from one end to the other. Type the text in the bar, then push Enter.
+- Click a label to change its text or its color. Drag a label to move it, or drag its handles to move its ends. The button with the bin removes it. Escape closes the bar.
+- A label stays at its bases and at its height in the track. It goes away when you close the track. The view of the whole genome does not show labels.
 - **Lift…** moves the regions from a different assembly to the assembly in view with a chain file (see [Liftover](#liftover)).
-- Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes.
+- Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes, and the labels with their tracks.
 
 ## Copy
 
@@ -709,7 +713,7 @@ To save the view as an image, push Ctrl+E (Cmd+E on macOS) or click the camera b
 
 - **Title** is the title at the start of the first line of the image. Keep it empty for no title.
 - **Scale bar** is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar.
-- **Region bands** shows the regions in view (see [Annotations](#annotations)) as bands under the ruler, grey or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
+- **Annotations** shows the labels on the tracks (see [Annotations](#annotations)). It also shows the regions in view as bands under the ruler, grey or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
 
 Push Enter or click Export…, then select the file. The session keeps the title and the two settings.
 
@@ -735,7 +739,7 @@ The command to use depends on how you got genie:
 
 - genie opens the session (the genome or reference, the tracks and their settings). Then it goes to each region and saves a PNG file in the folder. If the folder does not exist, genie makes it. Each image shows one region, also if the session has more than one locus.
 - The name of an image is the name of the region (BED column 4) or the locus, for example `chr1_1001-2000.png`. If two regions have the same name, genie adds `-2`, `-3` and so on.
-- The title of an image is the name of its region. For a region without a name, the title is that of the session. The scale bar and the region bands follow the session too. To set them, use the export dialog and save the session.
+- The title of an image is the name of its region. For a region without a name, the title is that of the session. The scale bar and the annotations follow the session too. To set them, use the export dialog and save the session.
 - `--width POINTS` sets the width of the view, from 200 to 4,096 (default 1,280). A PNG image has two pixels for each point. `--theme dark` uses the dark theme. The default is light. `--format svg` saves SVG images. The default is PNG.
 - genie writes one line for each region. If genie cannot make an image for a region, it writes the reason and continues with the next region.
 - The exit code is 0 if genie saved all images, and 1 if one or more images are missing. It is 2 if the command is not correct.
@@ -1024,6 +1028,7 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 | Previous feature | Goes to the previous feature or variant of the track under the pointer | Ctrl+B |
 | Add the view to the regions | Keeps the place of the view as a region in the annotations | Ctrl+D |
 | Show the annotations | Shows the panel with the annotations, or hides it | None |
+| Add labels to the tracks | Shows the bar for regions, texts, arrows and brackets, or hides it | None |
 | Show the tracks panel | Shows the panel with all tracks, or hides it | Ctrl+Shift+T |
 | Mark as true | Marks the variant in review as true | T |
 | Mark as false | Marks the variant in review as false | F |

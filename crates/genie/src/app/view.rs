@@ -39,6 +39,7 @@ use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
 use crate::{font, scene, style};
 
+use super::labels::{Pane, Pen};
 use super::tracks::TRACK_NAME;
 use super::{
     Celling, Filtering, Genie, Lane, Message, Notice, PANEL_GAP, Paneling, Popup, Preparation,
@@ -374,7 +375,7 @@ impl Genie {
                 .map(|command| self.settings.keys.hint(command)),
         };
         let mode = track.mode_at(panel, contig);
-        let links = links(session, track);
+        let links = sections(session, track);
         Some(menu::view(
             track,
             mode,
@@ -612,6 +613,11 @@ impl Genie {
                     (repack, padding),
                     draft,
                     !repack && self.lane_hover == Some(track.id),
+                    if repack {
+                        Pen::image(session)
+                    } else {
+                        self.labels.pen()
+                    },
                 ))
                 .push(line(index + 1));
         }
@@ -751,6 +757,9 @@ impl Genie {
                 });
                 top = top.push(after_names(labels, lane));
             }
+        }
+        if let Some(bar) = self.label_bar() {
+            top = top.push(hairline()).push(bar);
         }
         if show.tips {
             let strip = crate::help::strip(&self.settings);
@@ -2039,6 +2048,7 @@ fn track_view<'a>(
     (repack, padding): (bool, f32),
     draft: Option<&'a str>,
     hovered: bool,
+    pen: Pen,
 ) -> Element<'a, Message> {
     let id = track.id;
     let mut labels = session.drawing.labels;
@@ -2047,7 +2057,16 @@ fn track_view<'a>(
     let body = match genome_hint(session, track, &shapes, repack) {
         Some(words) => hint(words),
         None => across(&session.portions(), height, |panel| {
-            track_body(session, track, panel, shapes[panel], repack)
+            let body = track_body(session, track, panel, shapes[panel], repack);
+            if session.genome {
+                return body;
+            }
+            let pane = Pane {
+                track: id,
+                panel,
+                height,
+            };
+            super::labels::over(session, (pane, pen), body)
         }),
     };
     let body = container(body)
@@ -2783,6 +2802,16 @@ fn folder_section(session: &Session, track: &Track) -> Section {
         items.push(("Out of the folder".to_owned(), out));
     }
     Section::new("Folder", items)
+}
+
+/// The sections of the menu of a track. They have its links to other tracks, and the items that
+/// add a label.
+pub(super) fn sections(session: &Session, track: &Track) -> Vec<Section> {
+    let mut sections = links(session, track);
+    if !session.genome {
+        sections.push(super::labels::section());
+    }
+    sections
 }
 
 /// The sections of a track menu, with the links of the kind of the track, then its folder.

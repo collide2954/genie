@@ -132,6 +132,8 @@ pub struct Lane<'a> {
     pub height: f32,
     /// What the lane shows in each panel.
     pub bodies: Vec<Body>,
+    /// The marks of the labels that somebody added, for each panel. They go over the data.
+    pub notes: Vec<Vec<Primitive>>,
     /// The number of rows that the height of the lane does not show.
     pub hidden: usize,
 }
@@ -355,6 +357,9 @@ impl Page {
                         self.draw(primitives, (x, top + height + 1.0));
                     }
                 }
+            }
+            if let Some(notes) = lane.notes.get(panel) {
+                self.draw(notes, (x, top));
             }
             self.svg.unclip();
         }
@@ -633,6 +638,7 @@ mod tests {
             names: vec![("genes.bed", tokens.muted)],
             height: 30.0,
             bodies: vec![Body::Scene(block())],
+            notes: Vec::new(),
             hidden: 2,
         };
         y = page.lane(y, 2.0, &lane);
@@ -664,6 +670,7 @@ mod tests {
             names: Vec::new(),
             height: 12.0,
             bodies: vec![Body::Scene(block()), Body::Scene(block())],
+            notes: Vec::new(),
             hidden: 0,
         };
         let y = page.lane(5.0, 2.0, &lane);
@@ -757,6 +764,7 @@ mod tests {
             names: vec![("a.bw", data.hues[0]), ("b.bw", data.hues[1])],
             height: 20.0,
             bodies: vec![Body::Hint("Zoom in to see the signal".to_owned())],
+            notes: Vec::new(),
             hidden: 0,
         };
         let y = page.lane(0.0, 2.0, &lane);
@@ -782,6 +790,7 @@ mod tests {
                 names: vec![(name, muted)],
                 height,
                 bodies: vec![Body::Scene(block())],
+                notes: Vec::new(),
                 hidden: 0,
             };
             y = page.lane(y, 2.0, &lane);
@@ -861,6 +870,7 @@ mod tests {
             names,
             height: 20.0,
             bodies: vec![Body::Space],
+            notes: Vec::new(),
             hidden: 0,
         };
         let y = page.lane(30.0, 2.0, &lane);

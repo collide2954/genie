@@ -27,7 +27,8 @@ use crate::shortcuts::Command;
 use crate::theme::{data, tokens};
 use crate::{font, style};
 
-use super::{Genie, Lifting, Message, Regions, Session, Sidebar};
+use super::find::small;
+use super::{Genie, Labeling, Lifting, Message, Regions, Session, Sidebar};
 
 pub(super) const SIDEBAR_WIDTH: f32 = 220.0;
 const NAME: &str = "region-name";
@@ -38,7 +39,7 @@ const LIMIT: u64 = 50 << 20;
 const BAND_HEIGHT: f32 = 6.0;
 const BAND_MIN: f32 = 2.0;
 /// The side of the square with the color of an annotation in the list.
-const SQUARE: f32 = 8.0;
+pub(super) const SQUARE: f32 = 8.0;
 /// The side of a square that gives the chosen annotation its color.
 const SWATCH: f32 = 14.0;
 
@@ -54,6 +55,7 @@ impl Genie {
             Regions::Choose(id) => {
                 let mark = self.mark(id);
                 if let Some(mark) = mark {
+                    self.let_go();
                     if let Some(sidebar) = &mut self.sidebar {
                         sidebar.chosen = Some(id);
                         sidebar.editing = sidebar.editing.take().filter(|(at, _)| *at == id);
@@ -65,6 +67,7 @@ impl Genie {
                 }
             }
             Regions::Edit(id) => {
+                self.let_go();
                 let mark = self.mark(id);
                 if let (Some(sidebar), Some(mark)) = (&mut self.sidebar, mark) {
                     sidebar.chosen = Some(id);
@@ -269,6 +272,11 @@ impl Genie {
         let header = row![
             text("Annotations").font(font::UI_STRONG).size(12),
             space::horizontal(),
+            chrome::tip(
+                small(Icon::Plus, Message::Label(Labeling::Toggle)),
+                "Add labels to the tracks",
+                tooltip::Position::Bottom
+            ),
             close
         ]
         .align_y(Alignment::Center)
@@ -324,7 +332,12 @@ impl Genie {
             } else {
                 format!("Push {keys} to add the view to the regions.")
             };
-            return hint(words).into();
+            let line = |words: String| text(words).size(11).style(style::muted);
+            let label = "Right-click a track to add a label.".to_owned();
+            return container(column![line(words), line(label)].spacing(8))
+                .padding([4, 8])
+                .height(Length::Fill)
+                .into();
         }
         let query = self.sidebar.as_ref().map_or("", |sidebar| &sidebar.query);
         let find = text_input("Find", query)
@@ -334,7 +347,7 @@ impl Genie {
             .style(style::locus)
             .on_input(|text| Message::Regions(Regions::Find(text)));
         let find = container(find).padding([0, 8]);
-        let rows: Vec<Element<'a, Message>> = session
+        let regions: Vec<Element<'a, Message>> = session
             .marks
             .ranges()
             .filter_map(|mark| {
@@ -342,10 +355,18 @@ impl Genie {
                 has_words(mark, &place, query).then(|| self.region_row(mark, place))
             })
             .collect();
-        if rows.is_empty() {
+        let labels = session.label_rows(query, self.labels.chosen());
+        if regions.is_empty() && labels.is_empty() {
             let words = "No annotation has these words.".to_owned();
             return column![find, hint(words)].spacing(4).into();
         }
+        let both = !regions.is_empty() && !labels.is_empty();
+        let heading = |words: &'a str| {
+            let words = text(words).size(11).style(style::muted);
+            both.then(|| container(words).padding([4, 8]).into())
+        };
+        let rows = heading("Regions").into_iter().chain(regions);
+        let rows = rows.chain(heading("Labels")).chain(labels);
         let list = scrollable(Column::with_children(rows).spacing(1).padding([0, 4]))
             .direction(Direction::Vertical(
                 Scrollbar::new().width(6).scroller_width(6).margin(0),
@@ -373,7 +394,11 @@ impl Genie {
                 .on_input(|text| Message::Regions(Regions::Draft(text)))
                 .on_submit(Message::Regions(Regions::Rename))
                 .into(),
-            None => text(mark.name.as_str()).size(12).width(Length::Fill).into(),
+            None => text(mark.name.as_str())
+                .size(12)
+                .width(Length::Fill)
+                .wrapping(text::Wrapping::WordOrGlyph)
+                .into(),
         };
         let square = container(space())
             .width(SQUARE)
@@ -391,10 +416,15 @@ impl Genie {
                 .style(style::locus)
                 .on_input(move |text| Message::Regions(Regions::Note(id, text)));
             Some(
-                column![swatches(mark), note]
-                    .spacing(5)
-                    .padding([4, 0])
-                    .into(),
+                column![
+                    swatches(&format!("color-{id}"), mark.hue, |hue| {
+                        Message::Regions(Regions::Paint(id, hue))
+                    }),
+                    note
+                ]
+                .spacing(5)
+                .padding([4, 0])
+                .into(),
             )
         } else {
             let note = text(mark.note.as_str()).size(11).style(style::muted);
@@ -413,24 +443,27 @@ impl Genie {
 }
 
 /// The colors that an annotation can have, as squares. The first square is for no color.
-fn swatches<'a>(mark: &Mark) -> Element<'a, Message> {
-    let id = mark.id;
+pub(super) fn swatches<'a>(
+    key: &str,
+    own: Option<Hue>,
+    paint: impl Fn(Option<Hue>) -> Message,
+) -> Element<'a, Message> {
     let hues = std::iter::once(None).chain(Hue::ALL.map(Some));
     let squares = hues.enumerate().map(|(at, hue)| {
-        let chosen = hue == mark.hue;
+        let chosen = hue == own;
         let square = button(space())
             .width(SWATCH)
             .height(SWATCH)
             .padding(0)
             .style(move |theme, status| style::filled(theme, status, color(theme, hue), chosen))
-            .on_press(Message::Regions(Regions::Paint(id, hue)));
-        container(square).id(format!("color-{id}-{at}")).into()
+            .on_press(paint(hue));
+        container(square).id(format!("{key}-{at}")).into()
     });
     Row::with_children(squares).spacing(6).into()
 }
 
 /// The color of an annotation in the panel and under the ruler. It is grey without a hue.
-fn color(theme: &Theme, hue: Option<Hue>) -> iced::Color {
+pub(super) fn color(theme: &Theme, hue: Option<Hue>) -> iced::Color {
     hue.map_or(tokens(theme).muted, |hue| data(theme).hues[hue as usize])
 }
 
@@ -444,7 +477,7 @@ fn about(mark: &Mark) -> String {
 }
 
 /// True when the name, the note or the place of an annotation have each word of a search.
-fn has_words(mark: &Mark, place: &str, query: &str) -> bool {
+pub(super) fn has_words(mark: &Mark, place: &str, query: &str) -> bool {
     let text = format!("{}\n{place}", about(mark)).to_lowercase();
     query
         .to_lowercase()
@@ -528,7 +561,7 @@ async fn save_bed() -> Option<PathBuf> {
         .map(|file| file.path().to_owned())
 }
 
-fn row_style(theme: &Theme, chosen: bool) -> container::Style {
+pub(super) fn row_style(theme: &Theme, chosen: bool) -> container::Style {
     container::Style {
         background: chosen.then(|| tokens(theme).line.into()),
         border: Border::default().rounded(4),

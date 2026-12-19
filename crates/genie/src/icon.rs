@@ -24,6 +24,11 @@ pub enum Icon {
     Back,
     Forward,
     Bookmark,
+    Span,
+    Text,
+    Arrow,
+    Bracket,
+    Trash,
     Link,
     Layers,
     More,
@@ -52,6 +57,32 @@ enum Shape {
     Arc([f32; 2], f32, f32, f32),
     Gear([f32; 2], f32, f32, u8),
 }
+
+const SPAN: &[Shape] = &[
+    Shape::Polyline(&[[5.0, 4.0], [5.0, 20.0]]),
+    Shape::Polyline(&[[19.0, 4.0], [19.0, 20.0]]),
+    Shape::Polyline(&[[5.0, 12.0], [19.0, 12.0]]),
+];
+const TEXT: &[Shape] = &[
+    Shape::Polyline(&[[5.0, 7.0], [5.0, 4.0], [19.0, 4.0], [19.0, 7.0]]),
+    Shape::Polyline(&[[12.0, 4.0], [12.0, 20.0]]),
+    Shape::Polyline(&[[9.0, 20.0], [15.0, 20.0]]),
+];
+const ARROW: &[Shape] = &[
+    Shape::Polyline(&[[19.0, 19.0], [5.0, 5.0]]),
+    Shape::Polyline(&[[5.0, 13.0], [5.0, 5.0], [13.0, 5.0]]),
+];
+const BRACKET: &[Shape] = &[Shape::Polyline(&[
+    [3.0, 16.0],
+    [3.0, 8.0],
+    [21.0, 8.0],
+    [21.0, 16.0],
+])];
+const TRASH: &[Shape] = &[
+    Shape::Polyline(&[[4.0, 6.0], [20.0, 6.0]]),
+    Shape::Polyline(&[[9.0, 6.0], [9.0, 3.0], [15.0, 3.0], [15.0, 6.0]]),
+    Shape::Polyline(&[[6.0, 6.0], [7.0, 21.0], [17.0, 21.0], [18.0, 6.0]]),
+];
 
 impl Icon {
     fn shapes(self) -> &'static [Shape] {
@@ -126,6 +157,11 @@ impl Icon {
                 [6.0, 21.0],
                 [6.0, 3.0],
             ])],
+            Self::Span => SPAN,
+            Self::Text => TEXT,
+            Self::Arrow => ARROW,
+            Self::Bracket => BRACKET,
+            Self::Trash => TRASH,
             Self::Layers => &[
                 Shape::Polyline(&[
                     [12.0, 3.0],
@@ -344,7 +380,7 @@ impl<Message> canvas::Program<Message> for Program {
 mod tests {
     use super::{Icon, Shape};
 
-    const ICONS: [Icon; 23] = [
+    const ICONS: [Icon; 28] = [
         Icon::Down,
         Icon::Help,
         Icon::More,
@@ -355,6 +391,11 @@ mod tests {
         Icon::Layers,
         Icon::Link,
         Icon::Bookmark,
+        Icon::Span,
+        Icon::Text,
+        Icon::Arrow,
+        Icon::Bracket,
+        Icon::Trash,
         Icon::Back,
         Icon::Forward,
         Icon::Save,

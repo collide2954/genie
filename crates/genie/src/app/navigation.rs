@@ -70,6 +70,7 @@ impl Genie {
             Command::AddRegion => self.regions(Regions::Add),
             Command::Regions if self.session.is_some() => self.regions(Regions::Toggle),
             Command::Regions => Task::none(),
+            Command::Annotate => self.labeling(super::Labeling::Toggle),
             Command::OpenUrl => self.ask_address(false),
             Command::Find => self.open_finder(),
             Command::NextFeature | Command::PreviousFeature => {
@@ -92,6 +93,7 @@ impl Genie {
             Command::Dismiss => {
                 self.close_menus();
                 self.close_finder();
+                self.dismiss_labels();
                 self.notice = None;
                 self.pinned = None;
                 self.sweep = None;

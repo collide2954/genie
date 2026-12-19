@@ -14,6 +14,7 @@ use crate::shortcuts::Command;
 use genie_core::samples::Choice;
 use genie_render::features::Mode;
 
+use crate::board::Touch;
 use crate::track::{Declared, Filter, Lift, Options, Plot, Source, Track};
 
 use super::{Genie, Message, Session};
@@ -180,8 +181,8 @@ pub(super) struct Steps {
 /// Many messages that make one step, with a track and what changes in it.
 type Gesture = (u64, u8);
 
-/// The gesture of a message. It is typing in a field of the track dialog or in a note, or a drag
-/// of the bottom edge of a lane.
+/// The gesture of a message. It is typing in a field of the track dialog, in a note or in a label.
+/// It can also be a drag of a label or of the bottom edge of a lane.
 fn gesture(message: &Message) -> Option<Gesture> {
     match message {
         Message::TrackDraft(super::Drafting::Name(_)) => Some((0, 0)),
@@ -189,6 +190,10 @@ fn gesture(message: &Message) -> Option<Gesture> {
         Message::Lane(id, super::Lane::Resized(_)) => Some((*id, 2)),
         Message::Review(super::Reviewing::Note(_)) => Some((0, 3)),
         Message::Regions(super::Regions::Note(id, _)) => Some((*id, 4)),
+        Message::Label(super::Labeling::Touch(_, Touch::Add(_) | Touch::Drag(_) | Touch::Drop)) => {
+            Some((0, 5))
+        }
+        Message::Label(super::Labeling::Text(_)) => Some((0, 6)),
         _ => None,
     }
 }
@@ -217,6 +222,7 @@ fn records(message: &Message) -> bool {
         | Message::TrackDraft(..)
         | Message::Samples(..)
         | Message::Regions(..)
+        | Message::Label(..)
         | Message::Hub(..)
         | Message::Lane(..)
         | Message::Palette(..)
@@ -319,6 +325,7 @@ impl Genie {
         }
         session.tracks = tracks;
         session.marks = step.marks;
+        self.labels.keep(&session.marks);
         self.drop_cards();
         if let Some(sidebar) = &mut self.sidebar {
             (sidebar.chosen, sidebar.editing) = (None, None);

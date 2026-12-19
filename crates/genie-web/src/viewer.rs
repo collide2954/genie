@@ -529,6 +529,7 @@ impl Viewer {
                 names: vec![(track.name.as_str(), muted)],
                 height,
                 bodies: vec![body],
+                notes: Vec::new(),
                 hidden: shape.hidden(height),
             };
             names.push(page.label_box(y, &lane.names));

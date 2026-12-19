@@ -23,6 +23,7 @@ pub enum Command {
     AddRegion,
     /// Shows the panel of the annotations, or hides it.
     Regions,
+    Annotate,
     OpenUrl,
     FocusLocus,
     NextSuggestion,
@@ -86,6 +87,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     runs("key-previous", Command::PreviousFeature, "Ctrl+B"),
     runs("key-add-region", Command::AddRegion, "Ctrl+D"),
     runs("key-regions", Command::Regions, ""),
+    runs("key-annotate", Command::Annotate, ""),
     runs("key-tracks", Command::TrackList, "Ctrl+Shift+T"),
     runs("key-true", Command::Mark(Verdict::True), "T"),
     runs("key-false", Command::Mark(Verdict::False), "F"),

@@ -49,6 +49,8 @@
 ### Annotations
 
 - The list of the regions is now the panel of the annotations. A region can have a color and a note. A region with a color shows through all tracks, in the window and in images. The pointer on its band shows the note. A search finds annotations by name, note or locus. BED files keep the colors, and sessions keep all of it.
+- Tracks can have labels, which are texts, arrows and brackets. A bar has the tools, and the menu of a track adds a label at its place. You can drag a label and change its text and its color. Images show the labels, and sessions keep them.
+- The choice **Region bands** in the export dialog is now **Annotations**, for the regions and the labels.
 
 ### Undo
 

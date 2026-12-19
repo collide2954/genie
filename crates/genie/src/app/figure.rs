@@ -10,6 +10,7 @@ use crate::theme::{Look, look};
 use crate::track::Track;
 
 use super::export::{band_rows, one_caption, panel_bands};
+use super::labels::Pane;
 use super::view::{Body, body, members, shapes};
 use super::{Genie, Session, whole};
 
@@ -117,7 +118,7 @@ fn ruler(session: &Session, panel: usize, width: f32) -> Ruler {
 fn lane<'a>(session: &'a Session, track: &'a Track, (tokens, data): Look) -> Lane<'a> {
     let (shapes, tallest) = shapes(session, track, true);
     let height = track.height.unwrap_or(tallest.height);
-    let bodies = shapes
+    let bodies: Vec<figure::Body> = shapes
         .into_iter()
         .enumerate()
         .map(
@@ -141,10 +142,20 @@ fn lane<'a>(session: &'a Session, track: &'a Track, (tokens, data): Look) -> Lan
             .map(|track| (track.name.as_str(), data.hues[track.hue as usize]))
             .collect()
     };
+    let notes = (0..bodies.len())
+        .map(|panel| {
+            session.label_marks(Pane {
+                track: track.id,
+                panel,
+                height,
+            })
+        })
+        .collect();
     Lane {
         names,
         height,
         bodies,
+        notes,
         hidden: tallest.hidden(height),
     }
 }

@@ -166,6 +166,7 @@ fn regions(settings: &Settings) -> Group {
             (keys.all(Command::AddRegion), "Add the view as a region"),
             ("Shift+drag on the ruler".to_owned(), "Add a region"),
             (keys.all(Command::Regions), "Show the annotations"),
+            (keys.all(Command::Annotate), "Add labels to the tracks"),
         ],
     )
 }

@@ -1,17 +1,17 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use genie_core::{Counting, Locus, Region, Span};
+use genie_core::{Assembly, Counting, Locus, Mark, Place, Region, Span};
 use iced::Task;
 
 use crate::genome::{self, Genome};
 use crate::location::Location;
 use crate::paths::{self, file_name};
-use crate::saved::{self, Saved, SavedRegion, SavedTrack};
+use crate::saved::{self, Saved, SavedLabel, SavedRegion, SavedTrack};
 use crate::settings::Start;
 use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
-use super::{Genie, LAST, Message};
+use super::{Genie, LAST, Message, Session};
 
 pub(super) fn local(
     location: &Location,
@@ -28,18 +28,99 @@ pub(super) fn local(
     location.clone()
 }
 
+/// The contig and the bases of a locus of a session. None when the reference does not have them.
+fn bases(assembly: &Assembly, locus: &str) -> Option<(usize, Region)> {
+    let target = assembly.resolve(locus).ok()?;
+    let length = assembly.contigs()[target.contig].length;
+    let span = match target.span {
+        Span::Region(span) => span.clamp_to(length),
+        Span::Position(position) => Region::between(position, position + 1),
+        Span::Whole => Region::between(0, length),
+    };
+    Some((target.contig, span))
+}
+
+impl Session {
+    fn locus_of(&self, mark: &Mark) -> String {
+        let contig = &self.reference.assembly.contigs()[mark.contig];
+        let locus = Locus {
+            name: contig.name.clone(),
+            span: Span::Region(mark.span),
+        };
+        locus.to_string()
+    }
+
+    /// The labels as a session keeps them. The places of their tracks count the open tracks first
+    /// and then the tracks that genie prepares.
+    fn saved_labels(&self) -> Vec<SavedLabel> {
+        let at = |location: &Location| {
+            let open = self.tracks.iter().map(|track| &track.source.location);
+            let others = self.preparing.iter().map(|item| &item.location);
+            open.chain(others).position(|known| known == location)
+        };
+        let later = self.unplaced.iter().filter_map(|(location, label)| {
+            let track = at(location)?;
+            Some(SavedLabel {
+                track,
+                ..label.clone()
+            })
+        });
+        let label = |mark: &Mark| {
+            let Place::Label { track, top, form } = &mark.place else {
+                return None;
+            };
+            Some(SavedLabel {
+                track: self.tracks.iter().position(|other| other.id == *track)?,
+                locus: self.locus_of(mark),
+                text: mark.name.clone(),
+                hue: mark.hue,
+                top: *top,
+                form: *form,
+            })
+        };
+        let labels = self.marks.all().iter().filter_map(label);
+        labels.chain(later).collect()
+    }
+
+    /// Puts the labels that wait for a track on it, now that it is open.
+    pub(super) fn place_labels(&mut self, track: u64, location: &Location) {
+        for (place, label) in std::mem::take(&mut self.unplaced) {
+            if place != *location {
+                self.unplaced.push((place, label));
+                continue;
+            }
+            let Some((contig, span)) = bases(&self.reference.assembly, &label.locus) else {
+                continue;
+            };
+            self.marks.insert(Mark {
+                id: 0,
+                name: label.text,
+                contig,
+                span,
+                hue: label.hue,
+                note: String::new(),
+                place: Place::Label {
+                    track,
+                    top: label.top,
+                    form: label.form,
+                },
+            });
+        }
+    }
+}
+
 impl Genie {
-    pub(super) fn restore(&mut self, saved: Saved) -> Task<Message> {
+    pub(super) fn restore(&mut self, mut saved: Saved) -> Task<Message> {
         let genome = saved.genome.as_deref().and_then(genome::find);
         let folder = genome
             .as_ref()
             .zip(self.cache.as_ref())
             .map(|(genome, cache)| genome.folder(cache));
-        let tracks = saved
-            .tracks
-            .iter()
-            .map(|track| local(&track.location, genome.as_ref(), folder.as_deref()))
-            .collect();
+        for track in &mut saved.tracks {
+            track.location = local(&track.location, genome.as_ref(), folder.as_deref());
+        }
+        let tracks = saved.tracks.iter().map(|track| track.location.clone());
+        let tracks = tracks.collect();
         let task = match (&genome, &saved.sizes) {
             (Some(genome), _) => self.open_genome(&genome.id),
             (None, Some(sizes)) => {
@@ -93,22 +174,21 @@ impl Genie {
         }
         let assembly = &session.reference.assembly;
         for region in &saved.regions {
-            let Ok(target) = assembly.resolve(&region.locus) else {
+            let Some((contig, span)) = bases(assembly, &region.locus) else {
                 continue;
             };
-            let length = assembly.contigs()[target.contig].length;
-            let span = match target.span {
-                Span::Region(span) => span.clamp_to(length),
-                Span::Position(position) => Region::between(position, position + 1),
-                Span::Whole => Region::between(0, length),
-            };
             let name = Some(region.name.clone());
-            let id = session.marks.add(target.contig, span, name);
+            let id = session.marks.add(contig, span, name);
             session.marks.change(id, |mark| {
                 mark.hue = region.hue;
                 mark.note.clone_from(&region.note);
             });
         }
+        let place = |label: &SavedLabel| {
+            let track = saved.tracks.get(label.track)?;
+            Some((track.location.clone(), label.clone()))
+        };
+        session.unplaced = saved.labels.iter().filter_map(place).collect();
     }
 
     /// What a session keeps of an open track, with the places of the tracks that it links to.
@@ -198,7 +278,6 @@ impl Genie {
 
     pub(super) fn saved(&self) -> Option<Saved> {
         let session = self.session.as_ref()?;
-        let contigs = session.reference.assembly.contigs();
         Some(Saved {
             reference: session.reference.location.clone(),
             sizes: session.reference.sizes.clone(),
@@ -220,15 +299,12 @@ impl Genie {
                 .ranges()
                 .map(|mark| SavedRegion {
                     name: mark.name.clone(),
-                    locus: Locus {
-                        name: contigs[mark.contig].name.clone(),
-                        span: Span::Region(mark.span),
-                    }
-                    .to_string(),
+                    locus: session.locus_of(mark),
                     hue: mark.hue,
                     note: mark.note.clone(),
                 })
                 .collect(),
+            labels: session.saved_labels(),
             hubs: self.hubs.iter().map(|hub| hub.location.clone()).collect(),
             samples: session
                 .samples

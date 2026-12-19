@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::palette::{self, Look, Rgba};
-use crate::scene::{Align, CHIP, CHIP_LINE, CHIP_PADDING, Font, Primitive};
+use crate::scene::{Align, CHIP, Font, Paint, Primitive, chip};
 
 const UI: &str = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO: &str = "'JetBrains Mono', Consolas, Menlo, monospace";
@@ -453,6 +453,38 @@ fn is_crisp(primitives: &[Primitive], place: usize) -> bool {
         || meets(place.checked_sub(1).map(|before| &primitives[before]))
 }
 
+/// Draws a label or a note with its background. Other primitives draw nothing here.
+fn boxed(svg: &mut Svg, primitive: &Primitive, (left, top): (f32, f32), (tokens, data): Look) {
+    let (x, y, content, size, align, tint, ink) = match primitive {
+        Primitive::Label {
+            x,
+            y,
+            content,
+            size,
+            align,
+        } => (x, y, content, *size, *align, None, tokens.muted),
+        Primitive::Note {
+            x,
+            y,
+            content,
+            size,
+            align,
+            hue,
+        } => {
+            let tint = hue.map(|hue| palette::color(Paint::Tint(hue), tokens, data));
+            (x, y, content, *size, *align, tint, tokens.text)
+        }
+        _ => return,
+    };
+    let at = (left + x, top + y);
+    let chip = chip(at, align, svg.text_width(content, size, Face::Ui), size);
+    svg.rounded(chip, 3.0, tokens.canvas.scale_alpha(CHIP));
+    if let Some(tint) = tint {
+        svg.rounded(chip, 3.0, tint);
+    }
+    svg.text(at, content, size, Face::Ui, ink, align);
+}
+
 /// Writes primitives with their top left corner at a point.
 pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), look: Look) {
     let (tokens, data) = look;
@@ -499,29 +531,8 @@ pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), lo
                 let points = [(x - reach, y - size), (x + reach, y), (x - reach, y + size)];
                 svg.stroke(&points, color(*paint), 1.0);
             }
-            Primitive::Label {
-                x,
-                y,
-                content,
-                size,
-                align,
-            } => {
-                let width = svg.text_width(content, *size, Face::Ui);
-                let height = (size * CHIP_LINE).round();
-                let (x, y) = (left + x, top + y);
-                let start = match align {
-                    Align::Start => x,
-                    Align::Center => x - width / 2.0,
-                    Align::End => x - width,
-                };
-                let chip = (
-                    start - CHIP_PADDING,
-                    y - height / 2.0,
-                    width + 2.0 * CHIP_PADDING,
-                    height,
-                );
-                svg.rounded(chip, 3.0, tokens.canvas.scale_alpha(CHIP));
-                svg.text((x, y), content, *size, Face::Ui, tokens.muted, *align);
+            Primitive::Label { .. } | Primitive::Note { .. } => {
+                boxed(svg, primitive, (left, top), look);
             }
             Primitive::Arc {
                 from,
@@ -896,6 +907,27 @@ mod tests {
             text.contains("<rect x=\"6\" y=\"3.5\" width=\"20\" height=\"13\" rx=\"3\""),
             "{text}"
         );
+    }
+
+    /// The text of an added label is in the color of text, over a background with its own color.
+    #[test]
+    fn notes_have_a_background_in_their_color() {
+        let drawn = |hue| {
+            let mut svg = Svg::new(100.0, estimate);
+            let note = Primitive::Note {
+                x: 50.0,
+                y: 10.0,
+                content: Cow::Borrowed("ab"),
+                size: 10.0,
+                align: Align::Center,
+                hue,
+            };
+            draw(&mut svg, &[note], (0.0, 0.0), palette::look(false));
+            svg.finish(20.0, WHITE)
+        };
+        let chip = "<rect x=\"40\" y=\"3.5\" width=\"20\" height=\"13\" rx=\"3\"";
+        assert_eq!(drawn(None).matches(chip).count(), 1);
+        assert_eq!(drawn(Some(Hue::Green)).matches(chip).count(), 2);
     }
 
     #[test]

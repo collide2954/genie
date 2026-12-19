@@ -606,6 +606,7 @@ mod tests {
                     continue;
                 }
                 Primitive::Label { .. }
+                | Primitive::Note { .. }
                 | Primitive::Arc { .. }
                 | Primitive::Line { .. }
                 | Primitive::Ribbon { .. } => {

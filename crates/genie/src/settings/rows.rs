@@ -903,6 +903,12 @@ pub const ROWS: &[Row] = &[
         "Shows the panel with the annotations, or hides it."
     ),
     keys!(
+        "key-annotate",
+        PANELS,
+        "Add labels to the tracks",
+        "Shows the bar for regions, texts, arrows and brackets, or hides it."
+    ),
+    keys!(
         "key-tracks",
         PANELS,
         "Show the tracks panel",

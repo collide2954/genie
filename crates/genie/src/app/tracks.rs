@@ -594,6 +594,7 @@ impl Genie {
         self.field = None;
         if change == Change::Remove {
             self.forget(id);
+            self.on_session(|session| session.marks.remove_track(id));
         }
         self.on_session(|session| track::change(&mut session.tracks, id, change));
         self.fetch_features()
@@ -1132,6 +1133,7 @@ impl Genie {
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
             session.tracks.push(track);
         }
+        session.place_labels(id, &source.location);
         let mut tasks = vec![self.fetch_features()];
         if let Some((location, column)) = cells {
             tasks.push(self.open_cells(id, location, Some(column)));

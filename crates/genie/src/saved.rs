@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use genie_core::Form;
 use genie_core::review::Reviews;
 use genie_core::samples::Choice;
 use genie_formats::fields;
@@ -22,6 +23,9 @@ use crate::track::{
 };
 
 pub const EXTENSION: &str = "genie";
+/// The farthest that a label can be from the top of its track, and its tail from its tip, in
+/// pixels.
+const FARTHEST: f32 = 100_000.0;
 const GROUPS: [(&str, Grouping); 3] = [
     ("phase", Grouping::Phase),
     ("strand", Grouping::Strand),
@@ -45,6 +49,7 @@ pub struct Saved {
     pub reading: Reading,
     pub tracks: Vec<SavedTrack>,
     pub regions: Vec<SavedRegion>,
+    pub labels: Vec<SavedLabel>,
     /// The track hubs that the session shows in the Tracks menu.
     pub hubs: Vec<Location>,
     /// The sample table of the session.
@@ -59,6 +64,19 @@ pub struct SavedRegion {
     pub locus: String,
     pub hue: Option<Hue>,
     pub note: String,
+}
+
+/// A text, an arrow or a bracket on a track.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedLabel {
+    /// The place of the track in the list of the tracks.
+    pub track: usize,
+    pub locus: String,
+    pub text: String,
+    pub hue: Option<Hue>,
+    /// The distance from the top of the data in pixels.
+    pub top: f32,
+    pub form: Form,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,6 +210,7 @@ impl Saved {
                 })
             })
             .collect();
+        let labels = document.sections("label").filter_map(saved_label).collect();
         let samples = document
             .section("samples")
             .and_then(|section| section.value("file"))
@@ -206,6 +225,7 @@ impl Saved {
             reading,
             tracks,
             regions,
+            labels,
             hubs,
             samples,
             figure: Figure {
@@ -251,6 +271,9 @@ impl Saved {
                 entries.push(("note", region.note.clone()));
             }
             sections.push(section("region", entries));
+        }
+        for label in &self.labels {
+            sections.push(section("label", label_entries(label)));
         }
         for hub in &self.hubs {
             sections.push(section("hub", vec![("file", written(hub, base))]));
@@ -636,6 +659,59 @@ fn track_entries(track: &SavedTrack, base: &Path) -> Vec<(&'static str, String)>
     entries
 }
 
+/// A label of a session file. A label without a track or with a wrong place stays away.
+fn saved_label(section: &Section) -> Option<SavedLabel> {
+    let number = |text: &str| {
+        let number = text.trim().parse::<f32>().ok();
+        number.filter(|number| number.abs() <= FARTHEST)
+    };
+    let form = match section.value("shape")? {
+        "text" => Form::Text,
+        "arrow" => {
+            let (right, down) = section.value("tail")?.split_once(',')?;
+            Form::Arrow {
+                right: number(right)?,
+                down: number(down)?,
+            }
+        }
+        "bracket" => Form::Bracket,
+        _ => return None,
+    };
+    let track = section.value("track")?.parse::<usize>().ok()?;
+    Some(SavedLabel {
+        track: track.checked_sub(1)?,
+        locus: section.value("locus")?.to_owned(),
+        text: section.value("text").unwrap_or_default().to_owned(),
+        hue: section.value("color").and_then(|name| find(&HUES, name)),
+        top: number(section.value("top")?)?.max(0.0),
+        form,
+    })
+}
+
+fn label_entries(label: &SavedLabel) -> Vec<(&'static str, String)> {
+    let mut entries = vec![
+        ("track", (label.track + 1).to_string()),
+        ("locus", label.locus.clone()),
+    ];
+    let shape = match label.form {
+        Form::Text => "text",
+        Form::Arrow { .. } => "arrow",
+        Form::Bracket => "bracket",
+    };
+    entries.push(("shape", shape.to_owned()));
+    entries.push(("top", label.top.to_string()));
+    if let Form::Arrow { right, down } = label.form {
+        entries.push(("tail", format!("{right}, {down}")));
+    }
+    if !label.text.is_empty() {
+        entries.push(("text", label.text.clone()));
+    }
+    if let Some(hue) = label.hue {
+        entries.push(("color", name(&HUES, hue).to_owned()));
+    }
+    entries
+}
+
 fn section(name: &str, entries: Vec<(&str, String)>) -> Section {
     Section {
         name: name.to_owned(),
@@ -835,7 +911,9 @@ mod tests {
 
     use genie_core::samples::Choice;
 
-    use super::{Saved, SavedRegion, SavedTrack, is_session};
+    use genie_core::Form;
+
+    use super::{Saved, SavedLabel, SavedRegion, SavedTrack, is_session, saved_label};
     use crate::export::Figure;
     use crate::location::Location;
     use crate::reading::{Frames, Reading};
@@ -916,6 +994,30 @@ mod tests {
         let text = tagged.text(&base());
         assert!(text.contains("group = tag CB"), "{text}");
         assert_eq!(Saved::parse(&text, &base()), Ok(tagged));
+    }
+
+    fn labels() -> Vec<SavedLabel> {
+        vec![
+            SavedLabel {
+                track: 1,
+                locus: "chr1:1,201-1,201".to_owned(),
+                text: "Peak = open".to_owned(),
+                hue: Some(Hue::Purple),
+                top: 12.5,
+                form: Form::Arrow {
+                    right: 40.0,
+                    down: -20.25,
+                },
+            },
+            SavedLabel {
+                track: 0,
+                locus: "chr2:11-20".to_owned(),
+                text: String::new(),
+                hue: None,
+                top: 0.0,
+                form: Form::Bracket,
+            },
+        ]
     }
 
     fn saved() -> Saved {
@@ -1008,6 +1110,7 @@ mod tests {
                     ..SavedRegion::default()
                 },
             ],
+            labels: labels(),
             hubs: vec![
                 Location::File(base().join("hubs").join("hub.txt")),
                 Location::parse("https://example.org/hub.txt").unwrap(),
@@ -1314,6 +1417,38 @@ mod tests {
             "{text}"
         );
         assert_eq!(text.matches("note = ").count(), 1, "{text}");
+    }
+
+    /// The other tests read this session again and compare all of it.
+    #[test]
+    fn labels_are_sections_with_a_track_a_shape_and_a_place() {
+        let text = saved().text(&base());
+        let arrow = "[label]\ntrack = 2\nlocus = chr1:1,201-1,201\nshape = arrow\ntop = 12.5\n\
+                     tail = 40, -20.25\ntext = Peak = open\ncolor = purple\n";
+        assert!(text.contains(arrow), "{text}");
+        let label = |entries: &[(&str, &str)]| {
+            let entries = entries
+                .iter()
+                .map(|(key, value)| (*key, (*value).to_owned()));
+            saved_label(&super::section("label", entries.collect()))
+        };
+        let place = [("track", "1"), ("locus", "chr1:5-6"), ("top", "3")];
+        let with = |more: &[(&'static str, &'static str)]| label(&[&place[..], more].concat());
+        assert!(with(&[("shape", "text")]).is_some());
+        assert!(with(&[("shape", "arrow"), ("tail", "1, 2")]).is_some());
+        // A label that nobody can place does not come back.
+        assert_eq!(with(&[("shape", "arrow")]), None);
+        assert_eq!(with(&[("shape", "arrow"), ("tail", "1, inf")]), None);
+        assert_eq!(with(&[("shape", "star")]), None);
+        assert_eq!(
+            label(&[
+                ("track", "0"),
+                ("locus", "chr1:5-6"),
+                ("top", "3"),
+                ("shape", "text")
+            ]),
+            None
+        );
     }
 
     #[test]

@@ -126,6 +126,15 @@ pub enum Primitive {
         size: f32,
         align: Align,
     },
+    /// The text of a label that somebody adds. Its background has a little of its color.
+    Note {
+        x: f32,
+        y: f32,
+        content: Cow<'static, str>,
+        size: f32,
+        align: Align,
+        hue: Option<Hue>,
+    },
     Arc {
         from: f32,
         to: f32,
@@ -167,7 +176,8 @@ impl Primitive {
             Self::Rect { y, .. }
             | Self::Text { y, .. }
             | Self::Chevron { y, .. }
-            | Self::Label { y, .. } => *y,
+            | Self::Label { y, .. }
+            | Self::Note { y, .. } => *y,
             Self::Arc { base, .. } => *base,
             Self::Line { from, to, .. } => from.1.min(to.1),
             Self::Ribbon { corners, .. } => corners
@@ -183,7 +193,8 @@ impl Primitive {
             Self::Rect { y, .. }
             | Self::Text { y, .. }
             | Self::Chevron { y, .. }
-            | Self::Label { y, .. } => *y += by,
+            | Self::Label { y, .. }
+            | Self::Note { y, .. } => *y += by,
             Self::Arc { base, .. } => *base += by,
             Self::Line { from, to, .. } => {
                 from.1 += by;
@@ -234,11 +245,23 @@ pub const CHIP_EDGE: f32 = LABEL_INSET - CHIP_PADDING;
 /// The height of the background of a label, as a part of the size of its text.
 pub const CHIP_LINE: f32 = 1.3;
 
+/// The box behind a text at a place, with its left edge, its top, its width and its height.
+pub fn chip((x, y): (f32, f32), align: Align, width: f32, size: f32) -> (f32, f32, f32, f32) {
+    let start = match align {
+        Align::Start => x,
+        Align::Center => x - width / 2.0,
+        Align::End => x - width,
+    };
+    let height = (size * CHIP_LINE).round();
+    let left = start - CHIP_PADDING;
+    (left, y - height / 2.0, width + 2.0 * CHIP_PADDING, height)
+}
+
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
 
-    use super::{Align, Font, LABEL_SIZE, Paint, Primitive, relabeled};
+    use super::{Align, Font, Hue, LABEL_SIZE, Paint, Primitive, chip, relabeled};
 
     #[test]
     fn larger_ranges_stay_inside_their_lane() {
@@ -295,6 +318,14 @@ mod tests {
                 size: 9.0,
                 align: Align::End,
             },
+            Primitive::Note {
+                x: 1.0,
+                y: 2.0,
+                content: Cow::Borrowed("c"),
+                size: 9.0,
+                align: Align::Center,
+                hue: Some(Hue::Green),
+            },
             Primitive::Arc {
                 from: 1.0,
                 to: 9.0,
@@ -316,9 +347,17 @@ mod tests {
         ];
         assert_eq!(
             primitives.clone().map(|primitive| primitive.anchor()),
-            [2.0; 7]
+            [2.0; 8]
         );
         let tops = primitives.map(|primitive| primitive.lowered(10.0).anchor());
-        assert_eq!(tops, [12.0; 7]);
+        assert_eq!(tops, [12.0; 8]);
+    }
+
+    #[test]
+    fn the_box_behind_a_text_follows_its_alignment() {
+        let at = |align| chip((50.0, 20.0), align, 30.0, 10.0);
+        assert_eq!(at(Align::Start), (46.0, 13.5, 38.0, 13.0));
+        assert_eq!(at(Align::Center), (31.0, 13.5, 38.0, 13.0));
+        assert_eq!(at(Align::End), (16.0, 13.5, 38.0, 13.0));
     }
 }

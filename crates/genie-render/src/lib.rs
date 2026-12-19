@@ -10,6 +10,7 @@ pub mod features;
 pub mod figure;
 pub mod fractions;
 pub mod guides;
+pub mod labels;
 pub mod ld;
 pub mod links;
 pub mod manhattan;

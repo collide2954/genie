@@ -1,5 +1,5 @@
 use genie_render::palette;
-use genie_render::scene::{Align, Font, Paint, Primitive};
+use genie_render::scene::{Align, Font, Paint, Primitive, chip};
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
@@ -16,7 +16,7 @@ use crate::export::on_pixels;
 use crate::font;
 use crate::theme::{Look, Tokens, ice, look, tokens};
 
-pub use genie_render::scene::{CHIP, CHIP_EDGE, CHIP_LINE, CHIP_PADDING};
+pub use genie_render::scene::{CHIP, CHIP_EDGE};
 
 const GLYPH_REACH: f32 = 0.7;
 const CLICK_SLOP: f32 = 3.0;
@@ -329,7 +329,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                         color(*paint, look),
                         text_clip(bounds, *x, content.chars().count() as f32 * size, *align),
                     ),
-                    Primitive::Label { .. } => {}
+                    Primitive::Label { .. } | Primitive::Note { .. } => {}
                 }
             }
             if let Some(frame) = marks {
@@ -341,7 +341,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
         if self.primitives.iter().any(is_label) {
             renderer.with_layer(shown, |renderer| {
                 for primitive in &self.primitives {
-                    label(renderer, bounds, primitive, tokens);
+                    label(renderer, bounds, primitive, (tokens, look));
                 }
             });
         }
@@ -350,7 +350,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
 
 /// The part of the bounds of a scene that shows, inside the viewport. An example is the part of
 /// a tall lane that a scroll area shows. None when no part shows.
-fn visible(bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
+pub fn visible(bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
     bounds.intersection(viewport)
 }
 
@@ -431,22 +431,35 @@ fn text_clip(bounds: Rectangle, x: f32, ems: f32, align: Align) -> Rectangle {
 }
 
 fn is_label(primitive: &Primitive) -> bool {
-    matches!(primitive, Primitive::Label { .. })
+    matches!(primitive, Primitive::Label { .. } | Primitive::Note { .. })
 }
 
-/// Draws a label with its background. Other primitives draw nothing here.
-fn label(renderer: &mut Renderer, bounds: Rectangle, primitive: &Primitive, tokens: &Tokens) {
-    let Primitive::Label {
-        x,
-        y,
-        content,
-        size,
-        align,
-    } = primitive
-    else {
-        return;
+/// Draws a label or a note with its background. Other primitives draw nothing here.
+fn label(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    primitive: &Primitive,
+    (tokens, look): (&Tokens, Look),
+) {
+    let (x, y, content, size, align, hue, ink) = match primitive {
+        Primitive::Label {
+            x,
+            y,
+            content,
+            size,
+            align,
+        } => (*x, *y, content, *size, *align, None, tokens.muted),
+        Primitive::Note {
+            x,
+            y,
+            content,
+            size,
+            align,
+            hue,
+        } => (*x, *y, content, *size, *align, *hue, tokens.text),
+        _ => return,
     };
-    let (at, content, size, align) = (Point::new(*x, *y), content.as_ref(), *size, *align);
+    let content = content.as_ref();
     let align_x = match align {
         Align::Start => text::Alignment::Left,
         Align::Center => text::Alignment::Center,
@@ -464,30 +477,25 @@ fn label(renderer: &mut Renderer, bounds: Rectangle, primitive: &Primitive, toke
         wrapping: text::Wrapping::None,
     };
     let width = <Renderer as text::Renderer>::Paragraph::with_text(text(content)).min_width();
-    let height = (size * CHIP_LINE).round();
-    let start = match align {
-        Align::Start => at.x,
-        Align::Center => at.x - width / 2.0,
-        Align::End => at.x - width,
-    };
-    let chip = Rectangle {
-        x: bounds.x + start - CHIP_PADDING,
-        y: bounds.y + at.y - height / 2.0,
-        width: width + 2.0 * CHIP_PADDING,
-        height,
-    };
-    renderer.fill_quad(
-        Quad {
-            bounds: chip,
-            border: Border::default().rounded(3),
-            ..Quad::default()
+    let (left, top, width, height) = chip((x, y), align, width, size);
+    let chip = Quad {
+        bounds: Rectangle {
+            x: bounds.x + left,
+            y: bounds.y + top,
+            width,
+            height,
         },
-        tokens.canvas.scale_alpha(CHIP),
-    );
+        border: Border::default().rounded(3),
+        ..Quad::default()
+    };
+    renderer.fill_quad(chip, tokens.canvas.scale_alpha(CHIP));
+    if let Some(hue) = hue {
+        renderer.fill_quad(chip, color(Paint::Tint(hue), look));
+    }
     renderer.fill_text(
         text(content).with_content(content.to_owned()),
-        Point::new(bounds.x + at.x, bounds.y + at.y),
-        tokens.muted,
+        Point::new(bounds.x + x, bounds.y + y),
+        ink,
         bounds,
     );
 }
