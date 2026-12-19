@@ -14,6 +14,7 @@ use iced::{
     Border, Element, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, alignment, mouse,
 };
 
+use crate::export::on_pixels;
 use crate::svg;
 use crate::theme::ice;
 
@@ -168,8 +169,9 @@ fn run(renderer: &mut Renderer, page: Rectangle, clip: Rectangle, marks: &[Mark]
                 radius,
                 color,
             } => {
+                let area = Rectangle::new(at((*x, *y)), Size::new(*width, *height));
                 let quad = Quad {
-                    bounds: Rectangle::new(at((*x, *y)), Size::new(*width, *height)),
+                    bounds: on_pixels(renderer, area),
                     border: Border::default().rounded(*radius),
                     ..Quad::default()
                 };
@@ -301,6 +303,16 @@ mod tests {
         ]);
         assert_eq!(pixel(&image, 4, 10), [0xD5, 0x5E, 0x00]);
         assert_eq!(pixel(&image, 30, 10), [0, 0, 0]);
+    }
+
+    /// Two boxes that meet inside a pixel have no light line between them.
+    #[test]
+    fn boxes_that_meet_have_no_line_between_them() {
+        let image = image(vec![
+            rect((0.0, 0.0, 7.3, 10.0), BLACK),
+            rect((7.3, 0.0, 12.7, 10.0), BLACK),
+        ]);
+        assert!((0..40).all(|x| pixel(&image, x, 10) == [0, 0, 0]));
     }
 
     /// The background of a label covers the text under it, as in the SVG picture.

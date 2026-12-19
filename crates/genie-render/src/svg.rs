@@ -10,6 +10,8 @@ const UI: &str = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO: &str = "'JetBrains Mono', Consolas, Menlo, monospace";
 /// How far the baseline of a text is below its middle, as a part of its size.
 const DROP: f32 = 0.36;
+/// A box of this size or more shows its whole edges also in a copy of half the size.
+const WIDE: f32 = 2.0;
 
 /// A font of the text of a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +173,15 @@ impl Svg {
     pub fn unclip(&mut self) {
         self.mark(|| Mark::Unclip);
         self.body.push_str("</g>\n");
+    }
+
+    /// Starts a group of boxes that viewers draw with their edges on whole pixels, or ends it.
+    fn crisp(&mut self, start: bool) {
+        self.body.push_str(if start {
+            "<g shape-rendering=\"crispEdges\">\n"
+        } else {
+            "</g>\n"
+        });
     }
 
     pub fn rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: Rgba) {
@@ -403,11 +414,55 @@ fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// The left, the right, the top and the bottom edge of a box. None for other primitives.
+fn edges(primitive: &Primitive) -> Option<[f32; 4]> {
+    let Primitive::Rect {
+        x,
+        y,
+        width,
+        height,
+        ..
+    } = primitive
+    else {
+        return None;
+    };
+    Some([*x, x + width, *y, y + height])
+}
+
+/// True for two boxes that share an edge.
+fn meet(one: [f32; 4], other: [f32; 4]) -> bool {
+    let [left, right, top, bottom] = one;
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let beside = near(right, other[0]) || near(other[1], left);
+    let stacked = near(bottom, other[2]) || near(other[3], top);
+    (beside && top < other[3] && other[2] < bottom)
+        || (stacked && left < other[1] && other[0] < right)
+}
+
+/// True for a box that viewers draw with its edges on whole pixels. With soft edges, two boxes
+/// that meet inside a pixel have a light line between them. A thin box alone keeps its soft
+/// edges, because a smaller copy of the picture can lose it.
+fn is_crisp(primitives: &[Primitive], place: usize) -> bool {
+    let Some(own) = edges(&primitives[place]) else {
+        return false;
+    };
+    let [left, right, top, bottom] = own;
+    let meets = |other: Option<&Primitive>| other.and_then(edges).is_some_and(|it| meet(own, it));
+    (right - left).min(bottom - top) >= WIDE
+        || meets(primitives.get(place + 1))
+        || meets(place.checked_sub(1).map(|before| &primitives[before]))
+}
+
 /// Writes primitives with their top left corner at a point.
 pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), look: Look) {
     let (tokens, data) = look;
     let color = |paint| palette::color(paint, tokens, data);
-    for primitive in primitives {
+    let mut crisp = false;
+    for (place, primitive) in primitives.iter().enumerate() {
+        let wanted = is_crisp(primitives, place);
+        if std::mem::replace(&mut crisp, wanted) != wanted {
+            svg.crisp(wanted);
+        }
         match primitive {
             Primitive::Rect {
                 x,
@@ -496,6 +551,9 @@ pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), lo
                 svg.polygon(&points, color(*paint));
             }
         }
+    }
+    if crisp {
+        svg.crisp(false);
     }
 }
 
@@ -783,6 +841,43 @@ mod tests {
         assert!(text.contains("text-anchor=\"end\""), "{text}");
         assert!(text.contains("<rect x=\"0\" y=\"33.5\""), "{text}");
         assert!(text.contains(">Haplotype 1</text>"), "{text}");
+    }
+
+    /// Boxes that meet have crisp edges, and so have large ones. A thin box alone and the other
+    /// marks keep soft edges.
+    #[test]
+    fn boxes_that_meet_have_crisp_edges() {
+        let rect = |x: f32, y: f32, width: f32, height: f32| Primitive::Rect {
+            x,
+            y,
+            width,
+            height,
+            paint: Paint::Coverage,
+        };
+        let groups = |primitives: &[Primitive]| {
+            let mut svg = Svg::new(100.0, estimate);
+            draw(&mut svg, primitives, (0.0, 0.0), palette::look(false));
+            let text = svg.finish(20.0, WHITE);
+            assert_eq!(text.matches("<g").count(), text.matches("</g>").count());
+            text.matches("<g shape-rendering=\"crispEdges\">").count()
+        };
+        let beside = [rect(0.0, 2.0, 1.07, 9.0), rect(1.07, 5.0, 1.07, 6.0)];
+        assert_eq!(groups(&beside), 1);
+        let stacked = [rect(3.0, 5.5, 1.0, 1.2), rect(3.0, 4.2, 1.0, 1.3)];
+        assert_eq!(groups(&stacked), 1);
+        assert_eq!(
+            groups(&[rect(0.0, 2.0, 1.0, 9.0), rect(5.0, 2.0, 1.0, 9.0)]),
+            0
+        );
+        assert_eq!(groups(&[rect(0.5, 2.5, 4.2, 9.0)]), 1);
+        let line = Primitive::Line {
+            from: (0.0, 1.0),
+            to: (9.0, 4.0),
+            width: 1.0,
+            paint: Paint::Muted,
+        };
+        let mixed = [rect(0.5, 2.5, 4.2, 9.0), line, rect(8.5, 2.5, 4.2, 9.0)];
+        assert_eq!(groups(&mixed), 2);
     }
 
     #[test]

@@ -14,8 +14,31 @@ use iced::{Color, Element, Pixels, Rectangle, Renderer, Size, Theme, mouse};
 use crate::font;
 
 pub const LIMIT: f32 = 8_192.0;
+/// The pixels of an exported image for one pixel of the view.
 const SCALE: f32 = 2.0;
 
+/// A box with its edges on the pixels of an exported image, when a renderer draws one. That
+/// renderer draws soft edges, so two bars that meet inside a pixel would have a light line
+/// between them. The graphics card puts the edges on the pixels in the window. A thin box keeps
+/// one pixel.
+pub fn on_pixels(renderer: &Renderer, area: Rectangle) -> Rectangle {
+    if !matches!(renderer, Renderer::Secondary(_)) {
+        return area;
+    }
+    let snap = |at: f32| (at * SCALE).round() / SCALE;
+    let side = |from: f32, size: f32| {
+        let start = snap(from);
+        let least = if size > 0.0 { 1.0 / SCALE } else { 0.0 };
+        (start, (snap(from + size) - start).max(least))
+    };
+    let ((x, width), (y, height)) = (side(area.x, area.width), side(area.y, area.height));
+    Rectangle {
+        x,
+        y,
+        width,
+        height,
+    }
+}
 /// What exported images show besides the view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Figure {

@@ -98,6 +98,7 @@
 ### Fixes
 
 - The background of a label covers the letters of the bases and the numbers under it, in the app and in PNG images. Before, these letters showed through the label, as through the name of the **Sequence** track in an image.
+- Bars that meet, as in the coverage of reads, have no light lines between them in PNG and SVG images and in the web viewer. Before, the lines showed where a base was a little wider than a pixel.
 - A name or a text that is wider than its lane stays on one line in the app and in PNG images. The edges of the lane cut it, as in SVG images and the web viewer. Before, a long name of a feature broke into two lines, and the next lane cut the second line.
 - The colors of a Hi-C map come from the contacts 2 bins or more from the diagonal. So far contacts show also when the diagonal is much higher. **Full color at** in the track menu takes a count of your own, and sessions keep it.
 - A 2bit file on the web opens with the contig sizes of the `.chrom.sizes` file beside it, as at UCSC. Before, genie read the length of each contig from the 2bit file: about 10 MB in 100 requests for hg38.

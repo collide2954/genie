@@ -12,6 +12,7 @@ use iced::{
     alignment, mouse,
 };
 
+use crate::export::on_pixels;
 use crate::font;
 use crate::theme::{Look, Tokens, ice, look, tokens};
 
@@ -258,6 +259,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
             return;
         };
         let (tokens, look) = (tokens(theme), look(theme));
+
         renderer.with_layer(shown, |renderer| {
             let mut marks: Option<Frame> = None;
             for primitive in &self.primitives {
@@ -286,18 +288,19 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                         width,
                         height,
                         paint,
-                    } => renderer.fill_quad(
-                        Quad {
-                            bounds: Rectangle {
-                                x: bounds.x + x,
-                                y: bounds.y + y,
-                                width: *width,
-                                height: *height,
-                            },
+                    } => {
+                        let area = Rectangle {
+                            x: bounds.x + x,
+                            y: bounds.y + y,
+                            width: *width,
+                            height: *height,
+                        };
+                        let quad = Quad {
+                            bounds: on_pixels(renderer, area),
                             ..Quad::default()
-                        },
-                        color(*paint, look),
-                    ),
+                        };
+                        renderer.fill_quad(quad, color(*paint, look));
+                    }
                     Primitive::Text {
                         x,
                         y,
@@ -511,6 +514,28 @@ mod tests {
             color(Paint::Tint(Hue::Green), look(&dark())),
             DARK_DATA.hues[1].scale_alpha(0.35)
         );
+    }
+
+    /// At one base in a little more than a pixel, the bars of the coverage meet inside the pixels
+    /// of an image. They have one color there, and a thin bar still shows.
+    #[test]
+    fn bars_that_meet_have_no_lines_between_them_in_images() {
+        let bar = |x: f32, width: f32| genie_render::scene::Primitive::Rect {
+            x,
+            y: 0.3,
+            width,
+            height: 10.0,
+            paint: Paint::Coverage,
+        };
+        let bars = (0..40).map(|at| bar(at as f32 * 1.07, 1.07));
+        let bars: Vec<_> = bars.chain([bar(60.1, 0.1)]).collect();
+        let scene = container(view::<()>(bars, 12.0)).width(100);
+        let image = crate::export::render(scene.into(), 100.0, &light()).unwrap();
+        let row: Vec<&[u8]> = image.rgba.chunks(4).skip(200 * 8).take(200).collect();
+        let first = row[0];
+        assert!(row[..85].iter().all(|pixel| *pixel == first), "{row:?}");
+        let thin = row[90..].iter().filter(|pixel| **pixel == first);
+        assert_eq!(thin.count(), 1);
     }
 
     #[test]
