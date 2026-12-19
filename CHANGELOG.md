@@ -57,6 +57,9 @@
 - The settings have the heights of the read rows and of the coverage, and the share of other bases that colors the coverage. They also have the shortest insertions and deletions that show, and the widest view that loads reads, up to 500 kb.
 - The settings have the accent color of the window and the colors of the bases. The bases show in colors that are safe for color-blind people, as in IGV, or in colors of your own. Images that you export have the same colors.
 - The settings have the size of the labels and of the text on the ruler. The names of the tracks show on the tracks, in a column at their left, or only under the pointer.
+- The settings turn the chromosome band, the ruler, the tips and the cards under the pointer on and off. They can also show lines through the tracks. The lines stand at the positions of the ruler and at the middle of the view. The cards have a delay and a number of fields.
+- The positions on the screen can count from 0, as in BED files. Sessions, saved tables and the commands of other programs still count from 1.
+- The settings choose what the mouse does on the tracks. The wheel scrolls or zooms, and a drag moves the view or zooms to a range. Ctrl (Cmd on macOS) gives the other action, so Ctrl and a drag on the tracks zooms to a range. The speed of the zoom is a setting too.
 - **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
 
 ### Genomes

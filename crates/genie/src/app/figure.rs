@@ -59,11 +59,14 @@ impl Genie {
                 .collect();
             y = page.headers(y, &headers);
         }
-        let rulers: Vec<Ruler> = panels
-            .clone()
-            .map(|panel| ruler(session, panel, widths[panel]))
-            .collect();
-        y = page.rulers(y, &rulers);
+        if session.has_ruler() {
+            let rulers: Vec<Ruler> = panels
+                .clone()
+                .map(|panel| ruler(session, panel, widths[panel]))
+                .collect();
+            y = page.rulers(y, &rulers);
+        }
+        page.guides(session.guides());
         if let Some(rows) = band_rows(session) {
             let shown: Vec<_> = panels
                 .clone()

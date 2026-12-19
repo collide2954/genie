@@ -1,4 +1,4 @@
-use genie_core::grouped;
+use genie_core::{Counting, grouped};
 use genie_formats::fields::{self, Rule, Test};
 use genie_render::features::Mode;
 use genie_render::menu::{
@@ -556,6 +556,7 @@ pub struct Place {
     pub window: Size,
     pub panel: usize,
     pub base: u64,
+    pub counting: Counting,
 }
 
 pub fn item<'a>(
@@ -780,7 +781,7 @@ fn read_items<'a>(track: &Track, place: &Place) -> Vec<Element<'a, Message>> {
     }
     items.push(separator());
     items.push(self::item(
-        format!("Sort by base at {}", grouped(place.base + 1)),
+        format!("Sort by base at {}", place.counting.place(place.base)),
         Message::TrackChanged(id, Change::Sort(place.panel, place.base)),
         false,
         true,

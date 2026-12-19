@@ -3,8 +3,9 @@
 
 use genie_core::Viewport;
 
+use crate::guides::Guides;
 use crate::palette::{Look, Rgba};
-use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
+use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Paint, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
 use crate::{ruler, translation};
 
@@ -174,6 +175,8 @@ pub struct Page {
     width: f32,
     /// The left edge and the width of each panel.
     panels: Vec<(f32, f32)>,
+    /// The lines through the lanes of each panel.
+    guides: Vec<Guides>,
     labels: Labels,
     look: Look,
 }
@@ -196,9 +199,15 @@ impl Page {
             svg: Svg::new(width, measure),
             width,
             panels,
+            guides: Vec::new(),
             labels,
             look,
         }
+    }
+
+    /// Gives the lanes of each panel lines through them.
+    pub fn guides(&mut self, guides: Vec<Guides>) {
+        self.guides = guides;
     }
 
     /// The first line, with the title, the reference, the locus and the scale bar, and the
@@ -303,13 +312,15 @@ impl Page {
     ) -> f32 {
         let block = BASE_HEIGHT + frames as f32 * translation::ROW_HEIGHT;
         let top = y + padding;
+        let bottom = y + block + 2.0 * padding;
+        self.lines((y, bottom), false);
         for (panel, (bases, codons)) in sequences.iter().enumerate() {
             let parts = [(&bases[..], top), (&codons[..], top + BASE_HEIGHT)];
             self.draw_in(panel, (top, block), &parts);
         }
+        self.lines((y, bottom), true);
         self.gaps(top, block);
         let muted = self.look.0.muted;
-        let bottom = y + block + 2.0 * padding;
         self.names((y, bottom), padding, &[("Sequence", muted)]);
         self.hairline(bottom);
         bottom + 1.0
@@ -319,6 +330,8 @@ impl Page {
     pub fn lane(&mut self, y: f32, padding: f32, lane: &Lane) -> f32 {
         let muted = self.look.0.muted;
         let top = y + padding;
+        let bottom = y + lane.height + 2.0 * padding;
+        self.lines((y, bottom), false);
         for (panel, body) in lane.bodies.iter().enumerate() {
             let (x, column) = self.panels[panel];
             self.svg.clip((x, y, column, lane.height + 2.0 * padding));
@@ -345,8 +358,8 @@ impl Page {
             }
             self.svg.unclip();
         }
+        self.lines((y, bottom), true);
         self.gaps(top, lane.height);
-        let bottom = y + lane.height + 2.0 * padding;
         self.names((y, bottom), padding, &lane.names);
         if lane.hidden > 0 {
             let words = if lane.hidden == 1 {
@@ -386,6 +399,33 @@ impl Page {
     pub fn finish_with_fonts(self, height: f32, fonts: Fonts) -> String {
         self.svg
             .finish_with_fonts(height, self.look.0.canvas, fonts)
+    }
+
+    /// The lines through a lane between two heights, over the data or under it.
+    fn lines(&mut self, (top, bottom): (f32, f32), over: bool) {
+        for panel in 0..self.panels.len() {
+            let Some(guides) = self.guides.get(panel) else {
+                return;
+            };
+            let (places, paint) = if over {
+                (&guides.center, Paint::Muted)
+            } else {
+                (&guides.grid, Paint::Line)
+            };
+            let lines: Vec<Primitive> = places
+                .iter()
+                .map(|&x| Primitive::Rect {
+                    x,
+                    y: 0.0,
+                    width: 1.0,
+                    height: bottom - top,
+                    paint,
+                })
+                .collect();
+            if !lines.is_empty() {
+                self.draw_in(panel, (top, bottom - top), &[(&lines, top)]);
+            }
+        }
     }
 
     fn hairline(&mut self, y: f32) {
@@ -507,6 +547,7 @@ fn wrapped(name: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String>
 mod tests {
     use genie_core::{Region, Viewport};
 
+    use crate::guides::Guides;
     use crate::palette;
     use crate::scene::{Hue, Paint, Primitive};
     use crate::svg::{Face, Mark};
@@ -615,6 +656,49 @@ mod tests {
         ] {
             assert!(svg.contains(text), "{text}\n{svg}");
         }
+    }
+
+    /// The boxes of a page with a lane of data from 10 to 60 in each of two panels.
+    fn boxes(guides: Vec<Guides>) -> Vec<(f32, f32, f32, f32)> {
+        let look = palette::look(false);
+        let mut page = Page::new(201.0, &[100.0, 100.0], Labels::default(), look, estimate);
+        page.record();
+        page.guides(guides);
+        let lane = Lane {
+            names: Vec::new(),
+            height: 12.0,
+            bodies: vec![Body::Scene(block()), Body::Scene(block())],
+            hidden: 0,
+        };
+        let y = page.lane(5.0, 2.0, &lane);
+        page.picture(y)
+            .marks
+            .iter()
+            .filter_map(|mark| match mark {
+                Mark::Rect { area, radius, .. } if *radius == 0.0 => Some(*area),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The grid is under the data, and the center line is over it.
+    #[test]
+    fn guides_go_through_the_whole_height_of_a_lane() {
+        let guides = Guides {
+            grid: vec![20.0, 40.0],
+            center: vec![50.0],
+        };
+        let found = boxes(vec![guides, Guides::default()]);
+        let data = |left: f32| (left + 10.0, 9.0, 50.0, 8.0);
+        let wanted = [
+            (20.0, 5.0, 1.0, 16.0),
+            (40.0, 5.0, 1.0, 16.0),
+            data(0.0),
+            data(101.0),
+            (50.0, 5.0, 1.0, 16.0),
+        ];
+        assert_eq!(found[..5], wanted);
+        assert_eq!(boxes(Vec::new())[..2], [data(0.0), data(101.0)]);
     }
 
     #[test]

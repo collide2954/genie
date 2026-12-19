@@ -3,12 +3,14 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use genie_core::Region;
 use genie_core::variant::{Call, Variant};
+use genie_core::{Counting, Region};
 use genie_formats::fields::Field;
 
 /// The columns of each variant, before the counts of the calls and the fields.
 const FIXED: [&str; 5] = ["Chrom", "Pos", "ID", "Ref", "Alt"];
+/// The place of the column with the position of a variant.
+const POSITION: usize = 1;
 /// The columns that count the calls of the samples.
 const CALLS: [&str; 2] = ["Het", "Hom alt"];
 
@@ -67,9 +69,10 @@ impl Key {
 
 impl Table {
     /// The table of the variants of a contig, with the fields that `fields` gives each variant.
-    /// With samples, two columns count the heterozygous and the homozygous alternate calls.
+    /// The positions are those of the screen. With samples, two columns count the heterozygous and
+    /// the homozygous alternate calls.
     pub fn new(
-        contig: &str,
+        (contig, counting): (&str, Counting),
         variants: &[Variant],
         samples: bool,
         fields: impl Fn(&Variant) -> Vec<Field>,
@@ -84,7 +87,7 @@ impl Table {
             let id = if variant.id == "." { "" } else { &variant.id };
             let mut cells = vec![
                 contig.to_owned(),
-                (variant.span.start() + 1).to_string(),
+                position(variant.span.start(), counting),
                 id.to_owned(),
                 variant.reference.clone(),
                 variant.alternates.join(","),
@@ -160,7 +163,8 @@ impl Table {
         order
     }
 
-    /// The rows in an order as text with a tab between the cells and a header line.
+    /// The rows in an order as text with a tab between the cells and a header line. The positions
+    /// count from 1, as in VCF files.
     pub fn tsv(&self, order: &[usize]) -> String {
         let clean = |cell: &str| cell.replace(['\t', '\n', '\r'], " ");
         let line = |cells: &[String]| {
@@ -169,16 +173,28 @@ impl Table {
         };
         let mut text = line(&self.columns);
         for &at in order {
-            text.push_str(&line(&self.rows[at].cells));
+            let row = &self.rows[at];
+            let mut cells = row.cells.clone();
+            cells[POSITION] = position(row.span.start(), Counting::One);
+            text.push_str(&line(&cells));
         }
         text
     }
 }
 
+/// The number of a base without commas, so that the cells of a column sort as numbers.
+fn position(start: u64, counting: Counting) -> String {
+    match counting {
+        Counting::One => start.saturating_add(1),
+        Counting::Zero => start,
+    }
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
-    use genie_core::Region;
     use genie_core::variant::{Annotations, Call, Variant};
+    use genie_core::{Counting, Region};
     use genie_formats::fields::Field;
 
     use super::Table;
@@ -226,7 +242,7 @@ mod tests {
                 vec![Call::Missing, Call::Het, Call::Het],
             ),
         ];
-        let table = Table::new("chr1", &variants, true, fields);
+        let table = Table::new(("chr1", Counting::One), &variants, true, fields);
         let columns = [
             "Chrom", "Pos", "ID", "Ref", "Alt", "Het", "Hom alt", "AF", "DP", "GENE",
         ];
@@ -237,7 +253,7 @@ mod tests {
         assert_eq!(table.rows[1].cells, second);
         assert_eq!(table.rows[1].span, Region::between(9, 10));
         assert_eq!(table.column("GENE"), Some(9));
-        let plain = Table::new("chr1", &variants, false, fields);
+        let plain = Table::new(("chr1", Counting::One), &variants, false, fields);
         assert_eq!(plain.column("Het"), None);
         assert_eq!(plain.column("AF"), Some(5));
     }
@@ -250,7 +266,7 @@ mod tests {
             site(30, "rs2", "NOTE=c", Vec::new()),
             site(40, "rs4", "DP=25.5", Vec::new()),
         ];
-        let table = Table::new("chr1", &variants, false, fields);
+        let table = Table::new(("chr1", Counting::One), &variants, false, fields);
         let (dp, note) = (table.column("DP").unwrap(), table.column("NOTE").unwrap());
         assert_eq!(table.order(ALL, None, ""), [0, 1, 2, 3]);
         assert_eq!(table.order(ALL, Some((dp, false)), ""), [1, 3, 0, 2]);
@@ -268,10 +284,18 @@ mod tests {
     #[test]
     fn tables_write_tab_separated_text() {
         let variants = [site(0, "rs1", "NOTE=a\tb", Vec::new())];
-        let table = Table::new("chr1", &variants, false, fields);
+        let table = Table::new(("chr1", Counting::One), &variants, false, fields);
         assert_eq!(
             table.tsv(&[0]),
             "Chrom\tPos\tID\tRef\tAlt\tNOTE\nchr1\t1\trs1\tA\tG,T\ta b\n"
         );
+    }
+
+    #[test]
+    fn positions_count_from_zero_on_the_screen_and_from_one_in_files() {
+        let variants = [site(99, "rs1", "NOTE=a", Vec::new())];
+        let table = Table::new(("chr1", Counting::Zero), &variants, false, fields);
+        assert_eq!(table.rows[0].cells[..3], ["chr1", "99", "rs1"]);
+        assert!(table.tsv(&[0]).contains("\nchr1\t100\trs1\t"));
     }
 }

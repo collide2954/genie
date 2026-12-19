@@ -127,7 +127,7 @@ impl Genie {
         if session.visit() != before {
             session.history.record(before);
         }
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         self.drop_draft();
         self.fetch()
     }

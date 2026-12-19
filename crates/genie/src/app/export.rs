@@ -224,10 +224,12 @@ impl Genie {
             let heads = across(&portions, HEADER_HEIGHT, |panel| panel_head(session, panel));
             page = page.push(after_names(labels, heads)).push(hairline());
         }
-        let rulers = across(&portions, labels.ruler_height(), |panel| {
-            ruler_view(session, panel)
-        });
-        page = page.push(after_names(labels, rulers)).push(hairline());
+        if session.has_ruler() {
+            let rulers = across(&portions, labels.ruler_height(), |panel| {
+                ruler_view(session, panel)
+            });
+            page = page.push(after_names(labels, rulers)).push(hairline());
+        }
         if let Some(rows) = band_rows(session) {
             let height = rows as f32 * bands::ROW_HEIGHT;
             let lane = across(&portions, height, |panel| {
@@ -236,7 +238,8 @@ impl Genie {
             let lane = container(lane).id("figure-bands");
             page = page.push(after_names(labels, lane)).push(hairline());
         }
-        page.push(self.tracks(session, true)).into()
+        page.push(self.striped(session, self.tracks(session, true), None))
+            .into()
     }
 
     pub(super) fn export(&self) -> Task<Message> {

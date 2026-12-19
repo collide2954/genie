@@ -181,7 +181,7 @@ impl Recorder {
         crate::font::load();
         let mut genie = Genie::default();
         genie.settings.motion = true;
-        genie.settings.tips = false;
+        genie.settings.show.tips = false;
         genie.settings.appearance = appearance;
         genie.window = SIZE;
         let (sender, receiver) = mpsc::channel();

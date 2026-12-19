@@ -41,6 +41,7 @@ mod settings;
 mod shortcuts;
 #[cfg(test)]
 mod site;
+mod stripes;
 mod style;
 mod svg;
 #[cfg(test)]

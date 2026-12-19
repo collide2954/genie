@@ -388,6 +388,7 @@ impl Genie {
     }
 
     fn hit_rows(&self) -> Vec<Element<'_, Message>> {
+        let counting = self.settings.show.counting;
         self.blat
             .hits
             .iter()
@@ -402,7 +403,7 @@ impl Genie {
                     name: hit.contig.clone(),
                     span: Span::Region(hit.span),
                 };
-                let place = format!("{locus} ({strand})");
+                let place = format!("{} ({strand})", counting.write(&locus));
                 let about = format!(
                     "{} % · score {} · {} bp",
                     hit.identity,

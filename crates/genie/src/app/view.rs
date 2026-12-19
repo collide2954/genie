@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use genie_core::isoform::Isoform;
 use genie_core::pileup::sort_rows;
-use genie_core::{Feature, Region, Strand, Viewport, grouped, trio};
+use genie_core::{Counting, Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
 use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape};
 use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
@@ -203,9 +203,15 @@ impl Genie {
         if let Some(menu) = self.suggestion_menu() {
             layers = layers.push(menu);
         }
+        let show = self.settings.show;
+        let showing = card::Showing {
+            window: self.window,
+            fields: usize::from(show.fields),
+            counting: show.counting,
+        };
         if let Some(pinned) = &self.pinned {
             let services = self.services(pinned);
-            layers = layers.push(card::view_with(pinned, true, self.window, services));
+            layers = layers.push(card::view_with(pinned, true, showing, services));
         }
         if let Some(hover) = &self.hover
             && self
@@ -213,7 +219,7 @@ impl Genie {
                 .as_ref()
                 .is_none_or(|pinned| pinned.detail != hover.detail)
         {
-            layers = layers.push(card::view(hover, false, self.window));
+            layers = layers.push(card::view(hover, false, showing));
         }
         if let (Some(pointer), Some(name)) = (self.strip, self.band_tip()) {
             layers = layers.push(card::tip(name, pointer.at, self.window));
@@ -238,7 +244,9 @@ impl Genie {
             .or_else(|| self.genome_menu())
             .or_else(|| self.catalog_menu())
             .or_else(|| self.field_menu())
-            .or_else(|| (self.popup == Some(Popup::Help)).then(crate::help::view))
+            .or_else(|| {
+                (self.popup == Some(Popup::Help)).then(|| crate::help::view(&self.settings))
+            })
             .or_else(|| self.app_menu())
             .or_else(|| self.dialog())
             .or_else(|| self.palette_view())
@@ -360,6 +368,7 @@ impl Genie {
             window: self.window,
             panel,
             base: viewport.to_bp(f64::from(x)).floor().max(0.0) as u64,
+            counting: session.counting(),
         };
         let mode = track.mode_at(panel, contig);
         let links = links(session, track);
@@ -393,7 +402,7 @@ impl Genie {
                         format!(
                             "{}:{}",
                             contigs[named.contig].name,
-                            grouped(named.span.start() + 1)
+                            session.counting().place(named.span.start())
                         ),
                     ),
                 };
@@ -499,10 +508,11 @@ impl Genie {
                 1 => " · 1 track".to_owned(),
                 count => format!(" · {count} tracks"),
             };
+            let counting = self.settings.show.counting;
             let locus = last
                 .locus
                 .as_deref()
-                .map(|locus| format!(" · {locus}"))
+                .map(|loci| format!(" · {}", recounted(loci, counting)))
                 .unwrap_or_default();
             let name = last
                 .genome
@@ -711,18 +721,21 @@ impl Genie {
 
     fn browser<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
         let (count, labels) = (session.count(), session.drawing.labels);
-        let portions = session.portions();
+        let (show, portions) = (session.drawing.show, session.portions());
         let mut top = column![];
         if count == 1 {
-            top = top.push(after_names(labels, Self::overview(session)));
+            let band = show.band.then(|| Self::overview(session));
+            top = top.push(band.map(|band| after_names(labels, band)));
         } else if !session.genome {
             let headers = across(&portions, HEADER_HEIGHT, |panel| header(session, panel));
             top = top.push(after_names(labels, headers)).push(hairline());
         }
-        let rulers = across(&portions, labels.ruler_height(), |panel| {
-            self.ruler_at(session, panel)
-        });
-        top = top.push(after_names(labels, rulers));
+        if session.has_ruler() {
+            let rulers = across(&portions, labels.ruler_height(), |panel| {
+                self.ruler_at(session, panel)
+            });
+            top = top.push(after_names(labels, rulers));
+        }
         if count == 1 {
             let bands = self.bands(session);
             top = top.push(bands.map(|bands| after_names(labels, bands)));
@@ -736,28 +749,56 @@ impl Genie {
                 top = top.push(after_names(labels, lane));
             }
         }
-        if self.settings.tips {
-            top = top.push(hairline()).push(crate::help::strip());
+        if show.tips {
+            let strip = crate::help::strip(self.settings.mouse);
+            top = top.push(hairline()).push(strip);
         }
+        let tracks = scrollable(self.tracks(session, false))
+            .direction(Direction::Vertical(
+                Scrollbar::new().width(6).scroller_width(6).margin(0),
+            ))
+            .style(style::scrollbar)
+            .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
+            .height(Length::Fill);
         let tracks = top
             .push(hairline())
-            .push(
-                scrollable(self.tracks(session, false))
-                    .direction(Direction::Vertical(
-                        Scrollbar::new().width(6).scroller_width(6).margin(0),
-                    ))
-                    .style(style::scrollbar)
-                    .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
-                    .height(Length::Fill),
-            )
+            .push(self.striped(session, tracks, self.sweep))
             .height(Length::Fill);
-        Navigator::new(tracks, self.width)
+        let navigator = Navigator::new(tracks, self.width)
             .inset(labels.column())
             .panels(count, PANEL_GAP)
             .on_pan(Message::Pan)
             .on_zoom(Message::Zoom)
-            .on_resize(Message::Resized)
+            .on_resize(Message::Resized);
+        if session.genome {
+            // The chromosomes always fit the window, and a drag on a track selects a range.
+            return navigator.into();
+        }
+        navigator
+            .mouse(self.settings.mouse)
+            .on_select(Message::Ruler)
             .into()
+    }
+}
+
+/// The loci of a file with the positions of the screen. A text that is no list of loci stays.
+fn recounted(loci: &str, counting: Counting) -> String {
+    let known: Result<Vec<String>, _> = loci
+        .split_whitespace()
+        .map(|locus| {
+            Counting::One
+                .read(locus)
+                .map(|locus| counting.write(&locus))
+        })
+        .collect();
+    known.map_or_else(|_| loci.to_owned(), |known| known.join(" "))
+}
+
+impl Session {
+    /// Whether the view has a ruler. The ruler of the whole genome names the chromosomes, so it
+    /// always shows.
+    pub(super) fn has_ruler(&self) -> bool {
+        self.genome || self.drawing.show.ruler
     }
 }
 

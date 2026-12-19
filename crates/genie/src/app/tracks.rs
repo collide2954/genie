@@ -465,8 +465,8 @@ impl Genie {
         if pointer.is_some() {
             self.pointed = Some(id);
         }
-        self.hover = pointer.and_then(|pointer| self.card(id, panel, pointer));
-        self.find_effects(panel, false)
+        let card = pointer.and_then(|pointer| self.card(id, panel, pointer));
+        self.point_at(panel, card)
     }
 
     /// Keeps the card open, or opens the chromosome in the whole-genome view.
@@ -572,7 +572,8 @@ impl Genie {
             }
             Content::Ratio(found) => ratio_detail(track, found, viewport, (x, y))?,
             Content::Species(found) => {
-                super::species::detail(track, found, (viewport, mode), (x, y))?
+                let counting = session.counting();
+                super::species::detail(track, found, (viewport, mode), (x, y), counting)?
             }
         };
         let mut fields = detail_fields(track, contig, &detail, file_fields);
@@ -640,12 +641,7 @@ impl Genie {
     }
 
     pub(super) fn forget(&mut self, id: u64) {
-        if self.hover.as_ref().is_some_and(|card| card.track == id) {
-            self.hover = None;
-        }
-        if self.pinned.as_ref().is_some_and(|card| card.track == id) {
-            self.pinned = None;
-        }
+        self.drop_cards_of(id);
         if self
             .review
             .as_ref()
@@ -1592,7 +1588,7 @@ fn ld_detail(
     let name = &session.reference.assembly.contigs()[contig].name;
     let label = |variant: &Variant| {
         if variant.id.is_empty() {
-            format!("{name}:{}", genie_core::grouped(variant.span.start() + 1))
+            format!("{name}:{}", session.counting().place(variant.span.start()))
         } else {
             variant.id.clone()
         }

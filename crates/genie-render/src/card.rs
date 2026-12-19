@@ -4,7 +4,7 @@
 use genie_core::samples::Arrangement;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
-use genie_core::{Feature, Strand, grouped};
+use genie_core::{Counting, Feature, Strand, grouped};
 
 use crate::variants;
 
@@ -58,26 +58,22 @@ pub fn facts(feature: &Feature) -> String {
     facts.join(" · ")
 }
 
-pub fn coding(feature: &Feature) -> Option<String> {
+pub fn coding(feature: &Feature, counting: Counting) -> Option<String> {
     let coding = feature
         .coding()
         .filter(|coding| *coding != feature.span())?;
-    Some(format!(
-        "Coding {}-{}",
-        grouped(coding.start() + 1),
-        grouped(coding.end())
-    ))
+    Some(format!("Coding {}", counting.range(coding)))
 }
 
 /// The title and the lines of the card of a feature.
-pub fn feature_words(feature: &Feature) -> (String, Vec<String>) {
+pub fn feature_words(feature: &Feature, counting: Counting) -> (String, Vec<String>) {
     let title = if feature.name().is_empty() {
         "Feature".to_owned()
     } else {
         feature.name().to_owned()
     };
     let mut lines = vec![facts(feature)];
-    lines.extend(coding(feature));
+    lines.extend(coding(feature, counting));
     (title, lines)
 }
 
@@ -91,7 +87,7 @@ fn allele(text: &str) -> String {
 
 /// What a structural variant does, for example "Deletion · 490 bp" or "Breakend · other end
 /// chr2:321,682".
-fn structure_line(structure: &Structure) -> String {
+fn structure_line(structure: &Structure, counting: Counting) -> String {
     let kind = match structure.kind {
         Sv::Deletion => "Deletion",
         Sv::Duplication => "Duplication",
@@ -106,7 +102,7 @@ fn structure_line(structure: &Structure) -> String {
         parts.push(format!("{} bp", grouped(length)));
     }
     if let Some((contig, position)) = &structure.mate {
-        parts.push(format!("other end {contig}:{}", grouped(position + 1)));
+        parts.push(format!("other end {contig}:{}", counting.place(*position)));
     }
     if !structure.precise {
         parts.push("imprecise".to_owned());
@@ -114,9 +110,9 @@ fn structure_line(structure: &Structure) -> String {
     parts.join(" · ")
 }
 
-pub fn change(variant: &Variant) -> String {
+pub fn change(variant: &Variant, counting: Counting) -> String {
     if let Some(structure) = &variant.structure {
-        return structure_line(structure);
+        return structure_line(structure, counting);
     }
     let alternates: Vec<String> = variant
         .alternates
@@ -128,11 +124,11 @@ pub fn change(variant: &Variant) -> String {
 
 /// The title of the card of a variant and the line of its change. A variant with an ID has the ID
 /// as its title. Else the change is the title and there is no line.
-pub fn variant_words(variant: &Variant) -> (String, Option<String>) {
+pub fn variant_words(variant: &Variant, counting: Counting) -> (String, Option<String>) {
     if variant.id.is_empty() {
-        (change(variant), None)
+        (change(variant, counting), None)
     } else {
-        (variant.id.clone(), Some(change(variant)))
+        (variant.id.clone(), Some(change(variant, counting)))
     }
 }
 
@@ -309,8 +305,8 @@ pub fn short(value: &str) -> String {
 mod tests {
     use genie_core::samples::{Arrangement, Group};
     use genie_core::trio::{Sex, Trio};
-    use genie_core::variant::{Annotation, Annotations, Call, Impact, Variant};
-    use genie_core::{Feature, Region, Strand};
+    use genie_core::variant::{Annotation, Annotations, Call, Impact, Structure, Sv, Variant};
+    use genie_core::{Counting, Feature, Region, Strand};
 
     use super::{
         annotations, call_words, coding, facts, feature_words, genotype, group_lines, more,
@@ -352,28 +348,46 @@ mod tests {
     fn coding_shows_only_a_partial_coding_part() {
         let transcript =
             Feature::new("a", region(0, 100), Strand::Forward).with_coding(Some(region(9, 90)));
-        assert_eq!(coding(&transcript).as_deref(), Some("Coding 10-90"));
+        let words = coding(&transcript, Counting::One);
+        assert_eq!(words.as_deref(), Some("Coding 10-90"));
+        let words = coding(&transcript, Counting::Zero);
+        assert_eq!(words.as_deref(), Some("Coding 9-90"));
         let simple = Feature::new("b", region(0, 100), Strand::Forward);
-        assert_eq!(coding(&simple), None);
+        assert_eq!(coding(&simple, Counting::One), None);
     }
+
     #[test]
     fn features_have_their_name_facts_and_coding_part() {
         let transcript = Feature::new("BRCA1-201", region(0, 100), Strand::Reverse)
             .with_coding(Some(region(9, 90)));
-        let (title, lines) = feature_words(&transcript);
+        let (title, lines) = feature_words(&transcript, Counting::One);
         assert_eq!(title, "BRCA1-201");
         assert_eq!(lines, ["100 bp · reverse strand", "Coding 10-90"]);
-        let (title, _) = feature_words(&Feature::new("", region(0, 5), Strand::Unknown));
+        let nameless = Feature::new("", region(0, 5), Strand::Unknown);
+        let (title, _) = feature_words(&nameless, Counting::One);
         assert_eq!(title, "Feature");
     }
 
     #[test]
     fn variants_with_an_id_show_their_change_under_it() {
-        assert_eq!(
-            variant_words(&site("rs7")),
-            ("rs7".to_owned(), Some("A > G".to_owned()))
-        );
-        assert_eq!(variant_words(&site("")), ("A > G".to_owned(), None));
+        let words = |id| variant_words(&site(id), Counting::One);
+        assert_eq!(words("rs7"), ("rs7".to_owned(), Some("A > G".to_owned())));
+        assert_eq!(words(""), ("A > G".to_owned(), None));
+    }
+
+    #[test]
+    fn the_other_end_of_a_breakend_counts_as_the_other_positions() {
+        let mut breakend = site("");
+        breakend.structure = Some(Structure {
+            kind: Sv::Breakend,
+            length: None,
+            mate: Some(("chr2".to_owned(), 321_681)),
+            around: [None, None],
+            precise: true,
+        });
+        let words = |counting| variant_words(&breakend, counting).0;
+        assert_eq!(words(Counting::One), "Breakend · other end chr2:321,682");
+        assert_eq!(words(Counting::Zero), "Breakend · other end chr2:321,681");
     }
 
     #[test]

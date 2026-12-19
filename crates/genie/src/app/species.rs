@@ -2,7 +2,7 @@
 //! species that genie knows of the file, and the track shows a row for each picked species.
 
 use genie_core::species::{APART, Comparison, GAP, NONE, Share};
-use genie_core::{Region, Viewport, grouped};
+use genie_core::{Counting, Region, Viewport, grouped};
 use genie_render::card::strand;
 use genie_render::features::Mode;
 use genie_render::species as render;
@@ -13,7 +13,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, Task};
 
-use crate::card::Detail;
+use crate::card::{self, Detail};
 use crate::icon::{self, Icon};
 use crate::track::Track;
 use crate::{font, style};
@@ -265,6 +265,7 @@ pub(super) fn detail(
     found: &Comparison,
     (viewport, mode): (Viewport, Mode),
     (x, y): (f32, f32),
+    counting: Counting,
 ) -> Option<Detail> {
     let rows = track.species.rows(found);
     let (row, span) = render::hit(viewport, rows.len(), mode, (x, y))?;
@@ -276,7 +277,7 @@ pub(super) fn detail(
     };
     let single = found.step == 1 && viewport.scale() <= 1.0;
     let mut lines = match rows[row].lane {
-        Some(lane) if single => base_lines(found, lane, span.start()),
+        Some(lane) if single => base_lines(found, lane, span.start(), counting),
         Some(lane) => vec![part_line(found.share(lane, span))],
         None => vec![NO_ALIGNMENT.to_owned()],
     };
@@ -284,13 +285,8 @@ pub(super) fn detail(
         if single {
             let insertions = &found.lanes[lane].insertions;
             let inserted = genie_render::alignments::insertion_hit(viewport, insertions, x);
-            lines.extend(inserted.map(|(position, length)| {
-                format!(
-                    "Insertion of {} bp after base {}",
-                    grouped(u64::from(length)),
-                    grouped(position)
-                )
-            }));
+            let words = |(position, length)| card::insertion_words(position, length, counting);
+            lines.extend(inserted.map(words));
         }
         lines.extend(view_lines(found, lane, viewport.visible()));
     }
@@ -307,7 +303,7 @@ pub(super) fn detail(
 }
 
 /// What a species has on a base of the reference, with the place of that base in the species.
-fn base_lines(found: &Comparison, lane: usize, position: u64) -> Vec<String> {
+fn base_lines(found: &Comparison, lane: usize, position: u64, counting: Counting) -> Vec<String> {
     let cell = found.cell(lane, position);
     let place = found.place(lane, position);
     match cell {
@@ -337,7 +333,7 @@ fn base_lines(found: &Comparison, lane: usize, position: u64) -> Vec<String> {
         _ => format!("{}, the same as the reference", letter(cell)),
     }];
     if let Some((piece, Some(base))) = place {
-        let place = format!("{}:{}", piece.contig, grouped(base + 1));
+        let place = format!("{}:{}", piece.contig, counting.place(base));
         let strand = strand(piece.strand).map_or_else(String::new, |words| format!(" · {words}"));
         lines.push(format!("{place}{strand}"));
     }
@@ -546,7 +542,10 @@ mod tests {
         let Some(card) = genie.card(0, 0, pointer) else {
             return Vec::new();
         };
-        plain(&card).lines().map(str::to_owned).collect()
+        plain(&card, genie_core::Counting::One)
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     #[test]

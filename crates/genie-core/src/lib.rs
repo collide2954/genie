@@ -51,7 +51,7 @@ pub use assembly::{Assembly, Contig, Target};
 pub use band::{Band, Stain};
 pub use feature::{Feature, Strand};
 pub use history::{History, Visit};
-pub use locus::{Locus, LocusError, Span};
+pub use locus::{Counting, Locus, LocusError, Span};
 pub use marks::{Mark, Marks};
 pub use names::{Named, Names};
 pub use number::{grouped, parse_bases};

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::trio::{self, Trio};
 use genie_core::variant::Variant;
-use genie_core::{Feature, Locus, Region, Span, Viewport};
+use genie_core::{Counting, Feature, Locus, Region, Span, Viewport};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
@@ -695,7 +695,7 @@ impl Viewer {
                 let mode = track.feature_mode(count);
                 let shown = (mode, LABEL_SIZE);
                 let feature = &found[features::hit(viewport, found, &rows, shown, x, y - top)?];
-                let (title, lines) = feature_words(feature);
+                let (title, lines) = feature_words(feature, Counting::One);
                 Some(Card {
                     title,
                     locus: locus(contig, feature.span()),
@@ -720,7 +720,7 @@ impl Viewer {
                     variants::hit(viewport, found, mode, rows, x, y - top - arcs)?
                 };
                 let variant = &found[index];
-                let (title, change) = variant_words(variant);
+                let (title, change) = variant_words(variant, Counting::One);
                 let mut lines: Vec<String> = change.into_iter().collect();
                 let sample = line
                     .and_then(|line| row_call(&header.samples, rows.members.get(line)?, variant));

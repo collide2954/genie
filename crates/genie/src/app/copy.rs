@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use genie_core::{Locus, Region, Span, codon, grouped};
+use genie_core::{Region, codon, grouped};
 use genie_formats::fasta;
 use iced::widget::column;
 use iced::{Element, Point, Task};
@@ -20,7 +20,7 @@ const TOO_LONG: &str = "genie copies up to 1 Mb of sequence. Zoom in, or choose 
 impl Genie {
     pub(super) fn copy_text(&self) -> Option<String> {
         if let Some(card) = &self.pinned {
-            return Some(card::plain(card));
+            return Some(card::plain(card, self.settings.show.counting));
         }
         self.session.as_ref().map(super::Session::locus)
     }
@@ -92,11 +92,7 @@ impl Genie {
                 else {
                     return Task::none();
                 };
-                let text = Locus {
-                    name: session.reference.assembly.contigs()[contig].name.clone(),
-                    span: Span::Region(span),
-                }
-                .to_string();
+                let text = session.region_text(contig, span);
                 Task::batch([
                     iced::clipboard::write(text.clone()),
                     self.inform(format!("Copied {text}.")),

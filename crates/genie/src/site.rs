@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::brand;
 use crate::help;
 use crate::saved::Saved;
+use crate::settings::MouseSettings;
 
 const SITE: &str = "https://collide2954.github.io/genie/";
 const REPOSITORY: &str = "https://github.com/collide2954/genie";
@@ -685,7 +686,7 @@ fn both_keys(keys: &str) -> (String, String) {
 
 fn keys_page() -> Page {
     let mut groups = String::new();
-    for group in help::groups() {
+    for group in help::groups(MouseSettings::default()) {
         let _ = write!(
             groups,
             "<div>\n<h2>{}</h2>\n<div class=\"table\"><table>\n<thead><tr><th>Action</th><th>Windows and Linux</th><th>macOS</th></tr></thead>\n<tbody>\n",

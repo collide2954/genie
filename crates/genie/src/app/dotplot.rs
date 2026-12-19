@@ -239,7 +239,7 @@ impl Genie {
                 }
             }
             Plotting::Close => self.leave_plot(),
-            Plotting::Hovered(pointer, size) => self.plot_hovered(pointer, size),
+            Plotting::Hovered(pointer, size) => return self.plot_hovered(pointer, size),
             Plotting::Pressed => {
                 if let Some(plot) = self.plot_mut() {
                     plot.pressed = plot
@@ -247,7 +247,7 @@ impl Genie {
                         .map(|(pointer, _)| (pointer.local.x, pointer.local.y));
                     plot.chosen = None;
                 }
-                self.hover = None;
+                self.drop_hover();
             }
             Plotting::Released => return self.plot_released(),
             Plotting::Whole => self.zoom_plot(None),
@@ -261,7 +261,7 @@ impl Genie {
                     plot.synteny = synteny;
                     plot.forget_pointer();
                 }
-                self.hover = None;
+                self.drop_hover();
             }
         }
         Task::none()
@@ -295,7 +295,7 @@ impl Genie {
         if record && session.visit() != before {
             session.history.record(before);
         }
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         self.refresh_plot()
     }
 
@@ -342,16 +342,16 @@ impl Genie {
         if session.visit() != before {
             session.history.record(before);
         }
-        self.hover = None;
+        self.drop_hover();
     }
 
-    fn plot_hovered(&mut self, pointer: Option<Pointer>, size: (f32, f32)) {
+    fn plot_hovered(&mut self, pointer: Option<Pointer>, size: (f32, f32)) -> Task<Message> {
         let Some(plot) = self
             .session
             .as_mut()
             .and_then(|session| session.plot.as_mut())
         else {
-            return;
+            return Task::none();
         };
         match pointer {
             Some(pointer) => plot.pointer = Some((pointer, size)),
@@ -359,18 +359,17 @@ impl Genie {
             None => plot.pointer = None,
         }
         plot.chosen = None;
-        self.hover = None;
-        let (Some(pointer), None) = (pointer, plot.pressed) else {
-            return;
-        };
-        let Some(data) = plot.data().cloned() else {
-            return;
+        let data = plot.data().cloned();
+        let (Some(pointer), None, Some(data)) = (pointer, plot.pressed, data) else {
+            self.drop_hover();
+            return Task::none();
         };
         let place = (pointer.local.x, pointer.local.y);
         plot.chosen = plot.hit_at(&data, size, place);
-        self.hover = plot
+        let card = plot
             .chosen
             .map(|index| card(plot.track, &data, index, pointer.at));
+        self.point_at(0, card)
     }
 
     /// Ends a drag. A box or a range zooms in, and a click on an alignment shows it in the
@@ -411,7 +410,7 @@ impl Genie {
         if session.visit() != before {
             session.history.record(before);
         }
-        self.hover = None;
+        self.drop_hover();
     }
 
     /// Shows the place of an alignment on its target in the tracks.
@@ -425,7 +424,7 @@ impl Genie {
         let Some(contig) = found else {
             return self.inform(format!("The reference has no sequence {name}."));
         };
-        self.hover = None;
+        self.drop_hover();
         self.go_to(Target {
             contig,
             span: Span::Region(hit.on_target),

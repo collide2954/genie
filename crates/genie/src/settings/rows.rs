@@ -1,13 +1,14 @@
 //! The table of the settings. A new setting needs one row here. The settings file, the settings
 //! window, its search and its resets, the export and the import all use this table.
 
+use genie_core::Counting;
 use genie_render::scene::Hue;
 
 use crate::saved::{self, HUES};
 use crate::theme::Appearance;
 
 use super::starts::TrackKind;
-use super::{Density, NamePlace, Rgb, Scheme, Settings};
+use super::{Density, Drag, NamePlace, Rgb, Scheme, Settings, Wheel};
 
 pub const GNOMAD: &str = "gnomad";
 pub const GTEX: &str = "gtex";
@@ -18,29 +19,35 @@ pub const GREY: &str = "grey";
 const OWN: (&str, &str) = ("bases", "own");
 /// The choice that gives the names of the tracks a column.
 const LEFT: (&str, &str) = ("names", "left");
+/// The choice that shows the cards of what is under the pointer.
+const CARDS: (&str, &str) = ("cards", "on");
 
 /// A section of the settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Group {
     #[default]
     Look,
+    Show,
     Reads,
     Genes,
     Signals,
     Variants,
     Contacts,
+    Mouse,
     Files,
     Web,
 }
 
 impl Group {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Look,
+        Self::Show,
         Self::Reads,
         Self::Genes,
         Self::Signals,
         Self::Variants,
         Self::Contacts,
+        Self::Mouse,
         Self::Files,
         Self::Web,
     ];
@@ -48,11 +55,13 @@ impl Group {
     pub fn label(self) -> &'static str {
         match self {
             Self::Look => "Look",
+            Self::Show => "View",
             Self::Reads => "Reads",
             Self::Genes => "Genes",
             Self::Signals => "Signals",
             Self::Variants => "Variants",
             Self::Contacts => "Hi-C",
+            Self::Mouse => "Mouse",
             Self::Files => "Start and files",
             Self::Web => "Web services",
         }
@@ -196,6 +205,9 @@ words!(Appearance { System => "system", Light => "light", Dark => "dark" });
 words!(Density { Compact => "compact", Comfortable => "comfortable" });
 words!(Scheme { Safe => "safe", Igv => "igv", Own => "own" });
 words!(NamePlace { Lanes => "lanes", Left => "left", Hidden => "hidden" });
+words!(Counting { One => "1", Zero => "0" });
+words!(Wheel { Scroll => "scroll", Zoom => "zoom" });
+words!(Drag { Move => "move", Select => "select" });
 
 type Read = fn(&Settings) -> String;
 type Write = fn(&mut Settings, &str) -> bool;
@@ -461,14 +473,97 @@ pub const ROWS: &[Row] = &[
         field!(motion),
     ),
     row(
+        "band",
+        Group::Show,
+        (
+            "Chromosome band",
+            "The strip at the top with the whole chromosome, its bands and the place of the view.",
+        ),
+        Kind::Switch,
+        field!(show.band),
+    ),
+    row(
+        "ruler",
+        Group::Show,
+        ("Ruler", "The positions over the tracks."),
+        Kind::Switch,
+        field!(show.ruler),
+    ),
+    row(
+        "grid",
+        Group::Show,
+        (
+            "Grid lines",
+            "Lines through the tracks at the positions of the ruler.",
+        ),
+        Kind::Switch,
+        field!(show.grid),
+    ),
+    row(
+        "center",
+        Group::Show,
+        (
+            "Center line",
+            "A line through the tracks at the middle of the view.",
+        ),
+        Kind::Switch,
+        field!(show.center),
+    ),
+    row(
         TIPS,
-        Group::Look,
+        Group::Show,
         (
             "Tips",
             "The line over the tracks with the main mouse actions.",
         ),
         Kind::Switch,
-        field!(tips),
+        field!(show.tips),
+    ),
+    row(
+        CARDS.0,
+        Group::Show,
+        (
+            "Cards under the pointer",
+            "What is under the pointer shows in a card. A click opens the card in both cases.",
+        ),
+        Kind::Switch,
+        field!(show.cards),
+    ),
+    Row {
+        needs: Some(CARDS),
+        ..row(
+            "card-delay",
+            Group::Show,
+            (
+                "Card delay",
+                "The time that the pointer stays on something before its card shows.",
+            ),
+            number(0, 2_000, 100, "ms"),
+            field!(show.delay),
+        )
+    },
+    Row {
+        needs: Some(CARDS),
+        ..row(
+            "card-fields",
+            Group::Show,
+            (
+                "Fields in a card",
+                "The number of fields in a card under the pointer. An open card has all fields.",
+            ),
+            number(0, 40, 1, ""),
+            field!(show.fields),
+        )
+    },
+    row(
+        "count-from",
+        Group::Show,
+        (
+            "First base",
+            "The number of the first base of a chromosome in the positions on the screen.",
+        ),
+        Kind::Choice(&[("1", "1"), ("0", "0")]),
+        field!(show.counting),
     ),
     row(
         "read-span",
@@ -624,6 +719,33 @@ pub const ROWS: &[Row] = &[
     ),
     start!(Contacts "height" = "160", "Height", "The height of a new track.", HEIGHT),
     rest!(Contacts),
+    row(
+        "wheel",
+        Group::Mouse,
+        (
+            "Wheel",
+            "What the wheel does on the tracks. With Ctrl or Cmd it does the other one.",
+        ),
+        Kind::Choice(&[("scroll", "Scroll"), ("zoom", "Zoom")]),
+        field!(mouse.wheel),
+    ),
+    row(
+        "zoom-speed",
+        Group::Mouse,
+        ("Zoom speed", "How much a turn of the wheel zooms."),
+        number(25, 400, 25, "%"),
+        field!(mouse.speed),
+    ),
+    row(
+        "drag",
+        Group::Mouse,
+        (
+            "Drag",
+            "A drag on the tracks moves the view or zooms to a range. With Ctrl or Cmd it does the other one.",
+        ),
+        Kind::Choice(&[("move", "Move"), ("select", "Zoom to a range")]),
+        field!(mouse.drag),
+    ),
     row(
         "cache",
         Group::Files,

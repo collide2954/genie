@@ -6,9 +6,16 @@ use iced::advanced::{Clipboard, Shell, overlay, renderer};
 use iced::keyboard::{self, Modifiers};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
+use crate::app::Sweep;
+use crate::settings::{Drag, MouseSettings, Wheel};
+
 type Callback<'a, Message, T> = Box<dyn Fn(T) -> Message + 'a>;
 type Pan<'a, Message> = Box<dyn Fn(usize, f32) -> Message + 'a>;
 type Zoom<'a, Message> = Box<dyn Fn(usize, f32, f32) -> Message + 'a>;
+type Select<'a, Message> = Box<dyn Fn(usize, Sweep) -> Message + 'a>;
+
+/// A drag of at least this many pixels selects a range. A shorter one is a click.
+const SLOP: f32 = 3.0;
 
 pub struct Navigator<'a, Message> {
     content: Element<'a, Message>,
@@ -16,16 +23,53 @@ pub struct Navigator<'a, Message> {
     /// The space at the left of the data, for the names of the tracks.
     inset: f32,
     panels: (usize, f32),
+    mouse: MouseSettings,
     on_pan: Option<Pan<'a, Message>>,
     on_zoom: Option<Zoom<'a, Message>>,
+    on_select: Option<Select<'a, Message>>,
     on_resize: Option<Callback<'a, Message, f32>>,
+}
+
+/// What the pointer does since the press of the button, in the panel of the press.
+#[derive(Debug, Clone, Copy)]
+enum Grip {
+    /// Moves the view. It has the last place of the pointer.
+    Moves(usize, f32),
+    /// Selects a range from the place of the press, once the drag is longer than a click.
+    Selects {
+        panel: usize,
+        from: f32,
+        started: bool,
+    },
 }
 
 #[derive(Default)]
 struct State {
     modifiers: Modifiers,
-    drag: Option<(usize, f32)>,
+    drag: Option<Grip>,
     click: Option<Click>,
+}
+
+impl State {
+    /// The work of a drag. Ctrl or Cmd gives the other one. None gives the one work of a view
+    /// where a drag cannot select.
+    fn drag_work(&self, mouse: Option<MouseSettings>) -> Drag {
+        let Some(mouse) = mouse else {
+            return Drag::Move;
+        };
+        match (mouse.drag, self.modifiers.command()) {
+            (Drag::Move, false) | (Drag::Select, true) => Drag::Move,
+            (Drag::Select, false) | (Drag::Move, true) => Drag::Select,
+        }
+    }
+
+    /// The work of the wheel. Ctrl or Cmd gives the other one.
+    fn wheel_work(&self, mouse: MouseSettings) -> Wheel {
+        match (mouse.wheel, self.modifiers.command()) {
+            (Wheel::Scroll, false) | (Wheel::Zoom, true) => Wheel::Scroll,
+            (Wheel::Zoom, false) | (Wheel::Scroll, true) => Wheel::Zoom,
+        }
+    }
 }
 
 impl<'a, Message> Navigator<'a, Message> {
@@ -35,10 +79,18 @@ impl<'a, Message> Navigator<'a, Message> {
             width,
             inset: 0.0,
             panels: (1, 0.0),
+            mouse: MouseSettings::default(),
             on_pan: None,
             on_zoom: None,
+            on_select: None,
             on_resize: None,
         }
+    }
+
+    /// What the wheel and a drag do.
+    pub fn mouse(mut self, mouse: MouseSettings) -> Self {
+        self.mouse = mouse;
+        self
     }
 
     /// Puts a space at the left of the data.
@@ -62,9 +114,21 @@ impl<'a, Message> Navigator<'a, Message> {
         self
     }
 
+    /// The range that a drag selects in a panel, as parts of the width of the panel.
+    pub fn on_select(mut self, on_select: impl Fn(usize, Sweep) -> Message + 'a) -> Self {
+        self.on_select = Some(Box::new(on_select));
+        self
+    }
+
     pub fn on_resize(mut self, on_resize: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_resize = Some(Box::new(on_resize));
         self
+    }
+
+    /// The width of a panel.
+    fn panel_width(&self, bounds: Rectangle) -> f32 {
+        let (count, gap) = self.panels;
+        (bounds.width - self.inset - gap * (count - 1) as f32) / count as f32
     }
 
     /// The panel under a place of the window, and the place in the panel. The space at the left of
@@ -75,10 +139,64 @@ impl<'a, Message> Navigator<'a, Message> {
         if count == 1 {
             return (0, x);
         }
-        let width = bounds.width - self.inset;
-        let step = (width - gap * (count - 1) as f32) / count as f32 + gap;
+        let step = self.panel_width(bounds) + gap;
         let panel = ((x / step) as usize).min(count - 1);
         (panel, x - panel as f32 * step)
+    }
+
+    /// A place of the window as a part of the width of a panel. A place outside the panel stands
+    /// for its edge.
+    fn share(&self, bounds: Rectangle, panel: usize, x: f32) -> f32 {
+        let width = self.panel_width(bounds).max(1.0);
+        let left = bounds.x + self.inset + panel as f32 * (width + self.panels.1);
+        ((x - left) / width).clamp(0.0, 1.0)
+    }
+
+    /// The settings of a drag, when it can select a range.
+    fn selects(&self) -> Option<MouseSettings> {
+        self.on_select.is_some().then_some(self.mouse)
+    }
+
+    fn select(&self, shell: &mut Shell<'_, Message>, panel: usize, sweep: Sweep) {
+        if let Some(on_select) = &self.on_select {
+            shell.publish(on_select(panel, sweep));
+        }
+        shell.capture_event();
+    }
+
+    /// Moves the view or the end of the selected range with the pointer. False when the pointer
+    /// does no drag.
+    fn follow(
+        &self,
+        drag: &mut Option<Grip>,
+        shell: &mut Shell<'_, Message>,
+        bounds: Rectangle,
+        x: f32,
+    ) -> bool {
+        match drag {
+            None => false,
+            Some(Grip::Moves(panel, last)) => {
+                let (panel, dx) = (*panel, x - std::mem::replace(last, x));
+                self.pan(shell, panel, dx);
+                true
+            }
+            Some(Grip::Selects {
+                panel,
+                from,
+                started,
+            }) => {
+                if !*started && (x - *from).abs() < SLOP {
+                    return false;
+                }
+                if !std::mem::replace(started, true) {
+                    let share = self.share(bounds, *panel, *from);
+                    self.select(shell, *panel, Sweep::Pressed(share));
+                }
+                let share = self.share(bounds, *panel, x);
+                self.select(shell, *panel, Sweep::Dragged(share));
+                true
+            }
+        }
     }
 
     fn pan(&self, shell: &mut Shell<'_, Message>, panel: usize, dx: f32) {
@@ -170,9 +288,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
                         ScrollDelta::Pixels { x, y } => (x, y),
                     };
                     let at = self.locate(bounds, position.x);
-                    if state.modifiers.command() {
-                        return self.zoom(shell, at, (dy * ZOOM_RATE).exp());
-                    }
+                    let command = state.modifiers.command();
                     let dx = if state.modifiers.shift() {
                         dy
                     } else if dx.abs() > dy.abs() {
@@ -180,19 +296,29 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
                     } else {
                         0.0
                     };
-                    if dx.abs() > f32::EPSILON {
+                    if !command && dx.abs() > f32::EPSILON {
                         return self.pan(shell, at.0, dx);
+                    }
+                    if state.wheel_work(self.mouse) == Wheel::Zoom {
+                        let rate = ZOOM_RATE * f32::from(self.mouse.speed) / 100.0;
+                        return self.zoom(shell, at, (dy * rate).exp());
                     }
                 }
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                if let Some((panel, last)) = state.drag {
-                    state.drag = Some((panel, position.x));
-                    return self.pan(shell, panel, position.x - last);
+                if self.follow(&mut state.drag, shell, bounds, position.x) {
+                    return;
                 }
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                state.drag = None;
+                if let Some(Grip::Selects {
+                    panel,
+                    started: true,
+                    ..
+                }) = state.drag.take()
+                {
+                    return self.select(shell, panel, Sweep::Released);
+                }
             }
             _ => {}
         }
@@ -217,11 +343,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
             state.click = Some(click);
             let at = self.locate(bounds, position.x);
             if click.kind() == click::Kind::Double {
-                self.zoom(shell, at, 2.0);
-            } else {
-                state.drag = Some((at.0, position.x));
-                shell.capture_event();
+                return self.zoom(shell, at, 2.0);
             }
+            state.drag = Some(match state.drag_work(self.selects()) {
+                Drag::Move => Grip::Moves(at.0, position.x),
+                Drag::Select => Grip::Selects {
+                    panel: at.0,
+                    from: position.x,
+                    started: false,
+                },
+            });
+            shell.capture_event();
         }
     }
 
@@ -254,8 +386,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().drag.is_some() {
-            return mouse::Interaction::Grabbing;
+        let state = tree.state.downcast_ref::<State>();
+        match state.drag {
+            Some(Grip::Moves(..)) => return mouse::Interaction::Grabbing,
+            Some(Grip::Selects { .. }) => return mouse::Interaction::Crosshair,
+            None => {}
         }
         let interaction = self.content.as_widget().mouse_interaction(
             &tree.children[0],
@@ -264,10 +399,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Navigator<'_, Message> {
             viewport,
             renderer,
         );
-        if interaction == mouse::Interaction::None && cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Grab
-        } else {
-            interaction
+        if interaction != mouse::Interaction::None || !cursor.is_over(layout.bounds()) {
+            return interaction;
+        }
+        match state.drag_work(self.selects()) {
+            Drag::Move => mouse::Interaction::Grab,
+            Drag::Select => mouse::Interaction::Crosshair,
         }
     }
 
@@ -304,26 +441,51 @@ mod tests {
     use iced_test::Simulator;
 
     use super::Navigator;
+    use crate::app::Sweep;
+    use crate::settings::{Drag, MouseSettings, Wheel};
 
     #[derive(Debug, Clone, PartialEq)]
     enum Probe {
         Pan(usize, f32),
         Zoom(usize, f32, f32),
+        Select(usize, Sweep),
         Resized(f32),
     }
 
-    fn run_with(panels: usize, width: f32, at: Point, events: Vec<Event>) -> Vec<Probe> {
+    fn run_as(
+        mouse: MouseSettings,
+        (panels, width): (usize, f32),
+        at: Point,
+        events: Vec<Event>,
+    ) -> Vec<Probe> {
         let navigator = Navigator::new(space().width(Length::Fill).height(Length::Fill), width)
             .inset(20.0)
             .panels(panels, 1.0)
+            .mouse(mouse)
             .on_pan(Probe::Pan)
             .on_zoom(Probe::Zoom)
+            .on_select(Probe::Select)
             .on_resize(Probe::Resized);
         let mut ui = Simulator::with_size(Settings::default(), (400.0, 300.0), navigator);
         ui.point_at(at);
         let _ = ui.simulate(events);
         ui.into_messages().collect()
     }
+
+    fn run_with(panels: usize, width: f32, at: Point, events: Vec<Event>) -> Vec<Probe> {
+        run_as(MouseSettings::default(), (panels, width), at, events)
+    }
+
+    const ZOOMS: MouseSettings = MouseSettings {
+        wheel: Wheel::Zoom,
+        drag: Drag::Move,
+        speed: 100,
+    };
+    const SELECTS: MouseSettings = MouseSettings {
+        wheel: Wheel::Scroll,
+        drag: Drag::Select,
+        speed: 100,
+    };
 
     fn run(width: f32, at: Point, events: Vec<Event>) -> Vec<Probe> {
         run_with(1, width, at, events)
@@ -424,6 +586,92 @@ mod tests {
         Event::Mouse(mouse::Event::WheelScrolled {
             delta: ScrollDelta::Pixels { x, y },
         })
+    }
+
+    #[test]
+    fn the_wheel_can_zoom_and_scroll_with_command() {
+        let at = Point::new(110.0, 50.0);
+        let wheeled = |held, event| {
+            let events = vec![modifiers(held), event];
+            run_as(ZOOMS, (1, 380.0), at, events)
+        };
+        let zoomed = wheeled(Modifiers::empty(), wheel(1.0));
+        assert!(
+            matches!(zoomed[..], [Probe::Zoom(0, factor, _)] if factor > 1.0),
+            "{zoomed:?}"
+        );
+        assert_eq!(wheeled(Modifiers::COMMAND, wheel(1.0)), []);
+        let moved = wheeled(Modifiers::SHIFT, wheel(1.0));
+        assert!(
+            matches!(moved[..], [Probe::Pan(0, dx)] if dx > 0.0),
+            "{moved:?}"
+        );
+        assert_eq!(
+            wheeled(Modifiers::empty(), swipe(40.0, 3.0)),
+            [Probe::Pan(0, 40.0)]
+        );
+    }
+
+    #[test]
+    fn the_speed_of_the_zoom_is_a_setting() {
+        let factor = |speed| {
+            let mouse = MouseSettings { speed, ..ZOOMS };
+            let zoomed = run_as(mouse, (1, 380.0), Point::new(110.0, 50.0), vec![wheel(1.0)]);
+            let [Probe::Zoom(_, factor, _)] = zoomed[..] else {
+                panic!("expected one zoom, got {zoomed:?}");
+            };
+            factor
+        };
+        let (slow, usual, fast) = (factor(50), factor(100), factor(200));
+        assert!((slow * slow - usual).abs() < 0.001, "{slow} {usual}");
+        assert!((usual * usual - fast).abs() < 0.001, "{usual} {fast}");
+    }
+
+    #[test]
+    fn a_drag_can_select_a_range_of_its_panel() {
+        // The data starts at 20 px. Each of two panels is 189.5 px wide.
+        let at = Point::new(310.0, 50.0);
+        let events = || vec![press(), moved(311.0), moved(250.0), moved(100.0), release()];
+        let share = |x: f32| (x - 210.5) / 189.5;
+        let wanted = [
+            Probe::Select(1, Sweep::Pressed(share(310.0))),
+            Probe::Select(1, Sweep::Dragged(share(250.0))),
+            Probe::Select(1, Sweep::Dragged(0.0)),
+            Probe::Select(1, Sweep::Released),
+        ];
+        assert_eq!(run_as(SELECTS, (2, 380.0), at, events()), wanted);
+        let mut held = vec![modifiers(Modifiers::COMMAND)];
+        held.extend(events());
+        assert_eq!(run_with(2, 380.0, at, held.clone()), wanted);
+        let moves = run_as(SELECTS, (2, 380.0), at, held);
+        assert_eq!(moves[0], Probe::Pan(1, 1.0), "Ctrl gives the other work");
+    }
+
+    #[test]
+    fn a_view_without_ranges_moves_with_each_drag() {
+        let events = vec![
+            modifiers(Modifiers::COMMAND),
+            press(),
+            moved(150.0),
+            release(),
+        ];
+        let navigator = Navigator::new(space().width(Length::Fill).height(Length::Fill), 400.0)
+            .mouse(SELECTS)
+            .on_pan(Probe::Pan);
+        let mut ui = Simulator::with_size(Settings::default(), (400.0, 300.0), navigator);
+        ui.point_at(Point::new(110.0, 50.0));
+        let _ = ui.simulate(events);
+        let found: Vec<Probe> = ui.into_messages().collect();
+        assert_eq!(found, [Probe::Pan(0, 40.0)]);
+    }
+
+    #[test]
+    fn a_click_selects_nothing() {
+        let events = vec![press(), moved(112.0), release(), moved(180.0)];
+        assert_eq!(
+            run_as(SELECTS, (1, 380.0), Point::new(110.0, 50.0), events),
+            []
+        );
     }
 
     #[test]

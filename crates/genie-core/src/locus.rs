@@ -16,71 +16,116 @@ pub enum Span {
     Region(Region),
 }
 
+/// The number of the first base of a contig in the positions that people read and type. The end of
+/// a region is the same number in both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Counting {
+    /// From 1, as in genome browsers.
+    #[default]
+    One,
+    /// From 0, as in BED files.
+    Zero,
+}
+
+impl Counting {
+    fn first(self) -> u64 {
+        match self {
+            Self::One => 1,
+            Self::Zero => 0,
+        }
+    }
+
+    /// The number of a base, for example "12,345".
+    pub fn place(self, position: u64) -> String {
+        grouped(position.saturating_add(self.first()))
+    }
+
+    /// The numbers of a region, for example "1,000-2,000".
+    pub fn range(self, region: Region) -> String {
+        format!("{}-{}", self.place(region.start()), grouped(region.end()))
+    }
+
+    /// The text of a locus, for example "chr1:1,000-2,000".
+    pub fn write(self, locus: &Locus) -> String {
+        let name = &locus.name;
+        match locus.span {
+            Span::Whole => name.clone(),
+            Span::Position(position) => format!("{name}:{}", self.place(position)),
+            Span::Region(region) => format!("{name}:{}", self.range(region)),
+        }
+    }
+
+    /// The locus of a text.
+    pub fn read(self, text: &str) -> Result<Locus, LocusError> {
+        let text = text.trim();
+        let (name, span) = match text.rsplit_once(':') {
+            Some((name, spec)) => (name.trim(), self.span(spec.trim())?),
+            None => (text, Span::Whole),
+        };
+        if name.is_empty() {
+            return Err(LocusError::Empty);
+        }
+        Ok(Locus {
+            name: name.to_owned(),
+            span,
+        })
+    }
+
+    fn span(self, spec: &str) -> Result<Span, LocusError> {
+        if spec.is_empty() {
+            return Ok(Span::Whole);
+        }
+        let Some((start, end)) = spec.split_once('-') else {
+            return self.position(spec).map(Span::Position);
+        };
+        let (from, to) = (self.position(start)?, number(end)?);
+        // From 0, the end of a region without bases is its start, so it is not before its start.
+        if self == Self::Zero && from == to {
+            return Err(LocusError::NoBases);
+        }
+        Region::new(from, to)
+            .filter(|region| !region.is_empty())
+            .map(Span::Region)
+            .ok_or(LocusError::Reversed)
+    }
+
+    fn position(self, text: &str) -> Result<u64, LocusError> {
+        number(text)?
+            .checked_sub(self.first())
+            .ok_or(LocusError::ZeroPosition)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LocusError {
     Empty,
     BadNumber(String),
     ZeroPosition,
     Reversed,
+    NoBases,
     UnknownContig(String),
     PastEnd { name: String, length: u64 },
 }
 
+/// The locus of a text of a file or a command, which counts from 1.
 impl FromStr for Locus {
     type Err = LocusError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let text = text.trim();
-        let (name, span) = match text.rsplit_once(':') {
-            Some((name, spec)) => (name.trim(), parse_span(spec.trim())?),
-            None => (text, Span::Whole),
-        };
-        if name.is_empty() {
-            return Err(LocusError::Empty);
-        }
-        Ok(Self {
-            name: name.to_owned(),
-            span,
-        })
+        Counting::One.read(text)
     }
 }
 
+/// The text of a locus for a file or a command, which counts from 1.
 impl fmt::Display for Locus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = &self.name;
-        match self.span {
-            Span::Whole => f.write_str(name),
-            Span::Position(position) => write!(f, "{name}:{}", grouped(position.saturating_add(1))),
-            Span::Region(region) => write!(
-                f,
-                "{name}:{}-{}",
-                grouped(region.start().saturating_add(1)),
-                grouped(region.end())
-            ),
-        }
-    }
-}
-
-fn parse_span(spec: &str) -> Result<Span, LocusError> {
-    if spec.is_empty() {
-        return Ok(Span::Whole);
-    }
-    match spec.split_once('-') {
-        Some((start, end)) => Region::new(position(start)?, number(end)?)
-            .filter(|region| !region.is_empty())
-            .map(Span::Region)
-            .ok_or(LocusError::Reversed),
-        None => position(spec).map(Span::Position),
+        f.write_str(&Counting::One.write(self))
     }
 }
 
 fn number(text: &str) -> Result<u64, LocusError> {
     let text = text.trim();
     parse_bases(text).ok_or_else(|| LocusError::BadNumber(text.to_owned()))
-}
-
-fn position(text: &str) -> Result<u64, LocusError> {
-    number(text)?.checked_sub(1).ok_or(LocusError::ZeroPosition)
 }
 
 impl fmt::Display for LocusError {
@@ -90,6 +135,7 @@ impl fmt::Display for LocusError {
             Self::BadNumber(text) => write!(f, "\"{text}\" is not a position."),
             Self::ZeroPosition => f.write_str("Positions start at 1."),
             Self::Reversed => f.write_str("The start is after the end."),
+            Self::NoBases => f.write_str("The region has no bases."),
             Self::UnknownContig(name) => write!(f, "The assembly has no contig \"{name}\"."),
             Self::PastEnd { name, length } => write!(f, "{name} ends at {}.", grouped(*length)),
         }
@@ -100,7 +146,7 @@ impl std::error::Error for LocusError {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Locus, LocusError, Span};
+    use super::{Counting, Locus, LocusError, Span};
     use crate::Region;
 
     fn parse(text: &str) -> Result<Locus, LocusError> {
@@ -187,6 +233,30 @@ mod tests {
         ] {
             assert_eq!(parse(&original.to_string()), Ok(original));
         }
+    }
+
+    /// A BED file gives the first ten bases of a contig as 0 and 10.
+    #[test]
+    fn positions_can_count_from_zero() {
+        let zero = Counting::Zero;
+        let first = locus("chr1", range(0, 10));
+        assert_eq!(zero.write(&first), "chr1:0-10");
+        assert_eq!(zero.read("chr1:0-10"), Ok(first));
+        assert_eq!(
+            zero.read("chr1:12,344"),
+            Ok(locus("chr1", Span::Position(12_344)))
+        );
+        assert_eq!(zero.read("chr1"), Ok(locus("chr1", Span::Whole)));
+        assert_eq!(zero.read("chr1:10-10"), Err(LocusError::NoBases));
+        assert_eq!(zero.read("chr1:10-9"), Err(LocusError::Reversed));
+        assert_eq!(
+            (zero.place(1_234), Counting::One.place(1_234)),
+            ("1,234".to_owned(), "1,235".to_owned())
+        );
+        let region = Region::new(999, 2_000).unwrap();
+        assert_eq!(zero.range(region), "999-2,000");
+        assert_eq!(Counting::One.range(region), "1,000-2,000");
+        assert_eq!(Counting::default(), Counting::One);
     }
 
     #[test]

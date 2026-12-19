@@ -238,7 +238,10 @@ impl Genie {
             Some(session) if session.drawing != drawing => session.drawing = drawing,
             _ => return Task::none(),
         }
-        self.hover = None;
+        self.drop_hover();
+        if !drawing.show.band {
+            self.strip = None;
+        }
         self.fetch_features()
     }
 

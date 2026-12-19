@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use genie_core::alignment::Op;
-use genie_core::{Named, Region, Span, Target, Viewport};
+use genie_core::{Counting, Named, Region, Span, Target, Viewport};
 use iced::Task;
 use iced::widget::operation;
 
@@ -18,8 +18,9 @@ use super::{
 const SUGGESTIONS: usize = 8;
 const MIN_SWEEP: f64 = 3.0;
 
-fn resolve(session: &Session, text: &str) -> Option<Target> {
-    session.reference.assembly.resolve(text).ok().or_else(|| {
+fn resolve(session: &Session, text: &str, counting: Counting) -> Option<Target> {
+    let assembly = &session.reference.assembly;
+    assembly.resolve_counted(text, counting).ok().or_else(|| {
         session
             .tracks
             .iter()
@@ -173,7 +174,7 @@ impl Genie {
                     session.reference.assembly.contigs()[contig].name.clone()
                 }
                 Suggestion::Feature(named) => {
-                    let locus = session.locus_of(&named);
+                    let locus = session.region_text(named.contig, named.span);
                     feature = Some(named);
                     locus
                 }
@@ -211,7 +212,7 @@ impl Genie {
 
     pub(super) fn panel(&mut self, panel: usize, paneling: Paneling) -> Task<Message> {
         let width = self.width;
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         self.on_session(|session| match paneling {
             Paneling::Only => session.only(panel, width),
             Paneling::Close => session.close(panel, width),
@@ -221,7 +222,7 @@ impl Genie {
 
     pub(super) fn resize(&mut self, width: f32) -> Task<Message> {
         self.width = width;
-        self.hover = None;
+        self.drop_hover();
         self.on_session(|session| session.resize(width));
         self.fetch()
     }
@@ -284,11 +285,11 @@ impl Genie {
             window(other, mate.start + length / 2),
         ];
         session.split(&targets, width);
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         self.fetch()
     }
 
-    fn submit_many(&mut self, text: String) -> Task<Message> {
+    fn submit_many(&mut self, text: String, counting: Counting) -> Task<Message> {
         let width = self.width;
         let Some(session) = &mut self.session else {
             return Task::none();
@@ -300,13 +301,14 @@ impl Genie {
             let targets: Result<Vec<Target>, String> = parts
                 .iter()
                 .map(|part| {
-                    resolve(session, part).ok_or_else(|| format!("genie cannot find {part}."))
+                    resolve(session, part, counting)
+                        .ok_or_else(|| format!("genie cannot find {part}."))
                 })
                 .collect();
             match targets {
                 Ok(targets) => {
                     session.split(&targets, width);
-                    (self.hover, self.pinned) = (None, None);
+                    self.drop_cards();
                     self.locus_error = None;
                     return self.fetch();
                 }
@@ -318,14 +320,20 @@ impl Genie {
         Task::none()
     }
 
+    /// Goes to the loci or the name in the locus box, with the positions of the screen.
     pub(super) fn submit(&mut self) -> Task<Message> {
+        self.submit_counted(self.settings.show.counting)
+    }
+
+    /// Goes to the loci or the name in the locus box, with the positions of a way to count.
+    pub(super) fn submit_counted(&mut self, counting: Counting) -> Task<Message> {
         let width = self.width;
         let Some(session) = &mut self.session else {
             return Task::none();
         };
-        let text = self.draft.take().unwrap_or_else(|| session.locus());
+        let text = self.draft.take().unwrap_or_else(|| session.loci(counting));
         if text.split_whitespace().nth(1).is_some() {
-            return self.submit_many(text);
+            return self.submit_many(text, counting);
         }
         if whole::is_genome(&text) && session.reference.assembly.find(text.trim()).is_none() {
             return self.show_genome();
@@ -333,7 +341,7 @@ impl Genie {
         let resolved = session
             .reference
             .assembly
-            .resolve(&text)
+            .resolve_counted(&text, counting)
             .map(|target| (target, None))
             .or_else(|error| {
                 session
@@ -421,7 +429,7 @@ impl Genie {
         session.hide_plot();
         self.pinned = None;
         self.drop_draft();
-        self.hover = None;
+        self.drop_hover();
         let plot = visit
             .plot
             .map_or_else(Task::none, |shown| self.open_plot(shown, false));
@@ -456,6 +464,7 @@ impl Genie {
         match sweep {
             Sweep::Pressed(share) => {
                 self.drop_draft();
+                self.drop_hover();
                 self.sweep = Some((panel, at(share), at(share)));
             }
             Sweep::Dragged(share) => {
@@ -676,7 +685,7 @@ impl Genie {
         panel: usize,
         change: impl FnOnce(Viewport) -> Viewport,
     ) -> Task<Message> {
-        self.hover = None;
+        self.drop_hover();
         self.on_session(|session| session.shift(panel, change));
         self.fetch()
     }
@@ -694,7 +703,7 @@ impl Genie {
     }
 
     fn glide(&mut self, change: impl Fn(Viewport) -> Viewport) -> Task<Message> {
-        self.hover = None;
+        self.drop_hover();
         let motion = self.settings.motion;
         self.on_session(|session| {
             for panel in 0..session.count() {

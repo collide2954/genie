@@ -254,10 +254,12 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 
 ## Navigation
 
-- Drag the tracks to move along the sequence. Turn the wheel with Ctrl (Cmd on macOS) to zoom. Push the arrow keys to move and + or - to zoom. The buttons right of the locus box zoom out, zoom in, show the whole chromosome and show the [whole genome](#whole-genome).
+- Drag the tracks to move along the sequence. Turn the wheel with Ctrl (Cmd on macOS) to zoom, or with Shift to move. Push the arrow keys to move and + or - to zoom. The buttons right of the locus box zoom out, zoom in, show the whole chromosome and show the [whole genome](#whole-genome).
 - Click the genie logo for a menu with the main actions and their keys. Push Ctrl+K (Cmd+K on macOS) to find an action by its words, for example "group phase", then push Enter. Push F1 or click the ? button to see all keys and mouse actions.
 - In a narrow window, the title bar hides the buttons that the genie menu also has: save, export, help, settings and the whole genome. Then the other buttons and the locus box stay in the window.
-- Drag on the ruler to zoom to that range. Push Escape to stop the drag.
+- Drag on the ruler to zoom to that range. A drag on the tracks with Ctrl (Cmd on macOS) does the same. Push Escape to stop the drag.
+- The [settings](#mouse) can change what the wheel and a drag do on the tracks. For example, the wheel can zoom, and a drag can zoom to a range. Ctrl (Cmd on macOS) then gives the other action.
+- Positions count from 1, as in VCF and GFF files. The setting **First base** can count them from 0, as in BED files. The first 1,000 bases of chr1 are then `chr1:0-1,000`. Session files, the tables that genie saves and the commands of other programs count from 1 in both cases.
 - To go back to an earlier view, push Alt+Left (Cmd+[ on macOS) or the back button of the mouse. You can also click the back arrow left of the locus box. Alt+Right (Cmd+] on macOS) goes forward again. genie keeps the last 100 jumps. Jumps come from the locus box, name search, ruler drags, region and feature jumps and changes of contig. Moves and zooms do not add a step.
 - Push Ctrl+F or Ctrl+B (Cmd on macOS) to go to the next or the previous feature or variant. genie uses the track under the pointer. The search continues on the next contigs. The track menu has the same items.
 - genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The region list and the feature search use this order.
@@ -900,7 +902,20 @@ The sections of the settings window for these kinds show the same choices, so yo
 | Width of the names | The width of the column of the names at the left | 120 px |
 | Density | The space over and under the data of a track | Compact |
 | Motion | The view glides when you move and zoom with the keys | On |
+
+### View
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Chromosome band | The strip at the top with the whole chromosome, its bands and the place of the view | On |
+| Ruler | The positions over the tracks | On |
+| Grid lines | Lines through the tracks at the positions of the ruler | Off |
+| Center line | A line through the tracks at the middle of the view | Off |
 | Tips | The line over the tracks with the main mouse actions | On |
+| Cards under the pointer | What is under the pointer shows in a card. A click opens the card in both cases | On |
+| Card delay | The time that the pointer stays on something before its card shows | 0 ms |
+| Fields in a card | The number of fields in a card under the pointer. An open card has all fields | 6 |
+| First base | The number of the first base of a chromosome in the positions on the screen | 1 |
 
 ### Reads
 
@@ -960,6 +975,14 @@ The sections of the settings window for these kinds show the same choices, so yo
 | Normalization | A new track uses this normalization when its file has it | Automatic |
 | Height | The height of a new track | 160 px |
 | Other settings | More that “Use for new tracks” in the menu of a track kept | – |
+
+### Mouse
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Wheel | What the wheel does on the tracks. With Ctrl or Cmd it does the other one | Scroll |
+| Zoom speed | How much a turn of the wheel zooms | 100 % |
+| Drag | A drag on the tracks moves the view or zooms to a range. With Ctrl or Cmd it does the other one | Move |
 
 ### Start and files
 

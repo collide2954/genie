@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use genie_core::{History, Locus, Marks, Named, Names, Region, Span, Target, Viewport, Visit};
+use genie_core::{
+    Counting, History, Locus, Marks, Named, Names, Region, Span, Target, Viewport, Visit,
+};
 use genie_formats::features::Entry;
 use genie_formats::fields::Rule;
 use genie_formats::http::Url;
@@ -55,6 +57,8 @@ mod filters;
 mod find;
 mod genes;
 mod gnomad;
+mod guides;
+mod hover;
 mod hubs;
 mod isoforms;
 mod lift;
@@ -151,7 +155,11 @@ pub struct Genie {
     lane_hover: Option<u64>,
     scroll: f32,
     window: Size,
+    /// The card of what is under the pointer.
     hover: Option<Card>,
+    /// The card that waits for its time, and the number of the last wait.
+    coming: Option<hover::Coming>,
+    waits: u64,
     pinned: Option<Card>,
     field: Option<Choice>,
     pending: Vec<Location>,
@@ -282,6 +290,8 @@ impl Default for Genie {
             scroll: 0.0,
             window: chrome::WINDOW,
             hover: None,
+            coming: None,
+            waits: 0,
             pinned: None,
             field: None,
             pending: Vec::new(),
@@ -722,12 +732,21 @@ impl Session {
         }
     }
 
-    fn locus_of(&self, named: &Named) -> String {
+    /// The number of the first base in the positions on the screen.
+    fn counting(&self) -> Counting {
+        self.drawing.show.counting
+    }
+
+    fn locus_in(&self, contig: usize, span: Region) -> Locus {
         Locus {
-            name: self.reference.assembly.contigs()[named.contig].name.clone(),
-            span: Span::Region(named.span),
+            name: self.reference.assembly.contigs()[contig].name.clone(),
+            span: Span::Region(span),
         }
-        .to_string()
+    }
+
+    /// The text of a region on the screen, for example "chr1:1,000-2,000".
+    fn region_text(&self, contig: usize, span: Region) -> String {
+        self.counting().write(&self.locus_in(contig, span))
     }
 
     fn destination(&self) -> Viewport {
@@ -742,19 +761,24 @@ impl Session {
 
     fn locus_at(&self, panel: usize) -> String {
         let (contig, viewport) = self.view(panel);
-        Locus {
-            name: self.reference.assembly.contigs()[contig].name.clone(),
-            span: Span::Region(viewport.visible()),
-        }
-        .to_string()
+        self.region_text(contig, viewport.visible())
     }
 
+    /// The loci in view as the screen shows them.
     fn locus(&self) -> String {
+        self.loci(self.counting())
+    }
+
+    /// The loci in view with the positions of a way to count. Files count from 1.
+    fn loci(&self, counting: Counting) -> String {
         if self.genome {
             return "All".to_owned();
         }
         (0..self.count())
-            .map(|panel| self.locus_at(panel))
+            .map(|panel| {
+                let (contig, viewport) = self.view(panel);
+                counting.write(&self.locus_in(contig, viewport.visible()))
+            })
             .collect::<Vec<_>>()
             .join(" ")
     }
@@ -795,6 +819,8 @@ pub enum Message {
     WindowResized(Size),
     TrackHovered(u64, usize, Option<Pointer>),
     TrackClicked(u64, usize, Pointer),
+    /// The card of what is under the pointer waited long enough. It has the number of its wait.
+    CardDue(u64),
     /// The changes of the variant of a card, with the number of the request.
     Effects(u64, Changes),
     Jump(u64, bool),
@@ -1145,7 +1171,7 @@ impl Genie {
             Some(id) => recent::Entry::Genome(id.clone()),
             None => reference.location.clone().into(),
         });
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         (self.anchor, self.sweep) = (None, None);
         if let Some(sidebar) = &mut self.sidebar {
             *sidebar = Sidebar::default();
@@ -1225,6 +1251,7 @@ impl Genie {
             Message::TrackChanged(id, change) => return self.change_track(id, change),
             Message::TrackHovered(id, panel, pointer) => return self.hovered(id, panel, pointer),
             Message::TrackClicked(id, panel, pointer) => return self.clicked(id, panel, pointer),
+            Message::CardDue(number) => return self.card_due(number),
             Message::Effects(..) | Message::Gnomad(_) | Message::Genes(_) => {
                 return self.card_message(message);
             }
@@ -3428,7 +3455,7 @@ ORIGIN
 
     #[test]
     fn first_start_tips_show_until_closed() {
-        let tips = crate::help::tips();
+        let tips = crate::help::tips(crate::settings::MouseSettings::default());
         assert!(!shows(&Genie::default(), &tips));
         let mut genie = opened();
         assert!(shows(&genie, &tips));
@@ -3436,7 +3463,7 @@ ORIGIN
         let hide = Message::Preferences(super::Preferring::Set("tips", "off".to_owned()));
         assert!(closed.contains(&hide), "{closed:?}");
         let _ = genie.update(hide);
-        assert!(!genie.settings.tips);
+        assert!(!genie.settings.show.tips);
         assert!(!shows(&genie, &tips));
     }
 
@@ -3506,7 +3533,7 @@ ORIGIN
         let _ = genie.update(Message::Command(Command::Help));
         for line in [
             "Keys and mouse",
-            "Drag on the ruler",
+            "Scroll the tracks",
             "Zoom to a range",
             "Shift+drag on the ruler",
             &keys('D'),
@@ -5280,6 +5307,180 @@ ORIGIN
             shows(&genie, "Sort by base at 1"),
             "the names stand for the first base"
         );
+    }
+
+    /// The positions on the screen count from 0 when the settings say so. Sessions and the
+    /// commands of other programs count from 1 in both cases.
+    #[test]
+    fn positions_on_the_screen_can_count_from_zero() {
+        let mut genie = with_reads();
+        prefer(&mut genie, "count-from", "0");
+        assert!(shows(&genie, "chr1:0-1,000"));
+        let _ = genie.update(Message::TrackMenu(0, Point::new(300.0, 200.0)));
+        assert!(shows(&genie, "Sort by base at 300"));
+        let _ = genie.update(Message::MenuDismissed);
+        go(&mut genie, "chr1:100-200");
+        settle(&mut genie);
+        assert_eq!(genie.copy_text().as_deref(), Some("chr1:100-200"));
+        let saved = |genie: &Genie| genie.saved().unwrap().locus;
+        assert_eq!(saved(&genie).as_deref(), Some("chr1:101-200"));
+        let _ = ask(&mut genie, "goto chr1:301-400 chr2:1-50");
+        settle(&mut genie);
+        assert_eq!(genie.copy_text().as_deref(), Some("chr1:300-400 chr2:0-50"));
+        assert_eq!(saved(&genie).as_deref(), Some("chr1:301-400 chr2:1-50"));
+        prefer(&mut genie, "count-from", "1");
+        assert!(shows(&genie, "chr1:301-400"));
+    }
+
+    #[test]
+    fn cards_wait_for_their_delay_and_can_stay_away() {
+        let mut genie = with_features();
+        let point = |genie: &mut Genie, x: f32| {
+            let _ = genie.update(Message::TrackHovered(0, 0, Some(over(x, 10.0))));
+        };
+        let place = |genie: &Genie| genie.hover.as_ref().map(|card| card.at.x);
+        point(&mut genie, 15.0);
+        assert_eq!(place(&genie), Some(15.0), "without a delay");
+        prefer(&mut genie, "card-delay", "300");
+        point(&mut genie, 15.0);
+        let first = genie.waits;
+        assert_eq!(place(&genie), None);
+        point(&mut genie, 16.0);
+        assert_eq!(genie.waits, first, "the same feature keeps its wait");
+        let _ = genie.update(Message::CardDue(first));
+        assert_eq!(place(&genie), Some(16.0));
+        point(&mut genie, 17.0);
+        assert_eq!(place(&genie), Some(17.0), "a card follows the pointer");
+        point(&mut genie, 500.0);
+        assert_eq!(place(&genie), None);
+        point(&mut genie, 15.0);
+        point(&mut genie, 500.0);
+        let _ = genie.update(Message::CardDue(genie.waits));
+        assert_eq!(place(&genie), None, "the pointer went away");
+        prefer(&mut genie, "cards", "off");
+        point(&mut genie, 15.0);
+        assert!(genie.hover.is_none() && genie.coming.is_none());
+        let _ = genie.update(Message::TrackClicked(0, 0, over(15.0, 10.0)));
+        assert!(genie.pinned.is_some(), "a click still opens the card");
+    }
+
+    #[test]
+    fn the_band_the_ruler_and_the_tips_can_go_away() {
+        let mut genie = opened();
+        let tips = crate::help::tips(genie.settings.mouse);
+        for (key, id) in [("band", "overview"), ("ruler", "ruler")] {
+            assert!(has_id(&genie, id), "{id}");
+            prefer(&mut genie, key, "off");
+            assert!(!has_id(&genie, id), "{id}");
+        }
+        assert!(shows(&genie, &tips));
+        prefer(&mut genie, "tips", "off");
+        assert!(!shows(&genie, &tips));
+        let rows = |genie: &Genie| {
+            let figure = genie.figure(genie.session.as_ref().unwrap());
+            figure.matches("<text").count()
+        };
+        let without = rows(&genie);
+        prefer(&mut genie, "ruler", "on");
+        assert!(rows(&genie) > without, "images follow the setting");
+        prefer(&mut genie, "ruler", "off");
+        let _ = genie.update(Message::Command(Command::Genome));
+        assert!(has_id(&genie, "ruler-0"), "the ruler names the chromosomes");
+    }
+
+    #[test]
+    fn grid_and_center_lines_go_through_the_tracks_of_each_panel() {
+        use genie_render::scene::Paint;
+        let mut genie = with_features();
+        let stripes = |genie: &Genie, range| {
+            let session = genie.session.as_ref().unwrap();
+            session.stripes(genie.width, range)
+        };
+        assert_eq!(stripes(&genie, None), (Vec::new(), Vec::new()));
+        prefer(&mut genie, "grid", "on");
+        prefer(&mut genie, "center", "on");
+        let (grid, center) = stripes(&genie, None);
+        assert!(grid.len() > 2 && grid.iter().all(|line| line.paint == Paint::Line));
+        assert_eq!((center.len(), center[0].x), (1, 500.0));
+        let (_, over) = stripes(&genie, Some((0, 400.0, 200.0)));
+        assert_eq!(
+            (over[0].x, over[0].width, over[0].paint),
+            (200.0, 200.0, Paint::Selection)
+        );
+        prefer(&mut genie, "names", "left");
+        assert_eq!(stripes(&genie, None).1[0].x, 620.0);
+        prefer(&mut genie, "names", "lanes");
+        go(&mut genie, "chr1 chr2");
+        settle(&mut genie);
+        let (_, center) = stripes(&genie, None);
+        assert_eq!(center.len(), 2);
+        assert!(center[0].x < 500.0 && center[1].x > 500.0, "{center:?}");
+        let _ = genie.update(Message::Command(Command::Genome));
+        assert_eq!(stripes(&genie, None), (Vec::new(), Vec::new()));
+    }
+
+    /// The lines of an image stand at the places that the settings ask for, and they change no
+    /// other pixel.
+    #[test]
+    fn images_show_the_lines_through_the_tracks() {
+        let mut genie = with_track();
+        let image = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            export::render(genie.export_view(session), genie.width, &genie.theme()).unwrap()
+        };
+        let figure = |genie: &Genie| genie.figure(genie.session.as_ref().unwrap());
+        let (before, drawn) = (image(&genie), figure(&genie));
+        prefer(&mut genie, "center", "on");
+        let after = image(&genie);
+        assert_eq!((before.width, before.height), (after.width, after.height));
+        let width = before.width as usize;
+        let mut columns: Vec<usize> = before
+            .rgba
+            .chunks(4)
+            .zip(after.rgba.chunks(4))
+            .enumerate()
+            .filter(|(_, (one, other))| one != other)
+            .map(|(at, _)| at % width)
+            .collect();
+        columns.sort_unstable();
+        columns.dedup();
+        assert_eq!(columns, [1_000, 1_001], "two pixels for each point");
+        assert!(figure(&genie).len() > drawn.len());
+    }
+
+    #[test]
+    fn a_drag_over_the_tracks_can_zoom_to_its_range() {
+        let mut genie = with_features();
+        prefer(&mut genie, "drag", "select");
+        let lane = bounds(&genie, "lane-0");
+        let at = |share: f32| Point::new(share * lane.width, lane.center_y());
+        let messages: Vec<Message> = {
+            let mut ui = simulator(genie.view());
+            ui.point_at(at(0.2));
+            let moved = |share| {
+                let position = at(share);
+                Event::Mouse(mouse::Event::CursorMoved { position })
+            };
+            let _ = ui.simulate(vec![
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                moved(0.3),
+                moved(0.4),
+            ]);
+            ui.into_messages().collect()
+        };
+        for message in messages {
+            let _ = genie.update(message);
+        }
+        let (panel, from, to) = genie.sweep.unwrap();
+        assert!(
+            panel == 0 && (from - 200.0).abs() < 0.1 && (to - 400.0).abs() < 0.1,
+            "{from} {to}"
+        );
+        let _ = genie.update(Message::TrackHovered(0, 0, Some(over(15.0, 10.0))));
+        assert!(genie.hover.is_none(), "no card shows during a drag");
+        let _ = genie.update(Message::Ruler(0, super::Sweep::Released));
+        settle(&mut genie);
+        assert!(shows(&genie, "chr1:201-400"));
     }
 
     #[test]

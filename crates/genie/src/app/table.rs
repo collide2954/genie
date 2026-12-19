@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use genie_core::{Region, Span, Target, grouped};
+use genie_core::{Counting, Region, Span, Target, grouped};
 use iced::widget::scrollable::{Direction, RelativeOffset, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{
@@ -77,6 +77,7 @@ struct Built {
     trios: usize,
     /// The review marks of the track, which give the Review columns.
     reviews: usize,
+    counting: Counting,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -265,12 +266,14 @@ impl Genie {
             contig,
             trios: Arc::as_ptr(&track.trios).cast::<()>() as usize,
             reviews: Arc::as_ptr(&track.reviews) as usize,
+            counting: session.counting(),
         };
         if table.built.as_ref().is_none_or(|(known, _)| *known != key) {
             let name = &session.reference.assembly.contigs()[contig].name;
             let samples = !track.source.samples().is_empty();
             let (source, trios) = (&track.source, &track.trios_on(contig));
-            let built = Table::new(name, &calls.variants, samples, |variant| {
+            let place = (name.as_str(), key.counting);
+            let built = Table::new(place, &calls.variants, samples, |variant| {
                 let review = track.review_of(contig, variant);
                 track::variant_fields(source, variant, trios, review)
             });

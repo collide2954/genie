@@ -7,14 +7,13 @@ use genie_core::pileup::Junction;
 use genie_core::segment::Segment;
 use genie_core::signal::Bin;
 use genie_core::variant::{Call, Fraction, Variant};
-use genie_core::{Feature, Locus, Region, Span, Strand, grouped};
+use genie_core::{Counting, Feature, Locus, Region, Span, Strand, grouped};
 use genie_formats::fields::{self, Field};
 use genie_formats::gtex::{self, Tissue};
 pub use genie_render::card::change;
 use genie_render::card::{
-    EDGE, FIELD_GAP, HOVER_FIELDS, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y,
-    TEXT_SIZE, TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand,
-    variant_words,
+    EDGE, FIELD_GAP, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE,
+    TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
@@ -483,7 +482,12 @@ pub fn cigar(read: &Alignment) -> String {
     format!("CIGAR {ops}")
 }
 
-fn mate_line(read: &Alignment, mate: Option<&str>, same: bool) -> Option<String> {
+fn mate_line(
+    read: &Alignment,
+    mate: Option<&str>,
+    same: bool,
+    counting: Counting,
+) -> Option<String> {
     if !read.has(PAIRED) {
         return None;
     }
@@ -491,7 +495,7 @@ fn mate_line(read: &Alignment, mate: Option<&str>, same: bool) -> Option<String>
         return Some("Mate unmapped".to_owned());
     }
     let (position, name) = (read.mate?, mate?);
-    let mut parts = vec![format!("Mate {name}:{}", grouped(position.start + 1))];
+    let mut parts = vec![format!("Mate {name}:{}", counting.place(position.start))];
     if position.insert != 0 {
         parts.push(format!(
             "insert {}",
@@ -516,8 +520,13 @@ fn mate_line(read: &Alignment, mate: Option<&str>, same: bool) -> Option<String>
     Some(parts.join(" · "))
 }
 
-pub fn pair_lines(read: &Alignment, mate: Option<&str>, same: bool) -> Vec<String> {
-    let mut lines: Vec<String> = mate_line(read, mate, same).into_iter().collect();
+pub fn pair_lines(
+    read: &Alignment,
+    mate: Option<&str>,
+    same: bool,
+    counting: Counting,
+) -> Vec<String> {
+    let mut lines: Vec<String> = mate_line(read, mate, same, counting).into_iter().collect();
     let mut tags = Vec::new();
     if let Some(phase) = read.tags.phase {
         tags.push(if read.tags.phase_from_vcf {
@@ -583,9 +592,19 @@ pub fn signal_facts(bin: Bin) -> (String, Option<String>) {
     (format!("Mean {}", amount(bin.mean())), Some(range))
 }
 
+/// The words of an insertion, for example "Insertion of 12 bp after base 1,234". The position is
+/// that of the base after the insertion.
+pub(crate) fn insertion_words(position: u64, length: u32, counting: Counting) -> String {
+    let place = position.checked_sub(1).map_or_else(
+        || "before the first base".to_owned(),
+        |base| format!("after base {}", counting.place(base)),
+    );
+    format!("Insertion of {} bp {place}", grouped(u64::from(length)))
+}
+
 /// The title, the span and the lines of the card of a read. The lines give its facts, its CIGAR,
 /// the insertion under the pointer, its mate and its modifications.
-fn read_content(detail: &Detail) -> (String, Region, Vec<String>) {
+fn read_content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>) {
     let Detail::Read {
         read,
         mate,
@@ -598,14 +617,8 @@ fn read_content(detail: &Detail) -> (String, Region, Vec<String>) {
     };
     let mut lines = vec![read_facts(read), cigar(read)];
     lines.extend(epiallele.clone());
-    lines.extend(insertion.map(|(position, length)| {
-        format!(
-            "Insertion of {} bp after base {}",
-            grouped(u64::from(length)),
-            grouped(position)
-        )
-    }));
-    lines.extend(pair_lines(read, mate.as_deref(), *same));
+    lines.extend(insertion.map(|(position, length)| insertion_words(position, length, counting)));
+    lines.extend(pair_lines(read, mate.as_deref(), *same, counting));
     lines.extend(modification_line(read));
     (read.name.clone(), read.span(), lines)
 }
@@ -755,8 +768,9 @@ fn variant_content(
     variant: &Variant,
     sample: Option<&(String, Call)>,
     groups: &[String],
+    counting: Counting,
 ) -> (String, Region, Vec<String>) {
-    let (title, change) = variant_words(variant);
+    let (title, change) = variant_words(variant, counting);
     let mut lines: Vec<String> = change.into_iter().collect();
     lines.extend(sample.map(|(name, call)| genotype(name, *call)));
     lines.extend(groups.iter().cloned());
@@ -846,19 +860,19 @@ fn product_content(
     ("PCR product".to_owned(), span, lines)
 }
 
-fn content(detail: &Detail) -> (String, Region, Vec<String>) {
+fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>) {
     match detail {
         Detail::Signal { .. } => signal_content(detail),
         Detail::Variant {
             variant,
             sample,
             groups,
-        } => variant_content(variant, sample.as_ref(), groups),
+        } => variant_content(variant, sample.as_ref(), groups, counting),
         Detail::Feature(feature) => {
-            let (title, lines) = feature_words(feature);
+            let (title, lines) = feature_words(feature, counting);
             (title, feature.span(), lines)
         }
-        Detail::Read { .. } => read_content(detail),
+        Detail::Read { .. } => read_content(detail, counting),
         Detail::Junction(junction) => junction_content(junction),
         Detail::Splice {
             junction,
@@ -930,14 +944,14 @@ fn content(detail: &Detail) -> (String, Region, Vec<String>) {
             } else {
                 link.name.clone()
             };
-            (title, link.span(), link_lines(link))
+            (title, link.span(), link_lines(link, counting))
         }
         Detail::Segment {
             sample,
             segment,
             column,
         } => (sample.clone(), segment.span, segment_lines(segment, column)),
-        Detail::Contact(pair) => contact_content(pair),
+        Detail::Contact(pair) => contact_content(pair, counting),
         Detail::Association { association, name } => association_content(association, name),
         Detail::Species { name, span, lines } => (name.clone(), *span, lines.clone()),
     }
@@ -958,13 +972,15 @@ fn association_content(association: &Association, name: &str) -> (String, Region
 }
 
 /// The bins, the distance and the value of a pair of bins of a Hi-C map.
-fn contact_content(pair: &Pair) -> (String, Region, Vec<String>) {
+fn contact_content(pair: &Pair, counting: Counting) -> (String, Region, Vec<String>) {
     let [first, second] = pair.bins;
-    let place =
-        |region: Region| format!("{}-{}", grouped(region.start() + 1), grouped(region.end()));
     let distance = second.start().abs_diff(first.start());
     let mut lines = vec![
-        format!("Bins {} and {}", place(first), place(second)),
+        format!(
+            "Bins {} and {}",
+            counting.range(first),
+            counting.range(second)
+        ),
         format!(
             "Distance {} bp · {} bp bins",
             grouped(distance),
@@ -992,9 +1008,8 @@ fn segment_lines(segment: &Segment, column: &str) -> Vec<String> {
     vec![facts.join(" · "), value]
 }
 
-fn link_lines(link: &Interaction) -> Vec<String> {
-    let place =
-        |region: Region| format!("{}-{}", grouped(region.start() + 1), grouped(region.end()));
+fn link_lines(link: &Interaction, counting: Counting) -> Vec<String> {
+    let place = |region: Region| counting.range(region);
     let mut lines = Vec::new();
     match (&link.elsewhere, link.distance()) {
         (Some(contig), _) => lines.push(format!("Other end {contig}:{}", place(link.far))),
@@ -1035,8 +1050,9 @@ fn locus(card: &Card, span: Region) -> Locus {
     }
 }
 
-pub fn plain(card: &Card) -> String {
-    let (title, span, lines) = content(&card.detail);
+/// The text of a card, for a copy.
+pub fn plain(card: &Card, counting: Counting) -> String {
+    let (title, span, lines) = content(&card.detail, counting);
     let fields = card
         .samples
         .iter()
@@ -1044,9 +1060,9 @@ pub fn plain(card: &Card) -> String {
         .map(|field| format!("{}: {}", field.label, field.value));
     let parts = other_parts(&card.detail)
         .iter()
-        .map(|part| format!("{PART}: {}", part_words(part)));
+        .map(|part| format!("{PART}: {}", part_words(part, counting)));
     let (notes, others) = annotations(&card.detail);
-    [title, locus(card, span).to_string()]
+    [title, counting.write(&locus(card, span))]
         .into_iter()
         .chain(lines)
         .chain(card.effects.all())
@@ -1108,21 +1124,21 @@ fn other_parts(detail: &Detail) -> &[Part] {
     }
 }
 
-fn part_words(part: &Part) -> String {
-    let strand = if part.reverse { '-' } else { '+' };
-    format!(
-        "{}:{} {strand} · MAPQ {}",
-        part.contig,
-        grouped(part.start + 1),
-        part.mapq
-    )
+fn part_place(part: &Part, counting: Counting) -> String {
+    format!("{}:{}", part.contig, counting.place(part.start))
 }
 
-fn part_row<'a>(part: &Part, pinned: bool) -> Element<'a, Message> {
-    let words = part_words(part);
+fn part_words(part: &Part, counting: Counting) -> String {
+    let strand = if part.reverse { '-' } else { '+' };
+    let place = part_place(part, counting);
+    format!("{place} {strand} · MAPQ {}", part.mapq)
+}
+
+fn part_row<'a>(part: &Part, pinned: bool, counting: Counting) -> Element<'a, Message> {
+    let words = part_words(part, counting);
     let words = text(words).size(TEXT_SIZE).wrapping(WRAP);
     let cell: Element<'a, Message> = if pinned {
-        let locus = format!("{}:{}", part.contig, part.start + 1);
+        let locus = part_place(part, counting);
         Context::left(words, move |_| Message::Visit(locus.clone())).into()
     } else {
         words.into()
@@ -1278,12 +1294,21 @@ fn scrolled(body: Element<'_, Message>, height: f32) -> Element<'_, Message> {
         .into()
 }
 
+/// How a card shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Showing {
+    pub window: Size,
+    /// The most fields of a card that is not pinned.
+    pub fields: usize,
+    pub counting: Counting,
+}
+
 /// The fields of a card that show. A pinned card shows all of them, and other cards show the
 /// first ones. The fields of the sample come first, and each row says if it is a field of the
 /// sample.
-fn shown_fields(card: &Card, pinned: bool) -> (Vec<(String, String, bool)>, usize) {
+fn shown_fields(card: &Card, pinned: bool, most: usize) -> (Vec<(String, String, bool)>, usize) {
     let all = card.samples.len() + card.fields.len();
-    let shown = if pinned { all } else { all.min(HOVER_FIELDS) };
+    let shown = if pinned { all } else { all.min(most) };
     let samples = card.samples.iter().map(|field| (field, true));
     let rows = samples
         .chain(card.fields.iter().map(|field| (field, false)))
@@ -1300,18 +1325,23 @@ fn shown_fields(card: &Card, pinned: bool) -> (Vec<(String, String, bool)>, usiz
     (rows, all - shown)
 }
 
-pub fn view<'a>(card: &Card, pinned: bool, window: Size) -> Element<'a, Message> {
-    view_with(card, pinned, window, Services::default())
+pub fn view<'a>(card: &Card, pinned: bool, showing: Showing) -> Element<'a, Message> {
+    view_with(card, pinned, showing, Services::default())
 }
 
 /// A card, with the answers of web services about its variant or its gene under its lines.
 pub fn view_with<'a>(
     card: &Card,
     pinned: bool,
-    window: Size,
+    showing: Showing,
     services: Services,
 ) -> Element<'a, Message> {
-    let (title, span, lines) = content(&card.detail);
+    let Showing {
+        window,
+        fields,
+        counting,
+    } = showing;
+    let (title, span, lines) = content(&card.detail, counting);
     let parts = other_parts(&card.detail);
     let plain = card.fields.is_empty() && card.samples.is_empty() && parts.is_empty();
     let width = if plain && services.gtex.is_none() {
@@ -1319,7 +1349,7 @@ pub fn view_with<'a>(
     } else {
         WIDE
     };
-    let (rows, hidden) = shown_fields(card, pinned);
+    let (rows, hidden) = shown_fields(card, pinned, fields);
     let (notes, others) = annotations(&card.detail);
     let value_width = WIDE - 2.0 * PADDING - LABEL_WIDTH - FIELD_GAP;
     let count = lines.len() + wrapped(&title, width - 2.0 * PADDING, TITLE_CHARACTER) - 1
@@ -1341,10 +1371,9 @@ pub fn view_with<'a>(
             .sum::<usize>();
     let room = (window.height - 2.0 * EDGE).max(BASE_HEIGHT);
     let height = BASE_HEIGHT + LINE_HEIGHT * count as f32;
-    let locus = locus(card, span);
     let mut body = column![
         heading(title, pinned, buttons(card)),
-        text(locus.to_string())
+        text(counting.write(&locus(card, span)))
             .font(font::MONO)
             .size(TEXT_SIZE)
             .style(style::muted)
@@ -1378,7 +1407,7 @@ pub fn view_with<'a>(
     .extend(rows.into_iter().map(|(label, value, sample)| {
         field_row(pinned.then_some(card.track), label, value, sample)
     }))
-    .extend(parts.iter().map(|part| part_row(part, pinned)))
+    .extend(parts.iter().map(|part| part_row(part, pinned, counting)))
     .spacing(2);
     if hidden > 0 {
         body = body.push(text(more(hidden)).size(TEXT_SIZE).style(style::muted));
@@ -1423,18 +1452,44 @@ pub fn tip<'a>(name: String, at: Point, window: Size) -> Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use genie_core::alignment::{
-        Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, Mate, Op, PAIRED, REVERSE, SECOND, Tags,
+        Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, Mate, Op, PAIRED, Part, REVERSE, SECOND,
+        Tags,
     };
     use genie_core::signal::Bin;
     use genie_core::variant::{Annotation, Annotations, Call, Impact, Structure, Sv, Variant};
-    use genie_core::{Feature, Region, Strand};
+    use genie_core::{Counting, Feature, Region, Strand};
     use genie_formats::fields::Field;
-    use iced::{Point, Size};
+    use genie_render::card::HOVER_FIELDS;
+    use iced::{Element, Point, Size};
     use iced_test::{selector, simulator};
 
+    use crate::app::Message;
+
     use super::{
-        Card, Changes, Detail, change, cigar, pair_lines, plain, read_facts, signal_facts, view,
+        Card, Changes, Detail, Showing, cigar, insertion_words, read_facts, shown_fields,
+        signal_facts,
     };
+
+    fn change(variant: &Variant) -> String {
+        super::change(variant, Counting::One)
+    }
+
+    fn pair_lines(read: &Alignment, mate: Option<&str>, same: bool) -> Vec<String> {
+        super::pair_lines(read, mate, same, Counting::One)
+    }
+
+    fn plain(card: &Card) -> String {
+        super::plain(card, Counting::One)
+    }
+
+    fn view<'a>(card: &Card, pinned: bool, window: Size) -> Element<'a, Message> {
+        let showing = Showing {
+            window,
+            fields: HOVER_FIELDS,
+            counting: Counting::One,
+        };
+        super::view(card, pinned, showing)
+    }
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
@@ -1730,6 +1785,92 @@ mod tests {
             plain(&card),
             "geneA\nchr1:10-20\n11 bp · forward strand\nCoding 12-15\nClass: pELS\nHighest DNase Z-score: 2.5"
         );
+    }
+
+    #[test]
+    fn positions_of_cards_can_count_from_zero() {
+        let feature = Feature::new("geneA", region(9, 20), Strand::Forward);
+        let card = |detail| Card {
+            track: 1,
+            contig: "chr1".to_owned(),
+            detail,
+            at: Point::ORIGIN,
+            fields: Vec::new(),
+            effects: Changes::default(),
+            samples: Vec::new(),
+        };
+        let zero = |detail| super::plain(&card(detail), Counting::Zero);
+        let coding = feature.clone().with_coding(Some(region(11, 15)));
+        assert_eq!(
+            zero(Detail::Feature(coding)),
+            "geneA\nchr1:9-20\n11 bp · forward strand\nCoding 11-15"
+        );
+        let mut read = Alignment {
+            name: "p1".to_owned(),
+            start: 100,
+            flags: PAIRED | MATE_REVERSE | FIRST,
+            mapq: 60,
+            cigar: vec![(Op::Match, 50)],
+            bases: Vec::new(),
+            qualities: Vec::new(),
+            mate: Some(Mate {
+                contig: 0,
+                start: 4_400,
+                insert: 4_350,
+            }),
+            tags: Tags::default(),
+        };
+        read.tags.parts = vec![Part {
+            contig: "chr2".to_owned(),
+            start: 999,
+            reverse: false,
+            mapq: 7,
+        }];
+        let text = zero(Detail::Read {
+            read,
+            mate: Some("chr1".to_owned()),
+            same: true,
+            insertion: Some((120, 3)),
+            epiallele: None,
+        });
+        for line in [
+            "chr1:100-150",
+            "Insertion of 3 bp after base 119",
+            "Mate chr1:4,400 · insert 4,350 · FR · first",
+            "Other part: chr2:999 + · MAPQ 7",
+        ] {
+            assert!(text.lines().any(|shown| shown == line), "{line} in {text}");
+        }
+        assert_eq!(
+            insertion_words(120, 3, Counting::One),
+            "Insertion of 3 bp after base 120"
+        );
+        assert_eq!(
+            insertion_words(0, 3, Counting::Zero),
+            "Insertion of 3 bp before the first base"
+        );
+    }
+
+    #[test]
+    fn the_settings_give_the_fields_of_a_card() {
+        let card = Card {
+            track: 1,
+            contig: "chr1".to_owned(),
+            detail: Detail::Feature(Feature::new("geneA", region(9, 20), Strand::Forward)),
+            at: Point::ORIGIN,
+            fields: (0..10).map(|at| field(&at.to_string(), "x")).collect(),
+            effects: Changes::default(),
+            samples: vec![field("Sex", "female")],
+        };
+        let count = |pinned, most| {
+            let (rows, hidden) = shown_fields(&card, pinned, most);
+            (rows.len(), hidden)
+        };
+        assert_eq!(count(false, 6), (6, 5));
+        assert_eq!(count(false, 0), (0, 11));
+        assert_eq!(count(false, 40), (11, 0));
+        assert_eq!(count(true, 0), (11, 0), "an open card has all fields");
+        assert!(shown_fields(&card, false, 1).0[0].2, "the sample is first");
     }
 
     #[test]

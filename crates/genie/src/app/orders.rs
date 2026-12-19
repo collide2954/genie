@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use genie_core::{Marks, Region};
+use genie_core::{Counting, Marks, Region};
 use genie_render::features::Mode;
 use iced::futures::channel::mpsc::{self, UnboundedSender};
 use iced::futures::{SinkExt, Stream, StreamExt};
@@ -74,10 +74,11 @@ impl Genie {
         Task::none()
     }
 
+    /// Goes to a locus of another program, which counts from 1 as files do.
     fn goto(&mut self, locus: String, reply: Reply) -> Task<Message> {
         self.draft = Some(locus);
         self.locus_error = None;
-        let task = self.submit();
+        let task = self.submit_counted(Counting::One);
         if let Some(error) = self.locus_error.take() {
             self.draft = None;
             reply.send(error);
@@ -175,7 +176,7 @@ impl Genie {
             session.tracks.clear();
             session.marks = Marks::default();
         }
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         self.close_menus();
     }
 

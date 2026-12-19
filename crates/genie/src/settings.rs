@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use genie_core::Counting;
 use genie_formats::ini::{self, Document, Section};
+use genie_render::card::HOVER_FIELDS;
 use genie_render::palette::LIGHT_DATA;
 use genie_render::scene::Hue;
 
@@ -159,6 +161,81 @@ impl Default for LabelSettings {
     }
 }
 
+/// The settings of what shows around the tracks, over them and under the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ShowSettings {
+    /// The strip with the whole chromosome and its bands.
+    pub band: bool,
+    pub ruler: bool,
+    /// Lines through the tracks at the positions of the ruler.
+    pub grid: bool,
+    /// A line through the tracks at the middle of the view.
+    pub center: bool,
+    /// The line over the tracks with the main mouse actions.
+    pub tips: bool,
+    /// The cards of what is under the pointer. A click opens a card in both cases.
+    pub cards: bool,
+    /// The time that the pointer stays on something before its card shows, in ms.
+    pub delay: u16,
+    /// The number of fields in a card under the pointer.
+    pub fields: u16,
+    pub counting: Counting,
+}
+
+impl Default for ShowSettings {
+    fn default() -> Self {
+        Self {
+            band: true,
+            ruler: true,
+            grid: false,
+            center: false,
+            tips: true,
+            cards: true,
+            delay: 0,
+            fields: HOVER_FIELDS as u16,
+            counting: Counting::One,
+        }
+    }
+}
+
+/// What the wheel does on the tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wheel {
+    #[default]
+    Scroll,
+    Zoom,
+}
+
+/// What a drag does on the tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Drag {
+    #[default]
+    Move,
+    /// Selects a range, as a drag on the ruler does.
+    Select,
+}
+
+/// The settings of the mouse on the tracks. With Ctrl or Cmd, the wheel and a drag do the other
+/// of their two actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseSettings {
+    pub wheel: Wheel,
+    pub drag: Drag,
+    /// The speed of the zoom with the wheel, in percent.
+    pub speed: u16,
+}
+
+impl Default for MouseSettings {
+    fn default() -> Self {
+        Self {
+            wheel: Wheel::Scroll,
+            drag: Drag::Move,
+            speed: 100,
+        }
+    }
+}
+
 /// The settings of the reads of all tracks. Heights are in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadSettings {
@@ -199,8 +276,9 @@ pub struct Settings {
     pub appearance: Appearance,
     pub colors: ColorSettings,
     pub labels: LabelSettings,
+    pub show: ShowSettings,
+    pub mouse: MouseSettings,
     pub port: bool,
-    pub tips: bool,
     pub reads: ReadSettings,
     /// True when an open card asks gnomAD for the frequencies of its variant or the constraint
     /// of its gene. It sends the place and the alleles of the variant, or the name of the gene,
@@ -224,8 +302,9 @@ impl Default for Settings {
             appearance: Appearance::System,
             colors: ColorSettings::default(),
             labels: LabelSettings::default(),
+            show: ShowSettings::default(),
+            mouse: MouseSettings::default(),
             port: true,
-            tips: true,
             reads: ReadSettings::default(),
             gnomad: false,
             gtex: false,
@@ -384,13 +463,14 @@ fn store_all(folder: &Path, sections: Vec<Section>) -> io::Result<()> {
 mod tests {
     use std::path::PathBuf;
 
+    use genie_core::Counting;
     use genie_formats::ini;
 
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
     use super::{
-        ColorSettings, Density, LabelSettings, NO_SETTINGS, NamePlace, ReadSettings, Rgb, Saves,
-        Scheme, Settings, size_text,
+        ColorSettings, Density, Drag, LabelSettings, MouseSettings, NO_SETTINGS, NamePlace,
+        ReadSettings, Rgb, Saves, Scheme, Settings, ShowSettings, Wheel, size_text,
     };
     use crate::recent::Recent;
     use crate::scratch::Scratch;
@@ -414,8 +494,23 @@ mod tests {
                 names: NamePlace::Left,
                 column: 200,
             },
+            show: ShowSettings {
+                band: false,
+                ruler: false,
+                grid: true,
+                center: true,
+                tips: false,
+                cards: false,
+                delay: 400,
+                fields: 12,
+                counting: Counting::Zero,
+            },
+            mouse: MouseSettings {
+                wheel: Wheel::Zoom,
+                drag: Drag::Select,
+                speed: 150,
+            },
             port: false,
-            tips: false,
             reads: ReadSettings {
                 span: 100,
                 coverage: 50,
@@ -442,7 +537,7 @@ mod tests {
     fn settings_read_back_what_they_write() {
         assert_eq!(Settings::parse(&changed().export()), changed());
         assert!(Settings::default().port);
-        assert!(Settings::default().tips);
+        assert!(Settings::default().show.tips);
         assert!(
             !Settings::default().gnomad && !Settings::default().gtex,
             "the web services wait until they are turned on"
@@ -496,7 +591,7 @@ mod tests {
         );
         settings.reset_group(Group::Web);
         assert!(settings.port && settings.updates && !settings.gnomad);
-        assert!(!settings.tips, "the other sections stay");
+        assert!(!settings.show.tips, "the other sections stay");
         assert_eq!(settings.starts, starts());
         for group in Group::ALL {
             settings.reset_group(group);
@@ -510,11 +605,8 @@ mod tests {
         let text = "[settings]\nscale = 90\ntheme = dark\ntips = on\n";
         let names = |list: &[&str]| Ok(list.iter().map(|name| (*name).to_owned()).collect());
         assert_eq!(settings.import(text), names(&["UI scale", "Tips"]));
-        let wanted = Settings {
-            scale: 90,
-            tips: true,
-            ..changed()
-        };
+        let mut wanted = changed();
+        (wanted.scale, wanted.show.tips) = (90, true);
         assert_eq!(settings, wanted);
         assert_eq!(settings.import(text), Ok(Vec::new()));
         for bad in ["[recent]\nfile = /data/a.fa\n", "", "chr1 1 2\n"] {

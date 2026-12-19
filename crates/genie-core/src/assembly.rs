@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use crate::{Locus, LocusError, Span};
+use crate::{Counting, LocusError, Span};
 
 /// The most contigs that a whole-genome view shows.
 pub const GENOME_CONTIGS: usize = 50;
@@ -117,14 +117,20 @@ impl Assembly {
             .collect()
     }
 
+    /// The place of a text of a file or a command, which counts from 1.
     pub fn resolve(&self, text: &str) -> Result<Target, LocusError> {
+        self.resolve_counted(text, Counting::One)
+    }
+
+    /// The place of a text that somebody typed.
+    pub fn resolve_counted(&self, text: &str, counting: Counting) -> Result<Target, LocusError> {
         if let Some(contig) = self.find(text.trim()) {
             return Ok(Target {
                 contig,
                 span: Span::Whole,
             });
         }
-        let locus: Locus = text.parse()?;
+        let locus = counting.read(text)?;
         let contig = self
             .find(&locus.name)
             .ok_or(LocusError::UnknownContig(locus.name))?;
@@ -162,7 +168,7 @@ fn alias(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Assembly, Contig, Target};
-    use crate::{LocusError, Region, Span};
+    use crate::{Counting, LocusError, Region, Span};
 
     fn assembly(names: &[&str]) -> Assembly {
         Assembly::new(
@@ -219,6 +225,17 @@ mod tests {
                 span: Span::Position(99)
             })
         );
+    }
+
+    #[test]
+    fn typed_text_can_count_from_zero() {
+        let assembly = assembly(&["chr1"]);
+        let resolve = |text| assembly.resolve_counted(text, Counting::Zero);
+        let whole = Span::Region(Region::new(0, 1_000).unwrap());
+        let target = |span| Target { contig: 0, span };
+        assert_eq!(resolve("chr1:0-1,000"), Ok(target(whole)));
+        assert_eq!(resolve("chr1:999"), Ok(target(Span::Position(999))));
+        assert!(resolve("chr1:1,000").is_err(), "the last base is 999");
     }
 
     #[test]

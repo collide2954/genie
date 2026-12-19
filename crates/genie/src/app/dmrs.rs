@@ -262,11 +262,7 @@ impl Genie {
                 .into()
         } else {
             let rows = dmrs.iter().enumerate().map(|(index, dmr)| {
-                let place = format!(
-                    "{contig}:{}-{}",
-                    grouped(dmr.span.start() + 1),
-                    grouped(dmr.span.end())
-                );
+                let place = format!("{contig}:{}", session.counting().range(dmr.span));
                 let cells = [
                     place,
                     dmr.sites.to_string(),

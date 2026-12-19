@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use genie_core::splicing::Difference;
-use genie_core::{Region, Span, Strand, Target, grouped};
+use genie_core::{Counting, Region, Span, Strand, Target, grouped};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, button, column, container, row, scrollable, space, text};
@@ -503,7 +503,7 @@ fn bar<'a>(table: &SpliceTable, name: &str, found: Option<&Found>) -> Element<'a
 
 /// The cells of a row, with the place of the intron, the reads and the PSI of each group, the
 /// difference and p.
-fn cell_texts(contig: &str, line: &Line) -> [String; 7] {
+fn cell_texts(contig: &str, line: &Line, counting: Counting) -> [String; 7] {
     let difference = &line.difference;
     let reads = |group: usize| {
         format!(
@@ -513,11 +513,7 @@ fn cell_texts(contig: &str, line: &Line) -> [String; 7] {
         )
     };
     [
-        format!(
-            "{contig}:{}-{}",
-            grouped(difference.span.start() + 1),
-            grouped(difference.span.end())
-        ),
+        format!("{contig}:{}", counting.range(difference.span)),
         reads(0),
         psi(difference, 0),
         reads(1),
@@ -575,7 +571,7 @@ fn grid<'a>(
         }));
     let lines = found.rows.iter().enumerate().map(|(index, line)| {
         let differs = line.difference.differs();
-        let cells = row(cell_texts(contig, line)
+        let cells = row(cell_texts(contig, line, session.counting())
             .into_iter()
             .zip(WIDTHS)
             .map(|(cell, width)| {

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use genie_core::isoform::{Kind, kind};
 use genie_core::methylation::fisher;
-use genie_core::{Region, Span, Strand, Target, grouped};
+use genie_core::{Counting, Region, Span, Strand, Target, grouped};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, button, column, container, row, scrollable, space, text};
@@ -647,16 +647,12 @@ fn percent(share: f64) -> String {
 }
 
 /// The cells of a row, for the columns of the table, the columns of the groups, and p.
-fn cell_texts(contig: &str, line: &Line) -> Vec<String> {
+fn cell_texts(contig: &str, line: &Line, counting: Counting) -> Vec<String> {
     let mut cells = vec![
         line.name.clone(),
         line.kind
             .map_or_else(String::new, |kind| kind.label().to_owned()),
-        format!(
-            "{contig}:{}-{}",
-            grouped(line.span.start() + 1),
-            grouped(line.span.end())
-        ),
+        format!("{contig}:{}", counting.range(line.span)),
         grouped(line.reads as u64),
         percent(line.share),
         line.exons.len().to_string(),
@@ -718,7 +714,7 @@ fn grid<'a>(
         }));
     let lines = found.rows.iter().enumerate().map(|(index, line)| {
         let few = line.few;
-        let cells = row(cell_texts(contig, line)
+        let cells = row(cell_texts(contig, line, session.counting())
             .into_iter()
             .zip(&widths)
             .map(|(cell, width)| {

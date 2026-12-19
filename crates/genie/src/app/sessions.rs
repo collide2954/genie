@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use genie_core::{Locus, Region, Span};
+use genie_core::{Counting, Locus, Region, Span};
 use iced::Task;
 
 use crate::genome::{self, Genome};
@@ -199,7 +199,7 @@ impl Genie {
             reference: session.reference.location.clone(),
             sizes: session.reference.sizes.clone(),
             genome: session.reference.genome.clone(),
-            locus: Some(session.locus()),
+            locus: Some(session.loci(Counting::One)),
             reading: session.reading,
             tracks: session
                 .tracks

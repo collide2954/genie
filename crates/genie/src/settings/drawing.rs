@@ -5,13 +5,14 @@ use genie_render::figure::{Labels, Names};
 
 use crate::track::Track;
 
-use super::{NamePlace, Settings};
+use super::{NamePlace, Settings, ShowSettings};
 
 /// How the tracks of a session load and draw. The default is the look of genie without settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drawing {
     pub reads: Sizes,
     pub labels: Labels,
+    pub show: ShowSettings,
     /// The widest view that loads reads, in bp.
     widest: u64,
 }
@@ -42,6 +43,7 @@ impl Drawing {
                     NamePlace::Hidden => Names::Hidden,
                 },
             },
+            show: settings.show,
             widest: u64::from(reads.span) * 1_000,
         }
     }

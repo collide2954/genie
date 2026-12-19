@@ -19,11 +19,19 @@ const BAR_MOST: f32 = 120.0;
 const BAR_TICK: f32 = 6.0;
 const BAR_GAP: f32 = 6.0;
 
-/// The ticks of a ruler of a height, with positions of a size at the large ticks. Larger
-/// positions stand at larger steps.
+/// The bases between two large ticks of a ruler with positions of a size. Larger positions stand
+/// at larger steps.
+pub fn label_step(viewport: Viewport, size: f32) -> u64 {
+    major_step(
+        viewport.scale(),
+        LABEL_SPACING * f64::from(size / LABEL_SIZE),
+    )
+}
+
+/// The ticks of a ruler of a height, with positions of a size at the large ticks.
 pub fn scene(viewport: Viewport, height: f32, size: f32) -> Vec<Primitive> {
     let scale = viewport.scale();
-    let major = major_step(scale, LABEL_SPACING * f64::from(size / LABEL_SIZE));
+    let major = label_step(viewport, size);
     let minor = minor_step(major, scale, MINOR_SPACING).unwrap_or(major);
     let first = viewport.start().max(0.0);
     let last = viewport.end().min(viewport.length() as f64);

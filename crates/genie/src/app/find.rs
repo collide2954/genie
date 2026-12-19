@@ -4,7 +4,7 @@ use genie_core::pcr::{self, PrimerError, Primers};
 use genie_core::search::{
     self, Found, Hit, MOST_MISMATCHES, Pattern, PatternError, Reach, Scanned,
 };
-use genie_core::{Locus, Region, Span, Strand, Target, Visit, codon, grouped};
+use genie_core::{Region, Span, Strand, Target, Visit, codon, grouped};
 use genie_render::matches;
 use iced::widget::{button, container, operation, row, text, text_input, tooltip};
 use iced::{Alignment, Element, Length, Task};
@@ -272,7 +272,8 @@ impl Genie {
             }
             Finding::Scanned(generation, result) => return self.swept(generation, result),
             Finding::Hover(panel, pointer) => {
-                self.hover = pointer.and_then(|pointer| self.match_card(panel, pointer));
+                let card = pointer.and_then(|pointer| self.match_card(panel, pointer));
+                return self.point_at(panel, card);
             }
             Finding::Click(panel, pointer) => self.pinned = self.match_card(panel, pointer),
             Finding::Close => self.close_finder(),
@@ -293,30 +294,21 @@ impl Genie {
 
     pub(super) fn close_finder(&mut self) {
         self.finder = None;
-        self.drop_match_cards();
+        self.drop_cards_of(LANE);
     }
 
     pub(super) fn forget_matches(&mut self) {
         if let Some(finder) = &mut self.finder {
             finder.forget();
         }
-        self.drop_match_cards();
-    }
-
-    fn drop_match_cards(&mut self) {
-        if self.hover.as_ref().is_some_and(|card| card.track == LANE) {
-            self.hover = None;
-        }
-        if self.pinned.as_ref().is_some_and(|card| card.track == LANE) {
-            self.pinned = None;
-        }
+        self.drop_cards_of(LANE);
     }
 
     fn restart_finder(&mut self) -> Task<Message> {
         if let Some(finder) = &mut self.finder {
             finder.restart();
         }
-        self.drop_match_cards();
+        self.drop_cards_of(LANE);
         self.search_view()
     }
 
@@ -537,7 +529,7 @@ impl Genie {
                 format!(
                     "No {noun} from {}:{} to the end of {}. Push {push} to go on in {}.",
                     here.name,
-                    grouped(swept.from + 1),
+                    session.counting().place(swept.from),
                     here.name,
                     other.name
                 )
@@ -553,10 +545,7 @@ impl Genie {
             let from = if swept.forward { 0 } else { other.length };
             (text, next, from)
         } else {
-            let locus = Locus {
-                name: here.name.clone(),
-                span: Span::Region(Region::between(swept.from, reached)),
-            };
+            let locus = session.region_text(swept.contig, Region::between(swept.from, reached));
             let text = format!("No {noun} in {locus}. Push {push} again to search on.");
             (text, swept.contig, reached)
         };
@@ -1072,7 +1061,7 @@ mod tests {
         let hover = genie.hover.as_ref().expect("a card");
         assert_eq!(hover.track, LANE);
         assert_eq!(
-            card::plain(hover),
+            card::plain(hover, genie_core::Counting::One),
             "GACCTA\nchr1:61-66\n6 bp · reverse strand · 1 mismatch\ntACCTA"
         );
         let _ = genie.update(Message::Find(Finding::Click(0, pointer)));
@@ -1177,7 +1166,7 @@ mod tests {
         let _ = genie.update(Message::Find(Finding::Hover(0, Some(pointer))));
         let hover = genie.hover.as_ref().expect("a card");
         assert_eq!(
-            card::plain(hover),
+            card::plain(hover, genie_core::Counting::One),
             "PCR product\nchr1:601-812\n212 bp · forward strand · exact primers\n\
              Forward ACGTTGCAGGTC\nReverse TTGACCGATGCA"
         );

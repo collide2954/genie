@@ -9,7 +9,7 @@ use genie_core::binding::{self, Bind, Binder};
 use genie_core::pcr::LONGEST;
 use genie_core::primer::{self, PCR, Pair, QPCR, SANGER, Settings};
 use genie_core::review::Reviews;
-use genie_core::{Locus, Region, Span, Target, grouped};
+use genie_core::{Region, Span, Target, grouped};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::{
@@ -320,12 +320,7 @@ impl Genie {
         let Some(checked) = dialog.pairs.get(index) else {
             return Task::none();
         };
-        let locus = Locus {
-            name: session.reference.assembly.contigs()[dialog.contig]
-                .name
-                .clone(),
-            span: Span::Region(checked.pair.product),
-        };
+        let locus = session.region_text(dialog.contig, checked.pair.product);
         let text = format!(
             "{locus} F\t{}\n{locus} R\t{}\n",
             checked.pair.left.bases, checked.pair.right.bases
@@ -351,12 +346,7 @@ impl Genie {
             return None;
         }
         let (dialog, session) = (self.primers.as_ref()?, self.session.as_ref()?);
-        let locus = Locus {
-            name: session.reference.assembly.contigs()[dialog.contig]
-                .name
-                .clone(),
-            span: Span::Region(dialog.target),
-        };
+        let locus = session.region_text(dialog.contig, dialog.target);
         let close = button(icon::view(Icon::Close, 10.0))
             .width(20)
             .height(20)

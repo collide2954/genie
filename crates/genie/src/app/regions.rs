@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use genie_core::{Locus, Mark, Region, Span, Target, Viewport, grouped};
+use genie_core::{Mark, Region, Span, Target, Viewport, grouped};
 use genie_formats::bed;
 use genie_formats::features::Entry;
 use iced::time::Instant;
@@ -303,12 +303,6 @@ impl Genie {
     }
 
     fn region_row<'a>(&self, session: &Session, mark: &'a Mark) -> Element<'a, Message> {
-        let locus = Locus {
-            name: session.reference.assembly.contigs()[mark.contig]
-                .name
-                .clone(),
-            span: Span::Region(mark.span),
-        };
         let size = format!("{} bp", grouped(mark.span.len()));
         let sidebar = self.sidebar.as_ref();
         let chosen = sidebar.and_then(|sidebar| sidebar.chosen) == Some(mark.id);
@@ -329,7 +323,7 @@ impl Genie {
         let first = row![name, text(size).size(11).style(style::muted)]
             .spacing(6)
             .align_y(Alignment::Center);
-        let locus = text(locus.to_string())
+        let locus = text(session.region_text(mark.contig, mark.span))
             .size(11)
             .font(font::MONO)
             .style(style::muted);

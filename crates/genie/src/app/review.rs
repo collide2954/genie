@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use genie_core::review::{Key, Review, Reviews, Verdict};
 use genie_core::variant::Variant;
-use genie_core::{Region, Span, grouped};
+use genie_core::{Region, Span};
 use genie_formats::bgzf::{self, Bgzf};
 use genie_formats::vcf;
 use iced::advanced::widget::{operate, operation::focusable};
@@ -87,11 +87,16 @@ fn place_words(session: &Session, track: &Track, current: Option<(usize, u64)>) 
         return "Finding a variant…".to_owned();
     };
     let name = &session.reference.assembly.contigs()[contig].name;
-    let place = format!("{name}:{}", grouped(position + 1));
-    match variant_at(track, contig, position) {
-        Some(variant) if variant.id.is_empty() => format!("{place} {}", card::change(variant)),
-        Some(variant) => format!("{place} {} {}", card::change(variant), variant.id),
-        None => place,
+    let counting = session.counting();
+    let place = format!("{name}:{}", counting.place(position));
+    let Some(variant) = variant_at(track, contig, position) else {
+        return place;
+    };
+    let change = card::change(variant, counting);
+    if variant.id.is_empty() {
+        format!("{place} {change}")
+    } else {
+        format!("{place} {change} {}", variant.id)
     }
 }
 

@@ -318,7 +318,7 @@ impl Genie {
         }
         session.tracks = tracks;
         session.marks = step.marks;
-        (self.hover, self.pinned) = (None, None);
+        self.drop_cards();
         if let Some(sidebar) = &mut self.sidebar {
             (sidebar.chosen, sidebar.editing) = (None, None);
         }
