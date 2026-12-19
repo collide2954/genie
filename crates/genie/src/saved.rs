@@ -53,10 +53,12 @@ pub struct Saved {
     pub figure: Figure,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SavedRegion {
     pub name: String,
     pub locus: String,
+    pub hue: Option<Hue>,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -185,6 +187,8 @@ impl Saved {
                 Some(SavedRegion {
                     locus: section.value("locus")?.to_owned(),
                     name: section.value("name").unwrap_or_default().to_owned(),
+                    hue: section.value("color").and_then(|name| find(&HUES, name)),
+                    note: section.value("note").unwrap_or_default().to_owned(),
                 })
             })
             .collect();
@@ -236,10 +240,16 @@ impl Saved {
             sections.push(section("track", track_entries(track, base)));
         }
         for region in &self.regions {
-            let entries = vec![
+            let mut entries = vec![
                 ("locus", region.locus.clone()),
                 ("name", region.name.clone()),
             ];
+            if let Some(hue) = region.hue {
+                entries.push(("color", name(&HUES, hue).to_owned()));
+            }
+            if !region.note.is_empty() {
+                entries.push(("note", region.note.clone()));
+            }
             sections.push(section("region", entries));
         }
         for hub in &self.hubs {
@@ -989,10 +999,13 @@ mod tests {
                 SavedRegion {
                     name: "promoter A".to_owned(),
                     locus: "chr1:1,201-1,450".to_owned(),
+                    hue: Some(Hue::Green),
+                    note: "open in brain, see Fig. 2".to_owned(),
                 },
                 SavedRegion {
                     name: "Region 2".to_owned(),
                     locus: "chr2:11-20".to_owned(),
+                    ..SavedRegion::default()
                 },
             ],
             hubs: vec![
@@ -1296,6 +1309,11 @@ mod tests {
         assert_eq!(text.matches("[region]").count(), 2, "{text}");
         assert!(text.contains("locus = chr1:1,201-1,450"), "{text}");
         assert!(text.contains("name = promoter A"), "{text}");
+        assert!(
+            text.contains("color = green\nnote = open in brain, see Fig. 2"),
+            "{text}"
+        );
+        assert_eq!(text.matches("note = ").count(), 1, "{text}");
     }
 
     #[test]

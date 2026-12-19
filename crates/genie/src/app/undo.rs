@@ -1,5 +1,5 @@
-//! Undo and redo of the work on tracks and region marks. A step keeps the settings that a person
-//! can change on each track, with its file, and the region marks. Jumps of the view have their
+//! Undo and redo of the work on tracks and annotations. A step keeps the settings that a person
+//! can change on each track, with its file, and the annotations. Jumps of the view have their
 //! own history, with Back and Forward.
 
 use std::sync::Arc;
@@ -161,7 +161,7 @@ impl Kept {
     }
 }
 
-/// The settings of all tracks and the region marks at one time.
+/// The settings of all tracks and the annotations at one time.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Step {
     tracks: Vec<Kept>,
@@ -180,14 +180,15 @@ pub(super) struct Steps {
 /// Many messages that make one step, with a track and what changes in it.
 type Gesture = (u64, u8);
 
-/// The gesture of a message, which is typing in a field of the track dialog or a drag of the
-/// bottom edge of a lane.
+/// The gesture of a message. It is typing in a field of the track dialog or in a note, or a drag
+/// of the bottom edge of a lane.
 fn gesture(message: &Message) -> Option<Gesture> {
     match message {
         Message::TrackDraft(super::Drafting::Name(_)) => Some((0, 0)),
         Message::TrackDraft(super::Drafting::Height(_)) => Some((0, 1)),
         Message::Lane(id, super::Lane::Resized(_)) => Some((*id, 2)),
         Message::Review(super::Reviewing::Note(_)) => Some((0, 3)),
+        Message::Regions(super::Regions::Note(id, _)) => Some((*id, 4)),
         _ => None,
     }
 }
@@ -201,7 +202,7 @@ impl Session {
     }
 }
 
-/// True for the messages of a person that can change tracks or region marks. The results of
+/// True for the messages of a person that can change tracks or annotations. The results of
 /// work that genie does in the background, such as a chain file that it read, are not steps.
 fn records(message: &Message) -> bool {
     match message {
@@ -236,7 +237,7 @@ fn records(message: &Message) -> bool {
 }
 
 impl Genie {
-    /// The step before a message that can change tracks or region marks, and the gesture of
+    /// The step before a message that can change tracks or annotations, and the gesture of
     /// the message. Tracks that a session opens again are not steps.
     pub(super) fn undo_point(&self, message: &Message) -> Option<(Step, Option<Gesture>)> {
         if self.restoring.is_some() || !records(message) {

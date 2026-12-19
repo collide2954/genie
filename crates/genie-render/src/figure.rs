@@ -5,7 +5,7 @@ use genie_core::Viewport;
 
 use crate::guides::Guides;
 use crate::palette::{Look, Rgba};
-use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Paint, Primitive};
+use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
 use crate::{ruler, translation};
 
@@ -401,23 +401,19 @@ impl Page {
             .finish_with_fonts(height, self.look.0.canvas, fonts)
     }
 
-    /// The lines through a lane between two heights, over the data or under it.
+    /// The ranges and the lines through a lane between two heights, over the data or under it.
     fn lines(&mut self, (top, bottom): (f32, f32), over: bool) {
         for panel in 0..self.panels.len() {
             let Some(guides) = self.guides.get(panel) else {
                 return;
             };
-            let (places, paint) = if over {
-                (&guides.center, Paint::Muted)
-            } else {
-                (&guides.grid, Paint::Line)
-            };
-            let lines: Vec<Primitive> = places
-                .iter()
-                .map(|&x| Primitive::Rect {
+            let stripes = if over { guides.over() } else { guides.under() };
+            let lines: Vec<Primitive> = stripes
+                .into_iter()
+                .map(|(x, width, paint)| Primitive::Rect {
                     x,
                     y: 0.0,
-                    width: 1.0,
+                    width,
                     height: bottom - top,
                     paint,
                 })
@@ -687,6 +683,7 @@ mod tests {
         let guides = Guides {
             grid: vec![20.0, 40.0],
             center: vec![50.0],
+            ..Guides::default()
         };
         let found = boxes(vec![guides, Guides::default()]);
         let data = |left: f32| (left + 10.0, 9.0, 50.0, 8.0);

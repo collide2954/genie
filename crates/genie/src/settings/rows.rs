@@ -319,7 +319,7 @@ macro_rules! keys {
 
 const MOVES: &str = "Move and zoom";
 const PLACES: &str = "Go to";
-const PANELS: &str = "Panels and regions";
+const PANELS: &str = "Panels and annotations";
 const REVIEW: &str = "Review of variants";
 const WORK: &str = "Files and work";
 const WINDOW: &str = "Window";
@@ -894,13 +894,13 @@ pub const ROWS: &[Row] = &[
         "key-add-region",
         PANELS,
         "Add the view to the regions",
-        "Keeps the place of the view in the region list."
+        "Keeps the place of the view as a region in the annotations."
     ),
     keys!(
         "key-regions",
         PANELS,
-        "Show the regions",
-        "Shows the region list, or hides it."
+        "Show the annotations",
+        "Shows the panel with the annotations, or hides it."
     ),
     keys!(
         "key-tracks",

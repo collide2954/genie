@@ -1,15 +1,20 @@
+//! The annotations of the view. A panel lists them with a search, and the regions show as bands
+//! under the ruler. A region with a color also shows through all tracks.
+
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use genie_core::{Mark, Region, Span, Target, Viewport, grouped};
-use genie_formats::bed;
+use genie_formats::bed::{self, Colored};
 use genie_formats::features::Entry;
+use genie_render::palette::{self, LIGHT_DATA};
+use genie_render::scene::Hue;
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Stack, button, column, container, mouse_area, operation, pin, row, scrollable, space,
-    text, text_input, tooltip,
+    Column, Row, Stack, button, column, container, mouse_area, operation, pin, row, scrollable,
+    space, text, text_input, tooltip,
 };
 use iced::{Alignment, Border, Element, Length, Task, Theme, mouse};
 
@@ -19,18 +24,23 @@ use crate::icon::{self, Icon};
 use crate::motion;
 use crate::paths::{self, file_name};
 use crate::shortcuts::Command;
-use crate::theme::tokens;
+use crate::theme::{data, tokens};
 use crate::{font, style};
 
 use super::{Genie, Lifting, Message, Regions, Session, Sidebar};
 
 pub(super) const SIDEBAR_WIDTH: f32 = 220.0;
 const NAME: &str = "region-name";
+const FIND: &str = "annotation-find";
 const CLOSE_SIZE: f32 = 20.0;
 const CLOSE_ICON: f32 = 12.0;
 const LIMIT: u64 = 50 << 20;
 const BAND_HEIGHT: f32 = 6.0;
 const BAND_MIN: f32 = 2.0;
+/// The side of the square with the color of an annotation in the list.
+const SQUARE: f32 = 8.0;
+/// The side of a square that gives the chosen annotation its color.
+const SWATCH: f32 = 14.0;
 
 impl Genie {
     pub(super) fn regions(&mut self, action: Regions) -> Task<Message> {
@@ -76,6 +86,17 @@ impl Genie {
                     session.marks.rename(id, &name);
                 }
             }
+            Regions::Paint(id, hue) => {
+                self.on_session(|session| session.marks.change(id, |mark| mark.hue = hue));
+            }
+            Regions::Note(id, note) => {
+                self.on_session(|session| session.marks.change(id, |mark| mark.note = note));
+            }
+            Regions::Find(query) => {
+                if let Some(sidebar) = &mut self.sidebar {
+                    sidebar.query = query;
+                }
+            }
             Regions::Remove => {
                 if let (Some(session), Some(sidebar)) = (&mut self.session, &mut self.sidebar)
                     && let Some(id) = sidebar.chosen.take()
@@ -111,25 +132,31 @@ impl Genie {
         if let Some(session) = &mut self.session {
             let id = session.marks.add(contig, region, None);
             self.show_sidebar(true);
-            self.sidebar.get_or_insert_default().chosen = Some(id);
+            let sidebar = self.sidebar.get_or_insert_default();
+            sidebar.chosen = Some(id);
+            // The new region shows, also when it does not have the words of the search.
+            sidebar.query.clear();
         }
         Task::none()
     }
 
-    fn import(&mut self, entries: Vec<Entry>) -> Task<Message> {
+    fn import(&mut self, entries: Vec<Colored>) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
         let assembly = &session.reference.assembly;
         let (mut added, mut missing) = (0, 0);
-        for entry in entries {
+        for (entry, color) in entries {
             let found = assembly.find(&entry.contig).map(|contig| {
                 let length = assembly.contigs()[contig].length;
                 (contig, entry.span.clamp_to(length))
             });
             match found {
                 Some((contig, span)) if !span.is_empty() => {
-                    session.marks.add(contig, span, Some(entry.name));
+                    let id = session.marks.add(contig, span, Some(entry.name));
+                    if let Some(hue) = color.and_then(palette::nearest) {
+                        session.marks.change(id, |mark| mark.hue = Some(hue));
+                    }
                     added += 1;
                 }
                 _ => missing += 1,
@@ -152,14 +179,17 @@ impl Genie {
             return Task::none();
         };
         let contigs = session.reference.assembly.contigs();
-        let entries: Vec<Entry> = session
+        let entries: Vec<Colored> = session
             .marks
-            .all()
-            .iter()
-            .map(|mark| Entry {
-                name: mark.name.clone(),
-                contig: contigs[mark.contig].name.clone(),
-                span: mark.span,
+            .ranges()
+            .map(|mark| {
+                let entry = Entry {
+                    name: mark.name.clone(),
+                    contig: contigs[mark.contig].name.clone(),
+                    span: mark.span,
+                };
+                let color = |hue: Hue| LIGHT_DATA.hues[hue as usize].to_rgb8();
+                (entry, mark.hue.map(color))
             })
             .collect();
         let mut bytes = Vec::new();
@@ -195,20 +225,16 @@ impl Genie {
             .on(session.contig)
             .filter_map(|mark| {
                 let (x, width) = place(viewport, mark.span)?;
-                let picked = chosen == Some(mark.id);
+                let (hue, picked) = (mark.hue, chosen == Some(mark.id));
                 let bar = container(space())
                     .width(width)
                     .height(BAND_HEIGHT)
-                    .style(move |theme| band_style(theme, picked));
+                    .style(move |theme| band_style(theme, hue, picked));
                 let bar = mouse_area(bar)
                     .on_press(Message::Regions(Regions::Choose(mark.id)))
                     .interaction(mouse::Interaction::Pointer);
-                let bar = container(chrome::tip(
-                    bar,
-                    mark.name.clone(),
-                    tooltip::Position::Bottom,
-                ))
-                .id(format!("band-{}", mark.id));
+                let bar = container(chrome::tip(bar, about(mark), tooltip::Position::Bottom))
+                    .id(format!("band-{}", mark.id));
                 Some(pin(bar).x(x).into())
             })
             .collect();
@@ -241,37 +267,12 @@ impl Genie {
             .style(style::ghost)
             .on_press(Message::Regions(Regions::Toggle));
         let header = row![
-            text("Regions").font(font::UI_STRONG).size(12),
+            text("Annotations").font(font::UI_STRONG).size(12),
             space::horizontal(),
             close
         ]
         .align_y(Alignment::Center)
         .padding([6, 8]);
-        let list: Element<'a, Message> = if session.marks.is_empty() {
-            let keys = self.settings.keys.hint(Command::AddRegion);
-            let hint = if keys.is_empty() {
-                "Hold Shift and drag on the ruler to add a region.".to_owned()
-            } else {
-                format!("Push {keys} to add the view to the regions.")
-            };
-            container(text(hint).size(11).style(style::muted))
-                .padding([4, 8])
-                .height(Length::Fill)
-                .into()
-        } else {
-            let rows = session
-                .marks
-                .all()
-                .iter()
-                .map(|mark| self.region_row(session, mark));
-            scrollable(Column::with_children(rows).spacing(1).padding([0, 4]))
-                .direction(Direction::Vertical(
-                    Scrollbar::new().width(6).scroller_width(6).margin(0),
-                ))
-                .style(style::scrollbar)
-                .height(Length::Fill)
-                .into()
-        };
         let chosen = self.sidebar.as_ref().and_then(|sidebar| sidebar.chosen);
         let action = |label: &'a str, message: Option<Message>| {
             button(text(label).size(12))
@@ -279,7 +280,7 @@ impl Genie {
                 .style(style::ghost)
                 .on_press_maybe(message)
         };
-        let filled = !session.marks.is_empty();
+        let filled = session.marks.ranges().next().is_some();
         let footer = column![
             row![
                 action("Add view", Some(Message::Regions(Regions::Add))),
@@ -301,20 +302,68 @@ impl Genie {
         ]
         .spacing(2)
         .padding([6, 4]);
-        container(column![header, list, footer])
+        container(column![header, self.annotations(session), footer])
             .width(SIDEBAR_WIDTH)
             .height(Length::Fill)
             .style(|theme| container::background(tokens(theme).bar))
             .into()
     }
 
-    fn region_row<'a>(&self, session: &Session, mark: &'a Mark) -> Element<'a, Message> {
+    /// The search and the list of the annotations that have its words. Without an annotation, it
+    /// tells how to add a region.
+    fn annotations<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
+        let hint = |words: String| {
+            container(text(words).size(11).style(style::muted))
+                .padding([4, 8])
+                .height(Length::Fill)
+        };
+        if session.marks.is_empty() {
+            let keys = self.settings.keys.hint(Command::AddRegion);
+            let words = if keys.is_empty() {
+                "Hold Shift and drag on the ruler to add a region.".to_owned()
+            } else {
+                format!("Push {keys} to add the view to the regions.")
+            };
+            return hint(words).into();
+        }
+        let query = self.sidebar.as_ref().map_or("", |sidebar| &sidebar.query);
+        let find = text_input("Find", query)
+            .id(FIND)
+            .size(12)
+            .padding([2, 6])
+            .style(style::locus)
+            .on_input(|text| Message::Regions(Regions::Find(text)));
+        let find = container(find).padding([0, 8]);
+        let rows: Vec<Element<'a, Message>> = session
+            .marks
+            .ranges()
+            .filter_map(|mark| {
+                let place = session.region_text(mark.contig, mark.span);
+                has_words(mark, &place, query).then(|| self.region_row(mark, place))
+            })
+            .collect();
+        if rows.is_empty() {
+            let words = "No annotation has these words.".to_owned();
+            return column![find, hint(words)].spacing(4).into();
+        }
+        let list = scrollable(Column::with_children(rows).spacing(1).padding([0, 4]))
+            .direction(Direction::Vertical(
+                Scrollbar::new().width(6).scroller_width(6).margin(0),
+            ))
+            .style(style::scrollbar)
+            .height(Length::Fill);
+        column![find, list].spacing(4).into()
+    }
+
+    /// A region in the list. The chosen region has its colors and the field of its note.
+    fn region_row<'a>(&self, mark: &'a Mark, place: String) -> Element<'a, Message> {
+        let (id, hue) = (mark.id, mark.hue);
         let size = format!("{} bp", grouped(mark.span.len()));
         let sidebar = self.sidebar.as_ref();
-        let chosen = sidebar.and_then(|sidebar| sidebar.chosen) == Some(mark.id);
+        let chosen = sidebar.and_then(|sidebar| sidebar.chosen) == Some(id);
         let editing = sidebar
             .and_then(|sidebar| sidebar.editing.as_ref())
-            .filter(|(id, _)| *id == mark.id);
+            .filter(|(at, _)| *at == id);
         let name: Element<'a, Message> = match editing {
             Some((_, draft)) => text_input("Name", draft)
                 .id(NAME)
@@ -326,24 +375,81 @@ impl Genie {
                 .into(),
             None => text(mark.name.as_str()).size(12).width(Length::Fill).into(),
         };
-        let first = row![name, text(size).size(11).style(style::muted)]
+        let square = container(space())
+            .width(SQUARE)
+            .height(SQUARE)
+            .style(move |theme| style::square(color(theme, hue)));
+        let first = row![square, name, text(size).size(11).style(style::muted)]
             .spacing(6)
             .align_y(Alignment::Center);
-        let locus = text(session.region_text(mark.contig, mark.span))
-            .size(11)
-            .font(font::MONO)
-            .style(style::muted);
-        let content = container(column![first, locus].spacing(1))
+        let locus = text(place).size(11).font(font::MONO).style(style::muted);
+        let note: Option<Element<'a, Message>> = if chosen {
+            let note = text_input("Note", &mark.note)
+                .id(format!("note-{id}"))
+                .size(11)
+                .padding([2, 6])
+                .style(style::locus)
+                .on_input(move |text| Message::Regions(Regions::Note(id, text)));
+            Some(
+                column![swatches(mark), note]
+                    .spacing(5)
+                    .padding([4, 0])
+                    .into(),
+            )
+        } else {
+            let note = text(mark.note.as_str()).size(11).style(style::muted);
+            (!mark.note.is_empty()).then(|| note.into())
+        };
+        let content = container(column![first, locus].push(note).spacing(1))
             .width(Length::Fill)
             .padding([4, 8])
             .style(move |theme| row_style(theme, chosen));
-        let id = mark.id;
         let row = mouse_area(content)
             .on_press(Message::Regions(Regions::Choose(id)))
             .on_double_click(Message::Regions(Regions::Edit(id)))
             .interaction(mouse::Interaction::Pointer);
         Context::new(row, move |at| Message::CopyMenu(Some(id), at)).into()
     }
+}
+
+/// The colors that an annotation can have, as squares. The first square is for no color.
+fn swatches<'a>(mark: &Mark) -> Element<'a, Message> {
+    let id = mark.id;
+    let hues = std::iter::once(None).chain(Hue::ALL.map(Some));
+    let squares = hues.enumerate().map(|(at, hue)| {
+        let chosen = hue == mark.hue;
+        let square = button(space())
+            .width(SWATCH)
+            .height(SWATCH)
+            .padding(0)
+            .style(move |theme, status| style::filled(theme, status, color(theme, hue), chosen))
+            .on_press(Message::Regions(Regions::Paint(id, hue)));
+        container(square).id(format!("color-{id}-{at}")).into()
+    });
+    Row::with_children(squares).spacing(6).into()
+}
+
+/// The color of an annotation in the panel and under the ruler. It is grey without a hue.
+fn color(theme: &Theme, hue: Option<Hue>) -> iced::Color {
+    hue.map_or(tokens(theme).muted, |hue| data(theme).hues[hue as usize])
+}
+
+/// What the tip of an annotation says, which is its name and its note.
+fn about(mark: &Mark) -> String {
+    if mark.note.is_empty() {
+        mark.name.clone()
+    } else {
+        format!("{}\n{}", mark.name, mark.note)
+    }
+}
+
+/// True when the name, the note or the place of an annotation have each word of a search.
+fn has_words(mark: &Mark, place: &str, query: &str) -> bool {
+    let text = format!("{}\n{place}", about(mark)).to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| text.contains(word))
 }
 
 fn place(viewport: Viewport, span: Region) -> Option<(f32, f32)> {
@@ -358,12 +464,21 @@ fn place(viewport: Viewport, span: Region) -> Option<(f32, f32)> {
     Some((left as f32, ((right - left) as f32).max(BAND_MIN)))
 }
 
-fn band_style(theme: &Theme, chosen: bool) -> container::Style {
-    let tokens = tokens(theme);
-    container::background(if chosen { tokens.text } else { tokens.muted })
+/// The look of a band. The chosen band without a color gets the color of text, and the chosen
+/// band with a color gets a line around it.
+fn band_style(theme: &Theme, hue: Option<Hue>, chosen: bool) -> container::Style {
+    let text = tokens(theme).text;
+    match hue {
+        None if chosen => container::background(text),
+        Some(_) if chosen => container::Style {
+            border: Border::default().width(1).color(text),
+            ..container::background(color(theme, hue))
+        },
+        _ => container::background(color(theme, hue)),
+    }
 }
 
-pub(super) fn read(path: &Path) -> Result<Vec<Entry>, String> {
+pub(super) fn read(path: &Path) -> Result<Vec<Colored>, String> {
     let name = file_name(path);
     let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
     if size > LIMIT {

@@ -202,8 +202,9 @@ pub(super) fn run(
 fn read_regions(path: &Path) -> Result<Vec<Entry>, String> {
     let name = file_name(path);
     let file = File::open(path).map_err(|error| format!("genie cannot open {name}. {error}"))?;
-    bed::regions(BufReader::new(file))
-        .map_err(|error| format!("The file {name} is not valid. {error}"))
+    let regions = bed::regions(BufReader::new(file))
+        .map_err(|error| format!("The file {name} is not valid. {error}"))?;
+    Ok(regions.into_iter().map(|(entry, _)| entry).collect())
 }
 
 impl Genie {

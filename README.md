@@ -266,7 +266,7 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 - Positions count from 1, as in VCF and GFF files. The setting **First base** can count them from 0, as in BED files. The first 1,000 bases of chr1 are then `chr1:0-1,000`. Session files, the tables that genie saves and the commands of other programs count from 1 in both cases.
 - To go back to an earlier view, push Alt+Left (Cmd+[ on macOS) or the back button of the mouse. You can also click the back arrow left of the locus box. Alt+Right (Cmd+] on macOS) goes forward again. genie keeps the last 100 jumps. Jumps come from the locus box, name search, ruler drags, region and feature jumps and changes of contig. Moves and zooms do not add a step.
 - Push Ctrl+F or Ctrl+B (Cmd on macOS) to go to the next or the previous feature or variant. genie uses the track under the pointer. The search continues on the next contigs. The track menu has the same items.
-- genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The region list and the feature search use this order.
+- genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The annotations and the feature search use this order.
 
 ## Find a sequence
 
@@ -290,7 +290,7 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 
 genie designs PCR primers around a target, as Primer3 does with its default settings, and checks that each pair makes only its own product.
 
-- Click **Primers** in the open card of a variant, or right-click the ruler or a region of the region list and click **Design primers…**. The target is the variant, the view or the region. The palette also has **Design primers for the view…**.
+- Click **Primers** in the open card of a variant, or right-click the ruler or a region in the annotations and click **Design primers…**. The target is the variant, the view or the region. The palette also has **Design primers for the view…**.
 - A dialog shows the 5 best pairs. Click **PCR 150–500**, **Sanger 400–800** or **qPCR 70–150**, or type the shortest and the longest product, then click **Design**.
 - Each primer has 18 to 25 bases and a melting temperature (Tm) of 57 to 63 °C. It has 20 to 80 % GC and no run of more than 4 of one base. The 5 bases at its 3′ end have 1 to 3 G or C. The Tm comes from the nearest-neighbor values of SantaLucia (1998), as in Primer3. The values are for 50 mM of monovalent ions, 1.5 mM of Mg²⁺, 0.6 mM of dNTPs and 50 nM of each primer. The two primers of a pair differ by 5 °C at most in Tm. The primers do not pair much with themselves or with each other. The best pairs have a Tm near 60 °C and 20 bases.
 - Primers stay off the variants of the variant tracks that show. A track with a filter keeps primers off only the variants that the filter keeps. An example is the variants with a frequency of 1 % or more.
@@ -327,18 +327,20 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 - Click a chromosome on the ruler or on a track to show it. Drag across a part of a chromosome to show that region. Put the pointer on the data to see its card.
 - Back and forward return to the whole-genome view. Sessions keep it.
 
-## Regions
+## Annotations
 
-- Click the bookmark button to show the region list. Push Ctrl+D (Cmd+D on macOS) to add the view to the list. To add a range, hold Shift and drag on the ruler.
-- Click a region to go to it. Double-click a region to change its name, then push Enter.
-- Import BED and Export BED read and write the list as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference.
+- Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.
+- Click a region to go to it. The region that you clicked has squares for its color and a field for a note. Double-click a region to change its name, then push Enter.
+- Type words in **Find** to see only the annotations with these words in the name, the note or the locus.
+- A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.
+- Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.
 - **Lift…** moves the regions from a different assembly to the assembly in view with a chain file (see [Liftover](#liftover)).
-- Regions show as bands under the ruler. Put the pointer on a band to see its name, and click the band to go to the region.
+- Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes.
 
 ## Copy
 
 - Push Ctrl+C (Cmd+C on macOS) to copy the locus of the view, for example `chr1:1,001-2,000`. If the view has more than one locus, genie copies all of them, with a space between them. If you clicked a card to keep it open, Ctrl+C copies the text of the card.
-- Right-click the ruler or a region in the region list, then click **Copy locus** or **Copy sequence**.
+- Right-click the ruler or a region in the annotations, then click **Copy locus** or **Copy sequence**.
 - **Copy sequence** copies the bases in FASTA format, with 60 bases on each line. The header is the locus, for example `>chr1:1001-2000`. If the sequence track shows the reverse strand, genie copies the reverse complement and adds `(-)` to the header. genie copies up to 1 Mb.
 
 ## Tracks
@@ -657,7 +659,7 @@ A chain file moves data from the places of one assembly to the places of a diffe
 - genie cannot lift read tracks, Hi-C tracks and species tracks. A lifted track does not have **Next feature** and **Previous feature**.
 - Click **Remove lift** in the track menu to show the data at its own places again.
 - Sessions keep the chain file of each track. genie reads the chain file again before it shows the track.
-- Click **Lift…** under the region list to move the regions from the places of a different assembly to the assembly in view. An example is a BED file of hg19 regions that you import into an hg38 session. A region that the chains do not move leaves the list, and a notice gives the number. If the chains move none of the regions, the list does not change.
+- Click **Lift…** under the annotations to move the regions from the places of a different assembly to the assembly in view. An example is a BED file of hg19 regions that you import into an hg38 session. A region that the chains do not move leaves the list, and a notice gives the number. If the chains move none of the regions, the list does not change.
 
 ## Sample groups
 
@@ -707,7 +709,7 @@ To save the view as an image, push Ctrl+E (Cmd+E on macOS) or click the camera b
 
 - **Title** is the title at the start of the first line of the image. Keep it empty for no title.
 - **Scale bar** is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar.
-- **Region bands** shows the regions in view (see [Regions](#regions)) as grey bands under the ruler. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
+- **Region bands** shows the regions in view (see [Annotations](#annotations)) as bands under the ruler, grey or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
 
 Push Enter or click Export…, then select the file. The session keeps the title and the two settings.
 
@@ -846,7 +848,7 @@ While genie runs, programs on the same computer can control it through port 6015
 | `genome hg38`, `genome /data/genome.fa` | Opens a genome from the list or a reference file |
 | `load /data/reads.bam name=Tumor` | Adds a track. `name=` sets the track name. |
 | `goto chr1:1,000-2,000`, `goto BRCA1`, `goto BRCA1 BRCA2` | Goes to a locus or a feature name. Two to four loci show side by side. |
-| `region chr1 1001 2000 promoter` | Adds a region to the region list. The start and the end are 1-based and are in the region. |
+| `region chr1 1001 2000 promoter` | Adds a region to the annotations. The start and the end are 1-based and are in the region. |
 | `snapshotDirectory /data/pictures` | Sets the folder for snapshots |
 | `snapshot BRCA1.png` | Saves the view as an image in that folder: SVG for a name that ends with `.svg`, else PNG. Without a name, the image is a PNG named after the locus. |
 | `expand`, `squish`, `collapse` | Sets the rows of all tracks, or of one track, for example `squish Tumor` |
@@ -1020,8 +1022,8 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 | Find a sequence | Opens the search for a sequence in the reference | Ctrl+Shift+F |
 | Next feature | Goes to the next feature or variant of the track under the pointer | Ctrl+F |
 | Previous feature | Goes to the previous feature or variant of the track under the pointer | Ctrl+B |
-| Add the view to the regions | Keeps the place of the view in the region list | Ctrl+D |
-| Show the regions | Shows the region list, or hides it | None |
+| Add the view to the regions | Keeps the place of the view as a region in the annotations | Ctrl+D |
+| Show the annotations | Shows the panel with the annotations, or hides it | None |
 | Show the tracks panel | Shows the panel with all tracks, or hides it | Ctrl+Shift+T |
 | Mark as true | Marks the variant in review as true | T |
 | Mark as false | Marks the variant in review as false | F |

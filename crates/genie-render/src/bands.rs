@@ -1,10 +1,10 @@
-//! The marked regions of a figure, as a band for each region in view, with its name, in rows.
+//! The marked ranges of a figure, as a band for each range in view, with its name, in rows.
 
 use std::borrow::Cow;
 
 use genie_core::{Region, Viewport};
 
-use crate::scene::{Align, Font, Paint, Primitive};
+use crate::scene::{Align, Font, Hue, Paint, Primitive};
 
 /// The height of one row of bands.
 pub const ROW_HEIGHT: f32 = 14.0;
@@ -18,17 +18,28 @@ const MOST_ROWS: usize = 4;
 /// The grey of a band, a quarter of the way from the color of lines to that of text.
 const INK: u8 = 25;
 
+/// A marked range of the reference.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range<'a> {
+    pub span: Region,
+    pub name: &'a str,
+    /// The color of the range. Without one, its band is grey.
+    pub hue: Option<Hue>,
+}
+
 struct Band<'a> {
     left: f32,
     width: f32,
     name: &'a str,
+    paint: Paint,
     /// Where the name goes, its alignment and if it is in the band.
     label: Option<(f32, Align, bool)>,
     /// The pixels that the band and its name use.
     reach: (f32, f32),
 }
 
-fn place(viewport: Viewport, span: Region, name: &str) -> Option<Band<'_>> {
+fn place<'a>(viewport: Viewport, range: &Range<'a>) -> Option<Band<'a>> {
+    let Range { span, name, hue } = *range;
     let edge = viewport.width() as f32;
     let left = viewport.to_px(span.start() as f64) as f32;
     let right = viewport.to_px(span.end() as f64) as f32;
@@ -54,6 +65,7 @@ fn place(viewport: Viewport, span: Region, name: &str) -> Option<Band<'_>> {
         left,
         width,
         name,
+        paint: hue.map_or(Paint::Stain(INK), Paint::Tint),
         label,
         reach,
     })
@@ -73,13 +85,13 @@ fn row(edges: &mut Vec<f32>, start: f32) -> usize {
         .unwrap_or(0)
 }
 
-/// The bands of the regions in view, in rows so that no two bands or names touch, and the number
-/// of rows. The number is 0 when no region is in view. A name goes in its band when it fits, else
+/// The bands of the ranges in view, in rows so that no two bands or names touch, and the number
+/// of rows. The number is 0 when no range is in view. A name goes in its band when it fits, else
 /// next to it.
-pub fn scene(viewport: Viewport, regions: &[(Region, &str)]) -> (Vec<Primitive>, usize) {
-    let mut bands: Vec<Band> = regions
+pub fn scene(viewport: Viewport, ranges: &[Range]) -> (Vec<Primitive>, usize) {
+    let mut bands: Vec<Band> = ranges
         .iter()
-        .filter_map(|(span, name)| place(viewport, *span, name))
+        .filter_map(|range| place(viewport, range))
         .collect();
     bands.sort_by(|a, b| a.reach.0.total_cmp(&b.reach.0));
     let mut edges = Vec::new();
@@ -93,7 +105,7 @@ pub fn scene(viewport: Viewport, regions: &[(Region, &str)]) -> (Vec<Primitive>,
             y: top,
             width: band.width,
             height: BAND_HEIGHT,
-            paint: Paint::Stain(INK),
+            paint: band.paint,
         });
         if let Some((x, align, inside)) = band.label {
             primitives.push(Primitive::Text {
@@ -114,11 +126,36 @@ pub fn scene(viewport: Viewport, regions: &[(Region, &str)]) -> (Vec<Primitive>,
 mod tests {
     use genie_core::{Region, Viewport};
 
-    use super::{ROW_HEIGHT, scene};
-    use crate::scene::{Align, Paint, Primitive};
+    use super::{ROW_HEIGHT, Range, scene};
+    use crate::scene::{Align, Hue, Paint, Primitive};
 
     fn view() -> Viewport {
         Viewport::new(10_000, 1_000.0).show(Region::between(0, 1_000))
+    }
+
+    fn range(start: u64, end: u64, name: &str) -> Range<'_> {
+        Range {
+            span: Region::between(start, end),
+            name,
+            hue: None,
+        }
+    }
+
+    #[test]
+    fn colored_ranges_have_bands_of_their_color() {
+        let green = Range {
+            hue: Some(Hue::Green),
+            ..range(100, 300, "Open")
+        };
+        let (primitives, _) = scene(view(), &[green, range(500, 600, "Plain")]);
+        let paints: Vec<Paint> = primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Rect { paint, .. } => Some(*paint),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(paints, [Paint::Tint(Hue::Green), Paint::Stain(25)]);
     }
 
     fn bands(primitives: &[Primitive]) -> Vec<(f32, f32, f32)> {
@@ -150,9 +187,9 @@ mod tests {
     #[test]
     fn regions_in_view_become_bands_with_their_names() {
         let regions = [
-            (Region::between(100, 300), "Promoter"),
-            (Region::between(500, 505), "Enhancer"),
-            (Region::between(5_000, 6_000), "Away"),
+            range(100, 300, "Promoter"),
+            range(500, 505, "Enhancer"),
+            range(5_000, 6_000, "Away"),
         ];
         let (primitives, rows) = scene(view(), &regions);
         assert_eq!(rows, 1);
@@ -169,9 +206,9 @@ mod tests {
     #[test]
     fn overlapping_regions_take_more_rows() {
         let regions = [
-            (Region::between(100, 300), "A"),
-            (Region::between(200, 400), "B"),
-            (Region::between(600, 700), "C"),
+            range(100, 300, "A"),
+            range(200, 400, "B"),
+            range(600, 700, "C"),
         ];
         let (primitives, rows) = scene(view(), &regions);
         assert_eq!(rows, 2);
@@ -181,7 +218,7 @@ mod tests {
 
     #[test]
     fn names_at_the_right_edge_go_left_of_their_band() {
-        let (primitives, _) = scene(view(), &[(Region::between(990, 995), "Last region")]);
+        let (primitives, _) = scene(view(), &[range(990, 995, "Last region")]);
         assert_eq!(
             names(&primitives),
             [("Last region".to_owned(), 987.0, Paint::Muted, Align::End)]
@@ -190,10 +227,7 @@ mod tests {
 
     #[test]
     fn tiny_regions_stay_visible_and_long_ones_end_at_the_edges() {
-        let regions = [
-            (Region::between(2_040, 2_041), ""),
-            (Region::between(1_000, 9_000), "Long"),
-        ];
+        let regions = [range(2_040, 2_041, ""), range(1_000, 9_000, "Long")];
         let (primitives, rows) = scene(view().show(Region::between(2_000, 6_000)), &regions);
         assert_eq!(rows, 2);
         assert_eq!(
@@ -205,15 +239,15 @@ mod tests {
 
     #[test]
     fn no_region_in_view_gives_no_rows() {
-        let (primitives, rows) = scene(view(), &[(Region::between(5_000, 6_000), "Far")]);
+        let (primitives, rows) = scene(view(), &[range(5_000, 6_000, "Far")]);
         assert_eq!(primitives, []);
         assert_eq!(rows, 0);
     }
 
     #[test]
     fn rows_stop_at_four() {
-        let regions: Vec<(Region, &str)> = (0..6)
-            .map(|index| (Region::between(100 + index, 300), "Same"))
+        let regions: Vec<Range> = (0..6)
+            .map(|index| range(100 + index, 300, "Same"))
             .collect();
         let (primitives, rows) = scene(view(), &regions);
         assert_eq!(rows, 4);

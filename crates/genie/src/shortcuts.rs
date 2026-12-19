@@ -21,7 +21,7 @@ pub enum Command {
     PreviousFeature,
     Find,
     AddRegion,
-    /// Shows the region list, or hides it.
+    /// Shows the panel of the annotations, or hides it.
     Regions,
     OpenUrl,
     FocusLocus,
@@ -32,7 +32,7 @@ pub enum Command {
     Diagnostics,
     SaveSession,
     Copy,
-    /// Undoes the last work on tracks or region marks.
+    /// Undoes the last work on tracks or annotations.
     Undo,
     /// Does the last undone work again.
     Redo,

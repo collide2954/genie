@@ -48,7 +48,7 @@ const PRESETS: [(&str, (u64, u64)); 3] = [
 pub enum Priming {
     /// Opens the dialog for the variant of the open card.
     Card,
-    /// Opens the dialog for a region of the region list, or for the view.
+    /// Opens the dialog for a region in the annotations, or for the view.
     Region(Option<u64>),
     /// Opens the dialog for a target on a contig.
     Open(usize, Region),

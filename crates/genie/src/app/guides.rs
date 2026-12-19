@@ -1,5 +1,5 @@
-//! The lines through the tracks. The settings ask for the grid lines and the center line, and a
-//! drag shows its range.
+//! The colored regions and the lines through the tracks. The settings ask for the grid lines and
+//! the center line, and a drag shows its range.
 
 use genie_render::figure::PANEL_GAP;
 use genie_render::guides::{self, Guides};
@@ -14,17 +14,24 @@ use super::{Genie, Message, Session};
 type Range = (usize, f64, f64);
 
 impl Session {
-    /// The lines through the tracks of each panel. The whole-genome view has none.
+    /// The colored regions and the lines through the tracks of each panel. The whole-genome view
+    /// has none.
     pub(super) fn guides(&self) -> Vec<Guides> {
         let (show, size) = (self.drawing.show, self.drawing.labels.ruler);
         (0..self.count())
             .map(|panel| {
-                let (_, viewport) = self.view(panel);
+                let (contig, viewport) = self.view(panel);
                 let mut lines = Guides::default();
-                if show.grid && !self.genome {
+                if self.genome {
+                    return lines;
+                }
+                let colored = self.marks.on(contig);
+                let colored = colored.filter_map(|mark| Some((mark.span, mark.hue?)));
+                lines.ranges = guides::ranges(viewport, colored);
+                if show.grid {
                     lines.grid = guides::grid(viewport, size);
                 }
-                if show.center && !self.genome {
+                if show.center {
                     lines.center = guides::center(viewport);
                 }
                 lines
@@ -42,14 +49,15 @@ impl Session {
             .zip(self.widths(width))
             .enumerate()
         {
-            let line = |x: f32, paint| Stripe {
-                x: left + x,
-                width: 1.0,
-                paint,
+            let inside = |(x, wide, paint): guides::Stripe| {
+                let (from, to) = (x.max(0.0), (x + wide).min(width));
+                (from < to).then_some(Stripe {
+                    x: left + from,
+                    width: to - from,
+                    paint,
+                })
             };
-            let inside = |x: &f32| (0.0..width).contains(x);
-            let (grid, center) = (lines.grid.into_iter(), lines.center.into_iter());
-            under.extend(grid.filter(inside).map(|x| line(x, Paint::Line)));
+            under.extend(lines.under().into_iter().filter_map(inside));
             if let Some((_, start, end)) = range.filter(|(swept, ..)| *swept == panel) {
                 let (_, viewport) = self.view(panel);
                 let at = |base: f64| (viewport.to_px(base) as f32).clamp(0.0, width);
@@ -60,7 +68,7 @@ impl Session {
                     paint: Paint::Selection,
                 });
             }
-            over.extend(center.filter(inside).map(|x| line(x, Paint::Muted)));
+            over.extend(lines.over().into_iter().filter_map(inside));
             left += width + PANEL_GAP;
         }
         (under, over)

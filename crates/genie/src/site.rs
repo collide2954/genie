@@ -42,7 +42,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Find a sequence",
             "Loci side by side",
             "Whole genome",
-            "Regions",
+            "Annotations",
             "Copy",
         ],
     ),

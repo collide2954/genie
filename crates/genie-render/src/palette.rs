@@ -7,6 +7,8 @@ use genie_core::Strand;
 use crate::scene::{Allele, Hue, Paint, Shade};
 
 const FADED: f32 = 0.35;
+/// The alpha of a colored range under the data.
+const WASH: f32 = 0.16;
 const HALF: f32 = 0.5;
 const PAIR: f32 = 0.85;
 const PLAIN: f32 = 0.6;
@@ -297,6 +299,23 @@ pub fn look(dark: bool) -> Look {
     }
 }
 
+/// The least difference between the parts of a color that is not a grey.
+const COLORFUL: u8 = 24;
+
+/// The hue that is nearest to a color of a file. A grey has none.
+pub fn nearest(color: [u8; 3]) -> Option<Hue> {
+    let (least, most) = (color.iter().min()?, color.iter().max()?);
+    if most - least < COLORFUL {
+        return None;
+    }
+    Hue::ALL.into_iter().min_by_key(|hue| {
+        let own = LIGHT_DATA.hues[*hue as usize].to_rgb8();
+        let parts = own.iter().zip(color);
+        let squares = parts.map(|(own, part)| u32::from(own.abs_diff(part)).pow(2));
+        squares.sum::<u32>()
+    })
+}
+
 /// A color in a shade.
 fn shaded(color: Rgba, shade: Shade) -> Rgba {
     match shade {
@@ -332,6 +351,7 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
         Paint::Faded(base) => data.bases[base as usize].scale_alpha(FADED),
         Paint::Hue(hue) => data.hues[hue as usize],
         Paint::Tint(hue) => data.hues[hue as usize].scale_alpha(FADED),
+        Paint::Wash(hue) => data.hues[hue as usize].scale_alpha(WASH),
         Paint::Pair(hue) => data.hues[hue as usize].scale_alpha(PAIR),
         Paint::Rgb(rgb) => Rgba::rgb8(rgb),
         Paint::Strand(Strand::Reverse) => data.strands[1],
@@ -386,7 +406,9 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
 mod tests {
     use genie_core::Strand;
 
-    use super::{DARK, DARK_DATA, IGV_BASES, INK, LIGHT, LIGHT_DATA, PAPER, Rgba, color, look};
+    use super::{
+        DARK, DARK_DATA, IGV_BASES, INK, LIGHT, LIGHT_DATA, PAPER, Rgba, color, look, nearest,
+    };
     use crate::scene::{Base, Hue, Paint, Shade};
 
     #[test]
@@ -403,6 +425,25 @@ mod tests {
             a: 1.0,
         };
         assert_eq!(past.to_rgb8(), [255, 0, 128]);
+    }
+
+    /// The colors of a BED file become the hues that look like them, and each hue finds itself.
+    #[test]
+    fn colors_of_files_take_the_nearest_hue() {
+        for hue in Hue::ALL {
+            assert_eq!(nearest(LIGHT_DATA.hues[hue as usize].to_rgb8()), Some(hue));
+        }
+        for (color, hue) in [
+            ([255, 0, 0], Some(Hue::Vermillion)),
+            ([0, 0, 255], Some(Hue::Blue)),
+            ([0, 200, 0], Some(Hue::Green)),
+            ([255, 255, 0], Some(Hue::Orange)),
+            ([255, 0, 255], Some(Hue::Purple)),
+            ([0, 0, 0], None),
+            ([120, 125, 130], None),
+        ] {
+            assert_eq!(nearest(color), hue, "{color:?}");
+        }
     }
 
     #[test]
@@ -528,6 +569,10 @@ mod tests {
         assert_eq!(
             color(Paint::Pair(Hue::Vermillion), &DARK, &DARK_DATA),
             DARK_DATA.hues[3].scale_alpha(0.85)
+        );
+        assert_eq!(
+            color(Paint::Wash(Hue::Orange), &DARK, &DARK_DATA),
+            DARK_DATA.hues[2].scale_alpha(0.16)
         );
     }
 

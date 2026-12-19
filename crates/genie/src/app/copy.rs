@@ -75,7 +75,7 @@ impl Genie {
         Some(menu::card(content, at, self.window, MENU_HEIGHT))
     }
 
-    /// The contig and the span of a region of the region list, or of the view.
+    /// The contig and the span of a region in the annotations, or of the view.
     pub(super) fn target(&self, region: Option<u64>) -> Option<(usize, Region)> {
         let session = self.session.as_ref()?;
         match region {

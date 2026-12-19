@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use genie_core::Region;
 use genie_render::figure::{BAR_INSET, CAPTION_HEIGHT, CAPTION_SIZE, TITLE_SIZE};
 use genie_render::scene::Primitive;
 use genie_render::{bands, ruler};
@@ -37,10 +36,14 @@ pub enum Figuring {
 /// The bands of the regions in view of a panel, and the number of their rows.
 pub(super) fn panel_bands(session: &Session, panel: usize) -> (Vec<Primitive>, usize) {
     let (contig, viewport) = session.view(panel);
-    let regions: Vec<(Region, &str)> = session
+    let regions: Vec<bands::Range> = session
         .marks
         .on(contig)
-        .map(|mark| (mark.span, mark.name.as_str()))
+        .map(|mark| bands::Range {
+            span: mark.span,
+            name: &mark.name,
+            hue: mark.hue,
+        })
         .collect();
     bands::scene(viewport, &regions)
 }
@@ -129,7 +132,7 @@ impl Genie {
             .style(style::locus)
             .on_input(|title| Message::Figure(Figuring::Title(title)))
             .on_submit(Message::Figure(Figuring::Export));
-        let regions = !session.marks.is_empty();
+        let regions = session.marks.ranges().next().is_some();
         let parts = row![
             menu::item(
                 "Scale bar",

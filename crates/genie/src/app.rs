@@ -7,10 +7,11 @@ use std::time::Duration;
 use genie_core::{
     Counting, History, Locus, Marks, Named, Names, Region, Span, Target, Viewport, Visit,
 };
-use genie_formats::features::Entry;
+use genie_formats::bed::Colored;
 use genie_formats::fields::Rule;
 use genie_formats::http::{self, Url};
 use genie_render::figure::PANEL_GAP;
+use genie_render::scene::Hue;
 use iced::theme::Mode;
 use iced::time::Instant;
 use iced::{
@@ -251,6 +252,8 @@ enum Popup {
 struct Sidebar {
     chosen: Option<u64>,
     editing: Option<(u64, String)>,
+    /// The words of the search. The list shows the annotations that have all of them.
+    query: String,
 }
 
 impl Default for Genie {
@@ -404,7 +407,7 @@ struct Session {
     samples: Option<samples::Samples>,
     /// The title and the parts of exported images.
     figure: Figure,
-    /// The steps of the work on tracks and region marks, to undo and to redo.
+    /// The steps of the work on tracks and annotations, to undo and to redo.
     steps: undo::Steps,
     /// The dot plot of a PAF track, which shows in place of the tracks.
     plot: Option<Box<dotplot::DotPlot>>,
@@ -1044,10 +1047,16 @@ pub enum Regions {
     Edit(u64),
     Draft(String),
     Rename,
+    /// Gives an annotation a color, or takes its color away.
+    Paint(u64, Option<Hue>),
+    /// The new text of the note of an annotation.
+    Note(u64, String),
+    /// The new words of the search of the panel.
+    Find(String),
     Remove,
     Import,
     ImportPicked(Option<PathBuf>),
-    Imported(Result<Vec<Entry>, String>),
+    Imported(Result<Vec<Colored>, String>),
     Export,
     ExportPicked(Option<PathBuf>),
 }
@@ -1587,6 +1596,7 @@ mod tests {
     use genie_core::signal::Summary;
     use genie_core::variant::{Annotations, Call, Structure, Sv, Variant};
     use genie_core::{Band, Feature, Names, Region, Stain, Strand};
+    use genie_formats::bed::Colored;
     use genie_formats::fai::FaiRecord;
     use genie_formats::features::Kind;
     use genie_formats::tabix::Index;
@@ -3772,7 +3782,7 @@ ORIGIN
         genie.session.as_ref().unwrap().marks.all().to_vec()
     }
 
-    /// Ctrl+Z undoes the work on tracks and region marks step by step, and Ctrl+Y does it again.
+    /// Ctrl+Z undoes the work on tracks and annotations step by step, and Ctrl+Y does it again.
     /// A message that changes nothing is not a step, and new work drops the steps to redo.
     #[test]
     fn undo_and_redo_step_through_the_work_on_tracks() {
@@ -3948,12 +3958,112 @@ ORIGIN
         assert!(messages.contains(&Message::Regions(Regions::Edit(id))));
     }
 
-    fn bed_entry(name: &str, contig: &str, start: u64, end: u64) -> genie_formats::features::Entry {
-        genie_formats::features::Entry {
+    fn bed_entry(name: &str, contig: &str, start: u64, end: u64) -> Colored {
+        let entry = genie_formats::features::Entry {
             name: name.to_owned(),
             contig: contig.to_owned(),
             span: Region::between(start, end),
+        };
+        (entry, None)
+    }
+
+    /// A genie with the regions "Open" at 101-200 and "Closed" at 401-500 of chr1, and the whole
+    /// contig in view.
+    fn with_regions() -> Genie {
+        let mut genie = opened();
+        let entries = vec![
+            bed_entry("Open", "chr1", 100, 200),
+            bed_entry("Closed", "chr1", 400, 500),
+        ];
+        let _ = genie.update(Message::Regions(Regions::Imported(Ok(entries))));
+        settle(&mut genie);
+        genie
+    }
+
+    /// The chosen region has squares for its color and a field for its note. The color goes
+    /// through all tracks, and the list shows the note.
+    #[test]
+    fn regions_take_a_color_and_a_note() {
+        let mut genie = with_regions();
+        let id = marks(&genie)[0].id;
+        assert!(!has_id(&genie, &format!("color-{id}-2")));
+        let _ = genie.update(Message::Regions(Regions::Choose(id)));
+        settle(&mut genie);
+        for message in click_id(&genie, &format!("color-{id}-2")) {
+            let _ = genie.update(message);
         }
+        assert_eq!(marks(&genie)[0].hue, Some(Hue::Green));
+        go(&mut genie, "chr1:1-1000");
+        settle(&mut genie);
+        let session = genie.session.as_ref().unwrap();
+        let (under, over) = session.stripes(genie.width, None);
+        assert_eq!(under.len(), 1);
+        assert_eq!(under[0].paint, Paint::Wash(Hue::Green));
+        assert!(
+            (under[0].width - genie.width / 10.0).abs() < 0.5,
+            "{under:?}"
+        );
+        assert_eq!(over.len(), 2);
+        for text in ["o", "op", "open in brain"] {
+            let note = Regions::Note(id, text.to_owned());
+            let _ = genie.update(Message::Regions(note));
+        }
+        assert_eq!(marks(&genie)[0].note, "open in brain");
+        let other = marks(&genie)[1].id;
+        let _ = genie.update(Message::Regions(Regions::Choose(other)));
+        settle(&mut genie);
+        assert!(shows(&genie, "open in brain"));
+        // The typing is one step, and the color is the step before it.
+        let _ = genie.update(Message::Command(Command::Undo));
+        assert_eq!(marks(&genie)[0].note, "");
+        assert_eq!(marks(&genie)[0].hue, Some(Hue::Green));
+        let _ = genie.update(Message::Command(Command::Undo));
+        assert_eq!(marks(&genie)[0].hue, None);
+    }
+
+    #[test]
+    fn the_panel_finds_annotations_by_their_words() {
+        let mut genie = with_regions();
+        let id = marks(&genie)[1].id;
+        let note = Regions::Note(id, "See Figure 2".to_owned());
+        let _ = genie.update(Message::Regions(note));
+        let mut find = |words: &str| {
+            let _ = genie.update(Message::Regions(Regions::Find(words.to_owned())));
+            (shows(&genie, "Open"), shows(&genie, "Closed"))
+        };
+        assert_eq!(find(""), (true, true));
+        assert_eq!(find("op"), (true, false));
+        assert_eq!(find("figure closed"), (false, true));
+        assert_eq!(find("chr1:101"), (true, false));
+        assert_eq!(find("nothing"), (false, false));
+        assert!(shows(&genie, "No annotation has these words."));
+        let _ = genie.update(Message::Command(Command::AddRegion));
+        settle(&mut genie);
+        assert!(shows(&genie, "Open") && shows(&genie, "Region 1"));
+    }
+
+    /// A file with colors gives the regions the nearest colors of genie, and an export keeps them.
+    #[test]
+    fn regions_keep_their_colors_in_bed_files() {
+        let scratch = Scratch::new("region-colors");
+        let text = "chr1\t100\t200\tOpen\t0\t.\t100\t200\t255,0,0\nchr1\t400\t500\tClosed\n";
+        let entries = super::regions::read(&scratch.file("colors.bed", text)).unwrap();
+        let mut genie = opened();
+        let _ = genie.update(Message::Regions(Regions::Imported(Ok(entries))));
+        let hues: Vec<Option<Hue>> = marks(&genie).iter().map(|mark| mark.hue).collect();
+        assert_eq!(hues, [Some(Hue::Vermillion), None]);
+        let path = scratch.file("out.bed", "");
+        let _ = genie.update(Message::Regions(Regions::ExportPicked(Some(path.clone()))));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "chr1\t100\t200\tOpen\t0\t.\t100\t200\t213,94,0\n\
+             chr1\t400\t500\tClosed\t0\t.\t400\t500\t0\n"
+        );
+        let again = super::regions::read(&path).unwrap();
+        let mut genie = opened();
+        let _ = genie.update(Message::Regions(Regions::Imported(Ok(again))));
+        let hues: Vec<Option<Hue>> = marks(&genie).iter().map(|mark| mark.hue).collect();
+        assert_eq!(hues, [Some(Hue::Vermillion), None]);
     }
 
     #[test]
@@ -4657,10 +4767,16 @@ ORIGIN
         go(&mut genie, "chr2:51-150");
         let _ = genie.update(Message::Command(Command::AddRegion));
         settle(&mut genie);
+        let id = marks(&genie)[0].id;
+        let _ = genie.update(Message::Regions(Regions::Paint(id, Some(Hue::Orange))));
+        let note = Regions::Note(id, "a note".to_owned());
+        let _ = genie.update(Message::Regions(note));
         let saved = genie.saved().unwrap();
         let region = crate::saved::SavedRegion {
             name: "Region 1".to_owned(),
             locus: "chr2:51-150".to_owned(),
+            hue: Some(Hue::Orange),
+            note: "a note".to_owned(),
         };
         assert_eq!(saved.regions, [region]);
         let mut restored = Genie::default();
@@ -4671,6 +4787,11 @@ ORIGIN
             .map(|mark| (mark.name, mark.contig, mark.span))
             .collect();
         assert_eq!(back, [("Region 1".to_owned(), 1, Region::between(50, 150))]);
+        let mark = &marks(&restored)[0];
+        assert_eq!(
+            (mark.hue, mark.note.as_str()),
+            (Some(Hue::Orange), "a note")
+        );
     }
 
     #[test]

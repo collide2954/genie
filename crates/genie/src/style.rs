@@ -120,7 +120,8 @@ pub fn grey_swatch(theme: &Theme, status: button::Status, chosen: bool) -> butto
     filled(theme, status, first, chosen)
 }
 
-fn filled(theme: &Theme, status: button::Status, fill: Color, chosen: bool) -> button::Style {
+/// A button that is a square of a color, with a ring when it is chosen.
+pub fn filled(theme: &Theme, status: button::Status, fill: Color, chosen: bool) -> button::Style {
     let tokens = tokens(theme);
     let ring = if chosen {
         Border::default()

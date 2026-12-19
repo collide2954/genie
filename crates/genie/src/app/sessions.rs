@@ -102,9 +102,12 @@ impl Genie {
                 Span::Position(position) => Region::between(position, position + 1),
                 Span::Whole => Region::between(0, length),
             };
-            session
-                .marks
-                .add(target.contig, span, Some(region.name.clone()));
+            let name = Some(region.name.clone());
+            let id = session.marks.add(target.contig, span, name);
+            session.marks.change(id, |mark| {
+                mark.hue = region.hue;
+                mark.note.clone_from(&region.note);
+            });
         }
     }
 
@@ -214,8 +217,7 @@ impl Genie {
                 .collect(),
             regions: session
                 .marks
-                .all()
-                .iter()
+                .ranges()
                 .map(|mark| SavedRegion {
                     name: mark.name.clone(),
                     locus: Locus {
@@ -223,6 +225,8 @@ impl Genie {
                         span: Span::Region(mark.span),
                     }
                     .to_string(),
+                    hue: mark.hue,
+                    note: mark.note.clone(),
                 })
                 .collect(),
             hubs: self.hubs.iter().map(|hub| hub.location.clone()).collect(),

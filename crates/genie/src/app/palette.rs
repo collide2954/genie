@@ -589,7 +589,7 @@ impl Genie {
                 ("Go forward", Command::Forward),
                 ("Go to a locus or a name", Command::FocusLocus),
                 ("Add the view to the regions", Command::AddRegion),
-                ("Show the regions", Command::Regions),
+                ("Show the annotations", Command::Regions),
                 ("Show the tracks", Command::TrackList),
                 ("Show or hide the grid lines", Command::Flip("grid")),
                 ("Show or hide the center line", Command::Flip("center")),
@@ -600,7 +600,7 @@ impl Genie {
             actions.extend(commands.map(|(words, command)| running(words, command, keys)));
             actions.extend(sequence_actions(keys));
             actions.extend(made_additions());
-            if !session.marks.is_empty() {
+            if session.marks.ranges().next().is_some() {
                 actions.push(Action::new(
                     "Lift the regions…",
                     "",

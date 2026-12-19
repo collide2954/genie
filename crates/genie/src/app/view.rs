@@ -437,7 +437,7 @@ impl Genie {
     }
 
     /// The tracks with the variant table under them, the tracks panel at their left and the
-    /// region list at their right.
+    /// panel of the annotations at their right.
     fn session_body<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
         let main = if let Some(plot) = session.shown_plot() {
             super::dotplot::plot_view(session, plot)

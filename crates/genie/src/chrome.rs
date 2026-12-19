@@ -28,6 +28,8 @@ const BRAND_GAP: f32 = 12.0;
 const NAVIGATION_GAP: f32 = 6.0;
 const END_GAP: f32 = 6.0;
 const TIP_DELAY: Duration = Duration::from_millis(400);
+/// The most width of a tip. A longer text goes on in the next line.
+const TIP_WIDTH: f32 = 280.0;
 
 const fn inset(controls: Controls) -> f32 {
     match controls {
@@ -267,7 +269,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element
         tool(
             Icon::Bookmark,
             "regions",
-            keys.tip("Regions", Command::Regions),
+            keys.tip("Annotations", Command::Regions),
             Message::Regions(Regions::Toggle),
         )
     });
@@ -493,6 +495,7 @@ pub fn tip<'a>(
 ) -> Element<'a, Message> {
     let card = container(text(words.into()).size(11))
         .padding([3, 6])
+        .max_width(TIP_WIDTH)
         .style(style::menu);
     tooltip(content, card, position)
         .gap(4)

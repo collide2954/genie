@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+pub use genie_core::Hue;
 use genie_core::Strand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,26 +22,6 @@ impl Base {
             _ => Self::N,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Hue {
-    #[default]
-    Blue,
-    Green,
-    Orange,
-    Vermillion,
-    Purple,
-}
-
-impl Hue {
-    pub const ALL: [Self; 5] = [
-        Self::Blue,
-        Self::Green,
-        Self::Orange,
-        Self::Vermillion,
-        Self::Purple,
-    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +50,8 @@ pub enum Paint {
     Faded(Base),
     Hue(Hue),
     Tint(Hue),
+    /// The fill of a colored range, under the data of all tracks.
+    Wash(Hue),
     Pair(Hue),
     Rgb([u8; 3]),
     Strand(Strand),

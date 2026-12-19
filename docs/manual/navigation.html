@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Navigation · genie</title>
-<meta name="description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, regions and copy.">
+<meta name="description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, annotations and copy.">
 <meta property="og:title" content="Navigation · genie">
-<meta property="og:description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, regions and copy.">
+<meta property="og:description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, annotations and copy.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/navigation.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -49,7 +49,7 @@
           <li><a href="#find-a-sequence">Find a sequence</a></li>
           <li><a href="#loci-side-by-side">Loci side by side</a></li>
           <li><a href="#whole-genome">Whole genome</a></li>
-          <li><a href="#regions">Regions</a></li>
+          <li><a href="#annotations">Annotations</a></li>
           <li><a href="#copy">Copy</a></li>
         </ul>
       </li>
@@ -73,7 +73,7 @@
 <li>Positions count from 1, as in VCF and GFF files. The setting <b>First base</b> can count them from 0, as in BED files. The first 1,000 bases of chr1 are then <code>chr1:0-1,000</code>. Session files, the tables that genie saves and the commands of other programs count from 1 in both cases.</li>
 <li>To go back to an earlier view, push Alt+Left (Cmd+[ on macOS) or the back button of the mouse. You can also click the back arrow left of the locus box. Alt+Right (Cmd+] on macOS) goes forward again. genie keeps the last 100 jumps. Jumps come from the locus box, name search, ruler drags, region and feature jumps and changes of contig. Moves and zooms do not add a step.</li>
 <li>Push Ctrl+F or Ctrl+B (Cmd on macOS) to go to the next or the previous feature or variant. genie uses the track under the pointer. The search continues on the next contigs. The track menu has the same items.</li>
-<li>genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The region list and the feature search use this order.</li>
+<li>genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The annotations and the feature search use this order.</li>
 </ul>
 <h2 id="find-a-sequence">Find a sequence</h2>
 <ul>
@@ -96,7 +96,7 @@
 <h3 id="primer-design">Primer design</h3>
 <p>genie designs PCR primers around a target, as Primer3 does with its default settings, and checks that each pair makes only its own product.</p>
 <ul>
-<li>Click <b>Primers</b> in the open card of a variant, or right-click the ruler or a region of the region list and click <b>Design primers…</b>. The target is the variant, the view or the region. The palette also has <b>Design primers for the view…</b>.</li>
+<li>Click <b>Primers</b> in the open card of a variant, or right-click the ruler or a region in the annotations and click <b>Design primers…</b>. The target is the variant, the view or the region. The palette also has <b>Design primers for the view…</b>.</li>
 <li>A dialog shows the 5 best pairs. Click <b>PCR 150–500</b>, <b>Sanger 400–800</b> or <b>qPCR 70–150</b>, or type the shortest and the longest product, then click <b>Design</b>.</li>
 <li>Each primer has 18 to 25 bases and a melting temperature (Tm) of 57 to 63 °C. It has 20 to 80 % GC and no run of more than 4 of one base. The 5 bases at its 3′ end have 1 to 3 G or C. The Tm comes from the nearest-neighbor values of SantaLucia (1998), as in Primer3. The values are for 50 mM of monovalent ions, 1.5 mM of Mg²⁺, 0.6 mM of dNTPs and 50 nM of each primer. The two primers of a pair differ by 5 °C at most in Tm. The primers do not pair much with themselves or with each other. The best pairs have a Tm near 60 °C and 20 bases.</li>
 <li>Primers stay off the variants of the variant tracks that show. A track with a filter keeps primers off only the variants that the filter keeps. An example is the variants with a frequency of 1 % or more.</li>
@@ -132,18 +132,20 @@
 <li>Click a chromosome on the ruler or on a track to show it. Drag across a part of a chromosome to show that region. Put the pointer on the data to see its card.</li>
 <li>Back and forward return to the whole-genome view. Sessions keep it.</li>
 </ul>
-<h2 id="regions">Regions</h2>
+<h2 id="annotations">Annotations</h2>
 <ul>
-<li>Click the bookmark button to show the region list. Push Ctrl+D (Cmd+D on macOS) to add the view to the list. To add a range, hold Shift and drag on the ruler.</li>
-<li>Click a region to go to it. Double-click a region to change its name, then push Enter.</li>
-<li>Import BED and Export BED read and write the list as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference.</li>
+<li>Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.</li>
+<li>Click a region to go to it. The region that you clicked has squares for its color and a field for a note. Double-click a region to change its name, then push Enter.</li>
+<li>Type words in <b>Find</b> to see only the annotations with these words in the name, the note or the locus.</li>
+<li>A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.</li>
+<li>Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.</li>
 <li><b>Lift…</b> moves the regions from a different assembly to the assembly in view with a chain file (see <a href="tracks.html#liftover">Liftover</a>).</li>
-<li>Regions show as bands under the ruler. Put the pointer on a band to see its name, and click the band to go to the region.</li>
+<li>Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes.</li>
 </ul>
 <h2 id="copy">Copy</h2>
 <ul>
 <li>Push Ctrl+C (Cmd+C on macOS) to copy the locus of the view, for example <code>chr1:1,001-2,000</code>. If the view has more than one locus, genie copies all of them, with a space between them. If you clicked a card to keep it open, Ctrl+C copies the text of the card.</li>
-<li>Right-click the ruler or a region in the region list, then click <b>Copy locus</b> or <b>Copy sequence</b>.</li>
+<li>Right-click the ruler or a region in the annotations, then click <b>Copy locus</b> or <b>Copy sequence</b>.</li>
 <li><b>Copy sequence</b> copies the bases in FASTA format, with 60 bases on each line. The header is the locus, for example <code>&gt;chr1:1001-2000</code>. If the sequence track shows the reverse strand, genie copies the reverse complement and adds <code>(-)</code> to the header. genie copies up to 1 Mb.</li>
 </ul>
 </article>

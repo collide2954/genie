@@ -46,9 +46,13 @@
 - Folders group tracks in the panel: **Folder** in the track menu puts a track in a folder or makes a new one. A folder folds its rows, and its eye hides or shows all its tracks. Sessions keep hidden tracks and folders.
 - Drag a row of the panel to change the order of the tracks, or of the folders. The panel shows the new order while you drag.
 
+### Annotations
+
+- The list of the regions is now the panel of the annotations. A region can have a color and a note. A region with a color shows through all tracks, in the window and in images. The pointer on its band shows the note. A search finds annotations by name, note or locus. BED files keep the colors, and sessions keep all of it.
+
 ### Undo
 
-- Ctrl+Z (Cmd+Z on macOS) undoes the last work on tracks and regions, for up to 100 steps. Ctrl+Y or Ctrl+Shift+Z does it again. Moves of the view stay with Back and Forward.
+- Ctrl+Z (Cmd+Z on macOS) undoes the last work on tracks and annotations, for up to 100 steps. Ctrl+Y or Ctrl+Shift+Z does it again. Moves of the view stay with Back and Forward.
 
 ### Settings
 

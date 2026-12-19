@@ -161,11 +161,11 @@ fn zooming(settings: &Settings) -> Group {
 fn regions(settings: &Settings) -> Group {
     let keys = &settings.keys;
     group(
-        "Regions",
+        "Annotations",
         [
-            (keys.all(Command::AddRegion), "Add the view"),
-            ("Shift+drag on the ruler".to_owned(), "Add a range"),
-            (keys.all(Command::Regions), "Show the regions"),
+            (keys.all(Command::AddRegion), "Add the view as a region"),
+            ("Shift+drag on the ruler".to_owned(), "Add a region"),
+            (keys.all(Command::Regions), "Show the annotations"),
         ],
     )
 }
@@ -329,7 +329,10 @@ mod tests {
             unique.sort();
             unique.dedup();
             assert_eq!(unique.len(), rows.len());
-            assert_eq!(keys(&settings, "Add the view"), format!("{}+D", modifier()));
+            assert_eq!(
+                keys(&settings, "Add the view as a region"),
+                format!("{}+D", modifier())
+            );
         }
     }
 
