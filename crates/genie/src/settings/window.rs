@@ -35,6 +35,9 @@ const SMALL_BUTTON: f32 = 20.0;
 const SWATCH: f32 = 18.0;
 /// The widest text of the entries of new tracks without a row.
 const REST: f32 = 240.0;
+/// The most choices in one line. More choices share this width over some lines.
+const IN_LINE: usize = 6;
+const CHOICES: f32 = 300.0;
 /// The space over the heading of a part of the keys.
 const PART: f32 = 8.0;
 
@@ -130,7 +133,12 @@ fn choices<'a>(
         let label = (*label).to_owned();
         option(label, set(key, *word), value == *word)
     });
-    Line::new().extend(other).extend(buttons).spacing(2).into()
+    let line = Line::new().extend(other).extend(buttons).spacing(2);
+    if choices.len() > IN_LINE {
+        container(line.wrap()).max_width(CHOICES).into()
+    } else {
+        line.into()
+    }
 }
 
 /// Keys of a command as a button. A click on it waits for new keys, and one more click stops this.
@@ -276,6 +284,20 @@ impl<'a> View<'a> {
                 };
                 container(text(words).size(11).style(style::muted))
                     .max_width(REST)
+                    .into()
+            }
+            Kind::Folder => {
+                let folder = self.store.folder.as_ref();
+                let words = folder.map(|folder| folder.display().to_string());
+                let words = text(words.unwrap_or_default())
+                    .size(11)
+                    .font(font::MONO)
+                    .wrapping(text::Wrapping::WordOrGlyph);
+                let pick = Message::Preferences(Preferring::PickFolder);
+                let pick = self.store.can_move.then_some(pick);
+                row![container(words).max_width(REST), action("Change…", pick)]
+                    .spacing(4)
+                    .align_y(Alignment::Center)
                     .into()
             }
             Kind::Cache => {

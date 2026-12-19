@@ -9,11 +9,11 @@ use iced::widget::operation;
 use iced::{Element, Task};
 
 use crate::paths::{self, file_name};
-use crate::settings::Settings;
 use crate::settings::drawing::Drawing;
-use crate::settings::rows::{GNOMAD, GTEX, Group, find};
+use crate::settings::rows::{FOLDER, GNOMAD, GTEX, Group, find};
 use crate::settings::starts::TrackKind;
 use crate::settings::window::{Note, SEARCH, View};
+use crate::settings::{Settings, in_folder};
 use crate::shortcuts::Press;
 
 use super::{Genie, Message, Popup};
@@ -45,6 +45,9 @@ pub enum Preferring {
     Restore(Box<Settings>),
     /// Makes the new tracks of a kind start with the look of the track with this ID.
     Start(u64),
+    /// Asks for a folder for the cache.
+    PickFolder,
+    FolderPicked(Option<PathBuf>),
     Export,
     ExportPicked(Option<PathBuf>),
     Import,
@@ -155,6 +158,13 @@ impl Genie {
                 self.change_settings(|settings| *settings = *before)
             }
             Preferring::Start(id) => self.start_like(id),
+            Preferring::PickFolder => Task::perform(pick_folder(), |path| {
+                Message::Preferences(Preferring::FolderPicked(path))
+            }),
+            Preferring::FolderPicked(path) => match path {
+                Some(path) => self.move_cache(&path),
+                None => Task::none(),
+            },
             Preferring::Export => Task::perform(save_as(), |path| {
                 Message::Preferences(Preferring::ExportPicked(path))
             }),
@@ -250,6 +260,30 @@ impl Genie {
         Task::batch([save, self.inform(text)])
     }
 
+    /// Uses a folder for the cache from now on. The old folder keeps its files.
+    fn move_cache(&mut self, folder: &Path) -> Task<Message> {
+        let cache = in_folder(folder);
+        let before = Box::new(self.settings.clone());
+        if let Err(error) = fs::create_dir_all(&cache) {
+            self.preferences.note = Some(Note {
+                text: format!("genie cannot use {}. {error}", folder.display()),
+                before: None,
+            });
+            return Task::none();
+        }
+        let path = folder.display().to_string();
+        let task = self.change_settings(|settings| {
+            settings.set(FOLDER, &path);
+        });
+        if self.settings != *before {
+            self.preferences.note = Some(Note {
+                text: "genie uses this folder now. The old folder keeps its files.".to_owned(),
+                before: Some(before),
+            });
+        }
+        task
+    }
+
     fn export_settings(&mut self, path: &Path) {
         let name = file_name(path);
         let text = match paths::replace(path, &self.settings.export()) {
@@ -293,7 +327,8 @@ impl Genie {
         if self.settings == before {
             return Task::none();
         }
-        let mut tasks = vec![self.save_settings(), self.redraw()];
+        let files = self.use_files(&before.files);
+        let mut tasks = vec![self.save_settings(), self.redraw(), files];
         let service = |key| {
             let value = |settings| find(key).map(|row| row.value(settings));
             value(&self.settings) != value(&before)
@@ -340,6 +375,14 @@ async fn save_as() -> Option<PathBuf> {
         .save_file()
         .await
         .map(|file| file.path().to_owned())
+}
+
+async fn pick_folder() -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Cache folder")
+        .pick_folder()
+        .await
+        .map(|folder| folder.path().to_owned())
 }
 
 async fn open() -> Option<PathBuf> {
@@ -435,6 +478,34 @@ mod tests {
         assert!(shows(&genie, "Nothing found"));
         ask(&mut genie, Preferring::Show(Group::Look));
         assert!(shows(&genie, "Theme") && !shows(&genie, "GTEx"));
+    }
+
+    /// The cache goes to a folder of genie in the picked folder. Undo brings the old one back.
+    #[test]
+    fn the_cache_moves_to_a_picked_folder() {
+        let scratch = Scratch::new("pick-cache");
+        let file = scratch.file("notes.txt", "");
+        let folder = file.parent().unwrap().to_owned();
+        let mut genie = opened();
+        let first = genie.cache.clone();
+        genie.cache_size = Some(5 << 20);
+        ask(&mut genie, Preferring::Show(Group::Files));
+        assert!(shows(&genie, "5.0 MB"));
+        ask(&mut genie, Preferring::FolderPicked(None));
+        assert_eq!(genie.cache, first);
+        ask(&mut genie, Preferring::FolderPicked(Some(folder.clone())));
+        let cache = folder.join("genie");
+        assert_eq!(genie.cache, Some(cache.clone()));
+        assert!(cache.is_dir() && genie.cache_size.is_none());
+        assert!(shows(&genie, &cache.display().to_string()));
+        let note = "genie uses this folder now. The old folder keeps its files.";
+        assert!(shows(&genie, note));
+        ask(&mut genie, Preferring::FolderPicked(Some(file.clone())));
+        assert_eq!(genie.cache, Some(cache), "a file is not a folder");
+        let before = genie.preferences.note.take().unwrap();
+        assert!(before.before.is_none() && before.text.contains("notes.txt"));
+        ask(&mut genie, Preferring::Reset("cache-folder"));
+        assert_eq!(genie.cache, first);
     }
 
     #[test]

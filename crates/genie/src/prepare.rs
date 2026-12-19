@@ -1,10 +1,11 @@
 use std::cell::RefCell;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use genie_formats::cram::Cram;
 use genie_formats::http::{self, Url};
@@ -22,6 +23,8 @@ const MEMORY: usize = 256 << 20;
 const DOWNLOAD_LIMIT: u64 = 1 << 30;
 const DOWNLOADED: &str = "downloaded";
 pub const NO_CACHE: &str = "genie cannot find a cache folder for the indexes it makes.";
+/// The length of the key of a track file, in hex digits.
+const KEY: usize = 16;
 const HEAD: usize = 18;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,8 +163,10 @@ fn key(location: &Location, size: u64) -> String {
     format!("{hash:016x}")
 }
 
+/// What genie prepared in a folder. This counts as a use of the folder.
 fn done(folder: &Path, location: &Location) -> Option<Prepared> {
-    let text = fs::read_to_string(folder.join(MARKER)).ok()?;
+    let marker = folder.join(MARKER);
+    let text = fs::read_to_string(&marker).ok()?;
     let value = |wanted: &str| {
         text.lines().find_map(|line| {
             let (key, value) = line.split_once(" = ")?;
@@ -182,36 +187,80 @@ fn done(folder: &Path, location: &Location) -> Option<Prepared> {
             Location::File(path)
         }
     };
+    // The time of the marker is the time of the last use.
+    let marker = OpenOptions::new().write(true).open(marker);
+    let _ = marker.and_then(|marker| marker.set_modified(SystemTime::now()));
     Some(Prepared {
         data,
         index: Location::File(index),
     })
 }
 
-pub fn usage(cache: &Path) -> u64 {
-    size(&cache.join(ROOT))
+/// When genie used a folder of the cache last.
+fn last_use(path: &Path) -> SystemTime {
+    fs::metadata(path.join(MARKER))
+        .or_else(|_| fs::metadata(path))
+        .and_then(|metadata| metadata.modified())
+        .unwrap_or(UNIX_EPOCH)
 }
 
-pub fn clear(cache: &Path, keep: &[PathBuf]) -> u64 {
+/// The folders and files that genie made for track files. Their names start with the key of the
+/// track file. Other files in the folder are not from genie, so genie leaves them alone.
+fn made(cache: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(cache.join(ROOT)) else {
-        return 0;
+        return Vec::new();
     };
-    let mut freed = 0;
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if keep.iter().any(|kept| kept.starts_with(&path)) {
-            continue;
+    let is_key =
+        |name: &str| name.len() == KEY && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.file_stem().and_then(OsStr::to_str).is_some_and(is_key))
+        .collect()
+}
+
+pub fn usage(cache: &Path) -> u64 {
+    made(cache).iter().map(|path| size(path)).sum()
+}
+
+/// Removes a folder or a file, and gives the bytes that this frees.
+fn remove(path: &Path) -> u64 {
+    let bytes = size(path);
+    let removed = if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    if removed.is_ok() { bytes } else { 0 }
+}
+
+/// True for the folder of a file that is in use.
+fn is_in_use(path: &Path, used: &[PathBuf]) -> bool {
+    used.iter().any(|file| file.starts_with(path))
+}
+
+/// Removes what genie prepared, without the files in use. Gives the bytes that this frees.
+pub fn clear(cache: &Path, used: &[PathBuf]) -> u64 {
+    let unused = made(cache)
+        .into_iter()
+        .filter(|path| !is_in_use(path, used));
+    unused.map(|path| remove(&path)).sum()
+}
+
+/// Removes what genie used longest ago, until the rest has `most` bytes or less. The files in
+/// use stay. Gives the bytes that this frees.
+pub fn trim(cache: &Path, used: &[PathBuf], most: u64) -> u64 {
+    let mut paths = made(cache);
+    paths.sort_by_cached_key(|path| last_use(path));
+    let before: u64 = paths.iter().map(|path| size(path)).sum();
+    let mut left = before;
+    for path in paths.iter().filter(|path| !is_in_use(path, used)) {
+        if left <= most {
+            break;
         }
-        let bytes = size(&path);
-        let removed = if path.is_dir() {
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
-        };
-        if removed.is_ok() {
-            freed += bytes;
-        }
+        left = left.saturating_sub(remove(path));
     }
-    freed
+    before - left
 }
 
 fn size(path: &Path) -> u64 {
@@ -536,13 +585,14 @@ fn failed(name: &str, error: &Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::{self, File, OpenOptions};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, SystemTime};
 
     use genie_core::Region;
 
-    use super::{Check, STOPPED, Step, check_with, clear, run, usage};
+    use super::{Check, MARKER, STOPPED, Step, check_with, clear, last_use, run, trim, usage};
     use crate::location::Location;
     use crate::scratch::Scratch;
     use crate::track::{self, Content, Options};
@@ -804,22 +854,74 @@ mod tests {
         assert_eq!(source.modifications(), ["5mC"]);
     }
 
+    /// The folder of a track file in the cache. The last digits of its key are the given ones.
+    fn keyed(cache: &Path, end: &str) -> PathBuf {
+        cache.join("prepared").join(format!("{end:0>16}"))
+    }
+
     #[test]
-    fn clearing_keeps_only_the_files_in_use() {
+    fn clearing_keeps_the_files_in_use_and_the_files_of_others() {
         let scratch = Scratch::new("prepare-clear");
         let cache = folder(&scratch).join("cache");
-        let root = cache.join("prepared");
-        for (name, size) in [("a/x.gz", 10), ("b/y.gz", 20), ("c.download", 5)] {
-            let path = root.join(name);
+        let used = keyed(&cache, "b").join("y.gz");
+        let other = cache.join("prepared").join("notes.txt");
+        for (path, size) in [
+            (keyed(&cache, "a").join("x.gz"), 10),
+            (used.clone(), 20),
+            (keyed(&cache, "c").with_extension("download"), 5),
+            (other.clone(), 7),
+        ] {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, vec![0; size]).unwrap();
         }
         assert_eq!(usage(&cache), 35);
-        assert_eq!(clear(&cache, &[root.join("b").join("y.gz")]), 15);
+        assert_eq!(clear(&cache, std::slice::from_ref(&used)), 15);
         assert_eq!(usage(&cache), 20);
-        assert!(root.join("b").join("y.gz").is_file());
+        assert!(used.is_file() && other.is_file());
         assert_eq!(usage(&folder(&scratch).join("none")), 0);
         assert_eq!(clear(&folder(&scratch).join("none"), &[]), 0);
+    }
+
+    #[test]
+    fn a_limit_removes_what_genie_used_longest_ago() {
+        let scratch = Scratch::new("prepare-trim");
+        let cache = folder(&scratch).join("cache");
+        for (end, hours) in [("1", 4), ("2", 1), ("3", 3), ("4", 2)] {
+            let path = keyed(&cache, end);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("copy.gz"), vec![0; 100]).unwrap();
+            let marker = File::create(path.join(MARKER)).unwrap();
+            let time = SystemTime::now() - Duration::from_hours(hours);
+            marker.set_modified(time).unwrap();
+        }
+        let left = || -> Vec<&str> {
+            let ends = ["1", "2", "3", "4"].into_iter();
+            ends.filter(|end| keyed(&cache, end).is_dir()).collect()
+        };
+        assert_eq!(trim(&cache, &[], 400), 0);
+        assert_eq!(left().len(), 4);
+        let used = keyed(&cache, "1").join("copy.gz");
+        assert_eq!(trim(&cache, &[used], 250), 200);
+        assert_eq!(left(), ["1", "2"], "the file in use stays");
+        assert_eq!(trim(&cache, &[], 100), 100);
+        assert_eq!(left(), ["2"]);
+    }
+
+    #[test]
+    fn opening_a_prepared_file_again_counts_as_a_use() {
+        let scratch = Scratch::new("prepare-use");
+        let cache = folder(&scratch).join("cache");
+        let reads = copy(&scratch, "reads.bam");
+        let (prepared, _) = prepare(&reads, &cache);
+        let made = prepared.index.path().unwrap().parent().unwrap().to_owned();
+        let day = Duration::from_hours(24);
+        let marker = OpenOptions::new().write(true).open(made.join(MARKER));
+        let before = SystemTime::now() - 2 * day;
+        marker.unwrap().set_modified(before).unwrap();
+        assert!(last_use(&made) < before + day);
+        let again = check_with(&reads, Some(&cache), 0).unwrap();
+        assert!(matches!(again, Check::Prepared(_)));
+        assert!(last_use(&made) > before + day);
     }
 
     #[test]

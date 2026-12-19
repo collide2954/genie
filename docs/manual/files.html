@@ -99,6 +99,11 @@
 </ul>
 <p>While genie prepares a file, the track shows the step and the progress, for example &quot;Sorting genes.gtf.gz… 45 %&quot;. The track shows its data when the work is complete. To stop the work, click × on the track.</p>
 <p>genie keeps the copies and indexes until you clear them. <b>Cache</b> in the <a href="settings.html#settings">settings</a> shows the space that they use. Click <b>Clear</b> to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.</p>
+<ul>
+<li><b>Cache limit</b> sets how many GB the copies and indexes can use. Over the limit, genie removes the ones that you used longest ago. It does this after it prepares a file and when you close it. The downloaded genomes do not count.</li>
+<li>To keep the cache on another drive, click <b>Change…</b> at <b>Cache folder</b> and pick a folder. genie makes the folder <code>genie</code> in it. The old folder keeps its files. To take your downloaded genomes along, move the folder <code>genomes</code> from the old cache folder to the new one.</li>
+<li>When the picked folder is not there at the start, genie says so and uses the cache folder of the system.</li>
+</ul>
 <p>You can also prepare files yourself, for example to use them in other programs. To prepare a BED track:</p>
 <pre><code>sort -k1,1 -k2,2n genes.bed | bgzip &gt; genes.bed.gz &amp;&amp; tabix -p bed genes.bed.gz</code></pre>
 <p>For GFF3 and GTF, sort by columns 1 and 4 and use <code>tabix -p gff</code>:</p>
@@ -155,7 +160,7 @@
 <li>genie reads plain BED, GFF3, GTF, VCF, bedGraph and bedMethyl files up to 50 MB completely.</li>
 <li>For files that genie reads from the web in parts, the locus box finds names only in bigBed files that have a name index.</li>
 <li>genie keeps up to 64 MB of data from the web in memory. It writes a file from the web to disk only when it must make an index for the file.</li>
-<li>genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and tells you.</li>
+<li>genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. <b>Requests at one time</b> in the <a href="settings.html#settings">settings</a> changes this number, from 1 to 8. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and tells you.</li>
 <li>genie opens files in public buckets of Amazon S3 and Google Cloud Storage, for example <code>s3://1000genomes/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam</code> or <code>gs://gcp-public-data--gnomad/release/4.1/vcf/genomes/gnomad.genomes.v4.1.sites.chr21.vcf.bgz</code>. genie reads them through the HTTPS addresses of the buckets. It does not sign requests, so it cannot open private buckets or Requester Pays buckets.</li>
 <li>genie uses the certificates of the operating system for HTTPS. A connection to an <code>http://</code> address is not secure. genie does not send user names, passwords or cookies.</li>
 <li>Sessions and the recent list keep the addresses of files from the web. genie cannot open a session file from the web.</li>

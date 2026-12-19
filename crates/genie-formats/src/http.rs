@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
@@ -14,15 +14,15 @@ use crate::Error;
 const CONNECT: Duration = Duration::from_secs(10);
 const WAIT: Duration = Duration::from_secs(30);
 const REDIRECTS: usize = 5;
-/// The most requests that genie has in work with one server at one time.
-const AT_ONCE: usize = 4;
+/// The most requests that genie has in work with one server at one time, until somebody sets
+/// another number.
+pub const AT_ONCE: usize = 4;
 /// The most times that genie asks a busy server for the same thing.
 const TRIES: u32 = 3;
 /// The longest wait that genie takes when a busy server asks it to wait.
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 const WHOLE: usize = 4 << 20;
 const PART: u64 = 4 << 20;
-const IDLE: usize = 4;
 const AGENT: &str = concat!("genie/", env!("CARGO_PKG_VERSION"));
 const AMAZON: &str = "s3.amazonaws.com";
 const GOOGLE: &str = "storage.googleapis.com";
@@ -462,7 +462,7 @@ fn fetch_live(url: &Url, start: u64, end: u64) -> Result<Fetched, Error> {
     let (mut redirects, mut tries) = (0, 1);
     loop {
         let answer = {
-            let _turn = Turn::take(current.origin());
+            let _turn = gate().turn(current.origin());
             exchange(&current, Request::Part { start, last })?
         };
         match answer.status {
@@ -530,7 +530,7 @@ pub fn post(url: &Url, kind: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
     let (mut redirects, mut tries) = (0, 1);
     loop {
         let answer = {
-            let _turn = Turn::take(current.origin());
+            let _turn = gate().turn(current.origin());
             exchange(&current, Request::Post { kind, body })?
         };
         match answer.status {
@@ -582,53 +582,82 @@ enum Request<'a> {
     Post { kind: &'a str, body: &'a [u8] },
 }
 
-/// The number of requests that genie has in work with each server.
+/// Sets the most requests that genie has in work with one server at one time, which is 1 or more.
+pub fn allow_at_once(most: usize) {
+    gate().allow(most);
+}
+
+/// The requests that genie has in work. A request waits here for its turn.
 struct Gate {
-    busy: Mutex<HashMap<Origin, usize>>,
+    work: Mutex<Work>,
     freed: Condvar,
+}
+
+struct Work {
+    /// The most requests in work with one server.
+    most: usize,
+    /// The number of requests in work with each server.
+    busy: HashMap<Origin, usize>,
 }
 
 fn gate() -> &'static Gate {
     static GATE: OnceLock<Gate> = OnceLock::new();
-    GATE.get_or_init(|| Gate {
-        busy: Mutex::default(),
-        freed: Condvar::new(),
-    })
+    GATE.get_or_init(Gate::new)
 }
 
-/// A place among the requests in work with a server, at most `AT_ONCE` of them. It frees the
-/// place when it drops.
-struct Turn(Origin);
+impl Gate {
+    fn new() -> Self {
+        Self {
+            work: Mutex::new(Work {
+                most: AT_ONCE,
+                busy: HashMap::new(),
+            }),
+            freed: Condvar::new(),
+        }
+    }
 
-impl Turn {
-    fn take(origin: Origin) -> Self {
-        let gate = gate();
-        let mut busy = gate.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        while busy.get(&origin).copied().unwrap_or(0) >= AT_ONCE {
-            busy = gate
+    fn work(&self) -> MutexGuard<'_, Work> {
+        self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn allow(&self, most: usize) {
+        self.work().most = most.max(1);
+        self.freed.notify_all();
+    }
+
+    /// Waits for a place among the requests in work with a server.
+    fn turn(&self, origin: Origin) -> Turn<'_> {
+        let mut work = self.work();
+        while work.busy.get(&origin).copied().unwrap_or(0) >= work.most {
+            work = self
                 .freed
-                .wait(busy)
+                .wait(work)
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        *busy.entry(origin.clone()).or_default() += 1;
-        Self(origin)
+        *work.busy.entry(origin.clone()).or_default() += 1;
+        Turn { gate: self, origin }
     }
 }
 
-impl Drop for Turn {
+/// A place among the requests in work with a server. It frees the place when it drops.
+struct Turn<'a> {
+    gate: &'a Gate,
+    origin: Origin,
+}
+
+impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        let gate = gate();
-        let mut busy = gate.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = busy.get_mut(&self.0) {
+        let mut work = self.gate.work();
+        if let Some(count) = work.busy.get_mut(&self.origin) {
             *count -= 1;
             if *count == 0 {
-                busy.remove(&self.0);
+                work.busy.remove(&self.origin);
             }
         }
-        gate.freed.notify_all();
+        drop(work);
+        self.gate.freed.notify_all();
     }
 }
-
 type Origin = (bool, String, u16);
 
 struct Answer {
@@ -906,10 +935,12 @@ fn take(origin: &Origin) -> Option<Connection> {
         .pop()
 }
 
+/// Keeps a connection for the next request. genie keeps as many as it can use at one time.
 fn give(origin: Origin, connection: Connection) {
+    let most = gate().work().most;
     let mut pool = pool().lock().unwrap_or_else(PoisonError::into_inner);
     let idle = pool.entry(origin).or_default();
-    if idle.len() < IDLE {
+    if idle.len() < most {
         idle.push(connection);
     }
 }
@@ -971,7 +1002,9 @@ fn remote(message: String) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{Url, download_in, fetch, get, post, refused};
+    use std::time::Duration;
+
+    use super::{Gate, Url, download_in, fetch, get, post, refused};
     use crate::server::serve;
 
     /// A post sends its body and gives the answer. A busy server gets the body again.
@@ -1288,6 +1321,25 @@ mod tests {
         assert_eq!(server.requests(), 12);
         let peak = server.peak();
         assert!((2..=4).contains(&peak), "{peak}");
+    }
+
+    /// A higher number lets the requests that wait go on. Each server has its own places.
+    #[test]
+    fn the_number_of_requests_at_one_time_can_change() {
+        let gate = Gate::new();
+        let place = |host: &str| gate.turn((true, host.to_owned(), 443));
+        gate.allow(0);
+        let first = place("example.org");
+        let other = place("example.com");
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| drop(place("example.org")));
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(!waiting.is_finished(), "one request at one time");
+            gate.allow(2);
+            waiting.join().unwrap();
+        });
+        drop((first, other));
+        assert!(gate.work().busy.is_empty());
     }
 
     /// A busy server answers 429 or 503, often with the seconds to wait in Retry-After. Then genie

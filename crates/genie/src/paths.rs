@@ -5,7 +5,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const APP: &str = "genie";
+/// The name of the folders of genie.
+pub const APP: &str = "genie";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {

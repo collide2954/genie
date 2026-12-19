@@ -10,8 +10,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use genie_core::{Locus, Region, Span, Target};
-use genie_formats::bed;
 use genie_formats::features::Entry;
+use genie_formats::{bed, http};
 
 use crate::export;
 use crate::font;
@@ -21,6 +21,7 @@ use crate::paths::{self, file_name};
 use crate::prepare::{self, Check, Step};
 use crate::reference;
 use crate::saved::Saved;
+use crate::settings::Settings;
 use crate::theme::Appearance;
 use crate::tiles::TILING;
 use crate::track;
@@ -99,7 +100,11 @@ pub fn command(arguments: &[OsString]) -> ExitCode {
         }
     };
     font::load();
-    match run(&request, &mut |line| println!("{line}")) {
+    let files = paths::config_dir()
+        .map(|folder| Settings::load(&folder).files)
+        .unwrap_or_default();
+    http::allow_at_once(files.requests.into());
+    match run(&request, files.cache(), &mut |line| println!("{line}")) {
         Ok(0) => ExitCode::SUCCESS,
         Ok(_) => ExitCode::FAILURE,
         Err(error) => {
@@ -130,12 +135,20 @@ pub(super) fn image_names(entries: &[Entry], extension: &str) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn run(request: &Request, report: &mut dyn FnMut(String)) -> Result<usize, String> {
+/// Saves the images of a request, with the indexes and copies in a cache folder.
+pub(super) fn run(
+    request: &Request,
+    cache: Option<PathBuf>,
+    report: &mut dyn FnMut(String),
+) -> Result<usize, String> {
     let session = file_name(&request.session);
     let saved = Saved::load(&request.session)
         .map_err(|error| format!("genie cannot open the session {session}. {error}"))?;
     let regions = read_regions(&request.regions)?;
-    let mut genie = Genie::default();
+    let mut genie = Genie {
+        cache,
+        ..Genie::default()
+    };
     genie.settings.motion = false;
     genie.settings.appearance = if request.dark {
         Appearance::Dark
@@ -205,7 +218,7 @@ impl Genie {
             .iter()
             .map(|track| local(&track.location, genome.as_ref(), folder.as_deref()))
             .collect();
-        let cache = paths::cache_dir();
+        let cache = self.cache.clone();
         let reference = match (&genome, &folder, &saved.sizes) {
             (Some(genome), Some(folder), _) => genome::open(genome, folder, SystemTime::now())?,
             (_, _, Some(sizes)) => {
@@ -420,11 +433,11 @@ mod tests {
 
     use genie_web::viewer::Viewer;
 
-    use super::{Genie, Message, Request, USAGE, image_names, run};
+    use super::{Genie, Message, Request, USAGE, image_names};
     use crate::saved::Saved;
     use crate::scratch::Scratch;
     use crate::theme::Appearance;
-    use crate::{export, font, svg};
+    use crate::{export, font, paths, svg};
 
     /// The index of the 1,000 bases of the test reference, so that the tests make no index in
     /// the cache folder of this computer.
@@ -432,6 +445,11 @@ mod tests {
 
     fn args(words: &[&str]) -> Vec<OsString> {
         words.iter().map(OsString::from).collect()
+    }
+
+    /// Saves the images of a request with the cache folder of the system, as with first settings.
+    fn run(request: &Request, report: &mut dyn FnMut(String)) -> Result<usize, String> {
+        super::run(request, paths::cache_dir(), report)
     }
 
     #[test]

@@ -9,7 +9,7 @@ use genie_core::{
 };
 use genie_formats::features::Entry;
 use genie_formats::fields::Rule;
-use genie_formats::http::Url;
+use genie_formats::http::{self, Url};
 use genie_render::figure::PANEL_GAP;
 use iced::theme::Mode;
 use iced::time::Instant;
@@ -931,6 +931,8 @@ pub enum Caching {
     Measured(u64),
     Clear,
     Cleared(u64),
+    /// The bytes that genie removed because the cache was over its limit.
+    Trimmed(u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1095,6 +1097,8 @@ enum Suggestion {
 impl Genie {
     fn boot() -> (Self, Task<Message>) {
         let folder = paths::config_dir();
+        let settings = folder.as_deref().map(Settings::load).unwrap_or_default();
+        http::allow_at_once(settings.files.requests.into());
         let mut genie = Self {
             recent: folder.as_deref().map(Recent::load).unwrap_or_default(),
             known_hubs: folder.as_deref().map(Hubs::load).unwrap_or_default(),
@@ -1102,14 +1106,16 @@ impl Genie {
                 .as_deref()
                 .map(update::Checks::load)
                 .unwrap_or_default(),
-            settings: folder.as_deref().map(Settings::load).unwrap_or_default(),
+            cache: settings.files.cache(),
+            settings,
             blat: blat::Blat::keyed(folder.as_deref().map(blat::load_key).unwrap_or_default()),
             last: folder
                 .as_deref()
                 .and_then(|folder| Saved::load(&folder.join(LAST)).ok()),
             ..Self::default()
         };
-        let files = std::env::args_os()
+        genie.check_folder();
+        let files: Vec<Location> = std::env::args_os()
             .skip(1)
             .map(|argument| match argument.to_str() {
                 Some(text) if Url::is_url(text) => {
@@ -1118,7 +1124,11 @@ impl Genie {
                 _ => Location::File(PathBuf::from(argument)),
             })
             .collect();
-        let open = genie.launch(files);
+        let open = if files.is_empty() {
+            genie.start()
+        } else {
+            genie.launch(files)
+        };
         let check = if genie.settings.updates && genie.checks.due(update::now()) {
             genie.check_updates(false)
         } else {
@@ -1480,7 +1490,8 @@ impl Genie {
 
     fn window(&self, action: Action) -> Task<Message> {
         if action == Action::Close {
-            return self.save_last().chain(chrome::perform(action));
+            let close = self.save_last().chain(self.trim());
+            return close.chain(chrome::perform(action));
         }
         chrome::perform(action)
     }
@@ -1594,8 +1605,8 @@ mod tests {
     use super::{
         Address, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering, Genie,
         Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
-        Ranging, Regions, Renaming, Reviewing, Sampling, Splicing, Sweep, Tabling, mouse_button,
-        shortcut, window_event,
+        Ranging, Regions, Renaming, Reviewing, Sampling, Splicing, Status, Sweep, Tabling,
+        mouse_button, shortcut, window_event,
     };
     use crate::card::Changes;
     use crate::export;
@@ -4674,6 +4685,26 @@ ORIGIN
         let session = restored.session.as_ref().unwrap();
         assert_eq!(session.locus(), "chr1:101-200 chr2:51-150");
         assert!((session.viewport.width() - 499.5).abs() < 0.01);
+    }
+
+    /// Without files, genie opens what the settings have for the start.
+    #[test]
+    fn the_start_follows_the_settings() {
+        let mut genie = Genie::default();
+        let _ = genie.start();
+        assert!(matches!(genie.status, Status::Idle) && genie.pending.is_empty());
+        prefer(&mut genie, "start", "session");
+        let _ = genie.start();
+        assert!(genie.restoring.is_none(), "there is no last session");
+        let saved = opened().saved().unwrap();
+        genie.last = Some(saved);
+        let _ = genie.start();
+        assert!(genie.restoring.is_some());
+        let mut genie = Genie::default();
+        prefer(&mut genie, "start", "genome");
+        prefer(&mut genie, "start-genome", "sacCer3");
+        let _ = genie.start();
+        assert!(shows(&genie, "Opening sacCer3…"));
     }
 
     #[test]

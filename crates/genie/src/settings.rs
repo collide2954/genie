@@ -1,15 +1,17 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use genie_core::Counting;
+use genie_formats::http::AT_ONCE;
 use genie_formats::ini::{self, Document, Section};
 use genie_render::card::HOVER_FIELDS;
 use genie_render::palette::LIGHT_DATA;
 use genie_render::scene::Hue;
 
+use crate::paths;
 use crate::shortcuts::Keys;
 use crate::theme::{Appearance, Bases, Colors};
 
@@ -18,7 +20,7 @@ pub mod rows;
 pub mod starts;
 pub mod window;
 
-use rows::{Group, ROWS, Row};
+use rows::{Group, Kind, ROWS, Row};
 use starts::Starts;
 
 pub const FILE: &str = "settings.ini";
@@ -30,10 +32,14 @@ const KILO: u64 = 1 << 10;
 const MEGA: u64 = 1 << 20;
 const GIGA: u64 = 1 << 30;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the settings window shows about the cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Store {
+    pub folder: Option<PathBuf>,
     pub size: Option<u64>,
     pub can_clear: bool,
+    /// False while genie writes files in the folder.
+    pub can_move: bool,
 }
 
 pub fn size_text(bytes: u64) -> String {
@@ -237,6 +243,77 @@ impl Default for MouseSettings {
     }
 }
 
+/// What genie opens when it starts without a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Start {
+    /// The start view with the genomes and the recent files.
+    #[default]
+    View,
+    /// The session that was open when genie closed.
+    Session,
+    Genome,
+}
+
+/// The settings of the start, the cache and the files on the web.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileSettings {
+    pub start: Start,
+    /// The ID of the genome that opens at the start.
+    pub genome: &'static str,
+    /// The folder that somebody picked for the cache.
+    pub folder: Option<PathBuf>,
+    /// The most GB of indexes and copies in the cache, or 0 for no limit.
+    pub limit: u16,
+    /// The most requests that genie has in work with one server at one time.
+    pub requests: u16,
+}
+
+impl Default for FileSettings {
+    fn default() -> Self {
+        Self {
+            start: Start::View,
+            genome: "hg38",
+            folder: None,
+            limit: 0,
+            requests: AT_ONCE as u16,
+        }
+    }
+}
+
+impl FileSettings {
+    /// The folder of the cache. While the folder that somebody picked is not there, as on a
+    /// drive that is away, this is the cache folder of the system.
+    pub fn cache(&self) -> Option<PathBuf> {
+        match &self.folder {
+            Some(folder) if !self.is_away() => Some(in_folder(folder)),
+            _ => paths::cache_dir(),
+        }
+    }
+
+    /// True when the folder that somebody picked for the cache is not there.
+    pub fn is_away(&self) -> bool {
+        self.folder.as_ref().is_some_and(|folder| !folder.is_dir())
+    }
+
+    /// The most bytes of indexes and copies in the cache, or nothing for no limit.
+    pub fn most(&self) -> Option<u64> {
+        (self.limit > 0).then(|| u64::from(self.limit) * GIGA)
+    }
+}
+
+/// The cache in a folder that somebody picked. It is a folder of genie in it, so that the other
+/// files of the folder stay apart. A folder with the name of genie is the cache itself.
+pub fn in_folder(folder: &Path) -> PathBuf {
+    let is_own = folder
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(paths::APP));
+    if is_own {
+        folder.to_owned()
+    } else {
+        folder.join(paths::APP)
+    }
+}
+
 /// The settings of the reads of all tracks. Heights are in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadSettings {
@@ -281,6 +358,7 @@ pub struct Settings {
     pub mouse: MouseSettings,
     /// The keys of the commands.
     pub keys: Keys,
+    pub files: FileSettings,
     pub port: bool,
     pub reads: ReadSettings,
     /// True when an open card asks gnomAD for the frequencies of its variant or the constraint
@@ -308,6 +386,7 @@ impl Default for Settings {
             show: ShowSettings::default(),
             mouse: MouseSettings::default(),
             keys: Keys::default(),
+            files: FileSettings::default(),
             port: true,
             reads: ReadSettings::default(),
             gnomad: false,
@@ -367,11 +446,13 @@ impl Settings {
         }
     }
 
-    /// The sections of the settings file that have the settings.
-    fn sections(&self) -> Vec<Section> {
+    /// The sections of the settings file that have the settings. The cache folder belongs to one
+    /// computer, so only the file of this computer has it.
+    fn sections(&self, is_here: bool) -> Vec<Section> {
         let entries = ROWS
             .iter()
             .filter(|row| row.has_value() && row.entry.is_none())
+            .filter(|row| is_here || row.kind != Kind::Folder)
             .map(|row| (row.key.to_owned(), row.value(self)));
         let settings = Section {
             name: SECTION.to_owned(),
@@ -382,11 +463,11 @@ impl Settings {
             .collect()
     }
 
-    /// The text of a file with all settings. It has no recent files, no hubs and no keys of web
-    /// services.
+    /// The text of a file with all settings. It has no recent files, no hubs, no cache folder
+    /// and no keys of web services.
     pub fn export(&self) -> String {
         let document = Document {
-            sections: self.sections(),
+            sections: self.sections(false),
         };
         format!("{HEADING}\n\n{}", ini::write(&document))
     }
@@ -399,6 +480,8 @@ impl Settings {
         }
         let before = self.clone();
         self.take(&document);
+        // The cache folder of a file can be a folder of another computer.
+        self.files.folder.clone_from(&before.files.folder);
         Ok(ROWS
             .iter()
             .filter(|row| row.value(self) != row.value(&before))
@@ -413,7 +496,7 @@ impl Settings {
     }
 
     pub fn save(&self, folder: &Path) -> io::Result<()> {
-        store_all(folder, self.sections())
+        store_all(folder, self.sections(true))
     }
 }
 
@@ -473,9 +556,11 @@ mod tests {
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
     use super::{
-        ColorSettings, Density, Drag, LabelSettings, MouseSettings, NO_SETTINGS, NamePlace,
-        ReadSettings, Rgb, Saves, Scheme, Settings, ShowSettings, Wheel, size_text,
+        ColorSettings, Density, Drag, FileSettings, LabelSettings, MouseSettings, NO_SETTINGS,
+        NamePlace, ReadSettings, Rgb, Saves, Scheme, Settings, ShowSettings, Start, Wheel,
+        size_text,
     };
+    use crate::paths;
     use crate::recent::Recent;
     use crate::scratch::Scratch;
     use crate::shortcuts::Keys;
@@ -516,6 +601,13 @@ mod tests {
                 speed: 150,
             },
             keys: keys(),
+            files: FileSettings {
+                start: Start::Genome,
+                genome: "sacCer3",
+                folder: None,
+                limit: 20,
+                requests: 8,
+            },
             port: false,
             reads: ReadSettings {
                 span: 100,
@@ -647,6 +739,35 @@ mod tests {
             Some("purple")
         );
         assert_eq!(settings.starts.value(TrackKind::Reads, "sashimi"), None);
+    }
+
+    /// A folder that somebody picked gets a folder of genie. On a drive that is away, genie uses
+    /// its first folder. An export and an import leave the folder out.
+    #[test]
+    fn the_cache_can_be_in_a_folder_of_your_own() {
+        let scratch = Scratch::new("cache-folder");
+        let folder = scratch.file("unused", "").parent().unwrap().to_owned();
+        let mut settings = Settings::default();
+        assert_eq!(settings.files.cache(), paths::cache_dir());
+        assert!(!settings.set("cache-folder", "some/folder"));
+        assert!(settings.set("cache-folder", folder.to_str().unwrap()));
+        let cache = folder.join("genie");
+        assert_eq!(settings.files.cache(), Some(cache.clone()));
+        std::fs::create_dir(&cache).unwrap();
+        assert!(settings.set("cache-folder", cache.to_str().unwrap()));
+        assert_eq!(settings.files.cache(), Some(cache.clone()));
+        settings.save(&folder).unwrap();
+        assert_eq!(Settings::load(&folder), settings);
+        let text = settings.export();
+        assert!(!text.contains("cache-folder"), "{text}");
+        let other = "[settings]\ncache-folder = /other\ncache-limit = 5\n";
+        let names = settings.import(other).unwrap();
+        assert_eq!(names, ["Cache limit"]);
+        assert_eq!(settings.files.most(), Some(5 << 30));
+        assert_eq!(settings.files.folder, Some(cache.clone()));
+        std::fs::remove_dir(&cache).unwrap();
+        assert!(settings.files.is_away());
+        assert_eq!(settings.files.cache(), paths::cache_dir());
     }
 
     /// The settings file also has the recent files, the hubs and the API key of UCSC. An export

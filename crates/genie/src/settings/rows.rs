@@ -1,6 +1,7 @@
 //! The table of the settings. A new setting needs one row here. The settings file, the settings
 //! window, its search and its resets, the export and the import all use this table.
 
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use genie_core::Counting;
@@ -10,7 +11,7 @@ use crate::saved::{self, HUES};
 use crate::theme::Appearance;
 
 use super::starts::TrackKind;
-use super::{Density, Drag, NamePlace, Rgb, Scheme, Settings, Wheel};
+use super::{Density, Drag, NamePlace, Rgb, Scheme, Settings, Start, Wheel};
 
 pub const GNOMAD: &str = "gnomad";
 pub const GTEX: &str = "gtex";
@@ -23,6 +24,23 @@ const OWN: (&str, &str) = ("bases", "own");
 const LEFT: (&str, &str) = ("names", "left");
 /// The choice that shows the cards of what is under the pointer.
 const CARDS: (&str, &str) = ("cards", "on");
+/// The choice that opens a genome at the start.
+const GENOME: (&str, &str) = ("start", "genome");
+/// The setting of the folder of the cache.
+pub const FOLDER: &str = "cache-folder";
+/// The genomes of the start view with their labels.
+const GENOMES: &[(&str, &str)] = &[
+    ("hg38", "hg38"),
+    ("hg19", "hg19"),
+    ("hs1", "T2T"),
+    ("mm39", "mm39"),
+    ("mm10", "mm10"),
+    ("rn7", "rn7"),
+    ("danRer11", "danRer11"),
+    ("dm6", "dm6"),
+    ("ce11", "ce11"),
+    ("sacCer3", "sacCer3"),
+];
 
 /// The settings of a new genie.
 static FIRST: LazyLock<Settings> = LazyLock::new(Settings::default);
@@ -131,6 +149,8 @@ pub enum Kind {
     Keys(&'static str),
     /// The entries of the new tracks of a kind that have no row, as words.
     Rest,
+    /// The folder of the cache, with a button that picks another one.
+    Folder,
     /// The size of the cache, with a button that clears it.
     Cache,
     /// The version of genie, with a button that checks for a newer one.
@@ -191,6 +211,21 @@ impl Value for Option<Hue> {
     }
 }
 
+impl Value for Option<PathBuf> {
+    fn read(text: &str) -> Option<Self> {
+        if text.is_empty() {
+            return Some(None);
+        }
+        let path = Path::new(text);
+        path.is_absolute().then(|| Some(path.to_owned()))
+    }
+
+    fn text(&self) -> String {
+        let path = self.as_ref().map(|path| path.display().to_string());
+        path.unwrap_or_default()
+    }
+}
+
 /// The words of the values of an enum in the settings file.
 macro_rules! words {
     ($kind:ty { $($variant:ident => $word:literal),+ $(,)? }) => {
@@ -219,6 +254,7 @@ words!(NamePlace { Lanes => "lanes", Left => "left", Hidden => "hidden" });
 words!(Counting { One => "1", Zero => "0" });
 words!(Wheel { Scroll => "scroll", Zoom => "zoom" });
 words!(Drag { Move => "move", Select => "select" });
+words!(Start { View => "view", Session => "session", Genome => "genome" });
 
 type Read = fn(&Settings) -> String;
 type Write = fn(&mut Settings, &str) -> bool;
@@ -976,6 +1012,49 @@ pub const ROWS: &[Row] = &[
         "Goes to the next theme."
     ),
     row(
+        GENOME.0,
+        Group::Files,
+        (
+            "At the start",
+            "What genie opens when you start it without a file.",
+        ),
+        Kind::Choice(&[
+            ("view", "Start view"),
+            ("session", "Last session"),
+            (GENOME.1, "A genome"),
+        ]),
+        field!(files.start),
+    ),
+    Row {
+        needs: Some(GENOME),
+        ..row(
+            "start-genome",
+            Group::Files,
+            ("Genome", "The genome that opens at the start."),
+            Kind::Choice(GENOMES),
+            (
+                |settings: &Settings| settings.files.genome.to_owned(),
+                |settings: &mut Settings, text: &str| {
+                    let known = GENOMES.iter().find(|(id, _)| *id == text);
+                    if let Some((id, _)) = known {
+                        settings.files.genome = id;
+                    }
+                    known.is_some()
+                },
+            ),
+        )
+    },
+    row(
+        FOLDER,
+        Group::Files,
+        (
+            "Cache folder",
+            "Where genie keeps indexes, copies and genomes.",
+        ),
+        Kind::Folder,
+        field!(files.folder),
+    ),
+    row(
         "cache",
         Group::Files,
         (
@@ -984,6 +1063,26 @@ pub const ROWS: &[Row] = &[
         ),
         Kind::Cache,
         NO_VALUE,
+    ),
+    row(
+        "cache-limit",
+        Group::Files,
+        (
+            "Cache limit",
+            "Over this size, genie removes what you used longest ago. 0 is no limit.",
+        ),
+        number(0, 1_000, 5, "GB"),
+        field!(files.limit),
+    ),
+    row(
+        "requests",
+        Group::Files,
+        (
+            "Requests at one time",
+            "How many requests genie sends to one server at one time.",
+        ),
+        number(1, 8, 1, ""),
+        field!(files.requests),
     ),
     row(
         GNOMAD,
@@ -1051,8 +1150,8 @@ impl Row {
             Kind::Accent => Option::<Hue>::read(text).is_some(),
             Kind::Color => Rgb::read(text).is_some(),
             Kind::Rest => text.is_empty(),
-            // The keys read their text themselves.
-            Kind::Keys(_) => true,
+            // These read their text themselves.
+            Kind::Keys(_) | Kind::Folder => true,
             Kind::Cache | Kind::Version => false,
         }
     }
@@ -1119,7 +1218,7 @@ pub fn found(query: &str, settings: &Settings) -> Vec<&'static Row> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Group, HUES, Kind, ROWS, Range, Row, TrackKind, find, found};
+    use super::{GENOMES, Group, HUES, Kind, ROWS, Range, Row, TrackKind, find, found};
     use crate::settings::Settings;
     use crate::shortcuts::SHORTCUTS;
 
@@ -1142,6 +1241,7 @@ mod tests {
             Kind::Color => value,
             Kind::Keys(_) if value.is_empty() => "None".to_owned(),
             Kind::Keys(_) => value.replace(' ', " or "),
+            Kind::Folder => "The cache folder of the system".to_owned(),
             Kind::Rest | Kind::Cache | Kind::Version => "–".to_owned(),
         }
     }
@@ -1240,6 +1340,22 @@ mod tests {
         assert_eq!(parts.len(), 6, "{parts:?}");
         let name = find("key-zoom-in").map(Row::name);
         assert_eq!(name.as_deref(), Some("Zoom in (Keys)"));
+    }
+
+    #[test]
+    fn the_start_offers_the_genomes_of_the_start_view() {
+        let known = crate::genome::all();
+        let names = known.iter();
+        let names: Vec<(&str, &str)> = names
+            .map(|genome| (genome.id.as_str(), genome.label.as_str()))
+            .collect();
+        assert_eq!(GENOMES, names);
+        let mut settings = Settings::default();
+        let row = find("start-genome").unwrap();
+        assert!(!row.is_shown(&settings));
+        assert!(settings.set("start", "genome") && settings.set("start-genome", "dm6"));
+        assert!(row.is_shown(&settings) && !settings.set("start-genome", "dm3"));
+        assert_eq!(settings.files.genome, "dm6");
     }
 
     #[test]

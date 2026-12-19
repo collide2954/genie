@@ -67,7 +67,7 @@
 <li>Type words in <b>Find a setting…</b> to find a setting in all sections. The search also finds keys, for example <code>ctrl+f</code>.</li>
 <li>A round arrow at the right of a setting shows that you changed it. Click the arrow to get the first value again.</li>
 <li><b>Reset this section</b> gives all settings of a section their first values. <b>Undo</b> brings your values back.</li>
-<li><b>Export…</b> saves all settings in one text file. <b>Import…</b> takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs and no UCSC API key.</li>
+<li><b>Export…</b> saves all settings in one text file. <b>Import…</b> takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs, no cache folder and no UCSC API key.</li>
 </ul>
 <p>genie keeps the settings in the file <code>settings.ini</code> of its configuration folder. The folder is <code>%APPDATA%\genie</code> on Windows, <code>~/Library/Application Support/genie</code> on macOS, and <code>~/.config/genie</code> on Linux.</p>
 <h3 id="new-tracks">New tracks</h3>
@@ -230,7 +230,12 @@
 <div class="table"><table>
 <thead><tr><th>Setting</th><th>What it does</th><th>First value</th></tr></thead>
 <tbody>
+<tr><td>At the start</td><td>What genie opens when you start it without a file</td><td>Start view</td></tr>
+<tr><td>Genome</td><td>The genome that opens at the start</td><td>hg38</td></tr>
+<tr><td>Cache folder</td><td>Where genie keeps indexes, copies and genomes</td><td>The cache folder of the system</td></tr>
 <tr><td>Cache</td><td>The size of the indexes and copies that genie keeps</td><td>–</td></tr>
+<tr><td>Cache limit</td><td>Over this size, genie removes what you used longest ago. 0 is no limit</td><td>0 GB</td></tr>
+<tr><td>Requests at one time</td><td>How many requests genie sends to one server at one time</td><td>4</td></tr>
 </tbody></table></div>
 <h3 id="web-services">Web services</h3>
 <div class="table"><table>

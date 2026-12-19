@@ -8,6 +8,7 @@ use crate::genome::{self, Genome};
 use crate::location::Location;
 use crate::paths::{self, file_name};
 use crate::saved::{self, Saved, SavedRegion, SavedTrack};
+use crate::settings::Start;
 use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
 use super::{Genie, LAST, Message};
@@ -274,6 +275,15 @@ impl Genie {
                 self.warn(format!("The session could not be saved. {error}"));
                 Task::none()
             }
+        }
+    }
+
+    /// Opens what the settings have for a start without files.
+    pub(super) fn start(&mut self) -> Task<Message> {
+        match self.settings.files.start {
+            Start::View => Task::none(),
+            Start::Session => self.restore_last(),
+            Start::Genome => self.open_genome(self.settings.files.genome),
         }
     }
 

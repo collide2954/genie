@@ -30,7 +30,7 @@ cargo run -p genie
 
 ## Genomes
 
-The start view lists ten genomes. Click a genome to open it with its gene track and its chromosome bands.
+The start view lists ten genomes. Click a genome to open it with its gene track and its chromosome bands. To open one at each start of genie, pick it with **At the start** in the [settings](#settings).
 
 | Species | Genome | Assembly | Gene track |
 | --- | --- | --- | --- |
@@ -151,6 +151,10 @@ While genie prepares a file, the track shows the step and the progress, for exam
 
 genie keeps the copies and indexes until you clear them. **Cache** in the [settings](#settings) shows the space that they use. Click **Clear** to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.
 
+- **Cache limit** sets how many GB the copies and indexes can use. Over the limit, genie removes the ones that you used longest ago. It does this after it prepares a file and when you close it. The downloaded genomes do not count.
+- To keep the cache on another drive, click **Change…** at **Cache folder** and pick a folder. genie makes the folder `genie` in it. The old folder keeps its files. To take your downloaded genomes along, move the folder `genomes` from the old cache folder to the new one.
+- When the picked folder is not there at the start, genie says so and uses the cache folder of the system.
+
 You can also prepare files yourself, for example to use them in other programs. To prepare a BED track:
 
 ```bash
@@ -247,7 +251,7 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 - genie reads plain BED, GFF3, GTF, VCF, bedGraph and bedMethyl files up to 50 MB completely.
 - For files that genie reads from the web in parts, the locus box finds names only in bigBed files that have a name index.
 - genie keeps up to 64 MB of data from the web in memory. It writes a file from the web to disk only when it must make an index for the file.
-- genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and tells you.
+- genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. **Requests at one time** in the [settings](#settings) changes this number, from 1 to 8. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and tells you.
 - genie opens files in public buckets of Amazon S3 and Google Cloud Storage, for example `s3://1000genomes/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam` or `gs://gcp-public-data--gnomad/release/4.1/vcf/genomes/gnomad.genomes.v4.1.sites.chr21.vcf.bgz`. genie reads them through the HTTPS addresses of the buckets. It does not sign requests, so it cannot open private buckets or Requester Pays buckets.
 - genie uses the certificates of the operating system for HTTPS. A connection to an `http://` address is not secure. genie does not send user names, passwords or cookies.
 - Sessions and the recent list keep the addresses of files from the web. genie cannot open a session file from the web.
@@ -693,7 +697,7 @@ Push Ctrl+Z (Cmd+Z on macOS) to undo the last work on tracks and regions. You ca
 
 ## Sessions
 
-A session keeps the reference, the tracks, the view, the regions, the track hubs and the sample table. The tracks keep their names, colors, ranges, overlays, sample fields and chain files. To save a session, push Ctrl+S (Cmd+S on macOS) or click the save button. To open a session, open its `.genie` file. genie keeps the last session when you close it, and the start view can restore it.
+A session keeps the reference, the tracks, the view, the regions, the track hubs and the sample table. The tracks keep their names, colors, ranges, overlays, sample fields and chain files. To save a session, push Ctrl+S (Cmd+S on macOS) or click the save button. To open a session, open its `.genie` file. genie keeps the last session when you close it, and the start view can restore it. To open it at each start, set **At the start** in the [settings](#settings) to **Last session**.
 
 If a file is in the folder of the session file, the session file has its path relative to that folder.
 
@@ -871,7 +875,7 @@ The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sectio
 - Type words in **Find a setting…** to find a setting in all sections. The search also finds keys, for example `ctrl+f`.
 - A round arrow at the right of a setting shows that you changed it. Click the arrow to get the first value again.
 - **Reset this section** gives all settings of a section their first values. **Undo** brings your values back.
-- **Export…** saves all settings in one text file. **Import…** takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs and no UCSC API key.
+- **Export…** saves all settings in one text file. **Import…** takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs, no cache folder and no UCSC API key.
 
 genie keeps the settings in the file `settings.ini` of its configuration folder. The folder is `%APPDATA%\genie` on Windows, `~/Library/Application Support/genie` on macOS, and `~/.config/genie` on Linux.
 
@@ -1042,7 +1046,12 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 
 | Setting | What it does | First value |
 | --- | --- | --- |
+| At the start | What genie opens when you start it without a file | Start view |
+| Genome | The genome that opens at the start | hg38 |
+| Cache folder | Where genie keeps indexes, copies and genomes | The cache folder of the system |
 | Cache | The size of the indexes and copies that genie keeps | – |
+| Cache limit | Over this size, genie removes what you used longest ago. 0 is no limit | 0 GB |
+| Requests at one time | How many requests genie sends to one server at one time | 4 |
 
 ### Web services
 

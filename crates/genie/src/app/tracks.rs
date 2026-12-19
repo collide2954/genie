@@ -24,7 +24,6 @@ use iced::{Point, Task};
 use crate::card::{Card, Changes, Detail, Pair};
 use crate::genome;
 use crate::location::Location;
-use crate::paths;
 use crate::port::Reply;
 use crate::prepare::{self, Check, Step, Work};
 use crate::reading;
@@ -188,6 +187,7 @@ impl Genie {
                 if let Some((id, location)) = lift {
                     tasks.push(self.lift(Lifting::Open(Some(id), location)));
                 }
+                tasks.push(self.trim());
                 Task::batch(tasks)
             }
             Preparation::Done(Err(error)) | Preparation::Opened(Err(error)) => {
@@ -933,9 +933,9 @@ impl Genie {
             self.status = Status::Opening(location.name());
         }
         self.busy += 1;
+        let cache = self.cache.clone();
         Task::perform(
             async move {
-                let cache = paths::cache_dir();
                 let opened = reference::open(location.clone(), cache.as_deref(), &mut |_| {});
                 let source = track::open(location.clone());
                 (location, opened.map(Arc::new), source.map(Arc::new))
@@ -1001,13 +1001,13 @@ impl Genie {
             self.status = Status::Opening(name.clone());
         }
         self.busy += 1;
+        let cache = self.cache.clone();
         let (sender, receiver) = mpsc::unbounded();
         thread::spawn(move || {
             let started = Instant::now();
             let mut report = |share| {
                 let _ = sender.unbounded_send(Opening::Progress(share));
             };
-            let cache = paths::cache_dir();
             let result = match &sizes {
                 Some(sizes) => {
                     reference::open_sized(location, sizes, cache.as_deref(), &mut report)
