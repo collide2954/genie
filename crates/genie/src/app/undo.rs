@@ -214,6 +214,8 @@ fn records(message: &Message) -> bool {
         Message::Command(command) => !matches!(command, Command::Undo | Command::Redo),
         Message::TrackOpened(result) | Message::CatalogOpened(_, result) => result.is_ok(),
         Message::Lift(lifting) => !matches!(lifting, super::Lifting::Read(..)),
+        // The note shows only after the text comes, which is the step.
+        Message::Regions(super::Regions::Write) => false,
         Message::TrackChanged(..)
         | Message::Range(..)
         | Message::Filter(..)

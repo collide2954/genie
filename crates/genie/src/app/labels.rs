@@ -144,6 +144,8 @@ pub(super) struct Pen {
     chosen: Option<u64>,
     armed: bool,
     shown: bool,
+    /// The notes on reads and variants show their texts in an image.
+    image: bool,
 }
 
 impl Pen {
@@ -152,6 +154,7 @@ impl Pen {
         Self {
             chosen: None,
             armed: false,
+            image: true,
             shown: session.figure.bands,
         }
     }
@@ -166,6 +169,7 @@ impl Bar {
         Pen {
             chosen: self.chosen,
             armed: self.tool.is_some(),
+            image: false,
             shown: true,
         }
     }
@@ -461,7 +465,7 @@ impl Session {
     }
 
     /// The lane of the labels in a panel, and the length of the contig there.
-    fn label_lane(&self, pane: Pane) -> (u64, Lane) {
+    pub(super) fn label_lane(&self, pane: Pane) -> (u64, Lane) {
         let (contig, viewport) = self.view(pane.panel);
         let lane = Lane {
             viewport,
@@ -481,13 +485,16 @@ impl Session {
             .map(|mark| (mark.id, label(mark)))
     }
 
-    /// The marks of the labels in a panel, for an image. The whole genome shows no labels.
+    /// The marks of the labels and the notes in a panel, for an image. The whole genome shows none
+    /// of them.
     pub(super) fn label_marks(&self, pane: Pane) -> Vec<Primitive> {
         if self.genome || !self.figure.bands {
             return Vec::new();
         }
         let (_, lane) = self.label_lane(pane);
-        lane.scene(self.labels_of(pane).map(|(_, label)| label))
+        let mut marks = self.note_marks(pane, true);
+        marks.extend(lane.scene(self.labels_of(pane).map(|(_, label)| label)));
+        marks
     }
 
     /// Adds a label at a place of a panel, and gives its ID.
@@ -516,7 +523,7 @@ impl Session {
     }
 }
 
-/// The body of a track in a panel, with its labels over it.
+/// The body of a track in a panel, with its notes and its labels over it.
 pub(super) fn over<'a>(
     session: &'a Session,
     (pane, pen): (Pane, Pen),
@@ -528,7 +535,16 @@ pub(super) fn over<'a>(
     let board = Board::new(lane, labels, touch)
         .chosen(pen.chosen)
         .armed(pen.armed);
-    stack![container(body).height(pane.height), board].into()
+    let mut layers = stack![container(body).height(pane.height)];
+    let notes = if pen.shown {
+        session.note_marks(pane, pen.image)
+    } else {
+        Vec::new()
+    };
+    if !notes.is_empty() {
+        layers = layers.push(crate::scene::view(notes, pane.height));
+    }
+    layers.push(board).into()
 }
 
 /// The items of the menu of a track that add a label at the place of the menu.

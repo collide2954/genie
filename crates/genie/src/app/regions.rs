@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use genie_core::{Mark, Region, Span, Target, Viewport, grouped};
+use genie_core::{Mark, Place, Region, Span, Target, Viewport, grouped};
 use genie_formats::bed::{self, Colored};
 use genie_formats::features::Entry;
 use genie_render::palette::{self, LIGHT_DATA};
@@ -28,6 +28,7 @@ use crate::theme::{data, tokens};
 use crate::{font, style};
 
 use super::find::small;
+use super::notes::around;
 use super::{Genie, Labeling, Lifting, Message, Regions, Session, Sidebar};
 
 pub(super) const SIDEBAR_WIDTH: f32 = 220.0;
@@ -60,9 +61,15 @@ impl Genie {
                         sidebar.chosen = Some(id);
                         sidebar.editing = sidebar.editing.take().filter(|(at, _)| *at == id);
                     }
+                    let span = match (&mark.place, &self.session) {
+                        (Place::Item { .. }, Some(session)) => {
+                            around(session.viewport.visible().len(), mark.span)
+                        }
+                        _ => Span::Region(mark.span),
+                    };
                     return self.go_to(Target {
                         contig: mark.contig,
-                        span: Span::Region(mark.span),
+                        span,
                     });
                 }
             }
@@ -95,6 +102,7 @@ impl Genie {
             Regions::Note(id, note) => {
                 self.on_session(|session| session.marks.change(id, |mark| mark.note = note));
             }
+            Regions::Write => return self.write_note(),
             Regions::Find(query) => {
                 if let Some(sidebar) = &mut self.sidebar {
                     sidebar.query = query;
@@ -317,36 +325,11 @@ impl Genie {
             .into()
     }
 
-    /// The search and the list of the annotations that have its words. Without an annotation, it
-    /// tells how to add a region.
+    /// The search and the list of the annotations that have its words.
     fn annotations<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
-        let hint = |words: String| {
-            container(text(words).size(11).style(style::muted))
-                .padding([4, 8])
-                .height(Length::Fill)
-        };
-        if session.marks.is_empty() {
-            let keys = self.settings.keys.hint(Command::AddRegion);
-            let words = if keys.is_empty() {
-                "Hold Shift and drag on the ruler to add a region.".to_owned()
-            } else {
-                format!("Push {keys} to add the view to the regions.")
-            };
-            let line = |words: String| text(words).size(11).style(style::muted);
-            let label = "Right-click a track to add a label.".to_owned();
-            return container(column![line(words), line(label)].spacing(8))
-                .padding([4, 8])
-                .height(Length::Fill)
-                .into();
-        }
-        let query = self.sidebar.as_ref().map_or("", |sidebar| &sidebar.query);
-        let find = text_input("Find", query)
-            .id(FIND)
-            .size(12)
-            .padding([2, 6])
-            .style(style::locus)
-            .on_input(|text| Message::Regions(Regions::Find(text)));
-        let find = container(find).padding([0, 8]);
+        let (query, chosen) = self.sidebar.as_ref().map_or(("", None), |sidebar| {
+            (sidebar.query.as_str(), sidebar.chosen)
+        });
         let regions: Vec<Element<'a, Message>> = session
             .marks
             .ranges()
@@ -356,17 +339,31 @@ impl Genie {
             })
             .collect();
         let labels = session.label_rows(query, self.labels.chosen());
-        if regions.is_empty() && labels.is_empty() {
-            let words = "No annotation has these words.".to_owned();
-            return column![find, hint(words)].spacing(4).into();
+        let notes = session.note_rows(query, chosen);
+        let parts = [("Regions", regions), ("Labels", labels), ("Notes", notes)];
+        let filled = parts.iter().filter(|(_, rows)| !rows.is_empty()).count();
+        if filled == 0 && session.marks.is_empty() {
+            return self.no_annotations();
         }
-        let both = !regions.is_empty() && !labels.is_empty();
-        let heading = |words: &'a str| {
-            let words = text(words).size(11).style(style::muted);
-            both.then(|| container(words).padding([4, 8]).into())
-        };
-        let rows = heading("Regions").into_iter().chain(regions);
-        let rows = rows.chain(heading("Labels")).chain(labels);
+        let find = text_input("Find", query)
+            .id(FIND)
+            .size(12)
+            .padding([2, 6])
+            .style(style::locus)
+            .on_input(|text| Message::Regions(Regions::Find(text)));
+        let find = container(find).padding([0, 8]);
+        let words = |words| text(words).size(11).style(style::muted);
+        if filled == 0 {
+            let hint = container(words("No annotation has these words."))
+                .padding([4, 8])
+                .height(Length::Fill);
+            return column![find, hint].spacing(4).into();
+        }
+        let rows = parts.into_iter().flat_map(|(part, rows)| {
+            let heading = (filled > 1 && !rows.is_empty())
+                .then(|| container(words(part)).padding([4, 8]).into());
+            heading.into_iter().chain(rows)
+        });
         let list = scrollable(Column::with_children(rows).spacing(1).padding([0, 4]))
             .direction(Direction::Vertical(
                 Scrollbar::new().width(6).scroller_width(6).margin(0),
@@ -374,6 +371,26 @@ impl Genie {
             .style(style::scrollbar)
             .height(Length::Fill);
         column![find, list].spacing(4).into()
+    }
+
+    /// How to add each kind of annotation, for a list without one.
+    fn no_annotations(&self) -> Element<'_, Message> {
+        let keys = self.settings.keys.hint(Command::AddRegion);
+        let region = if keys.is_empty() {
+            "Hold Shift and drag on the ruler to add a region.".to_owned()
+        } else {
+            format!("Push {keys} to add the view to the regions.")
+        };
+        let lines = [
+            region,
+            "Right-click a track to add a label.".to_owned(),
+            "Click a read or a variant, and then Note, to add a note.".to_owned(),
+        ];
+        let lines = lines.map(|words| text(words).size(11).style(style::muted).into());
+        container(Column::with_children(lines).spacing(8))
+            .padding([4, 8])
+            .height(Length::Fill)
+            .into()
     }
 
     /// A region in the list. The chosen region has its colors and the field of its note.
@@ -408,29 +425,8 @@ impl Genie {
             .spacing(6)
             .align_y(Alignment::Center);
         let locus = text(place).size(11).font(font::MONO).style(style::muted);
-        let note: Option<Element<'a, Message>> = if chosen {
-            let note = text_input("Note", &mark.note)
-                .id(format!("note-{id}"))
-                .size(11)
-                .padding([2, 6])
-                .style(style::locus)
-                .on_input(move |text| Message::Regions(Regions::Note(id, text)));
-            Some(
-                column![
-                    swatches(&format!("color-{id}"), mark.hue, |hue| {
-                        Message::Regions(Regions::Paint(id, hue))
-                    }),
-                    note
-                ]
-                .spacing(5)
-                .padding([4, 0])
-                .into(),
-            )
-        } else {
-            let note = text(mark.note.as_str()).size(11).style(style::muted);
-            (!mark.note.is_empty()).then(|| note.into())
-        };
-        let content = container(column![first, locus].push(note).spacing(1))
+        let lines = column![first, locus].push(note_part(mark, chosen));
+        let content = container(lines.spacing(1))
             .width(Length::Fill)
             .padding([4, 8])
             .style(move |theme| row_style(theme, chosen));
@@ -440,6 +436,24 @@ impl Genie {
             .interaction(mouse::Interaction::Pointer);
         Context::new(row, move |at| Message::CopyMenu(Some(id), at)).into()
     }
+}
+
+/// The colors and the field of the note of the chosen annotation, or the note of another one.
+pub(super) fn note_part(mark: &Mark, chosen: bool) -> Option<Element<'_, Message>> {
+    let id = mark.id;
+    if !chosen {
+        let note = text(mark.note.as_str()).size(11).style(style::muted);
+        return (!mark.note.is_empty()).then(|| note.into());
+    }
+    let note = text_input("Note", &mark.note)
+        .id(format!("note-{id}"))
+        .size(11)
+        .padding([2, 6])
+        .style(style::locus)
+        .on_input(move |text| Message::Regions(Regions::Note(id, text)));
+    let paint = move |hue| Message::Regions(Regions::Paint(id, hue));
+    let colors = swatches(&format!("color-{id}"), mark.hue, paint);
+    Some(column![colors, note].spacing(5).padding([4, 0]).into())
 }
 
 /// The colors that an annotation can have, as squares. The first square is for no color.

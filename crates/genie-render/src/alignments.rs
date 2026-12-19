@@ -865,6 +865,22 @@ pub fn painted(
     primitives
 }
 
+/// The place of the dot of the note of a read, which is at the start of the read in its row. The
+/// dot of a read that starts before the view is at the edge. None for a read out of view.
+pub fn note_at(
+    viewport: Viewport,
+    read: &Read,
+    row: usize,
+    groups: &[(usize, String)],
+    (mode, sizes): (Mode, Sizes),
+) -> Option<(f32, f32)> {
+    let (row_height, offset, size) = sizes.shape(mode);
+    let edge = |bp: u64| viewport.to_px(bp as f64) as f32;
+    let (left, right) = (edge(read.extent.start()), edge(read.extent.end()));
+    let y = row as f32 * row_height + offset + bands(row, groups) + size / 2.0;
+    (right >= 0.0 && left <= viewport.width() as f32).then(|| (left.max(0.0), y))
+}
+
 pub fn hit(
     viewport: Viewport,
     reads: &[Read],
@@ -919,7 +935,7 @@ mod tests {
     use super::{
         ArcLook, COVERAGE_HEIGHT, JUNCTION_HEIGHT, LIMIT, Look, Sizes, arc_hit, arc_hit_in, arcs,
         arcs_in, arcs_looked, coverage, fit, hit, insertion_hit, methylation, methylation_height,
-        methylation_hit, painted, reads,
+        methylation_hit, note_at, painted, reads,
     };
     use crate::features::Mode;
     use crate::scene::{Align, Base, Hue, Paint, Primitive, Shade};
@@ -1152,6 +1168,25 @@ mod tests {
         assert_eq!(at(43.0), Some(1));
         assert_eq!(at(5.0), None);
         assert_eq!(at(30.0), None);
+    }
+
+    /// The dot is at the start of its read, and a click on it finds the read.
+    #[test]
+    fn the_dot_of_a_note_is_on_its_read() {
+        let shown = [
+            read(10, 0, vec![(Op::Match, 10)], &[b'A'; 10]),
+            read(40, 0, vec![(Op::Match, 10)], &[b'A'; 10]),
+        ];
+        let groups = [(0, "Haplotype 1".to_owned()), (1, "Haplotype 2".to_owned())];
+        for (at, read) in shown.iter().enumerate() {
+            let dot = note_at(view(0, 100), read, at, &groups, expanded()).unwrap();
+            let found = hit(view(0, 100), &shown, &[0, 1], &groups, expanded(), dot);
+            assert_eq!(found, Some(at), "{dot:?}");
+        }
+        // A read that starts before the view has its dot at the edge.
+        let (x, _) = note_at(view(15, 115), &shown[0], 0, &[], expanded()).unwrap();
+        assert!(x.abs() < 0.01, "{x}");
+        assert_eq!(note_at(view(30, 100), &shown[0], 0, &[], expanded()), None);
     }
 
     #[test]

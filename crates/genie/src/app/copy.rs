@@ -20,7 +20,15 @@ const TOO_LONG: &str = "genie copies up to 1 Mb of sequence. Zoom in, or choose 
 impl Genie {
     pub(super) fn copy_text(&self) -> Option<String> {
         if let Some(card) = &self.pinned {
-            return Some(card::plain(card, self.settings.show.counting));
+            let text = card::plain(card, self.settings.show.counting);
+            let note = self
+                .session
+                .as_ref()
+                .and_then(|session| session.note_of(card));
+            return Some(match note.filter(|mark| mark.shows()) {
+                Some(mark) => format!("{text}\n{}", card::noted(&mark.note)),
+                None => text,
+            });
         }
         self.session.as_ref().map(super::Session::locus)
     }

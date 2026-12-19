@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -213,7 +214,8 @@ impl Genie {
         };
         if let Some(pinned) = &self.pinned {
             let services = self.services(pinned);
-            layers = layers.push(card::view_with(pinned, true, showing, services));
+            let note = self.noted(pinned, true);
+            layers = layers.push(card::view_with(pinned, true, showing, services, note));
         }
         if let Some(hover) = &self.hover
             && self
@@ -221,7 +223,8 @@ impl Genie {
                 .as_ref()
                 .is_none_or(|pinned| pinned.detail != hover.detail)
         {
-            layers = layers.push(card::view(hover, false, showing));
+            let (services, note) = (card::Services::default(), self.noted(hover, false));
+            layers = layers.push(card::view_with(hover, false, showing, services, note));
         }
         if let (Some(pointer), Some(name)) = (self.strip, self.band_tip()) {
             layers = layers.push(card::tip(name, pointer.at, self.window));
@@ -2011,28 +2014,40 @@ fn read_lane(
     if mode == features::Mode::Collapsed {
         return lane;
     }
-    let slot = track.slot(panel);
-    let (packed, bands);
-    let (rows, groups) = if repack {
-        let (rows, _, groups) = pile.packed(viewport.visible());
-        let starts: Vec<usize> = groups.iter().map(|(first, _)| *first).collect();
-        packed = match &slot.order {
-            Some((at, _)) => sort_rows(&pile.reads, &rows, &starts, *at),
-            None => rows,
-        };
-        bands = groups;
-        (packed.as_slice(), bands.as_slice())
-    } else {
-        (slot.rows(pile), pile.groups.as_slice())
-    };
+    let image = repack.then(|| viewport.visible());
+    let (rows, groups) = read_rows((track, panel), pile, image);
     let top = above + pile.arc_height();
     let look = (track.plot.look, pile.hues.as_slice(), pile.mates);
     let mode = (mode, drawing.reads);
-    let reads = alignments::painted(viewport, &pile.reads, rows, groups, mode, look);
+    let reads = alignments::painted(viewport, &pile.reads, &rows, &groups, mode, look);
     lane.extend(reads.into_iter().map(|primitive| primitive.lowered(top)));
     lane
 }
 
+/// The row of each read of a track, and the first row and the name of each group.
+type Rows<'a> = (Cow<'a, [usize]>, Cow<'a, [(usize, String)]>);
+
+/// The rows of the reads of a track in a panel, and their groups. An image packs the reads again
+/// for its view.
+pub(super) fn read_rows<'a>(
+    (track, panel): (&'a Track, usize),
+    pile: &'a Pile,
+    image: Option<Region>,
+) -> Rows<'a> {
+    let slot = track.slot(panel);
+    let Some(view) = image else {
+        return (slot.rows(pile).into(), pile.groups.as_slice().into());
+    };
+    let (rows, _, groups) = pile.packed(view);
+    let starts: Vec<usize> = groups.iter().map(|(first, _)| *first).collect();
+    let rows = match &slot.order {
+        Some((at, _)) => sort_rows(&pile.reads, &rows, &starts, *at),
+        None => rows,
+    };
+    (rows.into(), groups.into())
+}
+
+/// The height of the lanes of a read track between its coverage and its junction arcs.
 pub(super) fn lanes_height(track: &Track, pile: &Pile) -> f32 {
     let difference = if track.methylation_difference(pile).is_some() {
         genie_render::difference::HEIGHT + 1.0

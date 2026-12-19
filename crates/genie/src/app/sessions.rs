@@ -7,7 +7,7 @@ use iced::Task;
 use crate::genome::{self, Genome};
 use crate::location::Location;
 use crate::paths::{self, file_name};
-use crate::saved::{self, Saved, SavedLabel, SavedRegion, SavedTrack};
+use crate::saved::{self, Saved, SavedLabel, SavedNote, SavedRegion, SavedTrack};
 use crate::settings::Start;
 use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
@@ -50,27 +50,31 @@ impl Session {
         locus.to_string()
     }
 
-    /// The labels as a session keeps them. The places of their tracks count the open tracks first
-    /// and then the tracks that genie prepares.
-    fn saved_labels(&self) -> Vec<SavedLabel> {
+    /// The labels and the notes with the places of their tracks. The places count the open tracks
+    /// first and then the tracks that genie prepares.
+    fn on_tracks(&self) -> impl Iterator<Item = (usize, &Mark)> {
         let at = |location: &Location| {
             let open = self.tracks.iter().map(|track| &track.source.location);
             let others = self.preparing.iter().map(|item| &item.location);
             open.chain(others).position(|known| known == location)
         };
-        let later = self.unplaced.iter().filter_map(|(location, label)| {
-            let track = at(location)?;
-            Some(SavedLabel {
-                track,
-                ..label.clone()
-            })
+        let placed = self.marks.all().iter().filter_map(|mark| {
+            let track = mark.place.track()?;
+            let at = self.tracks.iter().position(|other| other.id == track)?;
+            Some((at, mark))
         });
-        let label = |mark: &Mark| {
-            let Place::Label { track, top, form } = &mark.place else {
+        let later = self.unplaced.iter();
+        placed.chain(later.filter_map(move |(location, mark)| Some((at(location)?, mark))))
+    }
+
+    /// The labels as a session keeps them.
+    fn saved_labels(&self) -> Vec<SavedLabel> {
+        let label = |(track, mark): (usize, &Mark)| {
+            let Place::Label { top, form, .. } = &mark.place else {
                 return None;
             };
             Some(SavedLabel {
-                track: self.tracks.iter().position(|other| other.id == *track)?,
+                track,
                 locus: self.locus_of(mark),
                 text: mark.name.clone(),
                 hue: mark.hue,
@@ -78,33 +82,36 @@ impl Session {
                 form: *form,
             })
         };
-        let labels = self.marks.all().iter().filter_map(label);
-        labels.chain(later).collect()
+        self.on_tracks().filter_map(label).collect()
     }
 
-    /// Puts the labels that wait for a track on it, now that it is open.
-    pub(super) fn place_labels(&mut self, track: u64, location: &Location) {
-        for (place, label) in std::mem::take(&mut self.unplaced) {
-            if place != *location {
-                self.unplaced.push((place, label));
-                continue;
-            }
-            let Some((contig, span)) = bases(&self.reference.assembly, &label.locus) else {
-                continue;
+    /// The notes on reads and variants as a session keeps them.
+    fn saved_notes(&self) -> Vec<SavedNote> {
+        let note = |(track, mark): (usize, &Mark)| {
+            let Place::Item { item, .. } = &mark.place else {
+                return None;
             };
-            self.marks.insert(Mark {
-                id: 0,
-                name: label.text,
-                contig,
-                span,
-                hue: label.hue,
-                note: String::new(),
-                place: Place::Label {
-                    track,
-                    top: label.top,
-                    form: label.form,
-                },
-            });
+            mark.shows().then(|| SavedNote {
+                track,
+                item: item.clone(),
+                name: mark.name.clone(),
+                locus: self.locus_of(mark),
+                text: mark.note.clone(),
+                hue: mark.hue,
+            })
+        };
+        self.on_tracks().filter_map(note).collect()
+    }
+
+    /// Puts the labels and the notes that wait for a track on it, now that it is open.
+    pub(super) fn place_marks(&mut self, track: u64, location: &Location) {
+        for (place, mark) in std::mem::take(&mut self.unplaced) {
+            if place == *location {
+                let place = mark.place.on_track(track);
+                self.marks.insert(Mark { place, ..mark });
+            } else {
+                self.unplaced.push((place, mark));
+            }
         }
     }
 }
@@ -184,11 +191,20 @@ impl Genie {
                 mark.note.clone_from(&region.note);
             });
         }
-        let place = |label: &SavedLabel| {
-            let track = saved.tracks.get(label.track)?;
-            Some((track.location.clone(), label.clone()))
+        let assembly = &session.reference.assembly;
+        let at = |track: usize, locus: &str| {
+            let location = saved.tracks.get(track)?.location.clone();
+            Some((location, bases(assembly, locus)?))
         };
-        session.unplaced = saved.labels.iter().filter_map(place).collect();
+        let labels = saved.labels.iter().filter_map(|label| {
+            let (location, place) = at(label.track, &label.locus)?;
+            Some((location, label.mark(place)))
+        });
+        let notes = saved.notes.iter().filter_map(|note| {
+            let (location, place) = at(note.track, &note.locus)?;
+            Some((location, note.mark(place)))
+        });
+        session.unplaced = labels.chain(notes).collect();
     }
 
     /// What a session keeps of an open track, with the places of the tracks that it links to.
@@ -305,6 +321,7 @@ impl Genie {
                 })
                 .collect(),
             labels: session.saved_labels(),
+            notes: session.saved_notes(),
             hubs: self.hubs.iter().map(|hub| hub.location.clone()).collect(),
             samples: session
                 .samples

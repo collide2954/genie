@@ -458,6 +458,17 @@ impl Breakends {
     }
 }
 
+/// The place of the dot of the note of a variant, at the middle of its site. None for a variant
+/// out of view.
+pub fn note_at(viewport: Viewport, span: Region) -> Option<(f32, f32)> {
+    let visible = viewport.visible();
+    if span.start() > visible.end() || span.end() < visible.start() {
+        return None;
+    }
+    let (x, width) = cell(viewport, span);
+    Some((x + width / 2.0, SITE_HEIGHT / 2.0))
+}
+
 pub fn hit(
     viewport: Viewport,
     variants: &[Variant],
@@ -498,8 +509,9 @@ mod tests {
     use genie_core::review::Verdict;
 
     use super::{
-        BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, colored, group,
-        hit, review_marks, row_height, rows_lowered, scene, shape, trio_marks, verdict_paint,
+        BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, cell, colored,
+        group, hit, note_at, review_marks, row_height, rows_lowered, scene, shape, trio_marks,
+        verdict_paint,
     };
     use crate::features::Mode;
     use crate::samples::{GROUP_GAP, Rows, STRIP};
@@ -574,6 +586,15 @@ mod tests {
 
     /// A field can color the sites in place of their changes. Each site has the color of its value,
     /// with the shade of its filter.
+    #[test]
+    fn the_dot_of_a_note_is_on_its_site() {
+        let site = Region::between(20, 21);
+        let (x, y) = note_at(view(0, 100), site).unwrap();
+        let (left, width) = cell(view(0, 100), site);
+        assert!(left < x && x < left + width && y < SITE_HEIGHT);
+        assert_eq!(note_at(view(40, 100), site), None);
+    }
+
     #[test]
     fn sites_can_take_the_colors_of_their_values() {
         let mut low = variant(30, "A", "C", &[]);

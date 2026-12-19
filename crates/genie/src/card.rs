@@ -19,7 +19,7 @@ use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
 
-use crate::app::{Choice, Message};
+use crate::app::{Choice, Message, Regions};
 use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::{font, style};
@@ -27,6 +27,8 @@ use crate::{font, style};
 const PADDING: f32 = 8.0;
 const BASE_HEIGHT: f32 = 52.0;
 const LINE_HEIGHT: f32 = 16.0;
+/// The height of the field of a note with the colors under it.
+const NOTE_HEIGHT: f32 = 48.0;
 const TIP_WIDTH: f32 = 120.0;
 const CHARACTER: f32 = 6.0;
 const TITLE_CHARACTER: f32 = 7.0;
@@ -408,6 +410,43 @@ pub struct Pair {
     pub ratio: bool,
     /// The normalization of the value, NONE for counts as they are.
     pub normalization: String,
+}
+
+/// What a card shows of the note of its read or of its variant.
+pub enum Noted<'a> {
+    Nothing,
+    /// The text, in a card under the pointer.
+    Text(&'a str),
+    /// The field and the colors, in an open card.
+    Field(Element<'a, Message>),
+}
+
+impl<'a> Noted<'a> {
+    fn height(&self, width: f32) -> f32 {
+        match self {
+            Self::Nothing => 0.0,
+            Self::Text(note) => LINE_HEIGHT * wrapped(&noted(note), width, CHARACTER) as f32,
+            Self::Field(_) => NOTE_HEIGHT,
+        }
+    }
+
+    fn view(self) -> Option<Element<'a, Message>> {
+        match self {
+            Self::Nothing => None,
+            Self::Text(note) => Some(text(noted(note)).size(TEXT_SIZE).wrapping(WRAP).into()),
+            Self::Field(field) => Some(field),
+        }
+    }
+}
+
+/// The line of a note in a card and in the copy of a card.
+pub fn noted(note: &str) -> String {
+    format!("Note: {note}")
+}
+
+/// The title of a card.
+pub fn title(card: &Card, counting: Counting) -> String {
+    content(&card.detail, counting).0
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1210,13 +1249,15 @@ fn buttons(card: &Card) -> (bool, bool, bool, bool, bool) {
 
 /// The title of a card. A pinned card has a close button. A pinned read card also has a BLAT
 /// button. When its mate is mapped, it has a button that shows the read and its mate side by
-/// side. A pinned variant card has a button that designs primers around the variant. A pinned
+/// side. A pinned variant card has a button that designs primers around the variant. Read cards
+/// and variant cards without a note have a button that opens the field of one. A pinned
 /// GWAS card has a button that makes its dot the lead of the LocusZoom colors. A pinned card of
 /// a tandem repeat has a button that groups the reads by the alleles of the repeat.
 fn heading<'a>(
     title: String,
     pinned: bool,
     (read, mate, variant, lead, repeat): (bool, bool, bool, bool, bool),
+    note: bool,
 ) -> Element<'a, Message> {
     let mut heading = row![
         text(title)
@@ -1227,6 +1268,14 @@ fn heading<'a>(
     ]
     .spacing(4)
     .align_y(Align::Center);
+    if pinned && note {
+        heading = heading.push(
+            button(text("Note").size(TEXT_SIZE))
+                .padding([1, 6])
+                .style(style::ghost)
+                .on_press(Message::Regions(Regions::Write)),
+        );
+    }
     if pinned && mate {
         heading = heading.push(
             button(text("View mate").size(TEXT_SIZE))
@@ -1325,16 +1374,19 @@ fn shown_fields(card: &Card, pinned: bool, most: usize) -> (Vec<(String, String,
     (rows, all - shown)
 }
 
+#[cfg(test)]
 pub fn view<'a>(card: &Card, pinned: bool, showing: Showing) -> Element<'a, Message> {
-    view_with(card, pinned, showing, Services::default())
+    view_with(card, pinned, showing, Services::default(), Noted::Nothing)
 }
 
-/// A card, with the answers of web services about its variant or its gene under its lines.
+/// A card, with its note under its place, and with the answers of web services about its variant
+/// or its gene under its lines.
 pub fn view_with<'a>(
     card: &Card,
     pinned: bool,
     showing: Showing,
     services: Services,
+    note: Noted<'a>,
 ) -> Element<'a, Message> {
     let Showing {
         window,
@@ -1370,15 +1422,18 @@ pub fn view_with<'a>(
             })
             .sum::<usize>();
     let room = (window.height - 2.0 * EDGE).max(BASE_HEIGHT);
-    let height = BASE_HEIGHT + LINE_HEIGHT * count as f32;
+    let height = BASE_HEIGHT + LINE_HEIGHT * count as f32 + note.height(width - 2.0 * PADDING);
+    let item = matches!(card.detail, Detail::Read { .. } | Detail::Variant { .. });
+    let open = item && matches!(note, Noted::Nothing);
     let mut body = column![
-        heading(title, pinned, buttons(card)),
+        heading(title, pinned, buttons(card), open),
         text(counting.write(&locus(card, span)))
             .font(font::MONO)
             .size(TEXT_SIZE)
             .style(style::muted)
             .wrapping(WRAP),
     ]
+    .extend(note.view())
     .extend(lines.into_iter().map(|line| {
         text(line)
             .size(TEXT_SIZE)

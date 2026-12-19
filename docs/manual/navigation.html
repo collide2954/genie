@@ -143,12 +143,15 @@
 <li>Click a tool, then click or drag on a track. Drag an arrow from its tip to its text, and drag a bracket from one end to the other. Type the text in the bar, then push Enter.</li>
 <li>Click a label to change its text or its color. Drag a label to move it, or drag its handles to move its ends. The button with the bin removes it. Escape closes the bar.</li>
 <li>A label stays at its bases and at its height in the track. It goes away when you close the track. The view of the whole genome does not show labels.</li>
+<li>To write a note on a read or a variant, click the read or the variant to open its card. Click <b>Note</b> in the card, type the text, then push Enter. The squares under the field give the note a color.</li>
+<li>A dot marks each read and each variant that has a note. The card under the pointer shows the note, and images show its text beside the dot.</li>
+<li>Click a note in the annotations to go to its read or its variant. There you can also change or remove the note. genie finds a read by its name and its bases, and a variant by its bases and its alleles. The notes of a track go away when you close the track.</li>
 <li><b>Lift…</b> moves the regions from a different assembly to the assembly in view with a chain file (see <a href="tracks.html#liftover">Liftover</a>).</li>
-<li>Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes, and the labels with their tracks.</li>
+<li>Regions show as bands under the ruler. Put the pointer on a band to see its name and its note, and click the band to go to the region. Sessions keep the regions with their colors and notes. They keep the labels and the notes of the tracks too.</li>
 </ul>
 <h2 id="copy">Copy</h2>
 <ul>
-<li>Push Ctrl+C (Cmd+C on macOS) to copy the locus of the view, for example <code>chr1:1,001-2,000</code>. If the view has more than one locus, genie copies all of them, with a space between them. If you clicked a card to keep it open, Ctrl+C copies the text of the card.</li>
+<li>Push Ctrl+C (Cmd+C on macOS) to copy the locus of the view, for example <code>chr1:1,001-2,000</code>. If the view has more than one locus, genie copies all of them, with a space between them. If you clicked a card to keep it open, Ctrl+C copies the text of the card with its note.</li>
 <li>Right-click the ruler or a region in the annotations, then click <b>Copy locus</b> or <b>Copy sequence</b>.</li>
 <li><b>Copy sequence</b> copies the bases in FASTA format, with 60 bases on each line. The header is the locus, for example <code>&gt;chr1:1001-2000</code>. If the sequence track shows the reverse strand, genie copies the reverse complement and adds <code>(-)</code> to the header. genie copies up to 1 Mb.</li>
 </ul>

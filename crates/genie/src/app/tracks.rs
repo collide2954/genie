@@ -1133,7 +1133,7 @@ impl Genie {
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
             session.tracks.push(track);
         }
-        session.place_labels(id, &source.location);
+        session.place_marks(id, &source.location);
         let mut tasks = vec![self.fetch_features()];
         if let Some((location, column)) = cells {
             tasks.push(self.open_cells(id, location, Some(column)));

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use genie_core::{
-    Counting, History, Locus, Marks, Named, Names, Region, Span, Target, Viewport, Visit,
+    Counting, History, Locus, Mark, Marks, Named, Names, Region, Span, Target, Viewport, Visit,
 };
 use genie_formats::bed::Colored;
 use genie_formats::fields::Rule;
@@ -30,7 +30,7 @@ use crate::prepare::{Step, Work};
 use crate::reading::{self, Reading};
 use crate::recent::{self, Hubs, Recent};
 use crate::reference::Reference;
-use crate::saved::{Saved, SavedLabel, SavedTrack};
+use crate::saved::{Saved, SavedTrack};
 use crate::scene::Pointer;
 use crate::settings::drawing::Drawing;
 use crate::settings::{self, Settings};
@@ -67,6 +67,7 @@ mod lift;
 mod made;
 mod motifs;
 mod navigation;
+mod notes;
 mod offline;
 mod orders;
 mod palette;
@@ -403,8 +404,9 @@ struct Session {
     reading: Reading,
     history: History,
     marks: Marks,
-    /// The labels of a session whose tracks are not open yet, with the places of these tracks.
-    unplaced: Vec<(Location, SavedLabel)>,
+    /// The labels and the notes of a session whose tracks are not open yet, with the places of
+    /// these tracks.
+    unplaced: Vec<(Location, Mark)>,
     panels: Vec<Panel>,
     preparing: Vec<Preparing>,
     /// The whole-genome view. Its panels show the main chromosomes, each by its length.
@@ -1059,6 +1061,8 @@ pub enum Regions {
     Paint(u64, Option<Hue>),
     /// The new text of the note of an annotation.
     Note(u64, String),
+    /// Opens the field of the note of the read or of the variant of the open card.
+    Write,
     /// The new words of the search of the panel.
     Find(String),
     Remove,
@@ -4031,6 +4035,225 @@ ORIGIN
         assert_eq!(marks(&genie)[0].hue, None);
     }
 
+    /// The notes on the reads and the variants of a track.
+    mod notes {
+        use std::sync::Arc;
+
+        use genie_core::{Region, Span};
+        use genie_render::scene::{Hue, Paint, Primitive};
+
+        use super::{
+            Genie, Message, Regions, add_reads, click_id, go, has_id, opened, over, read,
+            reference, settle, shows, simulator, with_reads, with_variants,
+        };
+        use crate::app::Figuring;
+        use crate::app::labels::Pane;
+        use crate::app::notes::around;
+        use crate::shortcuts::Command;
+
+        /// Opens the card at a place of the first track.
+        fn open(genie: &mut Genie, (x, y): (f32, f32)) {
+            let _ = genie.update(Message::TrackClicked(0, 0, over(x, y)));
+        }
+
+        fn click(genie: &mut Genie, words: &str) {
+            let mut ui = simulator(genie.view());
+            ui.click(words).unwrap();
+            for message in ui.into_messages() {
+                let _ = genie.update(message);
+            }
+        }
+
+        /// The ID of the note of the only read or the only variant.
+        fn note(genie: &Genie) -> u64 {
+            let mut marks = genie.session.as_ref().unwrap().marks.all().iter();
+            marks.find(|mark| mark.place.track().is_some()).unwrap().id
+        }
+
+        fn typed(genie: &mut Genie, text: &str) {
+            let text = Regions::Note(note(genie), text.to_owned());
+            let _ = genie.update(Message::Regions(text));
+        }
+
+        /// Writes a note in the card at a place of the first track.
+        fn write(genie: &mut Genie, at: (f32, f32), text: &str) {
+            open(genie, at);
+            assert!(!has_id(genie, "card-note"));
+            click(genie, "Note");
+            assert!(has_id(genie, "card-note"));
+            typed(genie, text);
+        }
+
+        /// The dots of the notes of the first track, with their colors.
+        fn dots(genie: &Genie) -> Vec<((f32, f32), Paint)> {
+            let session = genie.session.as_ref().unwrap();
+            let pane = Pane {
+                track: session.tracks[0].id,
+                panel: 0,
+                height: 100.0,
+            };
+            let marks = session.note_marks(pane, false);
+            let dot = |pair: &[Primitive]| match pair {
+                [_, Primitive::Line { from, paint, .. }] => (*from, *paint),
+                other => panic!("a dot has a ring: {other:?}"),
+            };
+            marks.chunks(2).map(dot).collect()
+        }
+
+        #[test]
+        fn a_read_takes_a_note_in_its_card() {
+            let mut genie = with_reads();
+            write(&mut genie, (15.0, 5.0), "A paralog");
+            let copied = genie.copy_text().unwrap();
+            assert!(copied.ends_with("\nNote: A paralog"), "{copied}");
+            let _ = genie.update(Message::CardClosed);
+            let [(at, paint)] = dots(&genie)[..] else {
+                panic!("one dot");
+            };
+            assert_eq!((at.0, paint), (10.0, Paint::Muted));
+            // The reads are under their coverage. A click on the dot there opens the card again.
+            let coverage = genie.session.as_ref().unwrap().drawing.reads.coverage;
+            assert!(coverage > 10.0);
+            open(&mut genie, (at.0, at.1 - coverage - 1.0));
+            assert!(has_id(&genie, "card-note"));
+            let _ = genie.update(Message::CardClosed);
+            let _ = genie.update(Message::TrackHovered(0, 0, Some(over(15.0, 5.0))));
+            assert!(shows(&genie, "Note: A paralog"));
+        }
+
+        /// An image packs the reads again for its view, and the dot goes with its read.
+        #[test]
+        fn the_dot_follows_its_read_to_another_row() {
+            let mut genie = opened();
+            add_reads(&mut genie, vec![read("read7", 10), read("read8", 20)]);
+            write(&mut genie, (30.0, 14.0), "Second row");
+            let session = genie.session.as_ref().unwrap();
+            assert_eq!(session.marks.get(note(&genie)).unwrap().name, "read8");
+            let height = |genie: &Genie, image| {
+                let session = genie.session.as_ref().unwrap();
+                let pane = Pane {
+                    track: session.tracks[0].id,
+                    panel: 0,
+                    height: 100.0,
+                };
+                match session.note_marks(pane, image).first() {
+                    Some(Primitive::Line { from, .. }) => from.1,
+                    other => panic!("a dot: {other:?}"),
+                }
+            };
+            let second = height(&genie, false);
+            assert!((height(&genie, true) - second).abs() < 0.01);
+            // Only the end of read8 stays in view, so it moves up to the first row of the image.
+            go(&mut genie, "chr1:56-1000");
+            settle(&mut genie);
+            assert!((height(&genie, false) - second).abs() < 0.01);
+            assert!(height(&genie, true) < second - 5.0);
+        }
+
+        #[test]
+        fn a_variant_takes_a_note_and_a_color() {
+            let mut genie = with_variants();
+            write(&mut genie, (20.5, 5.0), "Check the parents");
+            for message in click_id(&genie, "note-color-1") {
+                let _ = genie.update(message);
+            }
+            let _ = genie.update(Message::CardClosed);
+            let [(at, paint)] = dots(&genie)[..] else {
+                panic!("one dot");
+            };
+            assert_eq!(paint, Paint::Hue(Hue::ALL[0]));
+            open(&mut genie, at);
+            assert!(has_id(&genie, "card-note"));
+            // A note without a text has no dot.
+            typed(&mut genie, "");
+            assert_eq!(dots(&genie), []);
+        }
+
+        #[test]
+        fn the_letters_of_a_note_are_one_step() {
+            let mut genie = with_reads();
+            write(&mut genie, (15.0, 5.0), "A");
+            typed(&mut genie, "A p");
+            typed(&mut genie, "A paralog");
+            assert_eq!(dots(&genie).len(), 1);
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(dots(&genie), []);
+            assert_eq!(genie.session.as_ref().unwrap().tracks.len(), 1);
+            let _ = genie.update(Message::Command(Command::Redo));
+            assert_eq!(dots(&genie).len(), 1);
+        }
+
+        /// A click on a note in the panel goes to its read and opens its field.
+        #[test]
+        fn the_panel_lists_the_notes() {
+            let mut genie = with_reads();
+            write(&mut genie, (15.0, 5.0), "A paralog");
+            let _ = genie.update(Message::CardClosed);
+            let _ = genie.update(Message::Command(Command::Regions));
+            settle(&mut genie);
+            assert!(shows(&genie, "read7") && shows(&genie, "A paralog"));
+            assert!(!shows(&genie, "Notes"), "one kind needs no heading");
+            let _ = genie.update(Message::Command(Command::AddRegion));
+            assert!(shows(&genie, "Regions") && shows(&genie, "Notes"));
+            let find = Regions::Find("paralog".to_owned());
+            let _ = genie.update(Message::Regions(find));
+            assert!(shows(&genie, "read7") && !shows(&genie, "Region 1"));
+
+            go(&mut genie, "chr2");
+            click(&mut genie, "read7");
+            settle(&mut genie);
+            let (contig, viewport) = genie.session.as_ref().unwrap().view(0);
+            assert_eq!(contig, 0);
+            assert!((0.0..1000.0).contains(&viewport.to_px(15.0)));
+            assert!(has_id(&genie, &format!("note-{}", note(&genie))));
+            // The chosen note stays without a text, so that somebody can write another one.
+            let _ = genie.update(Message::Regions(Regions::Find(String::new())));
+            typed(&mut genie, "");
+            assert!(shows(&genie, "read7"));
+            let _ = genie.update(Message::Regions(Regions::Remove));
+            assert!(!shows(&genie, "read7") && shows(&genie, "Region 1"));
+        }
+
+        #[test]
+        fn sessions_keep_the_notes_on_their_tracks() {
+            let mut genie = with_reads();
+            write(&mut genie, (15.0, 5.0), "A paralog");
+            let saved = genie.saved().unwrap();
+            assert_eq!(saved.notes.len(), 1);
+            let mut restored = Genie::default();
+            let _ = restored.restore(saved.clone());
+            let _ = restored.update(Message::Opened(Ok(reference())));
+            assert!(restored.session.as_ref().unwrap().marks.is_empty());
+            let source = Arc::clone(&genie.session.as_ref().unwrap().tracks[0].source);
+            let _ = restored.update(Message::TrackOpened(Ok(source)));
+            assert_eq!(restored.saved().unwrap().notes, saved.notes);
+            // The reads are not there yet, so the note has no place.
+            assert_eq!(dots(&restored), []);
+        }
+
+        #[test]
+        fn images_show_the_texts_of_the_notes() {
+            let mut genie = with_reads();
+            write(&mut genie, (15.0, 5.0), "A paralog");
+            let svg = |genie: &Genie| genie.figure(genie.session.as_ref().unwrap());
+            assert!(svg(&genie).contains(">A paralog</text>"), "{}", svg(&genie));
+            let _ = genie.update(Message::Figure(Figuring::Bands));
+            assert!(!svg(&genie).contains("A paralog"));
+        }
+
+        #[test]
+        fn the_zoom_stays_when_the_item_is_large_enough() {
+            let site = Region::between(5_000, 5_001);
+            assert_eq!(around(20_000, site), Span::Position(5_000));
+            let close = Span::Region(Region::between(4_000, 6_001));
+            assert_eq!(around(20_001, site), close);
+            let read = Region::between(10_000, 20_000);
+            assert_eq!(around(1_000_000, read), Span::Position(15_000));
+            let close = Span::Region(Region::between(0, 30_000));
+            assert_eq!(around(9_999, read), close);
+        }
+    }
+
     /// The labels on tracks, with their bar.
     mod labels {
         use std::sync::Arc;
@@ -5073,6 +5296,7 @@ ORIGIN
             tracks: vec![saved_track("a.bed.gz"), saved_track("b.bed.gz")],
             regions: Vec::new(),
             labels: Vec::new(),
+            notes: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),
@@ -5179,6 +5403,7 @@ ORIGIN
             }],
             regions: Vec::new(),
             labels: Vec::new(),
+            notes: Vec::new(),
             hubs: Vec::new(),
             samples: None,
             figure: crate::export::Figure::default(),

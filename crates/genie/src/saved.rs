@@ -2,9 +2,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use genie_core::Form;
 use genie_core::review::Reviews;
 use genie_core::samples::Choice;
+use genie_core::{Form, Item, Mark, Place, Region};
 use genie_formats::fields;
 use genie_formats::http::Url;
 use genie_formats::ini::{self, Document, Section};
@@ -50,6 +50,8 @@ pub struct Saved {
     pub tracks: Vec<SavedTrack>,
     pub regions: Vec<SavedRegion>,
     pub labels: Vec<SavedLabel>,
+    /// The notes on reads and variants.
+    pub notes: Vec<SavedNote>,
     /// The track hubs that the session shows in the Tracks menu.
     pub hubs: Vec<Location>,
     /// The sample table of the session.
@@ -77,6 +79,56 @@ pub struct SavedLabel {
     /// The distance from the top of the data in pixels.
     pub top: f32,
     pub form: Form,
+}
+
+impl SavedLabel {
+    /// The label at its bases. Its track comes later, when the track is open.
+    pub fn mark(&self, (contig, span): (usize, Region)) -> Mark {
+        Mark {
+            id: 0,
+            name: self.text.clone(),
+            contig,
+            span,
+            hue: self.hue,
+            note: String::new(),
+            place: Place::Label {
+                track: 0,
+                top: self.top,
+                form: self.form,
+            },
+        }
+    }
+}
+
+/// The note of a read or of a variant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedNote {
+    /// The place of the track in the list of the tracks.
+    pub track: usize,
+    pub item: Item,
+    /// The words for the item in the list of annotations.
+    pub name: String,
+    pub locus: String,
+    pub text: String,
+    pub hue: Option<Hue>,
+}
+
+impl SavedNote {
+    /// The note at its bases. Its track comes later, when the track is open.
+    pub fn mark(&self, (contig, span): (usize, Region)) -> Mark {
+        Mark {
+            id: 0,
+            name: self.name.clone(),
+            contig,
+            span,
+            hue: self.hue,
+            note: self.text.clone(),
+            place: Place::Item {
+                track: 0,
+                item: self.item.clone(),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -211,6 +263,7 @@ impl Saved {
             })
             .collect();
         let labels = document.sections("label").filter_map(saved_label).collect();
+        let notes = document.sections("note").filter_map(saved_note).collect();
         let samples = document
             .section("samples")
             .and_then(|section| section.value("file"))
@@ -226,6 +279,7 @@ impl Saved {
             tracks,
             regions,
             labels,
+            notes,
             hubs,
             samples,
             figure: Figure {
@@ -274,6 +328,9 @@ impl Saved {
         }
         for label in &self.labels {
             sections.push(section("label", label_entries(label)));
+        }
+        for note in &self.notes {
+            sections.push(section("note", note_entries(note)));
         }
         for hub in &self.hubs {
             sections.push(section("hub", vec![("file", written(hub, base))]));
@@ -712,6 +769,52 @@ fn label_entries(label: &SavedLabel) -> Vec<(&'static str, String)> {
     entries
 }
 
+/// A note of a session file. A note without a track, without a text, or without a read or a variant
+/// stays away.
+fn saved_note(section: &Section) -> Option<SavedNote> {
+    let item = match (section.value("read"), section.value("variant")) {
+        (Some(name), _) => Item::Read(name.to_owned()),
+        (None, Some(alleles)) => {
+            let (reference, alternates) = alleles.split_once('>')?;
+            Item::Variant(reference.to_owned(), alternates.to_owned())
+        }
+        (None, None) => return None,
+    };
+    let track = section.value("track")?.parse::<usize>().ok()?;
+    Some(SavedNote {
+        track: track.checked_sub(1)?,
+        name: section
+            .value("name")
+            .map_or_else(|| item.words(), str::to_owned),
+        item,
+        locus: section.value("locus")?.to_owned(),
+        text: section.value("text")?.to_owned(),
+        hue: section.value("color").and_then(|name| find(&HUES, name)),
+    })
+}
+
+fn note_entries(note: &SavedNote) -> Vec<(&'static str, String)> {
+    let key = match note.item {
+        Item::Read(_) => "read",
+        Item::Variant(..) => "variant",
+    };
+    let words = note.item.words();
+    let name_differs = note.name != words;
+    let mut entries = vec![
+        ("track", (note.track + 1).to_string()),
+        ("locus", note.locus.clone()),
+        (key, words),
+    ];
+    if name_differs {
+        entries.push(("name", note.name.clone()));
+    }
+    entries.push(("text", note.text.clone()));
+    if let Some(hue) = note.hue {
+        entries.push(("color", name(&HUES, hue).to_owned()));
+    }
+    entries
+}
+
 fn section(name: &str, entries: Vec<(&str, String)>) -> Section {
     Section {
         name: name.to_owned(),
@@ -913,7 +1016,9 @@ mod tests {
 
     use genie_core::Form;
 
-    use super::{Saved, SavedLabel, SavedRegion, SavedTrack, is_session, saved_label};
+    use super::{
+        Saved, SavedLabel, SavedNote, SavedRegion, SavedTrack, is_session, saved_label, saved_note,
+    };
     use crate::export::Figure;
     use crate::location::Location;
     use crate::reading::{Frames, Reading};
@@ -1020,6 +1125,27 @@ mod tests {
         ]
     }
 
+    fn notes() -> Vec<SavedNote> {
+        vec![
+            SavedNote {
+                track: 0,
+                item: genie_core::Item::Read("read7".to_owned()),
+                name: "read7".to_owned(),
+                locus: "chr1:11-20".to_owned(),
+                text: "A paralog".to_owned(),
+                hue: None,
+            },
+            SavedNote {
+                track: 1,
+                item: genie_core::Item::Variant("A".to_owned(), "<DEL>,G".to_owned()),
+                name: "rs20".to_owned(),
+                locus: "chr1:21-21".to_owned(),
+                text: "Check = the parents".to_owned(),
+                hue: Some(Hue::Green),
+            },
+        ]
+    }
+
     fn saved() -> Saved {
         let chains = Location::File(base().join("chains").join("hg19ToHg38.over.chain.gz"));
         Saved {
@@ -1111,6 +1237,7 @@ mod tests {
                 },
             ],
             labels: labels(),
+            notes: notes(),
             hubs: vec![
                 Location::File(base().join("hubs").join("hub.txt")),
                 Location::parse("https://example.org/hub.txt").unwrap(),
@@ -1452,10 +1579,33 @@ mod tests {
     }
 
     #[test]
+    fn notes_are_sections_with_their_read_or_their_variant() {
+        let text = saved().text(&base());
+        let read = "[note]\ntrack = 1\nlocus = chr1:11-20\nread = read7\ntext = A paralog\n";
+        assert!(text.contains(read), "{text}");
+        let variant = "[note]\ntrack = 2\nlocus = chr1:21-21\nvariant = A><DEL>,G\nname = rs20\n\
+                       text = Check = the parents\ncolor = green\n";
+        assert!(text.contains(variant), "{text}");
+        let with = |more: &[(&str, &str)]| {
+            let place = [("track", "1"), ("locus", "chr1:5-6"), ("text", "a note")];
+            let entries = place.iter().chain(more);
+            let entries = entries.map(|(key, value)| (*key, (*value).to_owned()));
+            saved_note(&super::section("note", entries.collect()))
+        };
+        assert!(with(&[("read", "read7")]).is_some());
+        // Without a name, the note has the words of its variant.
+        let name = with(&[("variant", "A>G")]).map(|note| note.name);
+        assert_eq!(name.as_deref(), Some("A>G"));
+        // Without a read and a variant, the note does not come back.
+        assert_eq!(with(&[]), None);
+        assert_eq!(with(&[("variant", "A")]), None);
+    }
+
+    #[test]
     fn tracks_keep_a_new_name() {
         let text = saved().text(&base());
         assert!(text.contains("name = Tumor A"), "{text}");
-        assert_eq!(text.matches("name = ").count(), 3, "{text}");
+        assert_eq!(text.matches("name = ").count(), 4, "{text}");
     }
 
     #[test]

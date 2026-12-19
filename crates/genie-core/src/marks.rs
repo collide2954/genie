@@ -2,6 +2,7 @@
 //! label is a text, an arrow or a bracket on a track. A note belongs to a read or to a variant of
 //! a track.
 
+use crate::variant::Variant;
 use crate::{Hue, Region};
 
 const PREFIX: &str = "Region ";
@@ -27,6 +28,21 @@ pub enum Item {
     Variant(String, String),
 }
 
+impl Item {
+    /// The item of a variant, which has its alleles.
+    pub fn of(variant: &Variant) -> Self {
+        Self::Variant(variant.reference.clone(), variant.alternates.join(","))
+    }
+
+    /// The name of a read, or the alleles of a variant.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Read(name) => name.clone(),
+            Self::Variant(reference, alternates) => format!("{reference}>{alternates}"),
+        }
+    }
+}
+
 /// Where an annotation shows.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Place {
@@ -47,6 +63,20 @@ impl Place {
             Self::Label { track, .. } | Self::Item { track, .. } => Some(*track),
         }
     }
+
+    /// The same place on another track.
+    #[must_use]
+    pub fn on_track(self, other: u64) -> Self {
+        match self {
+            Self::Range => Self::Range,
+            Self::Label { top, form, .. } => Self::Label {
+                track: other,
+                top,
+                form,
+            },
+            Self::Item { item, .. } => Self::Item { track: other, item },
+        }
+    }
 }
 
 /// An annotation.
@@ -62,6 +92,13 @@ pub struct Mark {
     /// The text of a note. Empty for none.
     pub note: String,
     pub place: Place,
+}
+
+impl Mark {
+    /// False for a note without a text, which shows nowhere.
+    pub fn shows(&self) -> bool {
+        !matches!(self.place, Place::Item { .. }) || !self.note.trim().is_empty()
+    }
 }
 
 /// The annotations of a session, in the order of their places on the reference.
@@ -167,8 +204,21 @@ impl Marks {
             .filter(move |mark| mark.place.track() == Some(track) && mark.contig == contig)
     }
 
+    /// The note of a read or of a variant of a track, also before it has a text.
+    pub fn of_item(
+        &self,
+        track: u64,
+        (contig, span): (usize, Region),
+        item: &Item,
+    ) -> Option<&Mark> {
+        let own = |place: &Place| matches!(place, Place::Item { item: own, .. } if own == item);
+        self.of_track(track, contig)
+            .find(|mark| mark.span == span && own(&mark.place))
+    }
+
+    /// True when no annotation shows.
     pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
+        !self.list.iter().any(Mark::shows)
     }
 
     fn fresh_name(&self) -> String {
@@ -193,11 +243,7 @@ mod tests {
 
     /// An annotation of a track at a place.
     fn on_track(track: u64, start: u64, name: &str, place: Place) -> Mark {
-        let place = match place {
-            Place::Range => Place::Range,
-            Place::Label { top, form, .. } => Place::Label { track, top, form },
-            Place::Item { item, .. } => Place::Item { track, item },
-        };
+        let place = place.on_track(track);
         Mark {
             id: 0,
             name: name.to_owned(),
@@ -215,6 +261,29 @@ mod tests {
             top: 12.0,
             form: Form::Text,
         }
+    }
+
+    /// A note without a text is there for the field that writes it, and it shows nowhere.
+    #[test]
+    fn a_note_shows_when_it_has_a_text() {
+        let item = Item::Read("read7".to_owned());
+        let place = Place::Item {
+            track: 0,
+            item: item.clone(),
+        };
+        let mut marks = Marks::default();
+        let id = marks.insert(on_track(3, 10, "read7", place));
+        assert!(marks.is_empty());
+        let at = (0, Region::between(10, 11));
+        assert_eq!(marks.of_item(3, at, &item).map(|mark| mark.id), Some(id));
+        marks.change(id, |mark| mark.note = " ".to_owned());
+        assert!(marks.is_empty());
+        marks.change(id, |mark| mark.note = "a paralog".to_owned());
+        assert!(!marks.is_empty());
+        // Another track, another place and another read have their own notes.
+        assert_eq!(marks.of_item(4, at, &item), None);
+        assert_eq!(marks.of_item(3, (0, Region::between(10, 12)), &item), None);
+        assert_eq!(marks.of_item(3, at, &Item::Read("read8".to_owned())), None);
     }
 
     #[test]

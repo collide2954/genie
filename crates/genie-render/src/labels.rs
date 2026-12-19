@@ -18,6 +18,11 @@ const END: f32 = 5.0;
 const GAP: f32 = 4.0;
 /// The distance from a mark at which the pointer still takes it.
 const REACH: f32 = 5.0;
+/// The width of the dot of a note, and the width with the ring around it.
+const DOT: f32 = 6.0;
+const RING: f32 = 9.0;
+/// An image shows at most this number of characters of a note.
+const LONGEST: usize = 60;
 /// The space between the text at the edge of a panel and the edge.
 const EDGE: f32 = 1.0;
 /// The first size of an arrow from its tip to its tail, for somebody who clicks and does not drag.
@@ -130,6 +135,50 @@ impl Lane {
             }
         }
         marks
+    }
+
+    /// The dot of the note of a read or of a variant. With a text, as in an image, the text is
+    /// beside the dot on the side with more room. A dot under the lane does not show.
+    pub fn note(
+        &self,
+        (x, y): (f32, f32),
+        hue: Option<Hue>,
+        text: Option<&str>,
+        marks: &mut Vec<Primitive>,
+    ) {
+        if y > self.height {
+            return;
+        }
+        let edge = self.viewport.width() as f32;
+        let x = x.min(edge - RING / 2.0).max(RING / 2.0);
+        let dot = |width, paint| Primitive::Line {
+            from: (x, y),
+            to: (x, y),
+            width,
+            paint,
+        };
+        marks.push(dot(RING, Paint::Text));
+        marks.push(dot(DOT, hue.map_or(Paint::Muted, Paint::Hue)));
+        let Some(text) = text else {
+            return;
+        };
+        let cut = text.chars().count() > LONGEST;
+        let end = cut.then_some('…');
+        let away = RING / 2.0 + 1.0 + CHIP_PADDING;
+        let (x, align) = if x > edge / 2.0 {
+            (x - away, Align::End)
+        } else {
+            (x + away, Align::Start)
+        };
+        let half = self.size * CHIP_LINE / 2.0;
+        marks.push(Primitive::Note {
+            x,
+            y: y.min(self.height - half).max(half),
+            content: Cow::Owned(text.chars().take(LONGEST).chain(end).collect()),
+            size: self.size,
+            align,
+            hue,
+        });
     }
 
     /// A label after the pointer took a part of it from one place of the panel to another. The
@@ -392,6 +441,49 @@ mod tests {
         right: 60.0,
         down: -20.0,
     };
+
+    /// The text of a note is beside its dot, on the side with more room.
+    #[test]
+    fn a_note_is_a_dot_with_its_text_beside_it() {
+        let note = |at, text| {
+            let mut marks = Vec::new();
+            lane().note(at, Some(Hue::Green), text, &mut marks);
+            marks
+        };
+        let dot = |at, width, paint| Primitive::Line {
+            from: at,
+            to: at,
+            width,
+            paint,
+        };
+        let ring = |at| {
+            vec![
+                dot(at, 9.0, Paint::Text),
+                dot(at, 6.0, Paint::Hue(Hue::Green)),
+            ]
+        };
+        assert_eq!(note((300.0, 40.0), None), ring((300.0, 40.0)));
+        // The dot stays inside the lane at its left and its right, and it does not move up.
+        assert_eq!(note((0.0, 40.0), None), ring((4.5, 40.0)));
+        assert_eq!(note((1_000.0, 40.0), None), ring((995.5, 40.0)));
+        assert_eq!(note((300.0, 140.0), None), []);
+        let text = |at, text| match note(at, Some(text)).pop() {
+            Some(Primitive::Note {
+                x, align, content, ..
+            }) => (x > at.0, align, content.into_owned()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            text((300.0, 40.0), "here"),
+            (true, Align::Start, "here".to_owned())
+        );
+        assert_eq!(
+            text((700.0, 40.0), "here"),
+            (false, Align::End, "here".to_owned())
+        );
+        let (_, _, cut) = text((300.0, 40.0), &"a".repeat(80));
+        assert_eq!(cut, format!("{}…", "a".repeat(60)));
+    }
 
     fn label(start: u64, end: u64, form: Form) -> Label<'static> {
         Label {
