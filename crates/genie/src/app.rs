@@ -33,7 +33,7 @@ use crate::saved::{Saved, SavedTrack};
 use crate::scene::Pointer;
 use crate::settings::drawing::Drawing;
 use crate::settings::{self, Settings};
-use crate::shortcuts::{self, Command};
+use crate::shortcuts::{Command, Press};
 use crate::theme;
 use crate::tiles::{Key, Tiles};
 use crate::track::{self, Change, Loaded, Prepared, Source, Track};
@@ -786,7 +786,6 @@ impl Session {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
-    CycleAppearance,
     SystemModeChanged(Mode),
     Window(chrome::Action),
     Open,
@@ -800,6 +799,8 @@ pub enum Message {
     LocusEdited(String),
     LocusSubmitted,
     Command(Command),
+    /// A key that somebody pushed. The settings have the command of each key.
+    Pressed(Press),
     Frame(Instant),
     Overview(Sweep),
     Ruler(usize, Sweep),
@@ -1220,10 +1221,6 @@ impl Genie {
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::CycleAppearance => {
-                self.settings.appearance = self.settings.appearance.next();
-                return self.save_settings();
-            }
             Message::SystemModeChanged(mode) => self.system = mode,
             Message::Window(action) => return self.window(action),
             Message::Open => return Task::perform(pick(self.session.is_some()), Message::Picked),
@@ -1331,6 +1328,7 @@ impl Genie {
             Message::LocusSubmitted => return self.submit_locus(),
             Message::SuggestionChosen(position) => return self.choose(position),
             Message::Command(command) => return self.command(command),
+            Message::Pressed(press) => return self.pressed(&press),
             Message::Frame(now) => self.frame(now),
             Message::Overview(sweep) => return self.sweep_overview(sweep),
             Message::Ruler(panel, sweep) => return self.sweep_ruler(panel, sweep),
@@ -1546,13 +1544,10 @@ fn mouse_button(event: &Event) -> Option<Message> {
 }
 
 fn shortcut(event: keyboard::Event) -> Option<Message> {
-    match event {
-        keyboard::Event::KeyPressed { key, modifiers, .. } => {
-            shortcuts::command(&key, modifiers).map(Message::Command)
-        }
-        keyboard::Event::ModifiersChanged(modifiers) => Some(Message::Modifiers(modifiers)),
-        keyboard::Event::KeyReleased { .. } => None,
+    if let keyboard::Event::ModifiersChanged(modifiers) = event {
+        return Some(Message::Modifiers(modifiers));
     }
+    Press::of(event).map(Message::Pressed)
 }
 
 pub fn run() -> iced::Result {
@@ -3455,7 +3450,7 @@ ORIGIN
 
     #[test]
     fn first_start_tips_show_until_closed() {
-        let tips = crate::help::tips(crate::settings::MouseSettings::default());
+        let tips = crate::help::tips(&crate::settings::Settings::default());
         assert!(!shows(&Genie::default(), &tips));
         let mut genie = opened();
         assert!(shows(&genie, &tips));
@@ -3469,19 +3464,21 @@ ORIGIN
 
     #[test]
     fn the_app_menu_lists_actions_with_their_keys() {
-        use crate::chrome::keys;
         let mut genie = opened();
+        prefer(&mut genie, "key-genome", "Ctrl+G");
         let _ = genie.update(Message::AppMenu);
         let mut ui = simulator(genie.view());
-        for line in [
-            "Recent",
-            &keys('O'),
-            &keys('U'),
-            &keys('S'),
-            &keys('E'),
-            "F1",
+        assert!(ui.find("Recent").is_ok());
+        for command in [
+            Command::Open,
+            Command::OpenUrl,
+            Command::SaveSession,
+            Command::Export,
+            Command::Genome,
+            Command::Help,
         ] {
-            assert!(ui.find(line).is_ok(), "{line}");
+            let keys = genie.settings.keys.hint(command);
+            assert!(!keys.is_empty() && ui.find(keys.as_str()).is_ok(), "{keys}");
         }
         let items = [
             ("Open file…", Message::Command(Command::Open)),
@@ -3490,7 +3487,7 @@ ORIGIN
             ("Save session", Message::Command(Command::SaveSession)),
             ("Export image…", Message::Command(Command::Export)),
             ("Keys and mouse…", Message::Command(Command::Help)),
-            ("Settings…", Message::ToggleSettings),
+            ("Settings…", Message::Command(Command::Settings)),
             (
                 "Check for updates…",
                 Message::Update(super::Updating::Check),
@@ -3527,7 +3524,6 @@ ORIGIN
 
     #[test]
     fn the_help_dialog_lists_keys_and_mouse_actions() {
-        use crate::chrome::keys;
         let mut genie = opened();
         assert!(!shows(&genie, "Keys and mouse"));
         let _ = genie.update(Message::Command(Command::Help));
@@ -3536,7 +3532,7 @@ ORIGIN
             "Scroll the tracks",
             "Zoom to a range",
             "Shift+drag on the ruler",
-            &keys('D'),
+            &genie.settings.keys.hint(Command::AddRegion),
         ] {
             assert!(shows(&genie, line), "{line}");
         }
@@ -3741,19 +3737,20 @@ ORIGIN
 
     #[test]
     fn menus_show_the_keys_of_their_items() {
-        use crate::chrome::keys;
         let mut genie = with_track();
+        prefer(&mut genie, "key-next", "F7");
+        let keys = |genie: &Genie, command| genie.settings.keys.hint(command);
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 200.0)));
-        for keys in [keys('F'), keys('B')] {
-            assert!(shows(&genie, &keys), "{keys}");
-        }
+        assert!(shows(&genie, "F7"));
+        assert!(shows(&genie, &keys(&genie, Command::PreviousFeature)));
         let _ = genie.update(Message::Command(Command::Dismiss));
         let _ = genie.update(Message::CopyMenu(None, Point::new(100.0, 50.0)));
-        assert!(shows(&genie, &keys('C')));
+        let copy = keys(&genie, Command::Copy);
+        assert!(shows(&genie, &copy));
         let _ = genie.update(Message::Command(Command::Dismiss));
         let _ = genie.update(Message::CopyMenu(Some(1), Point::new(100.0, 50.0)));
         assert!(shows(&genie, "Copy locus"));
-        assert!(!shows(&genie, &keys('C')));
+        assert!(!shows(&genie, &copy));
     }
 
     fn chosen(genie: &Genie) -> Option<u64> {
@@ -4078,11 +4075,14 @@ ORIGIN
         let mut genie = opened();
         let _ = genie.update(Message::Regions(Regions::Toggle));
         settle(&mut genie);
-        let keys = crate::chrome::keys('D');
+        let keys = genie.settings.keys.hint(Command::AddRegion);
         assert!(shows(
             &genie,
             &format!("Push {keys} to add the view to the regions.")
         ));
+        prefer(&mut genie, "key-add-region", "");
+        let words = "Hold Shift and drag on the ruler to add a region.";
+        assert!(shows(&genie, words));
     }
 
     #[test]
@@ -4258,7 +4258,15 @@ ORIGIN
             text: None,
             repeat: false,
         };
-        assert_eq!(shortcut(press), Some(Message::Command(Command::Pan(0.25))));
+        let Some(Message::Pressed(press)) = shortcut(press) else {
+            panic!("no press");
+        };
+        let mut genie = opened();
+        go(&mut genie, "chr1:401-600");
+        settle(&mut genie);
+        let _ = genie.update(Message::Pressed(press));
+        settle(&mut genie);
+        assert!(shows(&genie, "chr1:351-550"));
         assert_eq!(
             shortcut(keyboard::Event::ModifiersChanged(
                 keyboard::Modifiers::SHIFT
@@ -5367,7 +5375,7 @@ ORIGIN
     #[test]
     fn the_band_the_ruler_and_the_tips_can_go_away() {
         let mut genie = opened();
-        let tips = crate::help::tips(genie.settings.mouse);
+        let tips = crate::help::tips(&genie.settings);
         for (key, id) in [("band", "overview"), ("ruler", "ruler")] {
             assert!(has_id(&genie, id), "{id}");
             prefer(&mut genie, key, "off");

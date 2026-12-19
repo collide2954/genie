@@ -61,6 +61,7 @@
 - The positions on the screen can count from 0, as in BED files. Sessions, saved tables and the commands of other programs still count from 1.
 - The settings choose what the mouse does on the tracks. The wheel scrolls or zooms, and a drag moves the view or zooms to a range. Ctrl (Cmd on macOS) gives the other action, so Ctrl and a drag on the tracks zooms to a range. The speed of the zoom is a setting too.
 - **Export…** in the settings saves all settings in one text file, and **Import…** takes them on another computer. The file has no recent files, no hubs and no keys of web services.
+- Each command can have your own keys. The section **Keys** of the settings shows all commands with their keys. Click keys to change them, or add more. Commands that had no keys can get some, such as the whole genome, the grid lines and the theme. The menus, the tips and the list of F1 show your keys.
 
 ### Genomes
 

@@ -10,6 +10,7 @@ use genie_render::card::HOVER_FIELDS;
 use genie_render::palette::LIGHT_DATA;
 use genie_render::scene::Hue;
 
+use crate::shortcuts::Keys;
 use crate::theme::{Appearance, Bases, Colors};
 
 pub mod drawing;
@@ -278,6 +279,8 @@ pub struct Settings {
     pub labels: LabelSettings,
     pub show: ShowSettings,
     pub mouse: MouseSettings,
+    /// The keys of the commands.
+    pub keys: Keys,
     pub port: bool,
     pub reads: ReadSettings,
     /// True when an open card asks gnomAD for the frequencies of its variant or the constraint
@@ -304,6 +307,7 @@ impl Default for Settings {
             labels: LabelSettings::default(),
             show: ShowSettings::default(),
             mouse: MouseSettings::default(),
+            keys: Keys::default(),
             port: true,
             reads: ReadSettings::default(),
             gnomad: false,
@@ -474,6 +478,7 @@ mod tests {
     };
     use crate::recent::Recent;
     use crate::scratch::Scratch;
+    use crate::shortcuts::Keys;
     use crate::theme::{Appearance, Bases};
     use genie_render::scene::Hue;
 
@@ -510,6 +515,7 @@ mod tests {
                 drag: Drag::Select,
                 speed: 150,
             },
+            keys: keys(),
             port: false,
             reads: ReadSettings {
                 span: 100,
@@ -533,6 +539,13 @@ mod tests {
         starts
     }
 
+    /// Keys that open a file now and did something else before.
+    fn keys() -> Keys {
+        let mut keys = Keys::default();
+        assert!(keys.set("key-open", "Ctrl+F F9") && keys.set("key-help", ""));
+        keys
+    }
+
     #[test]
     fn settings_read_back_what_they_write() {
         assert_eq!(Settings::parse(&changed().export()), changed());
@@ -542,6 +555,18 @@ mod tests {
             !Settings::default().gnomad && !Settings::default().gtex,
             "the web services wait until they are turned on"
         );
+    }
+
+    /// A file of an older genie has no keys for a newer command, and its keys can be the first
+    /// keys of that command.
+    #[test]
+    fn keys_of_a_file_belong_to_one_command() {
+        let settings = Settings::parse("[settings]\nkey-copy = F1 Ctrl+C\n");
+        assert_eq!(settings.keys.value("key-copy"), "F1 Ctrl+C");
+        assert_eq!(settings.keys.value("key-help"), "");
+        let twice = Settings::parse("[settings]\nkey-copy = F9\nkey-undo = F9\n");
+        assert_eq!(twice.keys.value("key-copy"), "");
+        assert_eq!(twice.keys.value("key-undo"), "F9");
     }
 
     #[test]

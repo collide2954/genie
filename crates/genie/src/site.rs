@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::brand;
 use crate::help;
 use crate::saved::Saved;
-use crate::settings::MouseSettings;
+use crate::settings::Settings;
 
 const SITE: &str = "https://collide2954.github.io/genie/";
 const REPOSITORY: &str = "https://github.com/collide2954/genie";
@@ -686,7 +686,7 @@ fn both_keys(keys: &str) -> (String, String) {
 
 fn keys_page() -> Page {
     let mut groups = String::new();
-    for group in help::groups(MouseSettings::default()) {
+    for group in help::columns(&Settings::default()).into_iter().flatten() {
         let _ = write!(
             groups,
             "<div>\n<h2>{}</h2>\n<div class=\"table\"><table>\n<thead><tr><th>Action</th><th>Windows and Linux</th><th>macOS</th></tr></thead>\n<tbody>\n",
@@ -719,7 +719,7 @@ fn keys_page() -> Page {
         groups.push_str("</tbody></table></div>\n</div>\n");
     }
     let body = format!(
-        "<div class=\"wrap page-head\">\n<h1>Keys and mouse</h1>\n<p>All keys and mouse actions of genie. Push F1 in genie to see this list. Ctrl+K (Cmd+K on macOS) opens a palette that finds any action by its words.</p>\n</div>\n<div class=\"wrap keys\">\n{groups}</div>"
+        "<div class=\"wrap page-head\">\n<h1>Keys and mouse</h1>\n<p>All keys and mouse actions of genie. Push F1 in genie to see this list. Ctrl+K (Cmd+K on macOS) opens a palette that finds any action by its words. The settings can give each action other keys.</p>\n</div>\n<div class=\"wrap keys\">\n{groups}</div>"
     );
     Page {
         path: "keys.html".to_owned(),

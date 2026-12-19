@@ -6,9 +6,9 @@ use iced::widget::column;
 use iced::{Element, Point, Task};
 
 use crate::card;
-use crate::chrome;
 use crate::menu;
 use crate::reference::Reference;
+use crate::shortcuts::Command;
 
 use super::{Copying, Genie, Message, Priming};
 
@@ -46,7 +46,12 @@ impl Genie {
         let (region, at) = self.copy_menu?;
         let locus = Message::Copy(Copying::Locus(region));
         let locus = if region.is_none() {
-            menu::keyed("Copy locus", chrome::keys('C'), locus, true)
+            menu::keyed(
+                "Copy locus",
+                self.settings.keys.hint(Command::Copy),
+                locus,
+                true,
+            )
         } else {
             menu::item("Copy locus", locus, false, true)
         };

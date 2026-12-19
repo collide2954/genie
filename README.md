@@ -868,7 +868,7 @@ with socket.create_connection(("127.0.0.1", 60151)) as connection:
 
 The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sections are at its left. Each change shows at once.
 
-- Type words in **Find a setting…** to find a setting in all sections.
+- Type words in **Find a setting…** to find a setting in all sections. The search also finds keys, for example `ctrl+f`.
 - A round arrow at the right of a setting shows that you changed it. Click the arrow to get the first value again.
 - **Reset this section** gives all settings of a section their first values. **Undo** brings your values back.
 - **Export…** saves all settings in one text file. **Import…** takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs and no UCSC API key.
@@ -882,6 +882,20 @@ To make new tracks start with the look of an open track, click **Use for new tra
 What belongs to one file stays with its track. That is the name, the typed range, the viewpoint, a group by repeat or by cell type, and the links to other tracks and files. Open tracks do not change. The tracks of a session keep the look of the session.
 
 The sections of the settings window for these kinds show the same choices, so you can also set them there. **Other settings** shows the choices that have no row of their own, such as a Sashimi plot or a filter. Click its round arrow to forget them.
+
+### Your own keys
+
+The section **Keys** of the settings window has the keys of each command. Some commands have no keys at first, for example **Show the whole genome** and **Show the grid lines**.
+
+- To change keys, click them and push the new keys. **Remove** takes the keys away from the command.
+- To add keys, click the + button of the command and push them.
+- Keys run one command. When the new keys were for another command, the line at the bottom names this command. **Undo** gives it the keys back.
+- Push Escape to stop and change nothing.
+- The menus, the tips of the buttons and the list of F1 show the keys that you set.
+
+Up, Down and Enter are for lists and text fields, and Escape closes menus and cards. These keys alone cannot run other commands. genie also leaves the keys of the system alone, such as keys with the Windows key.
+
+On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The settings file has the words Ctrl and Alt on all systems, so one file works on each of them. A space stands between two keys for one command, as in `key-back = Alt+Left Ctrl+[`.
 
 ### Look
 
@@ -983,6 +997,46 @@ The sections of the settings window for these kinds show the same choices, so yo
 | Wheel | What the wheel does on the tracks. With Ctrl or Cmd it does the other one | Scroll |
 | Zoom speed | How much a turn of the wheel zooms | 100 % |
 | Drag | A drag on the tracks moves the view or zooms to a range. With Ctrl or Cmd it does the other one | Move |
+
+### Keys
+
+| Setting | What it does | First value |
+| --- | --- | --- |
+| Move left | Moves a quarter of the view to the left | Left |
+| Move right | Moves a quarter of the view to the right | Right |
+| Page left | Moves a full view to the left | Shift+Left |
+| Page right | Moves a full view to the right | Shift+Right |
+| Zoom in | Shows half of the view | + or Ctrl++ |
+| Zoom out | Shows two times as much | - or Ctrl+- |
+| Show the whole chromosome | Zooms out to the whole chromosome | None |
+| Show the whole genome | Shows all main chromosomes side by side | None |
+| Go back | Goes back to the last view | Alt+Left or Ctrl+[ |
+| Go forward | Goes forward again after you went back | Alt+Right or Ctrl+] |
+| Go to a locus or a name | Selects the text of the locus box, so that you can type a place | Ctrl+L |
+| Find a sequence | Opens the search for a sequence in the reference | Ctrl+Shift+F |
+| Next feature | Goes to the next feature or variant of the track under the pointer | Ctrl+F |
+| Previous feature | Goes to the previous feature or variant of the track under the pointer | Ctrl+B |
+| Add the view to the regions | Keeps the place of the view in the region list | Ctrl+D |
+| Show the regions | Shows the region list, or hides it | None |
+| Show the tracks panel | Shows the panel with all tracks, or hides it | Ctrl+Shift+T |
+| Mark as true | Marks the variant in review as true | T |
+| Mark as false | Marks the variant in review as false | F |
+| Mark as not sure | Marks the variant in review as not sure | U |
+| Next variant | Goes to the next variant in review | N |
+| Previous variant | Goes to the previous variant in review | P |
+| Open a file | Opens a file of this computer | Ctrl+O |
+| Open a URL | Opens a file of the web | Ctrl+U |
+| Save the session | Saves the tracks and the view in a file | Ctrl+S |
+| Export an image | Saves the view as an image | Ctrl+E |
+| Copy | Copies the locus, or the text of an open card | Ctrl+C |
+| Undo | Undoes the last work on tracks or regions | Ctrl+Z |
+| Redo | Does the last undone work again | Ctrl+Y or Ctrl+Shift+Z |
+| Find an action | Opens a list of all actions with a search | Ctrl+K |
+| Open the settings | Opens the settings window, or closes it | Ctrl+, |
+| Show all keys | Opens the list of keys and mouse actions | F1 |
+| Show the grid lines | Shows the lines at the positions of the ruler, or hides them | None |
+| Show the center line | Shows the line at the middle of the view, or hides it | None |
+| Change the theme | Goes to the next theme | None |
 
 ### Start and files
 

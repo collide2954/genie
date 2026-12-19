@@ -14,6 +14,7 @@ use crate::settings::drawing::Drawing;
 use crate::settings::rows::{GNOMAD, GTEX, Group, find};
 use crate::settings::starts::TrackKind;
 use crate::settings::window::{Note, SEARCH, View};
+use crate::shortcuts::Press;
 
 use super::{Genie, Message, Popup};
 
@@ -36,6 +37,10 @@ pub enum Preferring {
     Done,
     Reset(&'static str),
     ResetGroup(Group),
+    /// Waits for new keys for a setting, at a place among its keys, or stops the wait.
+    Wait(Option<(&'static str, usize)>),
+    /// Removes the keys at a place among the keys of a setting.
+    Unbind(&'static str, usize),
     /// Undoes a reset of a section or an import.
     Restore(Box<Settings>),
     /// Makes the new tracks of a kind start with the look of the track with this ID.
@@ -91,7 +96,19 @@ impl Genie {
 
     pub(super) fn preferring(&mut self, preferring: Preferring) -> Task<Message> {
         let state = &mut self.preferences;
+        state.waiting = None;
         match preferring {
+            Preferring::Wait(place) => {
+                (state.draft, state.waiting) = (None, place);
+                state.note = place.map(|_| Note {
+                    text: "Push the new keys, or Escape to stop.".to_owned(),
+                    before: None,
+                });
+                Task::none()
+            }
+            Preferring::Unbind(key, at) => {
+                self.rebind(key, |settings| settings.keys.remove(key, at))
+            }
             Preferring::Query(query) => {
                 state.query = query;
                 state.draft = None;
@@ -121,8 +138,8 @@ impl Genie {
                 })
             }
             Preferring::Reset(key) => {
-                (state.draft, state.note) = (None, None);
-                self.change_settings(|settings| settings.reset(key))
+                state.draft = None;
+                self.rebind(key, |settings| settings.reset(key))
             }
             Preferring::ResetGroup(group) => {
                 state.draft = None;
@@ -155,6 +172,63 @@ impl Genie {
                 None => Task::none(),
             },
         }
+    }
+
+    /// Changes a setting. When this takes keys from commands, the note names these commands.
+    fn rebind(&mut self, key: &'static str, change: impl FnOnce(&mut Settings)) -> Task<Message> {
+        let before = self.settings.clone();
+        let save = self.change_settings(change);
+        let lost: Vec<String> = Group::Keys
+            .rows()
+            .filter(|row| row.key != key && row.value(&self.settings) != row.value(&before))
+            .map(|row| format!("“{}”", row.label))
+            .collect();
+        self.preferences.note = (!lost.is_empty()).then(|| Note {
+            text: format!("These keys were for {} before.", named(&lost)),
+            before: Some(Box::new(before)),
+        });
+        save
+    }
+
+    /// Runs the command of a pushed key. A setting that waits for keys gets the key.
+    pub(super) fn pressed(&mut self, press: &Press) -> Task<Message> {
+        if self.popup == Some(Popup::Settings) {
+            // Keys that a setting just got can still be down, and they run a command now.
+            if press.repeat {
+                return Task::none();
+            }
+            if let Some((key, at)) = self.preferences.waiting {
+                return self.take_keys(key, at, press);
+            }
+        }
+        match self.settings.keys.command(press) {
+            Some(command) => self.update(Message::Command(command)),
+            None => Task::none(),
+        }
+    }
+
+    fn take_keys(&mut self, key: &'static str, at: usize, press: &Press) -> Task<Message> {
+        let refusal = match press.chord() {
+            Some(chord) if !chord.is_fixed() => {
+                self.preferences.waiting = None;
+                return self.rebind(key, |settings| settings.keys.give(key, at, chord));
+            }
+            Some(chord) => format!("Lists and text fields use {}.", chord.words()),
+            None => "genie cannot use this key.".to_owned(),
+        };
+        self.preferences.note = Some(Note {
+            text: format!("{refusal} Push other keys, or Escape to stop."),
+            before: None,
+        });
+        Task::none()
+    }
+
+    /// Turns the switch of a setting on or off.
+    pub(super) fn flip(&mut self, key: &'static str) -> Task<Message> {
+        let is_on = find(key).is_some_and(|row| row.value(&self.settings) == "on");
+        self.change_settings(|settings| {
+            settings.set(key, if is_on { "off" } else { "on" });
+        })
     }
 
     fn start_like(&mut self, id: u64) -> Task<Message> {
@@ -287,7 +361,7 @@ mod tests {
     use crate::scratch::Scratch;
     use crate::settings::rows::Group;
     use crate::settings::{Density, Settings};
-    use crate::shortcuts::Command;
+    use crate::shortcuts::{Command, Press};
     use crate::theme::Appearance;
 
     fn shows(genie: &Genie, text: &str) -> bool {
@@ -464,6 +538,140 @@ mod tests {
         assert!(shows(&genie, "Saved the settings in mine.ini."));
         let text = std::fs::read_to_string(path).unwrap();
         assert_eq!(Settings::parse(&text), genie.settings);
+    }
+
+    /// Pushes the keys of a text.
+    fn push(genie: &mut Genie, keys: &str) {
+        let _ = genie.update(Message::Pressed(Press::read(keys)));
+    }
+
+    /// Clicks on the element with an ID and sends the messages to genie.
+    fn click_on(genie: &mut Genie, id: &str) {
+        let mut ui = simulator(genie.view());
+        let id = iced::widget::Id::from(id.to_owned());
+        ui.click(selector::id(id)).unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        for message in messages {
+            let _ = genie.update(message);
+        }
+    }
+
+    /// A genie with the keys in its settings window.
+    fn at_keys() -> Genie {
+        let mut genie = opened();
+        ask(&mut genie, Preferring::Show(Group::Keys));
+        genie
+    }
+
+    fn keys_of(genie: &Genie, key: &str) -> String {
+        genie.settings.keys.value(key)
+    }
+
+    #[test]
+    fn a_click_on_keys_waits_for_new_keys() {
+        let mut genie = at_keys();
+        assert!(shows(&genie, "Move and zoom") && shows(&genie, "Page left"));
+        assert!(!shows(&genie, "Remove"));
+        click_on(&mut genie, "key-left-0");
+        assert!(shows(&genie, "Push the keys…") && shows(&genie, "Remove"));
+        assert!(shows(&genie, "Push the new keys, or Escape to stop."));
+        push(&mut genie, "Ctrl+H");
+        assert_eq!(keys_of(&genie, "key-left"), "Ctrl+H");
+        assert!(!shows(&genie, "Push the keys…") && genie.preferences.note.is_none());
+        assert!(has(&genie, "reset-key-left"));
+        click_on(&mut genie, "key-left-add");
+        assert!(shows(&genie, "Push the keys…") && !shows(&genie, "Remove"));
+        push(&mut genie, "H");
+        assert_eq!(keys_of(&genie, "key-left"), "Ctrl+H H");
+        click_on(&mut genie, "key-left-0");
+        click(&mut genie, "Remove");
+        assert_eq!(keys_of(&genie, "key-left"), "H");
+        ask(&mut genie, Preferring::Reset("key-left"));
+        assert_eq!(keys_of(&genie, "key-left"), "Left");
+    }
+
+    #[test]
+    fn keys_of_another_command_go_to_the_new_one_with_an_undo() {
+        let mut genie = at_keys();
+        ask(&mut genie, Preferring::Wait(Some(("key-left", 1))));
+        push(&mut genie, "Ctrl+F");
+        assert_eq!(keys_of(&genie, "key-left"), "Left Ctrl+F");
+        assert_eq!(keys_of(&genie, "key-next"), "");
+        assert!(shows(&genie, "These keys were for “Next feature” before."));
+        let before = genie.preferences.note.clone().and_then(|note| note.before);
+        ask(&mut genie, Preferring::Restore(before.unwrap()));
+        assert_eq!(keys_of(&genie, "key-left"), "Left");
+        assert_eq!(keys_of(&genie, "key-next"), "Ctrl+F");
+        // A reset can take keys back too.
+        ask(&mut genie, Preferring::Set("key-left", "Ctrl+F".to_owned()));
+        ask(&mut genie, Preferring::Reset("key-next"));
+        assert_eq!(keys_of(&genie, "key-left"), "");
+        assert!(shows(&genie, "These keys were for “Move left” before."));
+        ask(&mut genie, Preferring::ResetGroup(Group::Keys));
+        assert_eq!(genie.settings, Settings::default());
+    }
+
+    #[test]
+    fn some_keys_cannot_run_a_command() {
+        let mut genie = at_keys();
+        ask(&mut genie, Preferring::Wait(Some(("key-left", 0))));
+        push(&mut genie, "Up");
+        let words = "Lists and text fields use Up. Push other keys, or Escape to stop.";
+        assert!(shows(&genie, words), "{:?}", genie.preferences.note);
+        let escape = iced::keyboard::key::Named::Escape;
+        let mut ui = simulator(genie.view());
+        let _ = ui.tap_key(escape);
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, [Message::Preferences(Preferring::Wait(None))]);
+        for message in messages {
+            let _ = genie.update(message);
+        }
+        assert!(!shows(&genie, "Push the keys…") && shows(&genie, "Page left"));
+        assert_eq!(genie.settings, Settings::default());
+        let mut ui = simulator(genie.view());
+        let _ = ui.tap_key(escape);
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [Message::MenuDismissed]
+        );
+    }
+
+    /// The keys that a command just got can still be down. They then do nothing until somebody
+    /// pushes them again.
+    #[test]
+    fn new_keys_run_their_command_at_the_next_push() {
+        let mut genie = at_keys();
+        ask(&mut genie, Preferring::Wait(Some(("key-theme", 0))));
+        push(&mut genie, "F9");
+        let mut held = Press::read("F9");
+        held.repeat = true;
+        let _ = genie.update(Message::Pressed(held.clone()));
+        assert_eq!(genie.settings.appearance, Appearance::System);
+        push(&mut genie, "F9");
+        assert_eq!(genie.settings.appearance, Appearance::Light);
+        let _ = genie.update(Message::MenuDismissed);
+        let _ = genie.update(Message::Pressed(held));
+        assert_eq!(genie.settings.appearance, Appearance::Dark);
+        // Other work in the window ends the wait, and a closed window takes no keys.
+        let _ = genie.update(Message::ToggleSettings);
+        ask(&mut genie, Preferring::Wait(Some(("key-theme", 0))));
+        ask(&mut genie, Preferring::Query("theme".to_owned()));
+        assert_eq!(genie.preferences.waiting, None);
+        ask(&mut genie, Preferring::Wait(Some(("key-theme", 0))));
+        let _ = genie.update(Message::MenuDismissed);
+        push(&mut genie, "F8");
+        assert_eq!(keys_of(&genie, "key-theme"), "F9");
+    }
+
+    #[test]
+    fn keys_can_turn_switches_on_and_off() {
+        let mut genie = Genie::default();
+        assert!(genie.settings.set("key-grid", "G"));
+        for grid in [true, false] {
+            push(&mut genie, "G");
+            assert_eq!(genie.settings.show.grid, grid);
+        }
+        assert!(!genie.settings.show.center);
     }
 
     #[test]

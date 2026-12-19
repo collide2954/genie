@@ -68,6 +68,8 @@ impl Genie {
             Command::Back => self.step_history(false),
             Command::Forward => self.step_history(true),
             Command::AddRegion => self.regions(Regions::Add),
+            Command::Regions if self.session.is_some() => self.regions(Regions::Toggle),
+            Command::Regions => Task::none(),
             Command::OpenUrl => self.ask_address(false),
             Command::Find => self.open_finder(),
             Command::NextFeature | Command::PreviousFeature => {
@@ -109,6 +111,10 @@ impl Genie {
             }
             Command::Step(forward) => self.step_review(forward),
             Command::Settings => self.toggle_settings(),
+            Command::Theme => {
+                self.change_settings(|settings| settings.appearance = settings.appearance.next())
+            }
+            Command::Flip(key) => self.flip(key),
             Command::Diagnostics => {
                 if cfg!(debug_assertions) {
                     self.diagnostics = !self.diagnostics;

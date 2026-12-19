@@ -22,6 +22,7 @@ use crate::chrome;
 use crate::icon::Icon;
 use crate::location::Location;
 use crate::paths::{self, file_name};
+use crate::shortcuts::Command;
 use crate::track::{Content, Track, VariantFile, is_bcf, is_compressed};
 use crate::{font, style};
 
@@ -347,7 +348,8 @@ impl Genie {
             track.review_of(contig, variant)
         });
         let below = tooltip::Position::Bottom;
-        let verdict = |verdict: Verdict, key: char| {
+        let keys = &self.settings.keys;
+        let verdict = |verdict: Verdict| {
             let chosen = mark.is_some_and(|mark| mark.verdict == verdict);
             let label = match verdict {
                 Verdict::True => "True",
@@ -358,7 +360,8 @@ impl Genie {
                 .padding([2, 7])
                 .style(if chosen { style::chosen } else { style::ghost })
                 .on_press(Message::Review(Reviewing::Mark(Some(verdict))));
-            chrome::tip(choice, format!("Mark {} ({key})", verdict.label()), below)
+            let words = format!("Mark {}", verdict.label());
+            chrome::tip(choice, keys.tip(&words, Command::Mark(verdict)), below)
         };
         let clear = button(text("Clear").size(11))
             .padding([2, 7])
@@ -390,9 +393,9 @@ impl Genie {
                 .font(font::MONO)
                 .width(PLACE_WIDTH)
                 .wrapping(text::Wrapping::None),
-            verdict(Verdict::True, 'T'),
-            verdict(Verdict::False, 'F'),
-            verdict(Verdict::Unsure, 'U'),
+            verdict(Verdict::True),
+            verdict(Verdict::False),
+            verdict(Verdict::Unsure),
             clear,
             field,
             text(marked)
@@ -402,12 +405,12 @@ impl Genie {
                 .wrapping(text::Wrapping::None),
             chrome::tip(
                 small(Icon::Back, Message::Review(Reviewing::Step(false))),
-                "Previous variant (P)",
+                keys.tip("Previous variant", Command::Step(false)),
                 below
             ),
             chrome::tip(
                 small(Icon::Forward, Message::Review(Reviewing::Step(true))),
-                "Next variant (N)",
+                keys.tip("Next variant", Command::Step(true)),
                 below
             ),
             chrome::tip(

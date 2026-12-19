@@ -18,6 +18,7 @@ use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::motion;
 use crate::paths::{self, file_name};
+use crate::shortcuts::Command;
 use crate::theme::tokens;
 use crate::{font, style};
 
@@ -247,7 +248,12 @@ impl Genie {
         .align_y(Alignment::Center)
         .padding([6, 8]);
         let list: Element<'a, Message> = if session.marks.is_empty() {
-            let hint = format!("Push {} to add the view to the regions.", chrome::keys('D'));
+            let keys = self.settings.keys.hint(Command::AddRegion);
+            let hint = if keys.is_empty() {
+                "Hold Shift and drag on the ruler to add a region.".to_owned()
+            } else {
+                format!("Push {keys} to add the view to the regions.")
+            };
             container(text(hint).size(11).style(style::muted))
                 .padding([4, 8])
                 .height(Length::Fill)

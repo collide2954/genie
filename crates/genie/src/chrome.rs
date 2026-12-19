@@ -5,7 +5,7 @@ use iced::{Alignment, Element, Length, Padding, Size, Task, mouse, window};
 
 use crate::app::{Message, Regions};
 use crate::icon::{self, Icon};
-use crate::shortcuts::Command;
+use crate::shortcuts::{Command, Keys};
 use crate::theme::tokens;
 use crate::{brand, font, style};
 
@@ -254,12 +254,12 @@ fn brand_button<'a>() -> Element<'a, Message> {
 
 /// The tools at the right of the bar. A narrow window hides the tools that the genie menu also
 /// has, and the tools for a session show only while a session is open.
-fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message> {
+fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element<'a, Message> {
     let tracks = open.then(|| {
         tool(
             Icon::List,
             "tracks",
-            format!("Tracks ({})", shift_keys('T')),
+            keys.tip("Tracks", Command::TrackList),
             Message::TrackList(crate::app::Listing::Toggle),
         )
     });
@@ -267,12 +267,12 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
         tool(
             Icon::Bookmark,
             "regions",
-            "Regions",
+            keys.tip("Regions", Command::Regions),
             Message::Regions(Regions::Toggle),
         )
     });
     let save = (open && !narrow).then(|| {
-        let words = format!("Save session ({})", keys('S'));
+        let words = keys.tip("Save session", Command::SaveSession);
         tool(
             Icon::Save,
             "save",
@@ -281,7 +281,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
         )
     });
     let export = (open && !narrow).then(|| {
-        let words = format!("Export PNG ({})", keys('E'));
+        let words = keys.tip("Export PNG", Command::Export);
         tool(
             Icon::Camera,
             "export",
@@ -293,12 +293,12 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
         tool(
             Icon::Help,
             "help",
-            "Keys and mouse (F1)",
+            keys.tip("Keys and mouse", Command::Help),
             Message::Command(Command::Help),
         )
     });
     let settings = (!narrow).then(|| {
-        let words = format!("Settings ({})", keys(','));
+        let words = keys.tip("Settings", Command::Settings);
         tool(Icon::Gear, "settings", words, Message::ToggleSettings)
     });
     let theme = match appearance {
@@ -306,6 +306,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
         Icon::Moon => "Theme: dark",
         _ => "Theme: system",
     };
+    let theme = keys.tip(theme, Command::Theme);
     row![
         tracks,
         regions,
@@ -313,33 +314,40 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool) -> Element<'a, Message>
         export,
         help,
         settings,
-        tool(appearance, "appearance", theme, Message::CycleAppearance)
+        tool(
+            appearance,
+            "appearance",
+            theme,
+            Message::Command(Command::Theme)
+        )
     ]
     .spacing(TOOL_GAP)
     .align_y(Alignment::Center)
     .into()
 }
 
+/// The bar at the top. The tips of its buttons show the keys of their commands.
 pub fn title_bar<'a>(
     controls: Controls,
     appearance: Icon,
     locus: Option<LocusField>,
+    keys: &Keys,
 ) -> Element<'a, Message> {
     let brand = brand_button();
     let narrow = locus.as_ref().is_some_and(|field| field.narrow);
-    let tools = tools(appearance, locus.is_some(), narrow);
-    let navigation = row![files(locus.is_some())]
+    let tools = tools(appearance, locus.is_some(), narrow, keys);
+    let navigation = row![files(locus.is_some(), keys)]
         .push(
             locus
                 .as_ref()
-                .map(|field| history(field.back, field.forward)),
+                .map(|field| history(field.back, field.forward, keys)),
         )
         .push(
             locus
                 .as_ref()
                 .map(|field| genome_label(field.genome.clone(), field.about.clone())),
         )
-        .push(locus.map(locus_box))
+        .push(locus.map(|field| locus_box(field, keys)))
         .spacing(NAVIGATION_GAP)
         .align_y(Alignment::Center);
     let mut bar = row![
@@ -411,7 +419,7 @@ fn locus_width(value: &str, room: u16) -> f32 {
     wanted.min(f32::from(room).max(LOCUS_MIN_WIDTH))
 }
 
-fn locus_box<'a>(field: LocusField) -> Element<'a, Message> {
+fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
     let input = text_input("Locus", &field.value)
         .id(LOCUS)
         .font(font::MONO)
@@ -421,10 +429,10 @@ fn locus_box<'a>(field: LocusField) -> Element<'a, Message> {
         .style(style::locus)
         .on_input(Message::LocusEdited)
         .on_submit(Message::LocusSubmitted);
-    let words = format!("Go to a locus, a name or a variant ID ({})", keys('L'));
+    let words = keys.tip("Go to a locus, a name or a variant ID", Command::FocusLocus);
     row![
         tip(input, words, tooltip::Position::Bottom),
-        zoom(field.narrow)
+        zoom(field.narrow, keys)
     ]
     .push(
         field
@@ -438,12 +446,18 @@ fn locus_box<'a>(field: LocusField) -> Element<'a, Message> {
 
 /// The zoom buttons. A `narrow` bar has no button for the whole genome, which the genie menu also
 /// has.
-fn zoom<'a>(narrow: bool) -> Element<'a, Message> {
+fn zoom<'a>(narrow: bool, keys: &Keys) -> Element<'a, Message> {
     let genome = (!narrow).then(|| {
+        let hint = keys.hint(Command::Genome);
+        let words = if hint.is_empty() {
+            "Show the whole genome (type All)".to_owned()
+        } else {
+            format!("Show the whole genome ({hint}, or type All)")
+        };
         tool(
             Icon::Genome,
             "whole-genome",
-            "Show the whole genome (type All)",
+            words,
             Message::Command(Command::Genome),
         )
     });
@@ -451,41 +465,25 @@ fn zoom<'a>(narrow: bool) -> Element<'a, Message> {
         tool(
             Icon::Minus,
             "zoom-out",
-            "Zoom out (-)",
+            keys.tip("Zoom out", Command::Zoom(0.5)),
             Message::Command(Command::Zoom(0.5))
         ),
         tool(
             Icon::Plus,
             "zoom-in",
-            "Zoom in (+)",
+            keys.tip("Zoom in", Command::Zoom(2.0)),
             Message::Command(Command::Zoom(2.0))
         ),
         tool(
             Icon::Whole,
             "whole",
-            "Show the whole chromosome",
+            keys.tip("Show the whole chromosome", Command::Whole),
             Message::Command(Command::Whole)
         ),
         genome,
     ]
     .spacing(TOOL_GAP)
     .into()
-}
-
-pub fn modifier() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Cmd"
-    } else {
-        "Ctrl"
-    }
-}
-
-pub fn keys(letter: char) -> String {
-    format!("{}+{letter}", modifier())
-}
-
-pub fn shift_keys(letter: char) -> String {
-    format!("{}+Shift+{letter}", modifier())
 }
 
 pub fn tip<'a>(
@@ -519,18 +517,23 @@ fn tool<'a>(
         .into()
 }
 
-fn files<'a>(open: bool) -> Element<'a, Message> {
+fn files<'a>(open: bool, keys: &Keys) -> Element<'a, Message> {
     let words = if open {
         "Add tracks from UCSC or a track hub"
     } else {
         "Open a reference to add tracks"
     };
     row![
-        tool(Icon::Open, "open", "Open a file", Message::Open),
+        tool(
+            Icon::Open,
+            "open",
+            keys.tip("Open a file", Command::Open),
+            Message::Open
+        ),
         tool(
             Icon::Link,
             "open-url",
-            format!("Open a URL ({})", keys('U')),
+            keys.tip("Open a URL", Command::OpenUrl),
             Message::Command(Command::OpenUrl)
         ),
         step(
@@ -545,24 +548,19 @@ fn files<'a>(open: bool) -> Element<'a, Message> {
     .into()
 }
 
-fn history<'a>(back: bool, forward: bool) -> Element<'a, Message> {
-    let (back_keys, forward_keys) = if cfg!(target_os = "macos") {
-        ("Cmd+[", "Cmd+]")
-    } else {
-        ("Alt+Left", "Alt+Right")
-    };
+fn history<'a>(back: bool, forward: bool, keys: &Keys) -> Element<'a, Message> {
     row![
         step(
             Icon::Back,
             "back",
-            format!("Back ({back_keys})"),
+            keys.tip("Back", Command::Back),
             Message::Command(Command::Back),
             back
         ),
         step(
             Icon::Forward,
             "forward",
-            format!("Forward ({forward_keys})"),
+            keys.tip("Forward", Command::Forward),
             Message::Command(Command::Forward),
             forward
         ),
@@ -620,11 +618,20 @@ mod tests {
 
     use super::{
         Action, Controls, Edge, GENOME, LOCUS, LOCUS_MIN_WIDTH, LOCUS_WIDTH, LocusField,
-        WINDOW_BUTTON_WIDTH, genome_x, locus_room, locus_x, narrow, resize_handles, title_bar,
+        WINDOW_BUTTON_WIDTH, genome_x, locus_room, locus_x, narrow, resize_handles,
     };
     use crate::app::{Message, Regions};
     use crate::icon::Icon;
-    use crate::shortcuts::Command;
+    use crate::shortcuts::{Command, Keys};
+
+    /// The bar with the keys of a new genie.
+    fn title_bar<'a>(
+        controls: Controls,
+        appearance: Icon,
+        locus: Option<LocusField>,
+    ) -> iced::Element<'a, Message> {
+        super::title_bar(controls, appearance, locus, &Keys::default())
+    }
 
     fn press_at(element: iced::Element<'_, Message>, point: Point) -> Vec<Message> {
         let mut ui =
@@ -925,16 +932,6 @@ mod tests {
             Some(field("chr9", Some(error))),
         ));
         assert!(ui.find(error).is_ok());
-    }
-
-    #[test]
-    fn tips_name_the_shortcut_keys() {
-        let expected = if cfg!(target_os = "macos") {
-            "Cmd+E"
-        } else {
-            "Ctrl+E"
-        };
-        assert_eq!(super::keys('E'), expected);
     }
 
     #[test]

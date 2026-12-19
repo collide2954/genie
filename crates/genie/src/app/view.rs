@@ -33,6 +33,7 @@ use crate::navigator::Navigator;
 use crate::reading;
 use crate::recent::Entry;
 use crate::settings::drawing::Drawing;
+use crate::shortcuts::Command;
 use crate::theme::{Appearance, tokens};
 use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
@@ -197,7 +198,7 @@ impl Genie {
             }
         });
         let mut layers = stack![column![
-            chrome::title_bar(Controls::CURRENT, appearance, locus),
+            chrome::title_bar(Controls::CURRENT, appearance, locus, &self.settings.keys),
             self.body()
         ]];
         if let Some(menu) = self.suggestion_menu() {
@@ -369,6 +370,8 @@ impl Genie {
             panel,
             base: viewport.to_bp(f64::from(x)).floor().max(0.0) as u64,
             counting: session.counting(),
+            jumps: [Command::NextFeature, Command::PreviousFeature]
+                .map(|command| self.settings.keys.hint(command)),
         };
         let mode = track.mode_at(panel, contig);
         let links = links(session, track);
@@ -750,7 +753,7 @@ impl Genie {
             }
         }
         if show.tips {
-            let strip = crate::help::strip(self.settings.mouse);
+            let strip = crate::help::strip(&self.settings);
             top = top.push(hairline()).push(strip);
         }
         let tracks = scrollable(self.tracks(session, false))

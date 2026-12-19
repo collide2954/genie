@@ -1,7 +1,7 @@
 use iced::widget::{Column, button, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Point};
 
-use crate::chrome::{self, Controls, keys, shift_keys};
+use crate::chrome::{self, Controls};
 use crate::genome;
 use crate::menu;
 use crate::recent::Entry;
@@ -57,15 +57,6 @@ fn opener(
     .padding([3, 8])
     .style(if open { style::chosen } else { style::ghost })
     .on_press_maybe(message)
-}
-
-fn keyed(
-    label: &'static str,
-    keys: String,
-    message: Message,
-    enabled: bool,
-) -> Element<'static, Message> {
-    hover(menu::keyed(label, keys, message, enabled), false)
 }
 
 impl Genie {
@@ -136,6 +127,18 @@ impl Genie {
         Some(stack![main, submenu].into())
     }
 
+    /// An item that runs a command, with the keys of the command.
+    fn command_item(
+        &self,
+        label: &'static str,
+        command: Command,
+        enabled: bool,
+    ) -> Element<'static, Message> {
+        let keys = self.settings.keys.hint(command);
+        let item = menu::keyed(label, keys, Message::Command(command), enabled);
+        hover(item, false)
+    }
+
     fn app_items(&self) -> Column<'_, Message> {
         let session = self.session.is_some();
         let any = !self.recent.entries().is_empty();
@@ -151,60 +154,22 @@ impl Genie {
         );
         Column::new()
             .spacing(1)
-            .push(keyed(
-                "Open file…",
-                keys('O'),
-                Message::Command(Command::Open),
-                true,
-            ))
-            .push(keyed(
-                "Open URL…",
-                keys('U'),
-                Message::Command(Command::OpenUrl),
-                true,
-            ))
+            .push(self.command_item("Open file…", Command::Open, true))
+            .push(self.command_item("Open URL…", Command::OpenUrl, true))
             .push(hover(
                 menu::item("Open a track hub…", Message::Hub(Hubbing::Ask), false, true),
                 false,
             ))
             .push(hover(recent.into(), true))
             .push(menu::separator())
-            .push(keyed(
-                "Save session",
-                keys('S'),
-                Message::Command(Command::SaveSession),
-                session,
-            ))
-            .push(keyed(
-                "Export image…",
-                keys('E'),
-                Message::Command(Command::Export),
-                session,
-            ))
-            .push(keyed(
-                "Find a sequence…",
-                shift_keys('F'),
-                Message::Command(Command::Find),
-                session,
-            ))
+            .push(self.command_item("Save session", Command::SaveSession, session))
+            .push(self.command_item("Export image…", Command::Export, session))
+            .push(self.command_item("Find a sequence…", Command::Find, session))
             .push(mouse_area(made).on_enter(Message::MadeMenu(true)))
-            .push(hover(
-                menu::item(
-                    "Show the whole genome",
-                    Message::Command(Command::Genome),
-                    false,
-                    session,
-                ),
-                false,
-            ))
+            .push(self.command_item("Show the whole genome", Command::Genome, session))
             .push(menu::separator())
-            .push(keyed(
-                "Keys and mouse…",
-                "F1".to_owned(),
-                Message::Command(Command::Help),
-                true,
-            ))
-            .push(keyed("Settings…", keys(','), Message::ToggleSettings, true))
+            .push(self.command_item("Keys and mouse…", Command::Help, true))
+            .push(self.command_item("Settings…", Command::Settings, true))
             .push(hover(
                 menu::item(
                     "Check for updates…",

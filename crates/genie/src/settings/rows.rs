@@ -1,6 +1,8 @@
 //! The table of the settings. A new setting needs one row here. The settings file, the settings
 //! window, its search and its resets, the export and the import all use this table.
 
+use std::sync::LazyLock;
+
 use genie_core::Counting;
 use genie_render::scene::Hue;
 
@@ -22,6 +24,9 @@ const LEFT: (&str, &str) = ("names", "left");
 /// The choice that shows the cards of what is under the pointer.
 const CARDS: (&str, &str) = ("cards", "on");
 
+/// The settings of a new genie.
+static FIRST: LazyLock<Settings> = LazyLock::new(Settings::default);
+
 /// A section of the settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Group {
@@ -34,12 +39,13 @@ pub enum Group {
     Variants,
     Contacts,
     Mouse,
+    Keys,
     Files,
     Web,
 }
 
 impl Group {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Look,
         Self::Show,
         Self::Reads,
@@ -48,6 +54,7 @@ impl Group {
         Self::Variants,
         Self::Contacts,
         Self::Mouse,
+        Self::Keys,
         Self::Files,
         Self::Web,
     ];
@@ -62,6 +69,7 @@ impl Group {
             Self::Variants => "Variants",
             Self::Contacts => "Hi-C",
             Self::Mouse => "Mouse",
+            Self::Keys => "Keys",
             Self::Files => "Start and files",
             Self::Web => "Web services",
         }
@@ -71,10 +79,11 @@ impl Group {
         ROWS.iter().filter(move |row| row.group == self)
     }
 
-    /// True for the section of a kind of tracks.
-    fn has_tracks(self) -> bool {
-        use Group::{Contacts, Genes, Reads, Signals, Variants};
-        matches!(self, Reads | Genes | Signals | Variants | Contacts)
+    /// True when the labels of the section need its name. The kinds of tracks share their labels,
+    /// and the labels of the keys are actions.
+    fn is_named(self) -> bool {
+        use Group::{Contacts, Genes, Keys, Reads, Signals, Variants};
+        matches!(self, Reads | Genes | Signals | Variants | Contacts | Keys)
     }
 }
 
@@ -118,6 +127,8 @@ pub enum Kind {
     Accent,
     /// Any color, as six hex digits.
     Color,
+    /// The keys of a command, with the part of the section that has the command.
+    Keys(&'static str),
     /// The entries of the new tracks of a kind that have no row, as words.
     Rest,
     /// The size of the cache, with a button that clears it.
@@ -253,6 +264,29 @@ macro_rules! base {
         }
     };
 }
+
+/// A row for the keys of a command, in a part of their section.
+macro_rules! keys {
+    ($key:literal, $part:expr, $label:literal, $about:literal) => {
+        row(
+            $key,
+            Group::Keys,
+            ($label, $about),
+            Kind::Keys($part),
+            (
+                |settings: &Settings| settings.keys.value($key),
+                |settings: &mut Settings, text: &str| settings.keys.set($key, text),
+            ),
+        )
+    };
+}
+
+const MOVES: &str = "Move and zoom";
+const PLACES: &str = "Go to";
+const PANELS: &str = "Panels and regions";
+const REVIEW: &str = "Review of variants";
+const WORK: &str = "Files and work";
+const WINDOW: &str = "Window";
 
 /// For a row that shows something and has no value.
 const NO_VALUE: (Read, Write) = (|_| String::new(), |_, _| false);
@@ -746,6 +780,201 @@ pub const ROWS: &[Row] = &[
         Kind::Choice(&[("move", "Move"), ("select", "Zoom to a range")]),
         field!(mouse.drag),
     ),
+    keys!(
+        "key-left",
+        MOVES,
+        "Move left",
+        "Moves a quarter of the view to the left."
+    ),
+    keys!(
+        "key-right",
+        MOVES,
+        "Move right",
+        "Moves a quarter of the view to the right."
+    ),
+    keys!(
+        "key-page-left",
+        MOVES,
+        "Page left",
+        "Moves a full view to the left."
+    ),
+    keys!(
+        "key-page-right",
+        MOVES,
+        "Page right",
+        "Moves a full view to the right."
+    ),
+    keys!("key-zoom-in", MOVES, "Zoom in", "Shows half of the view."),
+    keys!(
+        "key-zoom-out",
+        MOVES,
+        "Zoom out",
+        "Shows two times as much."
+    ),
+    keys!(
+        "key-chromosome",
+        MOVES,
+        "Show the whole chromosome",
+        "Zooms out to the whole chromosome."
+    ),
+    keys!(
+        "key-genome",
+        MOVES,
+        "Show the whole genome",
+        "Shows all main chromosomes side by side."
+    ),
+    keys!("key-back", PLACES, "Go back", "Goes back to the last view."),
+    keys!(
+        "key-forward",
+        PLACES,
+        "Go forward",
+        "Goes forward again after you went back."
+    ),
+    keys!(
+        "key-locus",
+        PLACES,
+        "Go to a locus or a name",
+        "Selects the text of the locus box, so that you can type a place."
+    ),
+    keys!(
+        "key-find",
+        PLACES,
+        "Find a sequence",
+        "Opens the search for a sequence in the reference."
+    ),
+    keys!(
+        "key-next",
+        PLACES,
+        "Next feature",
+        "Goes to the next feature or variant of the track under the pointer."
+    ),
+    keys!(
+        "key-previous",
+        PLACES,
+        "Previous feature",
+        "Goes to the previous feature or variant of the track under the pointer."
+    ),
+    keys!(
+        "key-add-region",
+        PANELS,
+        "Add the view to the regions",
+        "Keeps the place of the view in the region list."
+    ),
+    keys!(
+        "key-regions",
+        PANELS,
+        "Show the regions",
+        "Shows the region list, or hides it."
+    ),
+    keys!(
+        "key-tracks",
+        PANELS,
+        "Show the tracks panel",
+        "Shows the panel with all tracks, or hides it."
+    ),
+    keys!(
+        "key-true",
+        REVIEW,
+        "Mark as true",
+        "Marks the variant in review as true."
+    ),
+    keys!(
+        "key-false",
+        REVIEW,
+        "Mark as false",
+        "Marks the variant in review as false."
+    ),
+    keys!(
+        "key-unsure",
+        REVIEW,
+        "Mark as not sure",
+        "Marks the variant in review as not sure."
+    ),
+    keys!(
+        "key-next-variant",
+        REVIEW,
+        "Next variant",
+        "Goes to the next variant in review."
+    ),
+    keys!(
+        "key-previous-variant",
+        REVIEW,
+        "Previous variant",
+        "Goes to the previous variant in review."
+    ),
+    keys!(
+        "key-open",
+        WORK,
+        "Open a file",
+        "Opens a file of this computer."
+    ),
+    keys!(
+        "key-open-url",
+        WORK,
+        "Open a URL",
+        "Opens a file of the web."
+    ),
+    keys!(
+        "key-save",
+        WORK,
+        "Save the session",
+        "Saves the tracks and the view in a file."
+    ),
+    keys!(
+        "key-export",
+        WORK,
+        "Export an image",
+        "Saves the view as an image."
+    ),
+    keys!(
+        "key-copy",
+        WORK,
+        "Copy",
+        "Copies the locus, or the text of an open card."
+    ),
+    keys!(
+        "key-undo",
+        WORK,
+        "Undo",
+        "Undoes the last work on tracks or regions."
+    ),
+    keys!("key-redo", WORK, "Redo", "Does the last undone work again."),
+    keys!(
+        "key-palette",
+        WINDOW,
+        "Find an action",
+        "Opens a list of all actions with a search."
+    ),
+    keys!(
+        "key-settings",
+        WINDOW,
+        "Open the settings",
+        "Opens the settings window, or closes it."
+    ),
+    keys!(
+        "key-help",
+        WINDOW,
+        "Show all keys",
+        "Opens the list of keys and mouse actions."
+    ),
+    keys!(
+        "key-grid",
+        WINDOW,
+        "Show the grid lines",
+        "Shows the lines at the positions of the ruler, or hides them."
+    ),
+    keys!(
+        "key-center",
+        WINDOW,
+        "Show the center line",
+        "Shows the line at the middle of the view, or hides it."
+    ),
+    keys!(
+        "key-theme",
+        WINDOW,
+        "Change the theme",
+        "Goes to the next theme."
+    ),
     row(
         "cache",
         Group::Files,
@@ -822,6 +1051,8 @@ impl Row {
             Kind::Accent => Option::<Hue>::read(text).is_some(),
             Kind::Color => Rgb::read(text).is_some(),
             Kind::Rest => text.is_empty(),
+            // The keys read their text themselves.
+            Kind::Keys(_) => true,
             Kind::Cache | Kind::Version => false,
         }
     }
@@ -840,25 +1071,33 @@ impl Row {
 
     /// True when the value is different from the value of a new genie.
     pub fn is_changed(&self, settings: &Settings) -> bool {
-        self.value(settings) != self.value(&Settings::default())
+        self.value(settings) != self.value(&FIRST)
     }
 
-    /// The label, with the section for a setting of a kind of tracks, because the kinds share
-    /// their labels.
+    /// The label, with the name of the section when the label needs it.
     pub fn name(&self) -> String {
-        if self.group.has_tracks() {
+        if self.group.is_named() {
             format!("{} ({})", self.label, self.group.label())
         } else {
             self.label.to_owned()
         }
     }
 
-    fn text(&self) -> String {
-        let mut words = vec![self.group.label(), self.label, self.about];
-        if let Kind::Choice(choices) = self.kind {
-            words.extend(choices.iter().map(|(_, label)| *label));
+    /// The words that a search finds.
+    fn text(&self, settings: &Settings) -> String {
+        let mut words = [self.group.label(), self.label, self.about].join(" ");
+        match self.kind {
+            Kind::Choice(choices) => {
+                for (_, label) in choices {
+                    words = format!("{words} {label}");
+                }
+            }
+            Kind::Keys(_) => {
+                words = format!("{words} {}", settings.keys.words(self.key).join(" "));
+            }
+            _ => {}
         }
-        words.join(" ").to_lowercase()
+        words.to_lowercase()
     }
 }
 
@@ -866,12 +1105,13 @@ pub fn find(key: &str) -> Option<&'static Row> {
     ROWS.iter().find(|row| row.key == key)
 }
 
-/// The rows that have each word of a search in their text, their choices or their section.
-pub fn found(query: &str) -> Vec<&'static Row> {
+/// The rows that have each word of a search in their text, their choices, their keys or their
+/// section.
+pub fn found(query: &str, settings: &Settings) -> Vec<&'static Row> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     ROWS.iter()
         .filter(|row| {
-            let text = row.text();
+            let text = row.text(settings);
             words.iter().all(|word| text.contains(word.as_str()))
         })
         .collect()
@@ -881,6 +1121,7 @@ pub fn found(query: &str) -> Vec<&'static Row> {
 mod tests {
     use super::{Group, HUES, Kind, ROWS, Range, Row, TrackKind, find, found};
     use crate::settings::Settings;
+    use crate::shortcuts::SHORTCUTS;
 
     const MANUAL: &str = include_str!("../../../../README.md");
 
@@ -899,6 +1140,8 @@ mod tests {
             Kind::Hue => "Blue".to_owned(),
             Kind::Accent => "Grey".to_owned(),
             Kind::Color => value,
+            Kind::Keys(_) if value.is_empty() => "None".to_owned(),
+            Kind::Keys(_) => value.replace(' ', " or "),
             Kind::Rest | Kind::Cache | Kind::Version => "–".to_owned(),
         }
     }
@@ -925,7 +1168,8 @@ mod tests {
     }
 
     fn keys(query: &str) -> Vec<&'static str> {
-        found(query).into_iter().map(|row| row.key).collect()
+        let rows = found(query, &Settings::default());
+        rows.into_iter().map(|row| row.key).collect()
     }
 
     #[test]
@@ -967,6 +1211,35 @@ mod tests {
         assert_eq!(keys(" ").len(), ROWS.len());
         assert_eq!(find("tips").map(|row| row.label), Some("Tips"));
         assert!(find("tip").is_none());
+    }
+
+    #[test]
+    fn a_search_finds_the_keys_that_a_command_has_now() {
+        let mut settings = Settings::default();
+        let f12 = |settings: &Settings| {
+            let rows = found("keys f12", settings);
+            rows.iter().map(|row| row.key).collect::<Vec<_>>()
+        };
+        assert_eq!(f12(&settings), Vec::<&str>::new());
+        assert!(settings.set("key-genome", "Shift+F12"));
+        assert_eq!(f12(&settings), ["key-genome"]);
+        assert!(keys("shift+left").contains(&"key-page-left"));
+    }
+
+    /// Each command with keys has a row, and the parts of the section stand together.
+    #[test]
+    fn the_rows_of_the_keys_follow_the_commands() {
+        let rows: Vec<&Row> = Group::Keys.rows().collect();
+        let commands = SHORTCUTS.iter().map(|shortcut| shortcut.key);
+        assert_eq!(
+            rows.iter().map(|row| row.key).collect::<Vec<_>>(),
+            commands.collect::<Vec<_>>()
+        );
+        let mut parts: Vec<Kind> = rows.iter().map(|row| row.kind).collect();
+        parts.dedup();
+        assert_eq!(parts.len(), 6, "{parts:?}");
+        let name = find("key-zoom-in").map(Row::name);
+        assert_eq!(name.as_deref(), Some("Zoom in (Keys)"));
     }
 
     #[test]

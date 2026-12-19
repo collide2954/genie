@@ -2,12 +2,14 @@ use iced::widget::{Column, button, center, column, container, opaque, row, space
 use iced::{Alignment, Element, Length};
 
 use crate::app::{Message, Preferring};
-use crate::chrome::{self, keys, modifier, shift_keys};
+use crate::chrome;
 use crate::icon::{self, Icon};
 use crate::settings::rows::TIPS;
-use crate::settings::{Drag, MouseSettings, Settings, Wheel};
-use crate::shortcuts::Command;
+use crate::settings::{Drag, Settings, Wheel};
+use crate::shortcuts::{Command, modifier};
 use crate::{font, style};
+use genie_core::review::Verdict;
+use genie_render::controls::{PAGE, STEP, ZOOM};
 
 const WIDTH: f32 = 720.0;
 
@@ -16,8 +18,9 @@ fn held(action: &str) -> String {
     format!("{}+{action}", modifier())
 }
 
-/// The main mouse actions, as the settings have them.
-pub fn tips(mouse: MouseSettings) -> String {
+/// The main mouse actions and the keys of the help, as the settings have them.
+pub fn tips(settings: &Settings) -> String {
+    let mouse = settings.mouse;
     let drag = match mouse.drag {
         Drag::Move => "Drag to move",
         Drag::Select => "Drag to zoom to a range",
@@ -26,10 +29,16 @@ pub fn tips(mouse: MouseSettings) -> String {
         Wheel::Scroll => held("wheel"),
         Wheel::Zoom => "Wheel".to_owned(),
     };
-    format!("{drag} · {wheel} to zoom · Right-click a track for its menu · F1 for all keys")
+    let tips = format!("{drag} · {wheel} to zoom · Right-click a track for its menu");
+    let help = settings.keys.hint(Command::Help);
+    if help.is_empty() {
+        tips
+    } else {
+        format!("{tips} · {help} for all keys")
+    }
 }
 
-pub fn strip<'a>(mouse: MouseSettings) -> Element<'a, Message> {
+pub fn strip<'a>(settings: &Settings) -> Element<'a, Message> {
     let close = container(
         button(icon::view(Icon::Close, 9.0))
             .width(16)
@@ -43,7 +52,7 @@ pub fn strip<'a>(mouse: MouseSettings) -> Element<'a, Message> {
     )
     .id("tips-close");
     row![
-        text(tips(mouse)).size(11).style(style::muted),
+        text(tips(settings)).size(11).style(style::muted),
         space::horizontal(),
         chrome::tip(
             close,
@@ -61,102 +70,176 @@ pub struct Group {
     pub rows: Vec<(String, &'static str)>,
 }
 
-fn group(title: &'static str, rows: Vec<(String, &'static str)>) -> Group {
-    Group { title, rows }
-}
-
-/// All keys and mouse actions in groups. The settings change what the mouse does.
-pub fn groups(mouse: MouseSettings) -> [Group; 6] {
-    let (back, forward) = if cfg!(target_os = "macos") {
-        ("Cmd+[", "Cmd+]")
-    } else {
-        ("Alt+Left", "Alt+Right")
-    };
-    let (moves, selects) = match mouse.drag {
-        Drag::Move => ("Drag the tracks".to_owned(), held("drag the tracks")),
-        Drag::Select => (held("drag the tracks"), "Drag the tracks".to_owned()),
-    };
-    let (scrolls, zooms) = match mouse.wheel {
-        Wheel::Scroll => ("Wheel".to_owned(), held("wheel")),
-        Wheel::Zoom => (held("wheel"), "Wheel".to_owned()),
-    };
+/// The keys and mouse actions in groups, for the two columns of the list. A command without keys
+/// has no row.
+pub fn columns(settings: &Settings) -> [Vec<Group>; 2] {
+    let left = [moving(settings), zooming(settings)]
+        .into_iter()
+        .chain([regions(settings), looks(settings)]);
+    let right = [tracks(settings), files(settings), help(settings)];
+    let has_rows = |group: &Group| !group.rows.is_empty();
     [
-        group(
-            "Move",
-            vec![
-                (format!("{moves}, Shift+wheel"), "Move along the sequence"),
-                (scrolls, "Scroll the tracks"),
-                ("Left, Right".to_owned(), "Move a quarter view"),
-                ("Shift+Left, Shift+Right".to_owned(), "Move a full view"),
-                (format!("{back}, {forward}"), "Go back or forward"),
-                (keys('L'), "Go to a locus or a name"),
-                (shift_keys('F'), "Find a sequence"),
-                ("Enter, Shift+Enter".to_owned(), "Next or previous match"),
-            ],
-        ),
-        group(
-            "Zoom",
-            vec![
-                (format!("{zooms}, + or -"), "Zoom in or out"),
-                ("Double-click the tracks".to_owned(), "Zoom in"),
-                (format!("Drag on the ruler, {selects}"), "Zoom to a range"),
-            ],
-        ),
-        group(
-            "Regions",
-            vec![
-                (keys('D'), "Add the view"),
-                ("Shift+drag on the ruler".to_owned(), "Add a range"),
-            ],
-        ),
-        group(
-            "Tracks",
-            vec![
-                ("Right-click a track".to_owned(), "Track menu"),
-                (shift_keys('T'), "Show the tracks panel"),
-                ("Drag its name".to_owned(), "Move a track"),
-                ("Double-click its name".to_owned(), "Rename a track"),
-                ("Drag the bottom edge".to_owned(), "Set the height"),
-                ("Double-click the edge".to_owned(), "Show all rows"),
-                (
-                    format!("{}, {}", keys('F'), keys('B')),
-                    "Next or previous feature",
-                ),
-                ("T, F, U".to_owned(), "Mark a variant in review"),
-                ("N, P".to_owned(), "Next or previous variant in review"),
-                ("Click the card".to_owned(), "Keep a card open"),
-                ("Right-click the sequence".to_owned(), "Strand and frames"),
-            ],
-        ),
-        group(
-            "Files and images",
-            vec![
-                (keys('O'), "Open a file"),
-                ("Drop them on genie".to_owned(), "Open files"),
-                (keys('U'), "Open a URL"),
-                (keys('S'), "Save the session"),
-                (keys('E'), "Export an image"),
-                (keys('C'), "Copy the locus or a card"),
-                ("Right-click the ruler".to_owned(), "Copy the sequence"),
-                (keys('Z'), "Undo the last work on tracks"),
-                (
-                    format!("{}, {}", keys('Y'), crate::chrome::shift_keys('Z')),
-                    "Redo",
-                ),
-            ],
-        ),
-        group(
-            "Help",
-            vec![
-                (keys('K'), "Find an action"),
-                (keys(','), "Open the settings"),
-                ("F1".to_owned(), "Show this list"),
-                ("Escape".to_owned(), "Close menus and cards"),
-            ],
-        ),
+        left.filter(has_rows).collect(),
+        right.into_iter().filter(has_rows).collect(),
     ]
 }
 
+/// The rows that have keys or a mouse action, in a group.
+fn group<const ROWS: usize>(title: &'static str, rows: [(String, &'static str); ROWS]) -> Group {
+    let rows = rows.into_iter().filter(|(keys, _)| !keys.is_empty());
+    Group {
+        title,
+        rows: rows.collect(),
+    }
+}
+
+/// A mouse action with the keys that do the same.
+fn or_keys(action: &str, keys: &str) -> String {
+    if keys.is_empty() {
+        action.to_owned()
+    } else {
+        format!("{action}, {keys}")
+    }
+}
+
+fn moving(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    let drags = match settings.mouse.drag {
+        Drag::Move => "Drag the tracks".to_owned(),
+        Drag::Select => held("drag the tracks"),
+    };
+    let scrolls = match settings.mouse.wheel {
+        Wheel::Scroll => "Wheel".to_owned(),
+        Wheel::Zoom => held("wheel"),
+    };
+    let quarter = [Command::Pan(STEP), Command::Pan(-STEP)];
+    let page = [Command::Pan(PAGE), Command::Pan(-PAGE)];
+    group(
+        "Move",
+        [
+            (format!("{drags}, Shift+wheel"), "Move along the sequence"),
+            (scrolls, "Scroll the tracks"),
+            (keys.hints(&quarter, ", "), "Move a quarter view"),
+            (keys.hints(&page, ", "), "Move a full view"),
+            (
+                keys.hints(&[Command::Back, Command::Forward], ", "),
+                "Go back or forward",
+            ),
+            (keys.all(Command::FocusLocus), "Go to a locus or a name"),
+            (keys.all(Command::Find), "Find a sequence"),
+            ("Enter, Shift+Enter".to_owned(), "Next or previous match"),
+        ],
+    )
+}
+
+fn zooming(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    let wheel = match settings.mouse.wheel {
+        Wheel::Scroll => held("wheel"),
+        Wheel::Zoom => "Wheel".to_owned(),
+    };
+    let selects = match settings.mouse.drag {
+        Drag::Move => held("drag the tracks"),
+        Drag::Select => "Drag the tracks".to_owned(),
+    };
+    let zoom = [Command::Zoom(ZOOM), Command::Zoom(1.0 / ZOOM)];
+    group(
+        "Zoom",
+        [
+            (
+                or_keys(&wheel, &keys.hints(&zoom, " or ")),
+                "Zoom in or out",
+            ),
+            ("Double-click the tracks".to_owned(), "Zoom in"),
+            (format!("Drag on the ruler, {selects}"), "Zoom to a range"),
+            (keys.all(Command::Whole), "Show the whole chromosome"),
+            (keys.all(Command::Genome), "Show the whole genome"),
+        ],
+    )
+}
+
+fn regions(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    group(
+        "Regions",
+        [
+            (keys.all(Command::AddRegion), "Add the view"),
+            ("Shift+drag on the ruler".to_owned(), "Add a range"),
+            (keys.all(Command::Regions), "Show the regions"),
+        ],
+    )
+}
+
+/// The commands that change the look. They have no keys in a new genie.
+fn looks(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    group(
+        "Look",
+        [
+            (keys.all(Command::Flip("grid")), "Show the grid lines"),
+            (keys.all(Command::Flip("center")), "Show the center line"),
+            (keys.all(Command::Theme), "Change the theme"),
+        ],
+    )
+}
+
+fn tracks(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    let marks = [Verdict::True, Verdict::False, Verdict::Unsure].map(Command::Mark);
+    group(
+        "Tracks",
+        [
+            ("Right-click a track".to_owned(), "Track menu"),
+            (keys.all(Command::TrackList), "Show the tracks panel"),
+            ("Drag its name".to_owned(), "Move a track"),
+            ("Double-click its name".to_owned(), "Rename a track"),
+            ("Drag the bottom edge".to_owned(), "Set the height"),
+            ("Double-click the edge".to_owned(), "Show all rows"),
+            (
+                keys.hints(&[Command::NextFeature, Command::PreviousFeature], ", "),
+                "Next or previous feature",
+            ),
+            (keys.hints(&marks, ", "), "Mark a variant in review"),
+            (
+                keys.hints(&[Command::Step(true), Command::Step(false)], ", "),
+                "Next or previous variant in review",
+            ),
+            ("Click the card".to_owned(), "Keep a card open"),
+            ("Right-click the sequence".to_owned(), "Strand and frames"),
+        ],
+    )
+}
+
+fn files(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    group(
+        "Files and images",
+        [
+            (keys.all(Command::Open), "Open a file"),
+            ("Drop them on genie".to_owned(), "Open files"),
+            (keys.all(Command::OpenUrl), "Open a URL"),
+            (keys.all(Command::SaveSession), "Save the session"),
+            (keys.all(Command::Export), "Export an image"),
+            (keys.all(Command::Copy), "Copy the locus or a card"),
+            ("Right-click the ruler".to_owned(), "Copy the sequence"),
+            (keys.all(Command::Undo), "Undo the last work on tracks"),
+            (keys.all(Command::Redo), "Redo"),
+        ],
+    )
+}
+
+fn help(settings: &Settings) -> Group {
+    let keys = &settings.keys;
+    group(
+        "Help",
+        [
+            (keys.all(Command::Palette), "Find an action"),
+            (keys.all(Command::Settings), "Open the settings"),
+            (keys.all(Command::Help), "Show this list"),
+            ("Escape".to_owned(), "Close menus and cards"),
+        ],
+    )
+}
 fn section<'a>(group: Group) -> Column<'a, Message> {
     let rows = group.rows.into_iter().map(|(keys, action)| {
         row![
@@ -173,7 +256,6 @@ fn section<'a>(group: Group) -> Column<'a, Message> {
 }
 
 pub fn view<'a>(settings: &Settings) -> Element<'a, Message> {
-    let [moving, zoom, regions, tracks, files, help] = groups(settings.mouse);
     let close = container(
         button(icon::view(Icon::Close, 10.0))
             .width(20)
@@ -189,13 +271,14 @@ pub fn view<'a>(settings: &Settings) -> Element<'a, Message> {
         close
     ]
     .align_y(Alignment::Center);
-    let left = column![section(moving), section(zoom), section(regions)].spacing(14);
-    let right = column![section(tracks), section(files), section(help)].spacing(14);
-    let body = row![
-        left.width(Length::FillPortion(1)),
-        right.width(Length::FillPortion(1))
-    ]
-    .spacing(32);
+    let columns = columns(settings).map(|groups| {
+        let sections = groups.into_iter().map(|group| section(group).into());
+        Column::with_children(sections)
+            .spacing(14)
+            .width(Length::FillPortion(1))
+            .into()
+    });
+    let body = row(columns).spacing(32);
     let card = container(column![title, body].spacing(14))
         .id("help-dialog")
         .width(WIDTH)
@@ -206,56 +289,106 @@ pub fn view<'a>(settings: &Settings) -> Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{groups, tips};
-    use crate::chrome::{keys, modifier};
-    use crate::settings::{Drag, MouseSettings, Wheel};
+    use super::{columns, tips};
+    use crate::settings::{Drag, MouseSettings, Settings, Wheel};
+    use crate::shortcuts::modifier;
 
-    fn rows(mouse: MouseSettings) -> Vec<(String, &'static str)> {
-        groups(mouse)
+    fn rows(settings: &Settings) -> Vec<(String, &'static str)> {
+        columns(settings)
             .into_iter()
+            .flatten()
             .flat_map(|group| group.rows)
             .collect()
     }
 
-    const OTHER: MouseSettings = MouseSettings {
-        wheel: Wheel::Zoom,
-        drag: Drag::Select,
-        speed: 100,
-    };
+    /// The keys of an action. The text is empty for an action that the list does not have.
+    fn keys(settings: &Settings, action: &str) -> String {
+        let found = rows(settings)
+            .into_iter()
+            .find(|(_, about)| *about == action);
+        found.map(|(keys, _)| keys).unwrap_or_default()
+    }
+
+    /// Settings with the two other actions of the mouse.
+    fn other() -> Settings {
+        Settings {
+            mouse: MouseSettings {
+                wheel: Wheel::Zoom,
+                drag: Drag::Select,
+                speed: 100,
+            },
+            ..Settings::default()
+        }
+    }
 
     #[test]
-    fn groups_name_each_key_once() {
-        for mouse in [MouseSettings::default(), OTHER] {
-            let rows: Vec<String> = rows(mouse).into_iter().map(|(keys, _)| keys).collect();
-            let mut unique = rows.clone();
+    fn the_list_names_each_key_once() {
+        for settings in [Settings::default(), other()] {
+            let rows = rows(&settings);
+            let mut unique: Vec<&String> = rows.iter().map(|(keys, _)| keys).collect();
             unique.sort();
             unique.dedup();
             assert_eq!(unique.len(), rows.len());
-            assert!(rows.contains(&keys('D')));
+            assert_eq!(keys(&settings, "Add the view"), format!("{}+D", modifier()));
         }
     }
 
     #[test]
     fn the_help_follows_the_mouse_settings() {
-        let keys = |mouse, action| {
-            let found = rows(mouse).into_iter().find(|(_, about)| *about == action);
-            found.map(|(keys, _)| keys).unwrap_or_default()
-        };
-        let (usual, held) = (MouseSettings::default(), modifier());
+        let (usual, other, held) = (Settings::default(), other(), modifier());
         let wheel = format!("{held}+wheel");
-        assert_eq!(keys(usual, "Scroll the tracks"), "Wheel");
-        assert_eq!(keys(OTHER, "Scroll the tracks"), wheel);
-        assert_eq!(keys(usual, "Zoom in or out"), format!("{wheel}, + or -"));
-        assert_eq!(keys(OTHER, "Zoom in or out"), "Wheel, + or -");
+        assert_eq!(keys(&usual, "Scroll the tracks"), "Wheel");
+        assert_eq!(keys(&other, "Scroll the tracks"), wheel);
+        assert_eq!(keys(&usual, "Zoom in or out"), format!("{wheel}, + or -"));
+        assert_eq!(keys(&other, "Zoom in or out"), "Wheel, + or -");
         assert_eq!(
-            keys(usual, "Zoom to a range"),
+            keys(&usual, "Zoom to a range"),
             format!("Drag on the ruler, {held}+drag the tracks")
         );
         assert_eq!(
-            keys(OTHER, "Zoom to a range"),
+            keys(&other, "Zoom to a range"),
             "Drag on the ruler, Drag the tracks"
         );
-        assert!(tips(usual).starts_with(&format!("Drag to move · {wheel} to zoom · ")));
-        assert!(tips(OTHER).starts_with("Drag to zoom to a range · Wheel to zoom · "));
+        let first = tips(&usual);
+        assert!(first.starts_with(&format!("Drag to move · {wheel} to zoom · ")));
+        assert!(first.ends_with(" · F1 for all keys"), "{first}");
+        assert!(tips(&other).starts_with("Drag to zoom to a range · Wheel to zoom · "));
+    }
+
+    /// An action shows with the keys that it has now. A group without keys does not show.
+    #[test]
+    fn the_help_follows_the_keys_of_the_settings() {
+        let mut settings = Settings::default();
+        let has_look = |settings: &Settings| {
+            let groups = columns(settings).into_iter().flatten();
+            groups.map(|group| group.title).any(|title| title == "Look")
+        };
+        assert!(!has_look(&settings));
+        assert_eq!(keys(&settings, "Move a quarter view"), "Left, Right");
+        assert_eq!(keys(&settings, "Mark a variant in review"), "T, F, U");
+        let redo = format!("{0}+Y, {0}+Shift+Z", modifier());
+        assert_eq!(keys(&settings, "Redo"), redo);
+        for (key, text) in [
+            ("key-grid", "G"),
+            ("key-left", "H"),
+            ("key-right", ""),
+            ("key-zoom-in", ""),
+            ("key-zoom-out", ""),
+            ("key-open", "F9 F10"),
+            ("key-find", ""),
+            ("key-help", ""),
+        ] {
+            assert!(settings.set(key, text), "{key}");
+        }
+        assert!(has_look(&settings));
+        assert_eq!(keys(&settings, "Show the grid lines"), "G");
+        assert_eq!(keys(&settings, "Move a quarter view"), "H");
+        assert_eq!(
+            keys(&settings, "Zoom in or out"),
+            format!("{}+wheel", modifier())
+        );
+        assert_eq!(keys(&settings, "Open a file"), "F9, F10");
+        assert_eq!(keys(&settings, "Find a sequence"), "");
+        assert!(tips(&settings).ends_with(" · Right-click a track for its menu"));
     }
 }

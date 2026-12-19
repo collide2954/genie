@@ -7,7 +7,7 @@ use iced::widget::{
     Column, Row as Line, TextInput, button, center, column, container, opaque, row, scrollable,
     space, text, text_input, tooltip,
 };
-use iced::{Alignment, Color, Element, Length, Size};
+use iced::{Alignment, Color, Element, Length, Padding, Size};
 
 use crate::app::{Caching, Message, Preferring, Updating};
 use crate::escape::Escape;
@@ -35,6 +35,8 @@ const SMALL_BUTTON: f32 = 20.0;
 const SWATCH: f32 = 18.0;
 /// The widest text of the entries of new tracks without a row.
 const REST: f32 = 240.0;
+/// The space over the heading of a part of the keys.
+const PART: f32 = 8.0;
 
 /// A line at the bottom of the window about the last change.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +53,8 @@ pub struct State {
     pub query: String,
     /// The text of the number field that somebody types in, with the key of its setting.
     pub draft: Option<(&'static str, String)>,
+    /// The setting that waits for new keys, with the place of these keys among its keys.
+    pub waiting: Option<(&'static str, usize)>,
     pub note: Option<Note>,
 }
 
@@ -127,6 +131,21 @@ fn choices<'a>(
         option(label, set(key, *word), value == *word)
     });
     Line::new().extend(other).extend(buttons).spacing(2).into()
+}
+
+/// Keys of a command as a button. A click on it waits for new keys, and one more click stops this.
+fn chord<'a>(key: &'static str, at: usize, words: String, waits: bool) -> Element<'a, Message> {
+    let words = if waits {
+        "Push the keys…".to_owned()
+    } else {
+        words
+    };
+    let place = (!waits).then_some((key, at));
+    let chord = button(text(words).size(11).wrapping(text::Wrapping::None))
+        .padding([2, 7])
+        .style(move |theme, status| style::key(theme, status, waits))
+        .on_press(Message::Preferences(Preferring::Wait(place)));
+    container(chord).id(format!("{key}-{at}")).into()
 }
 
 /// The colors of tracks as squares, with a grey square before them for the accent.
@@ -207,6 +226,34 @@ impl<'a> View<'a> {
         (*key == setting.key).then_some(text.as_str())
     }
 
+    /// The keys of a command, with a button that adds keys after them.
+    fn keys(&self, key: &'static str) -> Element<'a, Message> {
+        let words = self.settings.keys.words(key);
+        let count = words.len();
+        let waits = |at: usize| self.state.waiting == Some((key, at));
+        let mut cells = Line::new().spacing(4).align_y(Alignment::Center);
+        for (at, words) in words.into_iter().enumerate() {
+            cells = cells.push(chord(key, at, words, waits(at)));
+            if waits(at) {
+                let remove = Message::Preferences(Preferring::Unbind(key, at));
+                cells = cells.push(action("Remove", Some(remove)));
+            }
+        }
+        if waits(count) {
+            return cells.push(chord(key, count, String::new(), true)).into();
+        }
+        let add = button(icon::view(Icon::Plus, 10.0))
+            .width(SMALL_BUTTON)
+            .height(SMALL_BUTTON)
+            .padding(0)
+            .style(style::ghost)
+            .on_press(Message::Preferences(Preferring::Wait(Some((key, count)))));
+        let add = container(add).id(format!("{key}-add"));
+        cells
+            .push(chrome::tip(add, "Add keys", tooltip::Position::Left))
+            .into()
+    }
+
     fn control(&self, setting: &'static Row) -> Element<'a, Message> {
         let (key, value) = (setting.key, setting.value(self.settings));
         match setting.kind {
@@ -220,6 +267,7 @@ impl<'a> View<'a> {
             Kind::Number(range) => number(key, range, &value, self.draft(setting)),
             Kind::Hue | Kind::Accent => swatches(key, &value, setting.kind == Kind::Accent),
             Kind::Color => color(key, &value, self.draft(setting)),
+            Kind::Keys(_) => self.keys(key),
             Kind::Rest => {
                 let words = if value.is_empty() {
                     "Nothing".to_owned()
@@ -274,7 +322,12 @@ impl<'a> View<'a> {
         chrome::tip(reset, "Reset this setting", tooltip::Position::Left)
     }
 
-    fn setting(&self, setting: &'static Row) -> Element<'a, Message> {
+    /// The label of a setting with the words about it. The label of keys says enough alone.
+    fn words(&self, setting: &'static Row) -> Element<'a, Message> {
+        let label = text(setting.label).size(12);
+        if matches!(setting.kind, Kind::Keys(_)) {
+            return label.width(Length::Fill).into();
+        }
         let wrong = |text: &str| !setting.set(&mut self.settings.clone(), text);
         let about = match (setting.kind, self.draft(setting)) {
             (Kind::Number(range), Some(text)) if wrong(text) => {
@@ -283,16 +336,40 @@ impl<'a> View<'a> {
             (Kind::Color, Some(text)) if wrong(text) => "Type six hex digits.".to_owned(),
             _ => setting.about.to_owned(),
         };
-        let words = column![
-            text(setting.label).size(12),
-            text(about).size(11).style(style::muted)
+        column![label, text(about).size(11).style(style::muted)]
+            .spacing(1)
+            .width(Length::Fill)
+            .into()
+    }
+
+    fn setting(&self, setting: &'static Row) -> Element<'a, Message> {
+        let content = row![
+            self.words(setting),
+            self.control(setting),
+            self.reset(setting)
         ]
-        .spacing(1)
-        .width(Length::Fill);
-        let content = row![words, self.control(setting), self.reset(setting)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        .spacing(8)
+        .align_y(Alignment::Center);
         container(content).id(id(setting.key)).into()
+    }
+
+    /// The commands with their keys, with a heading over each part.
+    fn commands(&self) -> Column<'a, Message> {
+        let mut rows = Column::new().spacing(4);
+        let mut last = None;
+        for setting in Group::Keys.rows() {
+            let Kind::Keys(part) = setting.kind else {
+                continue;
+            };
+            if last != Some(part) {
+                let space = if last.is_none() { 0.0 } else { PART };
+                let heading = text(part).size(11).style(style::muted);
+                rows = rows.push(container(heading).padding(Padding::ZERO.top(space)));
+                last = Some(part);
+            }
+            rows = rows.push(self.setting(setting));
+        }
+        rows
     }
 
     /// The settings at the right side, which are the rows of the section or of the search. The
@@ -316,6 +393,9 @@ impl<'a> View<'a> {
             }
             return rows;
         }
+        if self.state.group == Group::Keys {
+            return self.commands();
+        }
         let (new, all): (Vec<&'static Row>, Vec<&'static Row>) = self
             .state
             .group
@@ -333,7 +413,7 @@ impl<'a> View<'a> {
 
     /// The rows that the search finds and that the window can show.
     fn found(&self) -> Vec<&'static Row> {
-        let mut found = found(&self.state.query);
+        let mut found = found(&self.state.query, self.settings);
         found.retain(|setting| setting.is_shown(self.settings));
         found
     }
@@ -438,7 +518,13 @@ impl<'a> View<'a> {
         .height((self.window.height - 2.0 * MARGIN).clamp(1.0, HEIGHT))
         .padding([10, 0])
         .style(style::menu);
-        center(opaque(Escape::new(card, Message::MenuDismissed)))
+        // While a command waits for keys, Escape stops this and the window stays open.
+        let escape = if self.state.waiting.is_some() {
+            Message::Preferences(Preferring::Wait(None))
+        } else {
+            Message::MenuDismissed
+        };
+        center(opaque(Escape::new(card, escape)))
             .padding([0, 8])
             .into()
     }

@@ -61,6 +61,27 @@ pub fn ghost(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// A button with the keys of a command. Its border has the accent while it waits for new keys.
+pub fn key(theme: &Theme, status: button::Status, waits: bool) -> button::Style {
+    let tokens = tokens(theme);
+    let border = if waits {
+        tokens.accent
+    } else if is_active(status) {
+        tokens.muted
+    } else {
+        tokens.line
+    };
+    button::Style {
+        background: Some(tokens.field.into()),
+        text_color: if waits { tokens.muted } else { tokens.text },
+        border: Border::default()
+            .rounded(menu::FIELD_RADIUS)
+            .width(1)
+            .color(border),
+        ..button::Style::default()
+    }
+}
+
 /// A small round mark in the color of a track.
 pub fn dot(theme: &Theme, hue: Hue) -> container::Style {
     container::Style {

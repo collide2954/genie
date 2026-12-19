@@ -1,13 +1,12 @@
 use iced::widget::operation;
 use iced::{Element, Task};
 
-use crate::chrome::{self, keys};
 use crate::genome;
 use crate::menu::{FOR_NEW, GROUPS, JUNCTION_FLOORS, MAPQ_FLOORS, MODES, STYLES, TOGGLES};
 use crate::palette::{self, Action, State};
 use crate::recent::Entry;
 use crate::settings::starts::TrackKind;
-use crate::shortcuts::Command;
+use crate::shortcuts::{Command, Keys};
 use crate::track::made::{self, WINDOWS};
 use crate::track::motifs::THRESHOLDS;
 use crate::track::{Change, EPIALLELES, Grouping, Made, Splice, Toggle, Track};
@@ -16,25 +15,30 @@ use genie_core::grouped;
 use super::hubs::Hubbing;
 use super::{
     Arranging, Assembling, Blatting, Celling, Genie, Lifting, Making, Message, Motifing, Paletting,
-    Picking, Popup, Ranging, Regions, Renaming, Sampling, Session, Splicing, Tabling, Updating,
+    Picking, Popup, Ranging, Renaming, Sampling, Session, Splicing, Tabling, Updating,
     arranging_words,
 };
 
+/// An action that runs a command, with the keys of the command.
+fn running(words: &str, command: Command, keys: &Keys) -> Action {
+    Action::new(words, keys.hint(command), Message::Command(command))
+}
+
 /// The actions that need no open genome. They open files, hubs and assemblies, and show the keys,
 /// the settings and the updates.
-fn general_actions() -> Vec<Action> {
+fn general_actions(keys: &Keys) -> Vec<Action> {
     vec![
-        Action::new("Open file…", keys('O'), Message::Command(Command::Open)),
-        Action::new("Open URL…", keys('U'), Message::Command(Command::OpenUrl)),
+        running("Open file…", Command::Open, keys),
+        running("Open URL…", Command::OpenUrl, keys),
         Action::new("Open a track hub…", "", Message::Hub(Hubbing::Ask)),
         Action::new(
             "Open an NCBI assembly…",
             "",
             Message::Assemblies(Assembling::Open),
         ),
-        Action::new("Keys and mouse", "F1", Message::Command(Command::Help)),
-        Action::new("Settings…", keys(','), Message::ToggleSettings),
-        Action::new("Change the theme", "", Message::CycleAppearance),
+        running("Keys and mouse", Command::Help, keys),
+        running("Settings…", Command::Settings, keys),
+        running("Change the theme", Command::Theme, keys),
         Action::new("Check for updates", "", Message::Update(Updating::Check)),
     ]
 }
@@ -337,13 +341,9 @@ fn ld_actions(track: &Track) -> Vec<Action> {
 
 /// The actions of the bases of the reference, which find a sequence, BLAT a sequence and design
 /// primers.
-fn sequence_actions() -> [Action; 3] {
+fn sequence_actions(keys: &Keys) -> [Action; 3] {
     [
-        Action::new(
-            "Find a sequence…",
-            chrome::shift_keys('F'),
-            Message::Command(Command::Find),
-        ),
+        running("Find a sequence…", Command::Find, keys),
         Action::new("BLAT a sequence…", "", Message::Blat(Blatting::Open(None))),
         Action::new(
             "Design primers for the view…",
@@ -575,39 +575,30 @@ impl Genie {
     }
 
     fn palette_actions(&self) -> Vec<Action> {
-        let mut actions = general_actions();
+        let keys = &self.settings.keys;
+        let mut actions = general_actions(keys);
         if let Some(session) = &self.session {
-            let command = Message::Command;
-            actions.extend([
-                Action::new("Save session", keys('S'), command(Command::SaveSession)),
-                Action::new("Export image…", keys('E'), command(Command::Export)),
-                Action::new("Zoom in", "+", command(Command::Zoom(2.0))),
-                Action::new("Zoom out", "-", command(Command::Zoom(0.5))),
-                Action::new("Show the whole chromosome", "", command(Command::Whole)),
-                Action::new("Show the whole genome", "", command(Command::Genome)),
-                Action::new("Go back", "", command(Command::Back)),
-                Action::new("Go forward", "", command(Command::Forward)),
-                Action::new(
-                    "Go to a locus or a name",
-                    keys('L'),
-                    command(Command::FocusLocus),
-                ),
-                Action::new(
-                    "Add the view to the regions",
-                    keys('D'),
-                    command(Command::AddRegion),
-                ),
-                Action::new("Show the regions", "", Message::Regions(Regions::Toggle)),
-                Action::new(
-                    "Show the tracks",
-                    chrome::shift_keys('T'),
-                    command(Command::TrackList),
-                ),
-                Action::new("Copy the locus", keys('C'), command(Command::Copy)),
-                Action::new("Undo", keys('Z'), command(Command::Undo)),
-                Action::new("Redo", keys('Y'), command(Command::Redo)),
-            ]);
-            actions.extend(sequence_actions());
+            let commands = [
+                ("Save session", Command::SaveSession),
+                ("Export image…", Command::Export),
+                ("Zoom in", Command::Zoom(2.0)),
+                ("Zoom out", Command::Zoom(0.5)),
+                ("Show the whole chromosome", Command::Whole),
+                ("Show the whole genome", Command::Genome),
+                ("Go back", Command::Back),
+                ("Go forward", Command::Forward),
+                ("Go to a locus or a name", Command::FocusLocus),
+                ("Add the view to the regions", Command::AddRegion),
+                ("Show the regions", Command::Regions),
+                ("Show the tracks", Command::TrackList),
+                ("Show or hide the grid lines", Command::Flip("grid")),
+                ("Show or hide the center line", Command::Flip("center")),
+                ("Copy the locus", Command::Copy),
+                ("Undo", Command::Undo),
+                ("Redo", Command::Redo),
+            ];
+            actions.extend(commands.map(|(words, command)| running(words, command, keys)));
+            actions.extend(sequence_actions(keys));
             actions.extend(made_additions());
             if !session.marks.is_empty() {
                 actions.push(Action::new(

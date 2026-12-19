@@ -64,7 +64,7 @@
 <h2 id="settings">Settings</h2>
 <p>The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sections are at its left. Each change shows at once.</p>
 <ul>
-<li>Type words in <b>Find a setting…</b> to find a setting in all sections.</li>
+<li>Type words in <b>Find a setting…</b> to find a setting in all sections. The search also finds keys, for example <code>ctrl+f</code>.</li>
 <li>A round arrow at the right of a setting shows that you changed it. Click the arrow to get the first value again.</li>
 <li><b>Reset this section</b> gives all settings of a section their first values. <b>Undo</b> brings your values back.</li>
 <li><b>Export…</b> saves all settings in one text file. <b>Import…</b> takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs and no UCSC API key.</li>
@@ -74,6 +74,17 @@
 <p>To make new tracks start with the look of an open track, click <b>Use for new tracks</b> in the menu of that track. New tracks of the same kind then start with its rows, color, height, groups, filter and the other choices of its menu. The kinds are read tracks, tracks of genes or other features, signal tracks, variant tracks and Hi-C tracks.</p>
 <p>What belongs to one file stays with its track. That is the name, the typed range, the viewpoint, a group by repeat or by cell type, and the links to other tracks and files. Open tracks do not change. The tracks of a session keep the look of the session.</p>
 <p>The sections of the settings window for these kinds show the same choices, so you can also set them there. <b>Other settings</b> shows the choices that have no row of their own, such as a Sashimi plot or a filter. Click its round arrow to forget them.</p>
+<h3 id="your-own-keys">Your own keys</h3>
+<p>The section <b>Keys</b> of the settings window has the keys of each command. Some commands have no keys at first, for example <b>Show the whole genome</b> and <b>Show the grid lines</b>.</p>
+<ul>
+<li>To change keys, click them and push the new keys. <b>Remove</b> takes the keys away from the command.</li>
+<li>To add keys, click the + button of the command and push them.</li>
+<li>Keys run one command. When the new keys were for another command, the line at the bottom names this command. <b>Undo</b> gives it the keys back.</li>
+<li>Push Escape to stop and change nothing.</li>
+<li>The menus, the tips of the buttons and the list of F1 show the keys that you set.</li>
+</ul>
+<p>Up, Down and Enter are for lists and text fields, and Escape closes menus and cards. These keys alone cannot run other commands. genie also leaves the keys of the system alone, such as keys with the Windows key.</p>
+<p>On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The settings file has the words Ctrl and Alt on all systems, so one file works on each of them. A space stands between two keys for one command, as in <code>key-back = Alt+Left Ctrl+[</code>.</p>
 <h3 id="look">Look</h3>
 <div class="table"><table>
 <thead><tr><th>Setting</th><th>What it does</th><th>First value</th></tr></thead>
@@ -174,6 +185,46 @@
 <tr><td>Wheel</td><td>What the wheel does on the tracks. With Ctrl or Cmd it does the other one</td><td>Scroll</td></tr>
 <tr><td>Zoom speed</td><td>How much a turn of the wheel zooms</td><td>100 %</td></tr>
 <tr><td>Drag</td><td>A drag on the tracks moves the view or zooms to a range. With Ctrl or Cmd it does the other one</td><td>Move</td></tr>
+</tbody></table></div>
+<h3 id="keys">Keys</h3>
+<div class="table"><table>
+<thead><tr><th>Setting</th><th>What it does</th><th>First value</th></tr></thead>
+<tbody>
+<tr><td>Move left</td><td>Moves a quarter of the view to the left</td><td>Left</td></tr>
+<tr><td>Move right</td><td>Moves a quarter of the view to the right</td><td>Right</td></tr>
+<tr><td>Page left</td><td>Moves a full view to the left</td><td>Shift+Left</td></tr>
+<tr><td>Page right</td><td>Moves a full view to the right</td><td>Shift+Right</td></tr>
+<tr><td>Zoom in</td><td>Shows half of the view</td><td>+ or Ctrl++</td></tr>
+<tr><td>Zoom out</td><td>Shows two times as much</td><td>- or Ctrl+-</td></tr>
+<tr><td>Show the whole chromosome</td><td>Zooms out to the whole chromosome</td><td>None</td></tr>
+<tr><td>Show the whole genome</td><td>Shows all main chromosomes side by side</td><td>None</td></tr>
+<tr><td>Go back</td><td>Goes back to the last view</td><td>Alt+Left or Ctrl+[</td></tr>
+<tr><td>Go forward</td><td>Goes forward again after you went back</td><td>Alt+Right or Ctrl+]</td></tr>
+<tr><td>Go to a locus or a name</td><td>Selects the text of the locus box, so that you can type a place</td><td>Ctrl+L</td></tr>
+<tr><td>Find a sequence</td><td>Opens the search for a sequence in the reference</td><td>Ctrl+Shift+F</td></tr>
+<tr><td>Next feature</td><td>Goes to the next feature or variant of the track under the pointer</td><td>Ctrl+F</td></tr>
+<tr><td>Previous feature</td><td>Goes to the previous feature or variant of the track under the pointer</td><td>Ctrl+B</td></tr>
+<tr><td>Add the view to the regions</td><td>Keeps the place of the view in the region list</td><td>Ctrl+D</td></tr>
+<tr><td>Show the regions</td><td>Shows the region list, or hides it</td><td>None</td></tr>
+<tr><td>Show the tracks panel</td><td>Shows the panel with all tracks, or hides it</td><td>Ctrl+Shift+T</td></tr>
+<tr><td>Mark as true</td><td>Marks the variant in review as true</td><td>T</td></tr>
+<tr><td>Mark as false</td><td>Marks the variant in review as false</td><td>F</td></tr>
+<tr><td>Mark as not sure</td><td>Marks the variant in review as not sure</td><td>U</td></tr>
+<tr><td>Next variant</td><td>Goes to the next variant in review</td><td>N</td></tr>
+<tr><td>Previous variant</td><td>Goes to the previous variant in review</td><td>P</td></tr>
+<tr><td>Open a file</td><td>Opens a file of this computer</td><td>Ctrl+O</td></tr>
+<tr><td>Open a URL</td><td>Opens a file of the web</td><td>Ctrl+U</td></tr>
+<tr><td>Save the session</td><td>Saves the tracks and the view in a file</td><td>Ctrl+S</td></tr>
+<tr><td>Export an image</td><td>Saves the view as an image</td><td>Ctrl+E</td></tr>
+<tr><td>Copy</td><td>Copies the locus, or the text of an open card</td><td>Ctrl+C</td></tr>
+<tr><td>Undo</td><td>Undoes the last work on tracks or regions</td><td>Ctrl+Z</td></tr>
+<tr><td>Redo</td><td>Does the last undone work again</td><td>Ctrl+Y or Ctrl+Shift+Z</td></tr>
+<tr><td>Find an action</td><td>Opens a list of all actions with a search</td><td>Ctrl+K</td></tr>
+<tr><td>Open the settings</td><td>Opens the settings window, or closes it</td><td>Ctrl+,</td></tr>
+<tr><td>Show all keys</td><td>Opens the list of keys and mouse actions</td><td>F1</td></tr>
+<tr><td>Show the grid lines</td><td>Shows the lines at the positions of the ruler, or hides them</td><td>None</td></tr>
+<tr><td>Show the center line</td><td>Shows the line at the middle of the view, or hides it</td><td>None</td></tr>
+<tr><td>Change the theme</td><td>Goes to the next theme</td><td>None</td></tr>
 </tbody></table></div>
 <h3 id="start-and-files">Start and files</h3>
 <div class="table"><table>

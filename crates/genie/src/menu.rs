@@ -17,7 +17,6 @@ use crate::app::{
     Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking, Plotting,
     Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
 };
-use crate::chrome::keys;
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
 use crate::theme::tokens;
@@ -557,6 +556,8 @@ pub struct Place {
     pub panel: usize,
     pub base: u64,
     pub counting: Counting,
+    /// The keys that go to the next and the previous feature of a track, as words.
+    pub jumps: [String; 2],
 }
 
 pub fn item<'a>(
@@ -1048,7 +1049,7 @@ pub fn view<'a>(
     }
     let content = content
         .extend(filter_items(track))
-        .extend(jumps(track))
+        .extend(jumps(track, &place.jumps))
         .extend(lift_items(track))
         .push(self::item(
             "Rename",
@@ -1207,7 +1208,7 @@ fn lift_height(track: &Track) -> f32 {
     LINK_HEIGHT + SEPARATOR_HEIGHT - jumps
 }
 
-fn jumps<'a>(track: &Track) -> Vec<Element<'a, Message>> {
+fn jumps<'a>(track: &Track, [next, previous]: &[String; 2]) -> Vec<Element<'a, Message>> {
     if !track.source.can_jump() || track.lift.is_some() {
         return Vec::new();
     }
@@ -1219,13 +1220,13 @@ fn jumps<'a>(track: &Track) -> Vec<Element<'a, Message>> {
     vec![
         keyed(
             format!("Next {noun}"),
-            keys('F'),
+            next.clone(),
             Message::Jump(track.id, true),
             true,
         ),
         keyed(
             format!("Previous {noun}"),
-            keys('B'),
+            previous.clone(),
             Message::Jump(track.id, false),
             true,
         ),
