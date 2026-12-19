@@ -57,7 +57,7 @@ const TAXA: &[(&str, &str, &str)] = &[
     ("equCab", "Equus caballus", "Horse"),
     ("cerSim", "Ceratotherium simum", "White rhinoceros"),
     ("felCat", "Felis catus", "Cat"),
-    ("canFam", "Canis lupus", "Dog"),
+    ("canFam", "Canis lupus familiaris", "Dog"),
     ("musFur", "Mustela putorius", "Ferret"),
     ("ailMel", "Ailuropoda melanoleuca", "Panda"),
     ("odoRosDiv", "Odobenus rosmarus", "Walrus"),
@@ -167,23 +167,26 @@ const LEAST: usize = 3;
 /// The number of the first species of a file without enough species of `FIRST`.
 const PLAIN: usize = 20;
 
-/// The common name of a species, from the name of its UCSC assembly or its scientific name.
+/// The common name of a species, from the name of its UCSC assembly or its scientific name. The
+/// name in the file can have more words than the scientific name, as for a subspecies.
 pub fn common(name: &str) -> Option<&'static str> {
     let number = |letter: char| letter.is_ascii_digit();
     let assembly = name
         .ends_with(number)
         .then(|| name.strip_prefix("HL").unwrap_or(name))
         .map(|name| name.trim_end_matches(number));
-    let mut words = name.split(['_', ' ']);
-    let scientific = words.next().zip(words.next());
-    let known = TAXA.iter().find(|(known, full, _)| {
-        assembly == Some(*known)
-            || full.split_once(' ').zip(scientific).is_some_and(
-                |((genus, species), (first, second))| {
-                    genus.eq_ignore_ascii_case(first) && species.eq_ignore_ascii_case(second)
-                },
-            )
-    });
+    let scientific = |full: &str| {
+        let mut words = name.split(['_', ' ']);
+        let mut same = |word: &str| {
+            words
+                .next()
+                .is_some_and(|own| own.eq_ignore_ascii_case(word))
+        };
+        full.split(' ').all(&mut same)
+    };
+    let known = TAXA
+        .iter()
+        .find(|(known, full, _)| assembly == Some(*known) || scientific(full));
     known.map(|(.., name)| *name)
 }
 
@@ -268,7 +271,10 @@ mod tests {
         for (assembly, scientific, name) in TAXA {
             assert!(names.insert(*assembly), "{assembly} twice");
             assert!(!assembly.ends_with(|last: char| last.is_ascii_digit()));
-            assert_eq!(scientific.split(' ').count(), 2, "{scientific}");
+            assert!(
+                matches!(scientific.split(' ').count(), 2 | 3),
+                "{scientific}"
+            );
             assert_eq!(common(&format!("{assembly}1")), Some(*name));
         }
         for name in FIRST {
@@ -296,6 +302,29 @@ mod tests {
         let mut names: Vec<String> = (0..30).map(|number| format!("s{number}x")).collect();
         names.push("panTro6".to_owned());
         assert_eq!(first(&names), (0..20).collect::<Vec<usize>>());
+    }
+
+    /// The alignment of 447 mammals at UCSC has a wolf and a village dog before the dog, and a
+    /// dingo.
+    #[test]
+    fn wolves_are_not_dogs() {
+        let dogs = list(&[
+            "Canis_lupus_orion",
+            "Canis_lupus_VD",
+            "Canis_lupus_familiaris",
+            "Canis_lupus_dingo",
+        ]);
+        let names = [
+            "Canis lupus orion",
+            "Canis lupus VD",
+            "Dog",
+            "Canis lupus dingo",
+        ];
+        assert_eq!(labels(&dogs), names);
+        let mut names: Vec<String> = (0..20).map(|number| format!("s{number}x")).collect();
+        names.extend(dogs);
+        names.extend(list(&["Pan_troglodytes", "Mus_musculus"]));
+        assert_eq!(first(&names), [22, 24, 25]);
     }
 
     #[test]

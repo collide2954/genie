@@ -7895,6 +7895,55 @@ ORIGIN
         }
     }
 
+    /// The names of epialleles tell about the reads and the CpGs in view. Four reads have
+    /// methylated calls at the CpGs 1 and 5 only. One of the four ends before the CpG 13.
+    #[test]
+    fn names_of_epialleles_follow_the_view() {
+        use genie_core::alignment::Op;
+        let region = Region::between(0, 1_000);
+        let options = crate::track::Options {
+            group: Grouping::Epiallele(2),
+            ..Default::default()
+        };
+        let mut gather = crate::track::Gather::new(region, 0, options);
+        let half = |name: &str| {
+            let mut read = cpg_read(name, true, None);
+            for call in &mut read.tags.mods.calls[2..] {
+                call.chance = 10;
+            }
+            read
+        };
+        for at in 0..3 {
+            gather.add(half(&format!("h{at}")));
+            gather.add(cpg_read(&format!("u{at}"), false, None));
+        }
+        let mut short = half("short");
+        (short.cigar, short.bases) = (vec![(Op::Match, 12)], cpg_reference()[..12].to_vec());
+        short.tags.mods.calls.pop();
+        gather.add(short);
+        let loaded = Loaded::reads(gather, cpg_reference(), 0);
+        let Content::Reads(pile) = &loaded.content else {
+            panic!("expected reads");
+        };
+        let first = |start, end| {
+            let view = Region::between(start, end);
+            let names = |groups: &[(usize, String)]| -> Vec<String> {
+                groups.iter().map(|(_, name)| name.clone()).collect()
+            };
+            // An image packs the reads of its view again, and its names are the same.
+            let (shown, drawn) = (names(&pile.groups_in(view)), names(&pile.packed(view).2));
+            assert_eq!(shown.len(), 2);
+            assert!(drawn.is_empty() || drawn == shown, "{shown:?} {drawn:?}");
+            shown[0].clone()
+        };
+        assert_eq!(pile.groups[0].1, "Epiallele 1 · 53 % methylated · 4 reads");
+        assert_eq!(first(0, 1_000), pile.groups[0].1);
+        assert_eq!(first(0, 8), "Epiallele 1 · 100 % methylated · 4 reads");
+        assert_eq!(first(13, 30), "Epiallele 1 · 0 % methylated · 3 reads");
+        assert_eq!(first(30, 40), "Epiallele 1 · 3 reads");
+        assert_eq!(first(500, 600), "Epiallele 1 · 0 reads");
+    }
+
     /// Group by epiallele puts the reads in rows by their CpG pattern, the most methylated first.
     /// The names of the rows give the reads of each haplotype and Fisher's exact test. The
     /// methylation lanes compare the epialleles, and a read card gives the epiallele of the read.

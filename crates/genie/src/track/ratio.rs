@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::io::BufReader;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use genie_core::Region;
 use genie_core::alignment::{Alignment, SECONDARY, SUPPLEMENTARY, UNMAPPED};
 use genie_core::depth::{self, Bin, Segment};
+use genie_core::{Assembly, Region};
 use genie_formats::bam;
 use genie_formats::bgzf::Bgzf;
 
@@ -44,12 +44,14 @@ pub struct Ratios {
 }
 
 /// A read file of a ratio on a contig, with its source, its name of the contig and the length of
-/// the contig.
+/// the contig. It also has its names and the lengths of the main chromosomes, which give the
+/// usual depth of the file.
 #[derive(Debug, Clone)]
 pub struct Input {
     pub source: Arc<Source>,
     pub contig: String,
     pub length: u64,
+    pub genome: Vec<(String, u64)>,
 }
 
 /// The two read files of a ratio track on the contig in view, and whether the view is narrow
@@ -61,23 +63,33 @@ pub struct Depths {
 }
 
 impl Depths {
-    /// The read tracks of a ratio track on a contig of a length, from its options, for a view.
+    /// The read tracks of a ratio track on a contig of an assembly, from its options, for a view.
     /// Read tracks with a lift do not count.
     pub fn of(
         tracks: &[Track],
         track: &Track,
-        (contig, length): (usize, u64),
+        (assembly, contig): (&Assembly, usize),
         visible: Region,
     ) -> Option<Self> {
         let (first, second) = track.options.depths?;
+        let chromosomes = assembly.chromosomes();
         let input = |id: u64| {
             let found = tracks
                 .iter()
                 .find(|other| other.id == id && other.source.has_reads() && other.lift.is_none())?;
+            let named = |index: usize| {
+                let name = found.contigs.get(index)?.clone()?;
+                Some((name, assembly.contigs().get(index)?.length))
+            };
+            let (name, length) = named(contig)?;
             Some(Input {
                 source: Arc::clone(&found.source),
-                contig: found.contigs.get(contig)?.clone()?,
+                contig: name,
                 length,
+                genome: chromosomes
+                    .iter()
+                    .filter_map(|&index| named(index))
+                    .collect(),
             })
         };
         Some(Self {
@@ -87,8 +99,8 @@ impl Depths {
     }
 }
 
-/// The bins of the indexes over a whole contig, the usual depth of each file in records per
-/// Mb, and the segments of the bins.
+/// The bins of the indexes over a whole contig, and the segments of the bins. The usual depth of
+/// each file is in the unit of its index.
 #[derive(Debug)]
 struct Whole {
     bins: Vec<Bin>,
@@ -96,12 +108,20 @@ struct Whole {
     segments: Vec<Segment>,
 }
 
+/// What a ratio track keeps from the indexes. These are the usual depth of each read file, by the
+/// address of its source, and the bins of each contig.
+#[derive(Debug, Default)]
+struct Kept {
+    usual: HashMap<usize, Option<f64>>,
+    wholes: HashMap<(usize, usize, String), Arc<Whole>>,
+}
+
 /// A track of the ratio of the depths of two read tracks. It reads nothing itself, and the read
 /// tracks give their files when it loads.
 #[derive(Debug)]
 pub struct RatioFile {
     contigs: Vec<String>,
-    wholes: Mutex<HashMap<(usize, usize, String), Arc<Whole>>>,
+    kept: Mutex<Kept>,
 }
 
 impl RatioFile {
@@ -109,7 +129,7 @@ impl RatioFile {
     pub fn new(contigs: Vec<String>) -> Self {
         Self {
             contigs,
-            wholes: Mutex::new(HashMap::new()),
+            kept: Mutex::default(),
         }
     }
 
@@ -175,47 +195,61 @@ impl RatioFile {
 
     /// The bins, the usual depths and the segments of the whole contig, from the indexes.
     fn whole(&self, first: &Input, second: &Input) -> Result<Arc<Whole>, String> {
-        let key = (
-            Arc::as_ptr(&first.source) as usize,
-            Arc::as_ptr(&second.source) as usize,
-            first.contig.clone(),
-        );
-        let mut wholes = self.wholes.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = wholes.get(&key) {
+        let address = |input: &Input| Arc::as_ptr(&input.source) as usize;
+        let key = (address(first), address(second), first.contig.clone());
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = kept.wholes.get(&key) {
             return Ok(Arc::clone(found));
         }
-        let length = first.length.min(second.length);
-        let whole_region = Region::between(0, length);
-        let (spans, a) = indexed(first, whole_region).ok_or(NO_DENSITY)?;
-        let (_, b) = indexed(second, whole_region).ok_or(NO_DENSITY)?;
-        let usual = (depth::median(&a), depth::median(&b));
-        let (Some(usual_a), Some(usual_b)) = usual else {
-            return Err(NO_DENSITY.to_owned());
+        let mut usual = |input: &Input| {
+            let known = kept.usual.entry(address(input));
+            known
+                .or_insert_with(|| usual_depth(input))
+                .ok_or(NO_DENSITY)
         };
-        let bins = depth::ratios(&spans, (&a, &b), (usual_a, usual_b));
+        let usual = (usual(first)?, usual(second)?);
+        let depths = |input: &Input| indexed(&input.source, &input.contig, input.length);
+        let bins = match (depths(first), depths(second)) {
+            (Some((spans, a)), Some((_, b))) => depth::ratios(&spans, (&a, &b), usual),
+            // An index has nothing for a contig without reads.
+            _ => Vec::new(),
+        };
         let segments = depth::segments(&bins);
         let whole = Arc::new(Whole {
             bins,
-            usual: (usual_a, usual_b),
+            usual,
             segments,
         });
-        wholes.insert(key, Arc::clone(&whole));
+        kept.wholes.insert(key, Arc::clone(&whole));
         Ok(whole)
     }
+}
+
+/// The usual depth of a read file, from its index alone. It is the median of the windows with
+/// reads of all main chromosomes. So the gain or the loss of a whole chromosome shows.
+fn usual_depth(input: &Input) -> Option<f64> {
+    let depths: Vec<f64> = input
+        .genome
+        .iter()
+        .filter_map(|(contig, length)| indexed(&input.source, contig, *length))
+        .flat_map(|(_, depths)| depths)
+        .collect();
+    depth::median(&depths)
 }
 
 /// The bins of a region and a value for each one.
 type Values = (Vec<Region>, Vec<f64>);
 
-/// The windows of a region and the depth of a read file in each one, in records per Mb, from its
-/// index alone.
-fn indexed(input: &Input, region: Region) -> Option<Values> {
-    let Format::Reads(file) = &input.source.format else {
+/// The windows of a whole contig and the depth of a read file in each one, from its index alone.
+/// The depth is in records per Mb for a BAM file, and in bytes per Mb for a CRAM file.
+fn indexed(source: &Source, contig: &str, length: u64) -> Option<Values> {
+    let Format::Reads(file) = &source.format else {
         return None;
     };
-    let reference = file.contigs.iter().position(|name| *name == input.contig)?;
+    let reference = file.contigs.iter().position(|name| name == contig)?;
+    let region = Region::between(0, length);
     let tally = match &file.index {
-        Reads::Bam(index) => index.density(reference, region, WINDOW, input.length)?,
+        Reads::Bam(index) => index.density(reference, region, WINDOW, length)?,
         Reads::Cram(_, index) => index.density(i32::try_from(reference).ok()?, region, WINDOW)?,
     };
     let summaries = tally.summaries();
@@ -228,7 +262,7 @@ fn indexed(input: &Input, region: Region) -> Option<Values> {
 }
 
 /// The bins of a region and the reads that start in each one, if the reads of the region are
-/// within the budget. Only mapped primary reads count.
+/// within the budget. Only mapped primary reads count. The values are in the unit of the index.
 fn counted(
     input: &Input,
     region: Region,
@@ -253,17 +287,7 @@ fn counted(
             .iter()
             .map(|chunk| (chunk.end >> 16).saturating_sub(chunk.start >> 16) + (1 << 16))
             .sum(),
-        Reads::Cram(_, index) => index
-            .entries
-            .iter()
-            .filter(|entry| i32::try_from(reference).is_ok_and(|id| id == entry.reference))
-            .filter(|entry| {
-                let start = u64::try_from(entry.start - 1).unwrap_or(0);
-                let end = start + u64::try_from(entry.span).unwrap_or(0);
-                start < region.end() && region.start() < end
-            })
-            .map(|entry| entry.size)
-            .sum(),
+        Reads::Cram(_, index) => i32::try_from(reference).map_or(0, |id| index.bytes(id, region)),
     };
     if bytes > budget {
         return Ok(None);
@@ -288,6 +312,7 @@ fn counted(
             *found += 1.0;
         }
     };
+    let mut weight = 1.0;
     match &file.index {
         Reads::Bam(index) => {
             let mut reader = Bgzf::new(location.open()?);
@@ -300,9 +325,15 @@ fn counted(
         Reads::Cram(cram, index) => {
             let mut reader = BufReader::new(location.open()?);
             let mut fetch = |_: usize, window: Region| bases(window);
-            cram.query(index, &mut reader, reference, region, &mut fetch, add)
+            let records = cram
+                .query(index, &mut reader, reference, region, &mut fetch, add)
                 .map_err(|error| error.to_string())?;
+            // The index gives the depth in bytes, so a read counts as the mean bytes of a record.
+            weight = bytes as f64 / records.max(1) as f64;
         }
+    }
+    for value in &mut counts {
+        *value *= weight;
     }
     Ok(Some((spans, counts)))
 }

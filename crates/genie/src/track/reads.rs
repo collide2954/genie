@@ -165,6 +165,7 @@ impl ReadFile {
                 let mut reader = BufReader::new(location.open()?);
                 let mut fetch = |_: usize, window: Region| reference(window);
                 cram.query(index, &mut reader, id, region, &mut fetch, add)
+                    .map(|_| ())
                     .map_err(|error| error.to_string())
             }
         };

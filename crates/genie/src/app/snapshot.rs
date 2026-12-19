@@ -365,8 +365,8 @@ impl Genie {
                 let ld = track.options.ld.map(|_| track.ld_samples());
                 let phasing = track::Phasing::of(&session.tracks, track, contig);
                 let cells = track.cells.as_ref().map(|cells| Arc::clone(&cells.map));
-                let size = session.reference.assembly.contigs()[contig].length;
-                let depths = track::Depths::of(&session.tracks, track, (contig, size), visible);
+                let place = (&session.reference.assembly, contig);
+                let depths = track::Depths::of(&session.tracks, track, place, visible);
                 Some((
                     (track.id, track.lift.clone(), ld, phasing, (cells, depths)),
                     source,

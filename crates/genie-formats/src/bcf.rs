@@ -900,6 +900,23 @@ pub(crate) mod tests {
         ]
     }
 
+    /// The CSI index of a builder after the last record of a file, with bgzip.
+    fn csi(scheme: Scheme, builder: Builder, end: u64) -> Vec<u8> {
+        let (references, unplaced) = builder.finish(end);
+        let mut bytes = b"CSI\x01".to_vec();
+        bytes.extend(scheme.shift().to_le_bytes());
+        bytes.extend(scheme.depth().to_le_bytes());
+        put(&mut bytes, 0);
+        put(&mut bytes, references.len());
+        for bins in &references {
+            bins.write(&mut bytes);
+        }
+        bytes.extend(unplaced.to_le_bytes());
+        let mut index = bgzf::Writer::new(Vec::new());
+        index.write_all(&bytes).unwrap();
+        index.finish().unwrap()
+    }
+
     /// A BCF file of the test records, in two BGZF blocks, and its CSI index.
     pub(crate) fn file() -> (Vec<u8>, Vec<u8>) {
         let mut writer = bgzf::Writer::new(Vec::new());
@@ -936,20 +953,7 @@ pub(crate) mod tests {
                 .unwrap();
         }
         let end = writer.virtual_offset().unwrap();
-        let data = writer.finish().unwrap();
-        let (references, unplaced) = builder.finish(end);
-        let mut bytes = b"CSI\x01".to_vec();
-        bytes.extend(scheme.shift().to_le_bytes());
-        bytes.extend(scheme.depth().to_le_bytes());
-        put(&mut bytes, 0);
-        put(&mut bytes, references.len());
-        for bins in &references {
-            bins.write(&mut bytes);
-        }
-        bytes.extend(unplaced.to_le_bytes());
-        let mut index = bgzf::Writer::new(Vec::new());
-        index.write_all(&bytes).unwrap();
-        (data, index.finish().unwrap())
+        (writer.finish().unwrap(), csi(scheme, builder, end))
     }
 
     #[test]
@@ -1220,6 +1224,44 @@ pub(crate) mod tests {
         let region = ("chr1", Region::between(0, 10_000));
         let fractions = fractions(&index, &mut reader, &found, region, 0).unwrap();
         assert_eq!(fractions, []);
+    }
+
+    /// The fractions of a region come from the records in it, by the index.
+    #[test]
+    fn regions_give_the_fractions_of_a_sample_with_the_index() {
+        let mut writer = bgzf::Writer::new(Vec::new());
+        writer.write_all(&header_bytes(FORMATS)).unwrap();
+        writer.end_block().unwrap();
+        let scheme = Scheme::reaching(14, 1, 10_000);
+        let mut builder = Builder::new(scheme, true, writer.virtual_offset().unwrap());
+        for position in [99, 299, 5_000] {
+            let values = [(1, 1, 2, vec![2, 4, 2, 2]), (2, 1, 2, vec![12, 10, 30, 0])];
+            let (bytes, size) = sampled(position, &values);
+            for length in [size, bytes.len() - size] {
+                let length = u32::try_from(length).unwrap();
+                writer.write_all(&length.to_le_bytes()).unwrap();
+            }
+            writer.write_all(&bytes).unwrap();
+            let start = u64::try_from(position).unwrap();
+            let end = writer.virtual_offset().unwrap();
+            builder
+                .push(Some((0, start, start + 1)), end, true)
+                .unwrap();
+        }
+        let end = writer.virtual_offset().unwrap();
+        let mut reader = Bgzf::new(Cursor::new(writer.finish().unwrap()));
+        let found = header(&mut reader).unwrap();
+        let index = Index::read(Cursor::new(csi(scheme, builder, end)))
+            .unwrap()
+            .named(&found.contigs)
+            .unwrap();
+        let region = ("chr1", Region::between(200, 1_000));
+        let sites = fractions(&index, &mut reader, &found, region, 0).unwrap();
+        let facts: Vec<(u64, Option<u32>)> = sites
+            .iter()
+            .map(|site| (site.position, site.depth))
+            .collect();
+        assert_eq!(facts, [(299, Some(22))]);
     }
 
     #[test]

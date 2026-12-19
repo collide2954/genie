@@ -1048,6 +1048,12 @@ mod tests {
             bare.with_extension("bai").to_string(),
             "https://example.org/data/reads.bai"
         );
+        // A file can be in no folder, and a folder can have a dot in its name.
+        for (file, index) in [("/reads", "/reads.bai"), ("/v1.2/reads", "/v1.2/reads.bai")] {
+            let url = Url::parse(&format!("https://example.org{file}")).unwrap();
+            let index = format!("https://example.org{index}");
+            assert_eq!(url.with_extension("bai").to_string(), index);
+        }
     }
 
     #[test]

@@ -299,4 +299,16 @@ mod tests {
         assert_eq!(segments(&bins(&short)).len(), 1);
         assert_eq!(segments(&[]), []);
     }
+
+    /// Bins without noise have no spread. Bins of one ratio are one segment, and a step between
+    /// two ratios divides them.
+    #[test]
+    fn segments_of_bins_without_noise_follow_their_ratios() {
+        let level = [0.5; 20];
+        assert_eq!(segments(&bins(&level)).len(), 1);
+        let step = [[0.5; 10], [1.5; 10]].concat();
+        let found = segments(&bins(&step));
+        let facts: Vec<(usize, f64)> = found.iter().map(|part| (part.bins, part.mean)).collect();
+        assert_eq!(facts, [(10, 0.5), (10, 1.5)]);
+    }
 }

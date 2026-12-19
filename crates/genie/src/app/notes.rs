@@ -153,8 +153,7 @@ impl Session {
                     let own = &read.alignment;
                     own.start == start && own.name == *name && own.end() == end
                 })?;
-                let image = image.then_some(visible);
-                let (rows, groups) = read_rows((track, pane.panel), pile, image);
+                let (rows, groups) = read_rows((track, pane.panel), pile, (visible, image));
                 let (read, row) = (&pile.reads[at], *rows.get(at)?);
                 let (x, y) = alignments::note_at(viewport, read, row, &groups, (mode, sizes))?;
                 // The rows are under the coverage with a space of one pixel, and under the lanes.

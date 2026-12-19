@@ -676,7 +676,7 @@ mod tests {
     use super::super::bits::LIMIT;
     use super::super::encoding::{Encoding, Huffman};
     use super::super::{Compression, Error, Slice};
-    use super::{Op, Raw, push, raw_records};
+    use super::{Bases, Feature, Op, Raw, push, raw_records, rebuild};
 
     const ROOM: usize = 1 << 20;
 
@@ -710,6 +710,27 @@ mod tests {
             embedded: -1,
             md5: [0; 16],
         }
+    }
+
+    /// A stretch of bases moves on along the reference by its length. The bases after it come from
+    /// the reference again.
+    #[test]
+    fn stretches_of_bases_move_on_along_the_reference() {
+        let mut read = records(&reads(10, None), 1).unwrap().remove(0);
+        read.position = 1;
+        read.features = vec![
+            (3, Feature::Bases(b"GG".to_vec())),
+            (6, Feature::Base(b'T')),
+        ];
+        let reference = Bases {
+            start: 0,
+            bases: b"ACGTTGCAAGCT".to_vec(),
+        };
+        let (cigar, bases) = rebuild(&read, &reference, &[[b'N'; 4]; 5]);
+        assert_eq!(
+            (cigar, bases),
+            (vec![(Op::Match, 10)], b"ACGGTTCAAG".to_vec())
+        );
     }
 
     /// The header of mapped reads of `length` bases, each with a deletion at `position` when

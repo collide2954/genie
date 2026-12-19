@@ -364,7 +364,8 @@ impl Cram {
         })
     }
 
-    /// The reads of a reference in a region, by the slices that the index names.
+    /// The reads of a reference in a region, by the slices that the index names. Gives the number
+    /// of the records of these slices, also of those outside the region.
     pub fn query(
         &self,
         index: &crai::Index,
@@ -373,15 +374,17 @@ impl Cram {
         region: Region,
         fetch: &mut Fetch,
         mut each: impl FnMut(Alignment),
-    ) -> Result<(), Error> {
+    ) -> Result<u64, Error> {
         let wanted = i32::try_from(reference).map_err(|_| bad())?;
         let mut headers: HashMap<u64, (Container, Compression)> = HashMap::new();
+        let mut records = 0;
         for (offset, slice) in index.slices(wanted, region) {
             let (found, compression) = match headers.entry(offset) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => entry.insert(compression_at(reader, offset)?),
             };
             let (head, blocks) = slice_at(reader, found, slice)?;
+            records += head.records as u64;
             let reads = record::decode(self, compression, &head, &blocks, Some(wanted), fetch)?;
             for (id, alignment) in reads {
                 if id == wanted && alignment.span().overlaps(region) {
@@ -389,7 +392,7 @@ impl Cram {
                 }
             }
         }
-        Ok(())
+        Ok(records)
     }
 
     /// Every read of the file in file order, with the number of its reference (-1 for none).
@@ -762,17 +765,20 @@ mod tests {
         ] {
             let region = Region::between(start, end);
             let mut found = Vec::new();
-            cram.query(
-                &index,
-                &mut reader,
-                reference,
-                region,
-                &mut fetcher(&contigs),
-                |read| {
-                    found.push(read);
-                },
-            )
-            .unwrap();
+            let records = cram
+                .query(
+                    &index,
+                    &mut reader,
+                    reference,
+                    region,
+                    &mut fetcher(&contigs),
+                    |read| {
+                        found.push(read);
+                    },
+                )
+                .unwrap();
+            let bytes = index.bytes(i32::try_from(reference).unwrap(), region);
+            assert!(records >= found.len() as u64 && bytes > 0);
             let mut expected = Vec::new();
             bam::query(&bai, &mut bgzf, reference, region, |read| {
                 expected.push(read);

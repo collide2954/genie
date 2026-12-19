@@ -2021,8 +2021,8 @@ fn read_lane(
     if mode == features::Mode::Collapsed {
         return lane;
     }
-    let image = repack.then(|| viewport.visible());
-    let (rows, groups) = read_rows((track, panel), pile, image);
+    let view = (viewport.visible(), repack);
+    let (rows, groups) = read_rows((track, panel), pile, view);
     let top = above + pile.arc_height();
     let look = (track.plot.look, pile.hues.as_slice(), pile.mates);
     let mode = (mode, drawing.reads);
@@ -2034,17 +2034,17 @@ fn read_lane(
 /// The row of each read of a track, and the first row and the name of each group.
 type Rows<'a> = (Cow<'a, [usize]>, Cow<'a, [(usize, String)]>);
 
-/// The rows of the reads of a track in a panel, and their groups. An image packs the reads again
-/// for its view.
+/// The rows of the reads of a track in a panel, and their groups for a view. An image packs the
+/// reads again for its view.
 pub(super) fn read_rows<'a>(
     (track, panel): (&'a Track, usize),
     pile: &'a Pile,
-    image: Option<Region>,
+    (view, image): (Region, bool),
 ) -> Rows<'a> {
     let slot = track.slot(panel);
-    let Some(view) = image else {
-        return (slot.rows(pile).into(), pile.groups.as_slice().into());
-    };
+    if !image {
+        return (slot.rows(pile).into(), pile.groups_in(view));
+    }
     let (rows, _, groups) = pile.packed(view);
     let starts: Vec<usize> = groups.iter().map(|(first, _)| *first).collect();
     let rows = match &slot.order {

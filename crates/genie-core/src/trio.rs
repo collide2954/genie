@@ -183,6 +183,17 @@ mod tests {
     use crate::variant::Call::{Alternate, Het, Missing, Reference};
 
     #[test]
+    fn inheritances_have_words() {
+        let kinds = [
+            Inheritance::Consistent,
+            Inheritance::DeNovo,
+            Inheritance::Error,
+        ];
+        let found = kinds.map(Inheritance::word);
+        assert_eq!(found, ["Consistent", "De novo", "Mendelian error"]);
+    }
+
+    #[test]
     fn children_get_one_allele_from_each_parent() {
         let consistent = Some(Inheritance::Consistent);
         assert_eq!(check(Reference, Het, Reference, true), consistent);

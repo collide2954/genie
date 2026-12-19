@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -547,9 +548,14 @@ pub struct Values {
     members: Vec<Option<u8>>,
     /// The short names of those groups, as HP1 or Allele 2.
     labels: Vec<String>,
-    /// The names of the rows of those groups, with their methylation or copies, reads and
-    /// haplotypes.
+    /// The names of the rows of the alleles of a repeat, with their copies and reads.
     headings: Vec<String>,
+    /// The calls of each epiallele at each CpG.
+    sites: Vec<Vec<Site>>,
+    /// The cell type of each read of a pile with epialleles, by the place of the read.
+    kinds: Vec<Option<usize>>,
+    /// The names of the cell types.
+    types: Vec<String>,
 }
 
 impl Values {
@@ -910,15 +916,17 @@ fn member_key(member: Option<u8>) -> GroupKey {
     member.map_or((1, 0), |at| (0, i64::from(at)))
 }
 
-/// The name of the row of a group. An epiallele or an allele has its methylation or its copies,
-/// its reads and its haplotypes. Other groups have the name of the group.
-fn group_heading(grouping: Grouping, key: GroupKey, values: &Values) -> String {
+/// The name of the row of a group. An epiallele or an allele of a repeat has its name in a list,
+/// and other groups have the name of the group.
+fn group_heading(
+    grouping: Grouping,
+    key: GroupKey,
+    (values, names): (&Values, &[String]),
+) -> String {
     if let (Grouping::Epiallele(_) | Grouping::Repeat(_), (0, at)) = (grouping, key)
-        && let Some(heading) = usize::try_from(at)
-            .ok()
-            .and_then(|at| values.headings.get(at))
+        && let Some(name) = usize::try_from(at).ok().and_then(|at| names.get(at))
     {
-        return heading.clone();
+        return name.clone();
     }
     group_label(grouping, key, values)
 }
@@ -1028,14 +1036,22 @@ fn layout(reads: &[Read], chosen: &[usize], mates: bool) -> Vec<usize> {
     rows
 }
 
+/// The rows of some reads of a pile, and the first row and the name of each group. The names of
+/// epialleles tell about these reads and the CpGs of a region.
 fn pack(
     reads: &[Read],
     members: &[usize],
     (grouping, values, mates): (Grouping, &Values, bool),
+    region: Region,
 ) -> (Vec<usize>, Vec<(usize, String)>) {
     if grouping == Grouping::None {
         return (layout(reads, members, mates), Vec::new());
     }
+    let names: Cow<[String]> = if matches!(grouping, Grouping::Epiallele(_)) {
+        epiallele_headings(reads, members, values, region).into()
+    } else {
+        values.headings.as_slice().into()
+    };
     let mut keys: Vec<(u8, i64)> = members
         .iter()
         .map(|&index| group_key(reads, index, grouping, values))
@@ -1067,7 +1083,7 @@ fn pack(
         for (&place, &row) in places.iter().zip(&stacked) {
             rows[place] = next + row;
         }
-        groups.push((next, group_heading(grouping, key, values)));
+        groups.push((next, group_heading(grouping, key, (values, &names))));
         next += count(&stacked);
     }
     (rows, groups)
@@ -1117,8 +1133,9 @@ impl Annotation {
 }
 
 /// Gives the reads of a pile their epialleles from their calls at CpGs of the modification with
-/// the most calls. Also gives the names of the rows of the epialleles. The methylation of the
-/// reads is counted again by epiallele, from the reads of the pile.
+/// the most calls. Also keeps the calls of each epiallele and the cell type of each read, for the
+/// names of the rows. The methylation of the reads is counted again by epiallele, from the reads
+/// of the pile.
 fn group_epialleles(
     reads: &[Read],
     values: &mut Values,
@@ -1139,7 +1156,12 @@ fn group_epialleles(
         .iter()
         .map(|of| of.and_then(|at| u8::try_from(at).ok()))
         .collect();
-    values.headings = epiallele_headings(reads, &values.members, &found, cells);
+    values.sites = genie_core::epiallele::sites(&patterns, &found);
+    if let Some(map) = cells {
+        let kind = |read: &Read| barcode(&read.alignment).and_then(|code| map.type_of(code));
+        values.kinds = reads.iter().map(kind).collect();
+        values.types.clone_from(&map.types);
+    }
     tally_members(reads, &values.members, base)
 }
 
@@ -1271,28 +1293,30 @@ pub fn repeat_alleles(reads: &[Read], span: Region, motif: &str) -> RepeatAllele
     RepeatAlleles { of, alleles }
 }
 
-/// The names of the rows of epialleles, with the methylation and the reads of each. When the
-/// reads have haplotypes, a name has its reads of each haplotype, with the p of Fisher's exact
-/// test for two epialleles. It also has its three cell types with the most reads.
+/// The names of the rows of epialleles for the reads at some places, as those in a view. Each
+/// name has the methylation at the CpGs of a region and the number of the reads. When the reads
+/// have haplotypes, it has the reads of each haplotype, with the p of Fisher's exact test for two
+/// epialleles. It also has the three cell types with the most reads.
 fn epiallele_headings(
     reads: &[Read],
-    of: &[Option<u8>],
-    found: &genie_core::epiallele::Epialleles,
-    cells: Option<&CellMap>,
+    places: &[usize],
+    values: &Values,
+    region: Region,
 ) -> Vec<String> {
     use std::fmt::Write as _;
     let members = |at: usize| {
-        reads
-            .iter()
-            .zip(of)
-            .filter(move |(_, owner)| owner.map(usize::from) == Some(at))
-            .map(|(read, _)| &read.alignment)
+        let own = move |place: &usize| {
+            let member = values.members.get(*place).copied().flatten();
+            member.map(usize::from) == Some(at)
+        };
+        places.iter().copied().filter(own)
     };
-    let haplotypes: Vec<[u32; 2]> = (0..found.reads.len())
+    let phase = |place: usize| reads[place].alignment.tags.phase;
+    let haplotypes: Vec<[u32; 2]> = (0..values.sites.len())
         .map(|at| {
             let mut counts = [0, 0];
-            for alignment in members(at) {
-                match alignment.tags.phase {
+            for place in members(at) {
+                match phase(place) {
                     Some(1) => counts[0] += 1,
                     Some(2) => counts[1] += 1,
                     _ => {}
@@ -1301,20 +1325,20 @@ fn epiallele_headings(
             counts
         })
         .collect();
-    let phased = reads.iter().any(|read| read.alignment.tags.phase.is_some());
+    let phased = places.iter().any(|&place| phase(place).is_some());
     let both = (0..2).all(|side| haplotypes.iter().any(|counts| counts[side] > 0));
     let p = (phased && both && haplotypes.len() == 2)
         .then(|| genie_core::methylation::fisher([haplotypes[0], haplotypes[1]]));
-    (0..found.reads.len())
+    (0..values.sites.len())
         .map(|at| {
-            let count = found.reads[at];
-            let mut words = format!(
-                "Epiallele {} · {:.0} % methylated · {} {}",
-                at + 1,
-                found.methylated[at] * 100.0,
-                genie_core::grouped(count as u64),
-                if count == 1 { "read" } else { "reads" }
-            );
+            let mut words = format!("Epiallele {}", at + 1);
+            if let Some(share) = genie_core::epiallele::share(&values.sites[at], region) {
+                let _ = write!(words, " · {:.0} % methylated", share * 100.0);
+            }
+            let count = members(at).count();
+            let noun = if count == 1 { "read" } else { "reads" };
+            let count = genie_core::grouped(count as u64);
+            let _ = write!(words, " · {count} {noun}");
             if phased {
                 let [one, two] = haplotypes[at];
                 let _ = write!(words, " · HP1 {one}, HP2 {two}");
@@ -1322,23 +1346,24 @@ fn epiallele_headings(
             if let Some(p) = p {
                 let _ = write!(words, " · p = {}", crate::card::p_value(p));
             }
-            if let Some(map) = cells {
-                let mut kinds: HashMap<usize, u32> = HashMap::new();
-                for alignment in members(at) {
-                    if let Some(kind) = barcode(alignment).and_then(|code| map.type_of(code)) {
-                        *kinds.entry(kind).or_default() += 1;
-                    }
+            let mut kinds: HashMap<usize, u32> = HashMap::new();
+            for place in members(at) {
+                if let Some(kind) = values.kinds.get(place).copied().flatten() {
+                    *kinds.entry(kind).or_default() += 1;
                 }
-                let mut kinds: Vec<(usize, u32)> = kinds.into_iter().collect();
-                kinds.sort_by(|a, b| b.1.cmp(&a.1).then(map.types[a.0].cmp(&map.types[b.0])));
-                let named: Vec<String> = kinds
-                    .iter()
-                    .take(3)
-                    .map(|&(kind, reads)| format!("{} {reads}", map.types[kind]))
-                    .collect();
-                if !named.is_empty() {
-                    let _ = write!(words, " · {}", named.join(", "));
-                }
+            }
+            let mut kinds: Vec<(usize, u32)> = kinds.into_iter().collect();
+            kinds.sort_by(|a, b| {
+                let names = values.types[a.0].cmp(&values.types[b.0]);
+                b.1.cmp(&a.1).then(names)
+            });
+            let named: Vec<String> = kinds
+                .iter()
+                .take(3)
+                .map(|&(kind, number)| format!("{} {number}", values.types[kind]))
+                .collect();
+            if !named.is_empty() {
+                let _ = write!(words, " · {}", named.join(", "));
             }
             words
         })
@@ -1400,18 +1425,35 @@ impl Pile {
         Some(self.group_name(key))
     }
 
-    pub fn packed(&self, visible: Region) -> (Vec<usize>, usize, Vec<(usize, String)>) {
-        let shown: Vec<usize> = (0..self.reads.len())
+    /// The places of the reads in a view.
+    fn shown(&self, visible: Region) -> Vec<usize> {
+        (0..self.reads.len())
             .filter(|&index| {
                 let span = self.reads[index].extent;
                 span.start() <= visible.end() && span.end() >= visible.start()
             })
-            .collect();
-        let (packed, groups) = pack(
-            &self.reads,
-            &shown,
-            (self.grouping, &self.values, self.mates),
-        );
+            .collect()
+    }
+
+    /// The first row and the name of each group of the loaded reads, for a view of them. The name
+    /// of an epiallele tells about the reads and the CpGs in the view, so it follows the view.
+    pub fn groups_in(&self, visible: Region) -> Cow<'_, [(usize, String)]> {
+        if !matches!(self.grouping, Grouping::Epiallele(_)) {
+            return self.groups.as_slice().into();
+        }
+        let shown = self.shown(visible);
+        let names = epiallele_headings(&self.reads, &shown, &self.values, visible);
+        let groups = self.groups.iter().enumerate();
+        groups
+            .map(|(at, (first, name))| (*first, names.get(at).unwrap_or(name).clone()))
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    pub fn packed(&self, visible: Region) -> (Vec<usize>, usize, Vec<(usize, String)>) {
+        let shown = self.shown(visible);
+        let options = (self.grouping, &self.values, self.mates);
+        let (packed, groups) = pack(&self.reads, &shown, options, visible);
         let mut rows = vec![0; self.reads.len()];
         for (&index, &row) in shown.iter().zip(&packed) {
             rows[index] = row;
@@ -1655,7 +1697,8 @@ impl Loaded {
             _ => methylation,
         };
         let members: Vec<usize> = (0..reads.len()).collect();
-        let (rows, groups) = pack(&reads, &members, (options.group, &values, options.mates));
+        let how = (options.group, &values, options.mates);
+        let (rows, groups) = pack(&reads, &members, how, region);
         let count = count(&rows);
         let hues = options
             .color
@@ -6437,7 +6480,7 @@ ORIGIN
             Track::new(2, second, &assembly),
             Track::new(3, Arc::clone(&ratio), &assembly),
         ];
-        let whole = (0, 1_000_000);
+        let whole = (&assembly, 0);
         assert!(super::Depths::of(&tracks, &tracks[2], whole, region(0, 10)).is_none());
         tracks[2].options.depths = Some((1, 2));
         let load = |visible: Region, step: u64| {
@@ -6508,6 +6551,100 @@ ORIGIN
         assert_eq!(error, super::ratio::NOT_LINKED);
         change(&mut tracks, 2, Change::Remove);
         assert_eq!(tracks[1].options.depths, None);
+    }
+
+    /// The contigs of the BAM and CRAM files with the same reads.
+    fn cram_assembly() -> Assembly {
+        let contigs = [("chr1", 120_000), ("chr2", 50_003), ("chrM", 16_569)];
+        let contig = |(name, length): (&str, u64)| Contig {
+            name: name.to_owned(),
+            length,
+        };
+        Assembly::new(contigs.into_iter().map(contig).collect())
+    }
+
+    /// The depth ratio of two read files in a view of a contig of `cram_assembly`.
+    fn ratio_of(files: [PathBuf; 2], contig: usize, visible: Region, step: u64) -> super::Ratios {
+        let assembly = cram_assembly();
+        let [first, second] = files.map(|file| Arc::new(open(file).unwrap()));
+        let key = "depth ratio 7".to_owned();
+        let ratio = Arc::new(super::depth_ratio(&assembly, "a / b", key));
+        let mut tracks = vec![
+            Track::new(1, first, &assembly),
+            Track::new(2, second, &assembly),
+            Track::new(3, Arc::clone(&ratio), &assembly),
+        ];
+        tracks[2].options.depths = Some((1, 2));
+        let depths = super::Depths::of(&tracks, &tracks[2], (&assembly, contig), visible);
+        let scope = Scope {
+            step,
+            detail: true,
+            rules: &[],
+            length: assembly.contigs()[contig].length,
+            phased: &[],
+            cells: None,
+            depths: depths.as_ref(),
+        };
+        let name = &assembly.contigs()[contig].name;
+        let options = Options::default();
+        let loaded = load_kept(&ratio, name, visible, options, scope, no_reference).unwrap();
+        let Content::Ratio(found) = loaded.content else {
+            panic!("expected ratios");
+        };
+        found
+    }
+
+    /// The usual depth of a file comes from all main chromosomes. So a file with twice the depth
+    /// on chr2 has a ratio of 1 on all of chr2, and of 0 on chr1.
+    #[test]
+    fn depth_ratios_show_the_gain_of_a_whole_chromosome() {
+        let scratch = Scratch::new("ratio-gain");
+        let reads = std::fs::read(fixture("cram30.cram")).unwrap();
+        let window = super::ratio::WINDOW;
+        let file = |name: &str, gain: u64| {
+            let depths = [(0, 7, 1_000), (1, 3, 1_000 * gain), (2, 1, 1_000)];
+            let lines = depths.iter().flat_map(|&(contig, windows, bytes)| {
+                (0..windows).map(move |at| {
+                    let start = at * window + 1;
+                    format!("{contig}\t{start}\t{window}\t603\t432\t{bytes}\n")
+                })
+            });
+            let index = genie_formats::gzip::compress(lines.collect::<String>().as_bytes());
+            scratch.file(&format!("{name}.crai"), index);
+            scratch.file(name, &reads)
+        };
+        let wide = region(0, 1_000_001);
+        for (contig, bins, ratio) in [(0, 7, 0.0), (1, 3, 1.0), (2, 1, 0.0)] {
+            let files = [file("gain.cram", 2), file("usual.cram", 1)];
+            let found = ratio_of(files, contig, wide, 4_096);
+            assert!(!found.reads);
+            assert_eq!((found.bins.len(), found.segments.len()), (bins, 1));
+            assert!(
+                found
+                    .bins
+                    .iter()
+                    .all(|bin| (bin.ratio - ratio).abs() < 1e-6)
+            );
+            assert!((found.segments[0].mean - ratio).abs() < 1e-6);
+        }
+    }
+
+    /// The index of a BAM file gives the depth in reads, and the index of a CRAM file in bytes.
+    /// The same reads in both files have the same depth when genie counts them.
+    #[test]
+    fn counted_reads_of_a_cram_file_have_the_unit_of_its_index() {
+        let files = [fixture("cram.bam"), fixture("cram-noref.cram")];
+        let found = ratio_of(files, 0, region(0, 120_000), 2_048);
+        assert!(found.reads);
+        let mean = |value: fn(&genie_core::depth::Bin) -> f64| {
+            found.bins.iter().map(value).sum::<f64>() / found.bins.len() as f64
+        };
+        let depths = (mean(|bin| bin.first), mean(|bin| bin.second));
+        let usual = 0.8..1.25;
+        assert!(
+            usual.contains(&depths.0) && usual.contains(&depths.1),
+            "{depths:?}"
+        );
     }
 
     /// The reads of pairs.bam (samples A and B) and a plain VCF with the samples X and B. The

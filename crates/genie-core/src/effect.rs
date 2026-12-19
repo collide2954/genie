@@ -1635,7 +1635,7 @@ mod tests {
     #[test]
     fn deletions_of_whole_exons_name_the_exons_or_the_transcript() {
         for strand in [Strand::Forward, Strand::Reverse] {
-            let genome = genome_with_a(strand, &[90, 134, 140, 179, 239]);
+            let genome = genome_with_a(strand, &[90, 134, 140, 150, 169, 179, 239]);
             // A deletion as VCF gives it, with the base before and then the deleted bases.
             let deleted = |start: usize, end: usize| {
                 let reference = String::from_utf8(genome[start - 1..end].to_vec()).unwrap();
@@ -1655,6 +1655,17 @@ mod tests {
             assert_eq!(
                 written(&deleted(140, 180)),
                 (Some(inside), Some("p.?"), Some("exon deletion")),
+                "{strand:?}"
+            );
+            // This one takes the bases of the exon only, from its first to its last.
+            let exon = if strand == Strand::Forward {
+                "c.16_35del"
+            } else {
+                "c.26_45del"
+            };
+            assert_eq!(
+                written(&deleted(150, 170)),
+                (Some(exon), Some("p.?"), Some("exon deletion")),
                 "{strand:?}"
             );
             assert_eq!(

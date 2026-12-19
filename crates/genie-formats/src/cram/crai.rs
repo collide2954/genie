@@ -57,18 +57,28 @@ impl Index {
         Ok(Self { entries })
     }
 
+    /// The entries of the slices with reads of a reference in a region.
+    fn overlapping(&self, reference: i32, region: Region) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(move |entry| {
+            let start = entry.start - 1;
+            let end = start + entry.span.max(1);
+            entry.reference == reference
+                && start < region.end().cast_signed()
+                && region.start().cast_signed() < end
+        })
+    }
+
+    /// The bytes of the slices with reads of a reference in a region.
+    pub fn bytes(&self, reference: i32, region: Region) -> u64 {
+        self.overlapping(reference, region)
+            .map(|entry| entry.size)
+            .sum()
+    }
+
     /// The (container, slice) offsets of the slices with reads of a reference in a region.
     pub fn slices(&self, reference: i32, region: Region) -> Vec<(u64, u64)> {
         let mut found: Vec<(u64, u64)> = self
-            .entries
-            .iter()
-            .filter(|entry| {
-                let start = entry.start - 1;
-                let end = start + entry.span.max(1);
-                entry.reference == reference
-                    && start < region.end().cast_signed()
-                    && region.start().cast_signed() < end
-            })
+            .overlapping(reference, region)
             .map(|entry| (entry.container, entry.slice))
             .collect();
         found.sort_unstable();

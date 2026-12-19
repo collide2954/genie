@@ -5,9 +5,11 @@
 //! groups do not jump.
 
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::Region;
 use crate::alignment::{Alignment, REVERSE};
+use crate::methylation::Site;
 use crate::modification::{self, MODIFIED_FROM};
 
 /// The fewest calls at CpGs of a read with an epiallele.
@@ -58,6 +60,46 @@ pub struct Epialleles {
     pub of: Vec<Option<usize>>,
     pub reads: Vec<usize>,
     pub methylated: Vec<f64>,
+}
+
+/// The calls of each epiallele at each CpG, in the order of the CpGs.
+pub fn sites(patterns: &[Vec<(u64, bool)>], found: &Epialleles) -> Vec<Vec<Site>> {
+    let mut counts = vec![BTreeMap::<u64, (u32, u32)>::new(); found.reads.len()];
+    for (calls, of) in patterns.iter().zip(&found.of) {
+        let Some(group) = of.and_then(|at| counts.get_mut(at)) else {
+            continue;
+        };
+        for &(position, methylated) in calls {
+            let entry = group.entry(position).or_default();
+            entry.0 += u32::from(methylated);
+            entry.1 += 1;
+        }
+    }
+    let site = |(position, (modified, total))| Site {
+        position,
+        modified,
+        total,
+    };
+    counts
+        .into_iter()
+        .map(|group| group.into_iter().map(site).collect())
+        .collect()
+}
+
+/// The share of the methylated calls at the CpGs of a region, from 0 to 1. Nothing when the
+/// region has no call.
+pub fn share(sites: &[Site], region: Region) -> Option<f64> {
+    let first = sites.partition_point(|site| site.position < region.start());
+    let (modified, total) = sites[first..]
+        .iter()
+        .take_while(|site| site.position < region.end())
+        .fold((0_u64, 0_u64), |(modified, total), site| {
+            (
+                modified + u64::from(site.modified),
+                total + u64::from(site.total),
+            )
+        });
+    (total > 0).then(|| modified as f64 / total as f64)
 }
 
 /// The calls of a read at the places of the CpGs in a list of all CpGs.
@@ -237,8 +279,10 @@ pub fn epialleles(patterns: &[Vec<(u64, bool)>], count: usize) -> Epialleles {
 
 #[cfg(test)]
 mod tests {
-    use super::{cpg_calls, epialleles};
+    use super::{cpg_calls, epialleles, share, sites};
+    use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
+    use crate::methylation::Site;
     use crate::modification::{Call, Code, Modifications};
 
     const REFERENCE: &[u8] = b"ACGTCGAGG";
@@ -306,6 +350,26 @@ mod tests {
 
     /// Methylated and unmethylated reads make two epialleles, the methylated one first. A read
     /// with fewer than 3 calls gets none.
+    /// The share of an epiallele in a region counts the CpGs of the region only.
+    #[test]
+    fn regions_have_their_own_share_of_methylated_calls() {
+        let half = vec![(10, true), (20, true), (30, false), (40, false)];
+        let off: Vec<(u64, bool)> = half.iter().map(|&(at, _)| (at, false)).collect();
+        let short = half[..3].to_vec();
+        let patterns = [half.clone(), off.clone(), half, off, short];
+        let found = epialleles(&patterns, 2);
+        assert_eq!(found.of, [Some(0), Some(1), Some(0), Some(1), Some(0)]);
+        let calls = sites(&patterns, &found);
+        let counts = |site: &Site| (site.position, site.modified, site.total);
+        let first: Vec<_> = calls[0].iter().map(counts).collect();
+        assert_eq!(first, [(10, 3, 3), (20, 3, 3), (30, 0, 3), (40, 0, 2)]);
+        let part = |start, end| share(&calls[0], Region::between(start, end));
+        assert_eq!(part(0, 21), Some(1.0));
+        assert_eq!(part(20, 31), Some(0.5));
+        assert_eq!(part(21, 1_000), Some(0.0));
+        assert_eq!((part(0, 10), part(41, 1_000)), (None, None));
+    }
+
     #[test]
     fn methylated_and_unmethylated_reads_make_two_epialleles() {
         let mut patterns = vec![pattern(&[false; 4]); 5];

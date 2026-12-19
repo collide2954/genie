@@ -726,7 +726,12 @@ impl Genie {
             .tracks
             .iter()
             .filter_map(|track| {
-                let found = track::Depths::of(&session.tracks, track, (contig, length), visible)?;
+                let found = track::Depths::of(
+                    &session.tracks,
+                    track,
+                    (&reference.assembly, contig),
+                    visible,
+                )?;
                 Some((track.id, found))
             })
             .collect();
