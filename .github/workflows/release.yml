@@ -3,7 +3,13 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # A manual run without a tag tests the packages. With the tag of a draft release, it builds the
+  # files of that tag and puts them in the draft.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a draft release that gets the files
+        type: string
 
 permissions:
   contents: write
@@ -11,6 +17,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   PACKAGER: 0.11.8
+  # The tag of the draft release that gets the files. It is empty in a test of the packages.
+  TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
 
 jobs:
   draft:
@@ -41,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - run: rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
@@ -58,12 +68,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload to the draft release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.TAG != ''
         working-directory: target/web
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             genie.wasm genie.js genie-wasm.js genie-quarto.js genie-quarto-*.zip SHA256SUMS
 
   package:
@@ -80,6 +90,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
@@ -121,7 +133,16 @@ jobs:
             Linux) formats=deb,appimage ;;
           esac
           jq "$filter" packager.json > packager.run.json
-          cargo packager --release --config packager.run.json --formats "$formats"
+          package() { cargo packager --release --config packager.run.json --formats "$formats"; }
+          if [ "$RUNNER_OS" = Linux ]; then
+            # appimagetool wants an AppRun that all users can run, and the AppRun of cargo-packager
+            # has the mode 744. The first run gets the tools, and the second run takes them from
+            # the cache.
+            package || true
+            chmod 755 ~/.cache/.cargo-packager/AppImage/AppRun-x86_64
+            rm -rf ../../target/packages
+          fi
+          package
       - name: Check the packages
         run: |
           case "$RUNNER_OS" in
@@ -222,7 +243,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload to the draft release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        run: gh release upload "$TAG" dist/* --clobber
