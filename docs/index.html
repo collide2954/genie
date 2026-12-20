@@ -67,11 +67,14 @@ cargo run -p genie</code></pre>
   <h2>Functions</h2>
   <ul>
     <li>Ten genomes of the UCSC Genome Browser open with one click, with their genes and chromosome bands. The tracks button adds public UCSC tracks, for example ClinVar, dbSNP, GENCODE and phyloP, and opens track hubs.</li>
-    <li>genie opens FASTA, 2bit, BED, GFF3, GTF, bigBed, BAM, CRAM, VCF and BCF files. It also opens bigWig, bedGraph, bedMethyl, Hi-C, BEDPE, bigInteract and SEG files, GWAS summary statistics and tabix tables. It sorts and indexes files without an index in its cache.</li>
+    <li>genie opens FASTA, 2bit, GenBank, EMBL, BED, GFF3, GTF, bigBed, BAM, CRAM, PAF, PSL, VCF and BCF files. It also opens bigWig, bedGraph, bedMethyl, Hi-C, cooler, BEDPE, bigInteract, SEG and MAF files, GWAS summary statistics and tabix tables. It sorts and indexes files without an index in its cache.</li>
     <li>genie reads files on web servers and in public Amazon S3 and Google Cloud Storage buckets, from their <code>https://</code>, <code>s3://</code> and <code>gs://</code> addresses.</li>
-    <li>Read tracks show pairs, split reads, base modifications such as 5mC, groups by haplotype or tag, splice junction arcs and Sashimi plots.</li>
-    <li>Variant tracks show the genotypes of the samples in groups, structural variants with their breakends, and the annotations of VEP and SnpEff. Filters work on any field, and the variant table sorts and exports the variants.</li>
-    <li>genie shows two to four loci side by side and the whole genome. It finds sequences and primers, lifts tracks between assemblies, and keeps region lists and sessions. It saves PNG and SVG images and takes commands from scripts.</li>
+    <li>Read tracks show pairs, split reads, base modifications such as 5mC, groups by haplotype or tag, splice junction arcs and Sashimi plots. They also show the isoforms of long RNA reads, epialleles, and the alleles of tandem repeats.</li>
+    <li>Variant tracks show the genotypes of the samples in groups, structural variants with their breakends, and the annotations of VEP and SnpEff. They also show linkage disequilibrium (LD), B-allele frequencies, and the new variants of a child. Filters work on any field, and the variant table sorts and exports the variants.</li>
+    <li>Species tracks show the genomes of other species under the reference. Reference tracks show GC content, CpG islands, repeats and motif sites. A dot plot and a synteny view show the alignments of whole genomes.</li>
+    <li>Regions, labels and notes annotate the tracks, and a track holds the features that you draw. They stay in the session and show in exported images.</li>
+    <li>A settings window with a search changes the look, the mouse, the keys and the defaults of new tracks.</li>
+    <li>genie shows two to four loci side by side and the whole genome. It finds sequences, designs primers, lifts tracks between assemblies, and keeps region lists and sessions. It saves PNG and SVG images and takes commands from scripts.</li>
   </ul>
 
   <h2 id="hi-c">Hi-C contact maps</h2>
@@ -145,6 +148,11 @@ cargo run -p genie</code></pre>
       <img src="images/snrpn-light.png" width="1280" height="412" loading="lazy" alt="Nanopore reads of HG002 at the SNRPN imprinting center on chromosome 15, grouped by haplotype. At the SNURF and SNRPN promoter, the reads of haplotype 1 are methylated (vermillion) and the reads of haplotype 2 are not (blue).">
     </picture>
   </figure>
+
+  <h2 id="web-viewer">Web viewer</h2>
+  <p>The web viewer shows the page of genie in a web page, with the ruler, the sequence, and BED and VCF tracks. The data goes in the page, so the page works without a server. The export dialog writes a view in one file, and the genie extension for Quarto shows it with one shortcode:</p>
+<pre><code>{{&lt; genie brca1.json &gt;}}</code></pre>
+  <p>The <a href="manual/web.html">manual</a> tells how to put the viewer in other web pages.</p>
 
   <h2 id="automation">Automation</h2>
   <p>This command makes one image for each region in a BED file, without a window:</p>

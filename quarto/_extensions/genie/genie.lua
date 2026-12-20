@@ -7,7 +7,7 @@
 -- which must be on the PATH. The path of the JSON file is relative to the document, and the paths
 -- in the options are relative to the JSON file.
 
-local VERSION = "0.3.1"
+local VERSION = "0.4.0"
 local count = 0
 
 -- Gives the bytes of a file.

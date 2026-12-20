@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+genie shows isoforms, epialleles, LD, motif sites and the genomes of other species, and it designs primers. You can annotate the tracks, change the look and the keys in a settings window, and show genie in a web page.
 
 ### New tracks
 
@@ -102,7 +104,7 @@
 
 - A tutorial shows the main work in ten short clips of genie with real data. The clips open a genome, go to a gene, compare loci, add tracks, and move and zoom. They also open reads from the web, read cards, change a track, find a sequence and save the work.
 - The manual has the full guide on pages with a search box. Other pages list all keys and mouse actions, the changes of each version, example sessions with public data, and answers to common questions.
-- The home page shows the features of 0.3 with real data, and the download button offers the package for your system.
+- The home page shows the main features with real data, and the download button offers the package for your system.
 - The pages load less. The fonts are about ten times smaller, and the clips play only while they are on the screen.
 
 ### Fixes
