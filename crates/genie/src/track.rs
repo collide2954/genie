@@ -998,8 +998,8 @@ fn alignment_group(alignment: &Alignment, grouping: Grouping, values: &Values) -
 
 fn group_label(grouping: Grouping, key: (u8, i64), values: &Values) -> String {
     match (grouping, key) {
-        (Grouping::Phase, (0, phase)) => format!("Haplotype {phase}"),
-        (Grouping::Phase, _) => "No haplotype".to_owned(),
+        (Grouping::Phase, (0, phase)) => alignments::haplotype(Some(phase)),
+        (Grouping::Phase, _) => alignments::haplotype(None),
         (Grouping::Strand, (0, _)) => "Forward strand".to_owned(),
         (Grouping::Strand, _) => "Reverse strand".to_owned(),
         (Grouping::Tag(name), (0, number)) => format!("{} {number}", tag_name(name)),

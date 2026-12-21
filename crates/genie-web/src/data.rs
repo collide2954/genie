@@ -321,13 +321,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// BAM data with two contigs and a read at each start on the contig at each place.
+    /// BAM data with two contigs and a read at each start on the contig at each place. A read with
+    /// a haplotype has it in its HP tag.
     pub fn bam_data(reads: &[(usize, Alignment)]) -> Vec<u8> {
         let mut plain = Vec::new();
         let contigs = [("1".to_owned(), 5_000), ("chr17".to_owned(), 5_000)];
         bam::write_header(&mut plain, "@HD\tVN:1.6\tSO:coordinate\n", &contigs).unwrap();
         for (place, alignment) in reads {
-            let record = bam::encode(Some(*place), alignment, b"").unwrap();
+            let phase = alignment.tags.phase.map(|phase| phase.to_le_bytes()[0]);
+            let tag = phase.map_or_else(Vec::new, |phase| vec![b'H', b'P', b'C', phase]);
+            let record = bam::encode(Some(*place), alignment, &tag).unwrap();
             bam::write_record(&mut plain, &record).unwrap();
         }
         let mut writer = bgzf::Writer::new(Vec::new());

@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use genie_core::alignment::Alignment;
-use genie_core::consensus::{Consensus, Difference, Place};
+use genie_core::consensus::{Consensus, Difference, LEAST_READS, Place};
 use genie_core::pileup::Read;
 use genie_core::{Region, Viewport};
 
@@ -39,6 +39,37 @@ pub struct Under {
     pub place: Option<Place>,
     /// What the consensus changes there.
     pub difference: Option<Difference>,
+}
+
+impl Under {
+    /// The bases that a card names. An insertion is between two bases, so its card has both.
+    pub fn shown(&self) -> Region {
+        if self.span.is_empty() {
+            let place = self.span.start();
+            Region::between(place.saturating_sub(1), place + 1)
+        } else {
+            self.span
+        }
+    }
+}
+
+/// A lane for each group of reads that has `LEAST_READS` reads or more. When there is no such
+/// group, it is one lane with the consensus of all reads. A group has its name and its reads.
+pub fn of_groups<'a>(
+    groups: impl IntoIterator<Item = (String, Vec<&'a Alignment>)>,
+    all: impl IntoIterator<Item = &'a Alignment>,
+    region: Region,
+    bases: (&[u8], u64),
+) -> Vec<Lane> {
+    let mut lanes: Vec<Lane> = groups
+        .into_iter()
+        .filter(|(_, reads)| reads.len() >= LEAST_READS as usize)
+        .map(|(name, reads)| Lane::new(Some(name), reads, region, bases))
+        .collect();
+    if lanes.is_empty() {
+        lanes.push(Lane::new(None, all, region, bases));
+    }
+    lanes
 }
 
 impl Lane {
@@ -173,7 +204,7 @@ mod tests {
     use genie_core::consensus::Place;
     use genie_core::{Region, Viewport};
 
-    use super::{HEIGHT, Lane, height, hit, scene};
+    use super::{HEIGHT, Lane, Under, height, hit, of_groups, scene};
     use crate::scene::{Base, LABEL_SIZE, Paint, Primitive, Shade};
 
     fn read(start: u64, cigar: &[(Op, u32)], bases: &[u8]) -> Alignment {
@@ -304,6 +335,40 @@ mod tests {
         let end = viewport.show(Region::between(5, 15));
         assert_eq!(hit(end, &lanes, (55.0, 8.0)), None);
         assert!(hit(end, &lanes, (45.0, 8.0)).is_some());
+    }
+
+    #[test]
+    fn insertions_name_the_bases_at_both_sides() {
+        let shown = |start, end| {
+            let under = Under {
+                span: Region::between(start, end),
+                place: None,
+                difference: None,
+            };
+            under.shown()
+        };
+        assert_eq!(shown(2, 2), Region::between(1, 3));
+        assert_eq!(shown(0, 0), Region::between(0, 1));
+        assert_eq!(shown(4, 6), Region::between(4, 6));
+    }
+
+    /// A group of three reads or more has a lane. When no group has so many, one lane has all
+    /// reads.
+    #[test]
+    fn large_groups_have_lanes() {
+        let reads = vec![read(0, &[(Op::Match, 4)], b"ACGT"); 5];
+        let named = |sizes: &[usize]| -> Vec<String> {
+            let groups = sizes.iter().enumerate().map(|(index, &size)| {
+                let own: Vec<&Alignment> = reads[..size].iter().collect();
+                (format!("Group {index}"), own)
+            });
+            let lanes = of_groups(groups, &reads, Region::between(0, 4), (REFERENCE, 0));
+            lanes.iter().map(Lane::name).collect()
+        };
+        let large = ["Consensus · Group 0", "Consensus · Group 2"];
+        assert_eq!(named(&[3, 2, 4]), large);
+        assert_eq!(named(&[2, 2]), ["Consensus"]);
+        assert_eq!(named(&[]), ["Consensus"]);
     }
 
     /// With 10 bases for each pixel, a point has the nearest change that is 2 pixels from it or

@@ -80,6 +80,10 @@ pub const MAX: &str = "Max";
 pub const TO: &str = "to";
 /// The words about typed numbers that do not make a range.
 pub const BAD_RANGE: &str = "Type two numbers, with the maximum larger than the minimum.";
+/// The words of the items of a read track. They put its reads in groups by haplotype, and they show
+/// the consensus of its reads.
+pub const PHASE: &str = "Group by phase";
+pub const CONSENSUS: &str = "Consensus";
 /// The words of the item that shows the colors of the file of a track.
 pub const FILE_COLORS: &str = "Use file colors";
 /// The heading of the rules of a filter.
@@ -147,6 +151,10 @@ pub enum Act {
     Link,
     /// Fixes the range of a signal track. Without a range, the track takes the range in view.
     Range(Option<Scale>),
+    /// Puts the reads of a track in groups by haplotype, or stops.
+    Phase,
+    /// Shows the consensus of the reads of a track, or stops.
+    Consensus,
 }
 
 /// The modes of a track with its mode chosen, and a separator.
@@ -182,6 +190,23 @@ pub fn signal(
         choice(SHARED_SCALE, Act::Link, linked),
         Item::Range { min, max },
         choice(AUTO_RANGE, Act::Range(None), !fixed),
+        Item::Separator,
+    ]);
+    items
+}
+
+/// The groups and the consensus of a read track, and a separator. `phase` tells if the reads are in
+/// groups by haplotype. Reads without haplotypes have no item for groups.
+pub fn reads(phase: Option<bool>, consensus: bool) -> Vec<Item> {
+    let choice = |words: &str, act, chosen| Item::Choice {
+        words: words.to_owned(),
+        act,
+        chosen,
+    };
+    let phase = phase.map(|chosen| choice(PHASE, Act::Phase, chosen));
+    let mut items: Vec<Item> = phase.into_iter().collect();
+    items.extend([
+        choice(CONSENSUS, Act::Consensus, consensus),
         Item::Separator,
     ]);
     items

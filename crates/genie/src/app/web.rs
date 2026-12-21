@@ -18,7 +18,7 @@ use crate::page::data_url;
 use crate::paths::file_name;
 use crate::reference::Reference;
 use crate::saved::HUES;
-use crate::track::{self, Content, Format, Lift, Loaded, Source, Track, feature_fields};
+use crate::track::{self, Content, Format, Grouping, Lift, Loaded, Source, Track, feature_fields};
 
 use super::{Genie, Message, Session};
 
@@ -386,6 +386,11 @@ impl View<'_> {
         let mode = MODES.iter().find(|(_, one)| *one == mode);
         options.extend(mode.map(|(name, _)| ("mode", words(name))));
         options.extend(track.height.map(|height| ("height", pixels(height))));
+        // The file has the haplotypes of the HP tags, but not those of a variant track.
+        let phased = track.options.group == Grouping::Phase && track.options.phase.is_none();
+        options.extend(phased.then(|| ("group", words("phase"))));
+        let consensus = track.plot.consensus;
+        options.extend(consensus.then_some(("consensus", Json::Bool(true))));
         options.extend(self.labels(track));
         let pending = Pending {
             source: Arc::clone(&track.source),

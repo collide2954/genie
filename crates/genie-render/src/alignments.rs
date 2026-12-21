@@ -18,6 +18,14 @@ pub const GROUP_GAP: f32 = 14.0;
 
 const GROUP_SIZE: f32 = 10.0;
 
+/// The name of the group of the reads of a haplotype, or of the reads without a haplotype.
+pub fn haplotype(phase: Option<i64>) -> String {
+    match phase {
+        Some(phase) => format!("Haplotype {phase}"),
+        None => "No haplotype".to_owned(),
+    }
+}
+
 const FADED_BELOW: u8 = 20;
 const GAPS_FROM: f64 = 6.0;
 const LETTERS_FROM: f64 = 8.0;

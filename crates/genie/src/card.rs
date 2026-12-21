@@ -619,6 +619,28 @@ pub(crate) fn p_value(p: f64) -> String {
     }
 }
 
+/// The card of a methylation lane at a site, with the counts of each modification and the group of
+/// the reads. The counts of the modification of the lane come first, with their percentage.
+fn methylation_content(
+    name: &str,
+    position: u64,
+    group: Option<&String>,
+    counts: &[(String, u32, u32)],
+) -> (String, Region, Vec<String>) {
+    let mut lines: Vec<String> = group.into_iter().cloned().collect();
+    for (other, modified, total) in counts {
+        let reads = format!("{modified} of {total} {}", plural(*total, "read"));
+        if other == name {
+            let percent = (modified * 100 + total / 2) / (*total).max(1);
+            lines.insert(0, format!("Modified {reads} · {percent} %"));
+        } else {
+            lines.push(format!("{other} {reads}"));
+        }
+    }
+    let span = Region::between(position, position + 1);
+    (name.to_owned(), span, lines)
+}
+
 /// The card of a methylation difference, with the counts of each group, the difference in
 /// percentage points and the p value of Fisher's exact test.
 fn difference_content(
@@ -829,23 +851,7 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
             position,
             group,
             counts,
-        } => {
-            let mut lines: Vec<String> = group.iter().cloned().collect();
-            for (other, modified, total) in counts {
-                let reads = format!("{modified} of {total} {}", plural(*total, "read"));
-                if other == name {
-                    let percent = (modified * 100 + total / 2) / (*total).max(1);
-                    lines.insert(0, format!("Modified {reads} · {percent} %"));
-                } else {
-                    lines.push(format!("{other} {reads}"));
-                }
-            }
-            (
-                name.clone(),
-                Region::between(*position, position + 1),
-                lines,
-            )
-        }
+        } => methylation_content(name, *position, group.as_ref(), counts),
         Detail::Difference {
             name,
             groups,
@@ -855,7 +861,10 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
             name,
             under,
             reference,
-        } => consensus_content(name, under, *reference, counting),
+        } => {
+            let lines = consensus_lines(under, *reference, counting);
+            (name.clone(), under.shown(), lines)
+        }
         Detail::Fraction { sample, fraction } => fraction_content(sample, fraction),
         Detail::Ld {
             first,
@@ -905,24 +914,6 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
         Detail::Association { association, name } => association_content(association, name),
         Detail::Species { name, span, lines } => (name.clone(), *span, lines.clone()),
     }
-}
-
-/// The card of a consensus at a place. An insertion is between two bases, so its card has the
-/// place of both.
-fn consensus_content(
-    name: &str,
-    under: &Under,
-    reference: Option<u8>,
-    counting: Counting,
-) -> (String, Region, Vec<String>) {
-    let place = under.span.start();
-    let span = if under.span.is_empty() {
-        Region::between(place.saturating_sub(1), place + 1)
-    } else {
-        under.span
-    };
-    let lines = consensus_lines(under, reference, counting);
-    (name.to_owned(), span, lines)
 }
 
 /// The -log10 p and the p-value of a row of GWAS summary statistics.

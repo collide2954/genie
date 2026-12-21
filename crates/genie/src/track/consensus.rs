@@ -3,14 +3,13 @@
 use std::sync::Arc;
 
 use genie_core::alignment::Alignment;
-use genie_core::consensus::LEAST_READS;
-use genie_render::consensus::Lane;
+use genie_render::consensus::{Lane, of_groups};
 
 use super::{OTHER, Pile, groups_of};
 
 impl Pile {
-    /// The consensus of each group of reads that has a name and `LEAST_READS` reads or more. When
-    /// there is no such group, it is the consensus of all reads. The pile finds it one time.
+    /// The consensus of each group of reads that has a name and enough reads. When there is no
+    /// such group, it is the consensus of all reads. The pile finds it one time.
     pub fn consensus(&self) -> Arc<Vec<Lane>> {
         self.consensus.get_or(0, || self.find_consensus())
     }
@@ -20,22 +19,16 @@ impl Pile {
         let bases = (self.reference.as_slice(), self.offset);
         let members: Vec<usize> = (0..self.reads.len()).collect();
         let (keys, order) = groups_of(&self.reads, &members, (self.grouping, &self.values));
-        let mut lanes = Vec::new();
-        for key in order {
-            if key == OTHER || !self.group_has_value(key) {
-                continue;
-            }
+        let named = order
+            .into_iter()
+            .filter(|&key| key != OTHER && self.group_has_value(key));
+        let groups = named.map(|key| {
             let own = self.reads.iter().zip(&keys).filter(|(_, own)| **own == key);
             let own: Vec<&Alignment> = own.map(|(read, _)| &read.alignment).collect();
-            if own.len() >= LEAST_READS as usize {
-                lanes.push(Lane::new(Some(self.group_name(key)), own, region, bases));
-            }
-        }
-        if lanes.is_empty() {
-            let all = self.reads.iter().map(|read| &read.alignment);
-            lanes.push(Lane::new(None, all, region, bases));
-        }
-        lanes
+            (self.group_name(key), own)
+        });
+        let all = self.reads.iter().map(|read| &read.alignment);
+        of_groups(groups, all, region, bases)
     }
 }
 

@@ -11324,6 +11324,35 @@ ORIGIN
         );
     }
 
+    /// The file of the web viewer keeps the groups by haplotype and the lanes of the consensus.
+    /// It does not have the haplotypes of a variant track, so those reads have no groups there.
+    #[test]
+    fn pages_keep_the_haplotypes_and_the_consensus_of_reads() {
+        use genie_formats::json::Json;
+        let mut genie = with_consensus();
+        go(&mut genie, "chr1:11-50");
+        let kept = |genie: &Genie| -> Vec<(&str, Json)> {
+            let page = genie.session.as_ref().unwrap().page().unwrap();
+            let (mut options, _) = page.tracks.into_iter().next().unwrap();
+            options.retain(|(key, _)| ["group", "consensus"].contains(key));
+            options
+        };
+        let group = ("group", Json::Text("phase".to_owned()));
+        let consensus = ("consensus", Json::Bool(true));
+        assert_eq!(kept(&genie), [group.clone(), consensus.clone()]);
+        let track = &mut genie.session.as_mut().unwrap().tracks[0];
+        track.options.phase = Some(crate::track::Phase {
+            track: 1,
+            sample: 0,
+        });
+        assert_eq!(kept(&genie), [consensus]);
+        let track = &mut genie.session.as_mut().unwrap().tracks[0];
+        (track.options.phase, track.plot.consensus) = (None, false);
+        assert_eq!(kept(&genie), [group]);
+        genie.session.as_mut().unwrap().tracks[0].options.group = Grouping::Strand;
+        assert_eq!(kept(&genie), []);
+    }
+
     /// A genie with a track and a region in view that exports a figure with a title.
     fn titled() -> Genie {
         let mut genie = with_track();

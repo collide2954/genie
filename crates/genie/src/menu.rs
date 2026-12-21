@@ -45,7 +45,7 @@ const COLORS_HEIGHT: f32 = SWATCH_ROW + SEPARATOR_HEIGHT;
 /// The three modes and their separator.
 const MODES_HEIGHT: f32 = 3.0 * LINK_HEIGHT + SEPARATOR_HEIGHT;
 pub const GROUPS: [(&str, Grouping); 2] = [
-    ("Group by phase", Grouping::Phase),
+    (shared::PHASE, Grouping::Phase),
     ("Group by strand", Grouping::Strand),
 ];
 pub const TOGGLES: [(&str, Toggle); 6] = [
@@ -747,7 +747,8 @@ fn read_items<'a>(track: &Track, place: &Place) -> Vec<Element<'a, Message>> {
             difference,
         ));
     }
-    items.push(item("Consensus", Change::Consensus, track.plot.consensus));
+    let consensus = track.plot.consensus;
+    items.push(item(shared::CONSENSUS, Change::Consensus, consensus));
     items.push(item("Sashimi plot", Change::Sashimi, track.plot.sashimi));
     if track.plot.sashimi {
         items.push(junction_row(track));
@@ -1275,6 +1276,8 @@ fn message(id: u64, act: Act) -> Message {
         Act::Style(style) => Message::TrackChanged(id, Change::Style(style)),
         Act::Link => Message::TrackChanged(id, Change::Link),
         Act::Range(range) => Message::Range(id, range.map_or(Ranging::Auto, Ranging::Set)),
+        Act::Phase => Message::TrackChanged(id, Change::Group(Grouping::Phase)),
+        Act::Consensus => Message::TrackChanged(id, Change::Consensus),
     }
 }
 

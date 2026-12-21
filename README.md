@@ -760,7 +760,7 @@ With **Web viewer**, genie writes a JSON file with the options of the [web viewe
 - The file has only the features and the variants that the filters of the tracks keep. The cards of the features have the same fields as in the app.
 - The genotypes have no phase. A variant has its three most severe annotations.
 - A BAM or CRAM track is in the file when the view shows its reads. The file has the reads that the track shows and the depth of all its reads. The reads of a CRAM file are in the file as BAM data.
-- The reads have the look of a new track. Groups, soft clips, modified bases, junction arcs and pairs in one row do not show.
+- The reads have the look of a new track, with the lanes of the [consensus](#consensus). Groups by haplotype show when the haplotypes come from HP tags. Other groups, soft clips, modified bases, junction arcs and pairs in one row do not show.
 - A signal track, such as a bigWig, bedGraph or bedMethyl file, is in the file with each value in view, up to 100,000 values. With more values, the file has the lowest, the highest and the mean value of longer spans.
 - Tracks that overlay a signal track have lanes of their own in the file. A signal track with a comparison shows its own values.
 - The web viewer shows only features, variants, reads and signals. If the view has other tracks, such as Hi-C tracks, genie tells you that they are not in the file.
@@ -833,6 +833,8 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
 | `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. |
+| `group` | With `phase`, the reads of a BAM or CRAM track show in groups by haplotype, from their HP tags. |
+| `consensus` | With `true`, lanes show the [consensus](#consensus) of the reads of a BAM or CRAM track. Reads in groups have a lane for each haplotype. |
 | `style` | How a signal track shows its values: `bars` (default) or `line`. |
 | `range` | The range of a signal track, as a list of the lowest and the highest value, for example `[0, 50]`. Without it, the range fits the values in view. |
 | `scale` | With `shared`, a signal track has the same range as the other tracks with this option. The default is `own`. |
@@ -862,6 +864,8 @@ Point at a feature, a variant, a read or a value of a signal to see its card, an
 A VCF track with breakends (BND) shows them as arcs above its sites, as in the app. Two breakends that join each other give one arc, and a breakend to another chromosome gives a stub. Point at an arc or a stub to see the card of its breakend.
 
 A BAM track shows the coverage and the reads under it, as in the app. Its data is usually a cut of a BAM file from `genie page` or the export dialog, with the reads that the app shows. Where the reads are deep, the app keeps up to 100 of the reads that start in each window of 50 bases, as IGV does. A line under the coverage marks the windows with reads that were left out, and the card of a mark gives their number. Data without `coverage`, such as a small BAM file, gets the same limit. The viewer then also hides duplicates, secondary reads and reads that failed the quality checks.
+
+The menu of a read track has **Group by phase**, when the reads have haplotypes, and **Consensus**. They show the reads of each haplotype and the consensus of its reads, as in the app.
 
 A signal track shows bars or a line, as in the app. The track menu sets the style, the range and the shared scale. The data is a bedGraph file, a bigWig file, or the part of a signal file from `genie page` or the export dialog.
 

@@ -34,7 +34,7 @@ use genie_render::{bands, guides, labels, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
-use crate::pile::{Builder, Hit, KEPT, Pile};
+use crate::pile::{Builder, Hit, KEPT, Pile, Shown};
 use crate::plot::Plot;
 use crate::remote::{self, Remote, What};
 use crate::{data, fonts, marks};
@@ -74,12 +74,6 @@ impl Reference {
             usize::try_from(index).map_or(self.bases.len(), |index| index.min(self.bases.len()))
         };
         &self.bases[place(region.start())..place(region.end())]
-    }
-
-    /// The base at a position of the contig, if the piece holds it.
-    fn base(&self, position: u64) -> Option<u8> {
-        let index = usize::try_from(position.checked_sub(self.start)?).ok()?;
-        self.bases.get(index).copied()
     }
 }
 
@@ -140,6 +134,8 @@ pub struct Track {
     pub trios: Vec<Trio>,
     /// How the track shows the values of a signal.
     pub plot: Plot,
+    /// What the track shows of its reads.
+    pub reads: Shown,
 }
 
 impl Track {
@@ -434,6 +430,7 @@ impl Viewer {
             return Err("Only BED, VCF and BAM tracks take mode.".to_owned());
         }
         let (height, plot) = (height_of(options)?, Plot::of(options, signal)?);
+        let reads = Shown::of(options, &kind)?;
         let colors = match options.get("colors") {
             None => true,
             Some(Json::Bool(colors)) if kind == "bed" => *colors,
@@ -485,6 +482,7 @@ impl Viewer {
             rows: Rows::default(),
             trios: Vec::new(),
             plot,
+            reads,
         };
         track.arrange(self.table.as_ref(), &self.reference.name);
         track.derive();
@@ -735,7 +733,15 @@ impl Viewer {
                 let mode = track.variant_mode(header.samples.len());
                 [shared::modes(mode), shared::arranged(&track.choice)].concat()
             }
-            Data::Reads(pile) => shared::modes(pile.mode(track.mode)),
+            Data::Reads(pile) => {
+                let Shown { phase, consensus } = track.reads;
+                let groups = (phase || pile.has_haplotypes()).then_some(phase);
+                [
+                    shared::modes(pile.mode(track.mode, track.reads)),
+                    shared::reads(groups, consensus),
+                ]
+                .concat()
+            }
             Data::Signal(values) => {
                 let columns = signal::columns(self.viewport, values);
                 let range = range_of(track, &columns, self.shared_range());
@@ -819,6 +825,8 @@ impl Viewer {
             Act::Style(style) => track.plot.style = style,
             Act::Link => track.plot.link(),
             Act::Range(range) => track.plot.fix(range),
+            Act::Phase => track.reads.phase = !track.reads.phase,
+            Act::Consensus => track.reads.consensus = !track.reads.consensus,
         }
         Ok(())
     }
@@ -943,9 +951,9 @@ impl Viewer {
                 (shape, Body::Scene(primitives))
             }
             Data::Reads(pile) => {
-                let mode = pile.mode(track.mode);
-                let base = |position| self.reference.base(position);
-                (pile.shape(mode), pile.body(viewport, mode, base))
+                let shown = track.reads;
+                let mode = pile.mode(track.mode, shown);
+                (pile.shape(mode, shown), pile.body(viewport, mode, shown))
             }
             Data::Signal(values) => {
                 let columns = signal::columns(viewport, values);
@@ -1080,8 +1088,8 @@ impl Viewer {
         })
     }
 
-    /// The card of a read, or of a window where reads were left out, at a point of the lane of a
-    /// BAM track. The point is in pixels from the top left corner of the lane.
+    /// The card at a point of the lane of a BAM track. It is of a read, of the consensus, or of a
+    /// window where reads were left out. The point is in pixels from the top left corner.
     fn read_card(
         &self,
         pile: &Pile,
@@ -1089,13 +1097,16 @@ impl Viewer {
         place: usize,
         point: (f32, f32),
     ) -> Option<Card> {
-        let mode = pile.mode(track.mode);
-        let ((title, span, lines), fields) = match pile.at(self.viewport, mode, point)? {
+        let shown = track.reads;
+        let mode = pile.mode(track.mode, shown);
+        let hit = pile.at(self.viewport, (mode, shown), point)?;
+        let ((title, span, lines), fields) = match hit {
             Hit::Read(index, insertion) => {
                 let (title, span, lines, fields) = pile.read_words(index, insertion);
                 ((title, span, lines), fields)
             }
             Hit::Left(index) => (pile.left_words(index), Vec::new()),
+            Hit::Consensus(lane, under) => (pile.consensus_words(lane, &under, shown), Vec::new()),
         };
         Some(Card {
             title,
@@ -1342,9 +1353,12 @@ pub(crate) fn choice<T: Copy>(
         .find(|(known, _)| known.eq_ignore_ascii_case(&name))
         .map(|&(_, value)| Some(value))
         .ok_or_else(|| {
-            let names: Vec<&str> = choices.iter().map(|&(known, _)| known).collect();
-            let names = listed(&names, "and");
-            format!("\"{name}\" is not a {key}. The {key}s are {names}.")
+            let known: Vec<&str> = choices.iter().map(|&(known, _)| known).collect();
+            let all = match known[..] {
+                [one] => format!("The only {key} is {one}."),
+                _ => format!("The {key}s are {}.", listed(&known, "and")),
+            };
+            format!("\"{name}\" is not a {key}. {all}")
         })
 }
 
@@ -2091,11 +2105,120 @@ mod tests {
         let card = viewer.card_at(17.0, top + 50.0).unwrap();
         assert_eq!(card.lines[2], "Mate unmapped");
         let menu = viewer.menu(0).unwrap();
-        assert_eq!(menu_words(&menu), ["Expanded *", "Squished", "Collapsed"]);
+        let words = ["Expanded *", "Squished", "Collapsed", "-", "Consensus"];
+        assert_eq!(menu_words(&menu), words);
         assert_eq!(viewer.field_menu(0, "MAPQ", "60", false), None);
         viewer.act(0, Act::Mode(Mode::Collapsed)).unwrap();
         assert_eq!(lane_height(&mut viewer), 36.0);
         assert_eq!(read_cards(&mut viewer, &[(17.0, 40.0)]), [None]);
+    }
+
+    /// Three reads of haplotype 1 with T at base 1,010, and three of haplotype 2 with the bases of
+    /// the reference. A last read has no haplotype.
+    fn phased() -> Vec<u8> {
+        let mut reads = Vec::new();
+        for at in 0..3 {
+            for (phase, second) in [(2, b'C'), (1, b'T')] {
+                let mut one = read(&format!("h{phase}-{at}"), 1_008);
+                one.bases[1] = second;
+                one.tags.phase = Some(phase);
+                reads.push((1, one));
+            }
+        }
+        reads.push((1, read("plain", 1_008)));
+        bam_data(&reads)
+    }
+
+    /// The menu puts the reads in groups by haplotype and shows the consensus in lanes under the
+    /// coverage, as in the app.
+    #[test]
+    fn read_tracks_show_haplotypes_and_their_consensus() {
+        let mut viewer = viewer();
+        viewer.add(r#"{"name": "a.bam"}"#, &phased()).unwrap();
+        assert_eq!(lane_height(&mut viewer), 36.0 + 1.0 + 70.0);
+        let mut words = vec!["Expanded *", "Squished", "Collapsed", "-"];
+        words.extend(["Group by phase", "Consensus"]);
+        assert_eq!(menu_words(&viewer.menu(0).unwrap()), words);
+        // Four of the seven reads have the base of the reference.
+        viewer.act(0, Act::Consensus).unwrap();
+        assert_eq!(lane_height(&mut viewer), 36.0 + 1.0 + 17.0 + 70.0);
+        let top = viewer.lanes[0].0;
+        let card = viewer.card_at(19.0, top + 45.0).unwrap();
+        assert_eq!(card.title, "Consensus");
+        let lines = ["C, as in the reference · 4 of 7 reads", "C 4 · T 3"];
+        assert_eq!(card.lines, lines);
+        // Three groups with names of 14 pixels are under the lanes of two haplotypes.
+        viewer.act(0, Act::Phase).unwrap();
+        assert_eq!(
+            lane_height(&mut viewer),
+            36.0 + 1.0 + 34.0 + 3.0 * 14.0 + 70.0
+        );
+        let points = [(19.0, 45.0), (19.0, 62.0), (19.0, 90.0), (19.0, 134.0)];
+        let base = "chr17:1,010-1,010".to_owned();
+        let locus = "chr17:1,009-1,012".to_owned();
+        assert_eq!(
+            read_cards(&mut viewer, &points),
+            [
+                Some(("Consensus · Haplotype 1".to_owned(), base.clone())),
+                Some(("Consensus · Haplotype 2".to_owned(), base)),
+                Some(("h1-0".to_owned(), locus.clone())),
+                Some(("h2-0".to_owned(), locus)),
+            ]
+        );
+        let card = viewer.card_at(19.0, top + 45.0).unwrap();
+        assert_eq!(card.lines, ["C > T · 3 of 3 reads"]);
+        let page = viewer.page(false, estimate);
+        for text in [
+            "Haplotype 1",
+            "Haplotype 2",
+            "No haplotype",
+            "Consensus · Haplotype 1",
+        ] {
+            assert!(page.contains(&format!(">{text}<")), "{text}\n{page}");
+        }
+        viewer.act(0, Act::Mode(Mode::Collapsed)).unwrap();
+        assert_eq!(lane_height(&mut viewer), 36.0 + 1.0 + 34.0);
+        assert!(read_cards(&mut viewer, &points[..1])[0].is_some());
+    }
+
+    /// The options of a page can group the reads and show the consensus at the start.
+    #[test]
+    fn options_group_reads_and_show_their_consensus() {
+        let mut viewer = viewer();
+        let options = r#"{"name": "a.bam", "group": "phase", "consensus": true}"#;
+        viewer.add(options, &phased()).unwrap();
+        let words = menu_words(&viewer.menu(0).unwrap());
+        assert_eq!(words[4..], ["Group by phase *", "Consensus *"]);
+        assert_eq!(
+            lane_height(&mut viewer),
+            36.0 + 1.0 + 34.0 + 3.0 * 14.0 + 70.0
+        );
+        // The item that ends the groups shows also when no read has a haplotype.
+        let plain = bam_data(&[(1, read("r1", 1_008))]);
+        viewer.add(options, &plain).unwrap();
+        let words = menu_words(&viewer.menu(1).unwrap());
+        assert_eq!(words[4], "Group by phase *");
+        for (options, fault) in [
+            (
+                r#"{"name": "a.bed", "group": "phase"}"#,
+                "Only BAM and CRAM tracks take group.",
+            ),
+            (
+                r#"{"name": "a.bw", "consensus": true}"#,
+                "Only BAM and CRAM tracks take consensus.",
+            ),
+            (
+                r#"{"name": "a.bam", "group": "strand"}"#,
+                "\"strand\" is not a group. The only group is phase.",
+            ),
+            (
+                r#"{"name": "a.bam", "consensus": 1}"#,
+                "The consensus of a track must be true or false.",
+            ),
+        ] {
+            let error = viewer.add(options, &plain).err();
+            assert_eq!(error.as_deref(), Some(fault), "{options}");
+        }
     }
 
     /// A BAM track keeps up to 100 of the reads that start in each window of 50 bases, as IGV and

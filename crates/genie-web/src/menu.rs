@@ -171,6 +171,8 @@ fn act_json(out: &mut String, act: &Act) {
             out.push('}');
         }
         Act::Link => out.push_str("{\"link\":true}"),
+        Act::Phase => out.push_str("{\"phase\":true}"),
+        Act::Consensus => out.push_str("{\"consensus\":true}"),
         Act::Range(None) => out.push_str("{\"range\":null}"),
         Act::Range(Some(range)) => {
             let _ = write!(out, "{{\"range\":[{},{}]}}", range.min, range.max);
@@ -201,11 +203,15 @@ pub fn act(text: &str) -> Result<Act, String> {
             .map(|&(_, style)| Act::Style(style))
             .ok_or_else(unknown);
     }
-    if value.get("colors").is_some() {
-        return Ok(Act::Colors);
-    }
-    if value.get("link").is_some() {
-        return Ok(Act::Link);
+    for (key, act) in [
+        ("colors", Act::Colors),
+        ("link", Act::Link),
+        ("phase", Act::Phase),
+        ("consensus", Act::Consensus),
+    ] {
+        if value.get(key).is_some() {
+            return Ok(act);
+        }
     }
     if let Some(range) = value.get("range") {
         return match range {
@@ -384,6 +390,20 @@ mod tests {
                 r#"{"kind":"separator"}]}"#
             )
         );
+        let reads = Menu {
+            width: shared::WIDTH,
+            items: shared::reads(Some(true), false),
+            clip: false,
+        };
+        assert_eq!(
+            reads.json(),
+            concat!(
+                r#"{"width":168,"clip":false,"items":["#,
+                r#"{"kind":"choice","words":"Group by phase","chosen":true,"act":{"phase":true}},"#,
+                r#"{"kind":"choice","words":"Consensus","chosen":false,"act":{"consensus":true}},"#,
+                r#"{"kind":"separator"}]}"#
+            )
+        );
     }
 
     /// The script gives back the acts of items as they were. A number field gives its bound as
@@ -409,6 +429,8 @@ mod tests {
             Act::Link,
             Act::Range(None),
             Act::Range(Scale::between(-1.5, 1e-3)),
+            Act::Phase,
+            Act::Consensus,
         ];
         for each in acts {
             let mut text = String::new();
