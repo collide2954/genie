@@ -857,7 +857,7 @@ genie image brca1.json brca1.png
 
 - The JSON file has the options of `genie.mount`. The export dialog of the app writes such a file. In it, a reference, a sample table or a track can have a `path` in place of its data. A path is relative to the JSON file.
 - For a BAM track with a `path`, the image shows the reads of the reference, as `genie page` cuts them.
-- `--width POINTS` sets the width, from 200 to 4,096. The default is the `width` of the options, else 1,280. A PNG image has two pixels for each point.
+- `--width POINTS` sets the width, from 200 to 4,096, in place of the `width` of the options. Without it, the width is the `width` of the options, else 800 points. A PNG image has two pixels for each point.
 - `--theme dark` uses the dark theme. The default is light.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.
 

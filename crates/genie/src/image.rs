@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use genie_formats::json::{self, Json};
 use genie_web::viewer::Viewer;
 use iced::Element;
 
@@ -107,16 +108,7 @@ pub fn command(arguments: &[OsString]) -> ExitCode {
 
 /// Makes the image of a request. It gives the lines that tell what genie made.
 fn run(request: &Request) -> Result<Vec<String>, String> {
-    let options = fs::read_to_string(&request.options)
-        .map_err(|error| format!("genie cannot read {}. {error}", request.options.display()))?;
-    let folder = request.options.parent().unwrap_or(Path::new(""));
-    // The page has the data of its files, with the reads of BAM files in the reference.
-    let page = crate::page::embedded(&options, folder)?;
-    let none = |name: &str| Err(format!("genie cannot read {name}."));
-    let mut viewer = Viewer::from_page(&page, &none)?;
-    if let Some(width) = request.width {
-        viewer.resize(f64::from(width));
-    }
+    let mut viewer = viewer(request)?;
     let path = request.image.clone();
     if svg_file(&path) == Some(true) {
         fs::write(&path, viewer.svg(request.dark, svg::width))
@@ -139,6 +131,33 @@ fn run(request: &Request) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// The viewer of the page of a request, with the data of its files in the page.
+fn viewer(request: &Request) -> Result<Viewer, String> {
+    let mut options = fs::read_to_string(&request.options)
+        .map_err(|error| format!("genie cannot read {}. {error}", request.options.display()))?;
+    if let Some(width) = request.width {
+        options = with_width(&options, width)?;
+    }
+    let folder = request.options.parent().unwrap_or(Path::new(""));
+    // The page has the data of its files, with the reads of BAM files in the reference.
+    let page = crate::page::embedded(&options, folder)?;
+    let none = |name: &str| Err(format!("genie cannot read {name}."));
+    Viewer::from_page(&page, &none)
+}
+
+/// The options with a width in place of their own width. So the image shows the bases that a
+/// page of that width shows.
+fn with_width(options: &str, width: f32) -> Result<String, String> {
+    let mut options =
+        json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
+    let Json::Object(pairs) = &mut options else {
+        return Err("The options must be a JSON object.".to_owned());
+    };
+    pairs.retain(|(key, _)| key != "width");
+    pairs.push(("width".to_owned(), Json::Number(f64::from(width))));
+    Ok(options.write())
+}
+
 /// The page of a viewer as an image at twice its size, as the images of the app are.
 pub(crate) fn png(viewer: &mut Viewer, dark: bool) -> Option<Image> {
     let picture = viewer.picture(dark, svg::width);
@@ -153,9 +172,10 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use super::{Request, png, run};
+    use super::{Request, png, run, viewer};
     use crate::font;
     use crate::scratch::Scratch;
+    use crate::svg;
     use genie_web::viewer::Viewer;
 
     const OPTIONS: &str = r#"{
@@ -244,6 +264,28 @@ mod tests {
         };
         let error = run(&missing).unwrap_err();
         assert!(error.starts_with("genie cannot read none.fa."), "{error}");
+    }
+
+    #[test]
+    fn images_of_a_width_show_the_locus_of_the_options() {
+        let scratch = Scratch::new("image-width");
+        scratch.file("piece.fa", format!(">chr17\n{}\n", "ACGT".repeat(50)));
+        let options = scratch.file(
+            "page.json",
+            r#"{"reference": {"name": "chr17", "start": 1001, "path": "piece.fa"},
+                "width": 400, "locus": "chr17:1,051-1,150"}"#,
+        );
+        let request = Request {
+            options,
+            image: PathBuf::from("page.svg"),
+            width: Some(800.0),
+            dark: false,
+        };
+        let mut viewer = viewer(&request).unwrap();
+        assert_eq!(viewer.locus(), "chr17:1,051-1,150");
+        let page = viewer.page(false, svg::width);
+        let root = &page[..page.find('>').unwrap()];
+        assert!(root.contains(r#" width="800""#), "{root}");
     }
 
     #[test]
