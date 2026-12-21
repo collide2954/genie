@@ -29,6 +29,22 @@ local function read(path)
   return bytes
 end
 
+-- Gives the options in a JSON file. The JSON functions of Pandoc need less than a second for 1 MB
+-- of data. The functions of Quarto need minutes, because they copy a text again at each tab and
+-- line end in it.
+local function options_in(path)
+  local ok, options = pcall(pandoc.json.decode, read(path), false)
+  if not ok or type(options) ~= "table" then
+    stop("The file " .. path .. " must have the options of a page in JSON.")
+  end
+  return options
+end
+
+-- Gives the tracks of the options.
+local function tracks_of(options)
+  return type(options.tracks) == "table" and options.tracks or {}
+end
+
 -- Gives a data URL with the bytes of a file.
 local function data_url(path)
   return "data:application/octet-stream;base64," .. quarto.base64.encode(read(path))
@@ -47,7 +63,7 @@ local function embed(options, folder)
     end
   end
   local files = { options.samples }
-  for _, track in ipairs(options.tracks or {}) do
+  for _, track in ipairs(tracks_of(options)) do
     table.insert(files, track)
   end
   for _, file in ipairs(files) do
@@ -82,7 +98,7 @@ local function page(file)
     if not ok then
       stop("genie-cli cannot make the page of " .. file .. ". " .. tostring(problem))
     end
-    return quarto.json.decode(read(output))
+    return options_in(output)
   end)
 end
 
@@ -102,9 +118,9 @@ local function viewer(file, folder)
     version = VERSION,
     scripts = { "genie-wasm.js", "genie.js", "genie-quarto.js" },
   })
-  local options = quarto.json.decode(read(file))
+  local options = options_in(file)
   local cuts = false
-  for _, track in ipairs(options.tracks or {}) do
+  for _, track in ipairs(tracks_of(options)) do
     cuts = cuts or (type(track) == "table" and is_cut(track))
   end
   if cuts then
@@ -112,7 +128,7 @@ local function viewer(file, folder)
   else
     options = embed(options, pandoc.path.directory(file))
   end
-  for _, track in ipairs(options.tracks or {}) do
+  for _, track in ipairs(tracks_of(options)) do
     if type(track) == "table" then
       track.url = address(track.url, folder)
       track.index = address(track.index, folder)
@@ -122,7 +138,7 @@ local function viewer(file, folder)
   local id = "genie-" .. count
   -- Text such as "</script>" in the JSON can end the script element early, so the JSON writes
   -- each "<" as "\u003c". The character "<" can occur only in JSON strings.
-  local json = quarto.json.encode(options):gsub("<", "\\u003c")
+  local json = pandoc.json.encode(options):gsub("<", "\\u003c")
   return pandoc.RawBlock(
     "html",
     '<div class="genie-figure" id="' .. id .. '"></div>\n'

@@ -46,4 +46,13 @@ mod tests {
             "quarto/_extensions/genie/genie.lua must set VERSION to {VERSION}"
         );
     }
+
+    /// The JSON functions of Quarto take minutes for a page with 1 MB of data. They copy a text
+    /// again at each tab and line end in it. The functions of Pandoc take less than a second.
+    #[test]
+    fn the_quarto_extension_reads_json_with_pandoc() {
+        let shortcode = include_str!("../../../quarto/_extensions/genie/genie.lua");
+        assert!(shortcode.contains("pandoc.json.decode"));
+        assert!(!shortcode.contains("quarto.json."));
+    }
 }
