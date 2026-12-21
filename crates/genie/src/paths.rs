@@ -3,7 +3,9 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 /// The name of the folders of genie.
 pub const APP: &str = "genie";
@@ -22,17 +24,50 @@ pub fn config_dir() -> Option<PathBuf> {
     place(Kind::Config)
 }
 
-/// The folder of genie for a kind of files. The tests have folders of their own, so that they
-/// never read or change the files of the user.
+/// The folder of genie for a kind of files. Each run of the tests has folders of its own, so that
+/// the tests never read or change the files of the user.
 fn place(kind: Kind) -> Option<PathBuf> {
     if cfg!(test) {
         let name = match kind {
             Kind::Cache => "cache",
             Kind::Config => "config",
         };
-        return Some(env::temp_dir().join("genie-tests").join(name));
+        return Some(test_run().join(name));
     }
     folder(kind, env::consts::OS, |key: &str| env::var_os(key))
+}
+
+/// The temporary folder of this run of the tests, with the number of its process as the name. The
+/// first use removes an earlier folder with this number, and the old folders of other runs.
+fn test_run() -> &'static Path {
+    static RUN: OnceLock<PathBuf> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let runs = env::temp_dir().join("genie-tests");
+        let run = runs.join(std::process::id().to_string());
+        let _ = fs::remove_dir_all(&run);
+        sweep(&runs, SystemTime::now());
+        run
+    })
+}
+
+/// Removes the folders in runs that are more than a day old. Runs of the tests at the same time
+/// keep their folders.
+fn sweep(runs: &Path, now: SystemTime) {
+    let Ok(entries) = fs::read_dir(runs) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| {
+                now.duration_since(modified)
+                    .is_ok_and(|age| age > Duration::from_hours(24))
+            });
+        if old {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 pub fn appimage_folder() -> Option<PathBuf> {
@@ -104,8 +139,9 @@ mod tests {
     use std::ffi::OsString;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
 
-    use super::{Kind, folder, launched_from, replace};
+    use super::{Kind, folder, launched_from, replace, sweep};
     use crate::scratch::Scratch;
 
     fn names(folder: &Path) -> Vec<OsString> {
@@ -117,20 +153,41 @@ mod tests {
         names
     }
 
+    /// The cache and the settings of a run of the tests are in a temporary folder of that run.
+    /// The tests then never read or change the folders of the user.
     #[test]
     fn tests_keep_their_files_away_from_the_user() {
-        let own = std::env::temp_dir().join("genie-tests");
+        let run = std::env::temp_dir()
+            .join("genie-tests")
+            .join(std::process::id().to_string());
         for (folder, kind) in [
             (super::cache_dir(), Kind::Cache),
             (super::config_dir(), Kind::Config),
         ] {
             let folder = folder.unwrap();
-            assert!(folder.starts_with(&own), "{}", folder.display());
+            assert!(folder.starts_with(&run), "{}", folder.display());
             let user = super::folder(kind, std::env::consts::OS, |key: &str| {
                 std::env::var_os(key)
             });
-            assert_ne!(Some(folder), user);
+            if let Some(user) = user {
+                assert!(!folder.starts_with(&user), "{}", folder.display());
+            }
         }
+    }
+
+    /// A run of the tests removes the folders of other runs when they are more than a day old.
+    /// A run at the same time keeps its folder.
+    #[test]
+    fn old_folders_of_other_runs_of_the_tests_go_away() {
+        let scratch = Scratch::new("test-runs");
+        let runs = scratch.file("unused", "").with_file_name("genie-tests");
+        let other = runs.join("1");
+        fs::create_dir_all(other.join("cache")).unwrap();
+        sweep(&runs, SystemTime::now());
+        assert!(other.join("cache").is_dir());
+        sweep(&runs, SystemTime::now() + Duration::from_hours(25));
+        assert!(!other.exists());
+        assert!(runs.is_dir());
     }
 
     #[test]
