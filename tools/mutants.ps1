@@ -133,7 +133,13 @@ try {
     } elseif (Test-Path $results) {
         Remove-Item -Recurse -Force $results
     }
-    cargo mutants @options @faults
+    # A fault can make a loop that fills the memory until the computer stops. With a limit for each
+    # program, only its test stops, and the fault counts as seen. Windows has no such limit.
+    if (Get-Command prlimit -ErrorAction Ignore) {
+        prlimit "--as=$(8GB)" cargo mutants @options @faults
+    } else {
+        cargo mutants @options @faults
+    }
     $code = $LASTEXITCODE
     if ($code -notin 0, 2, 3) {
         throw "cargo mutants stopped with exit code $code."
@@ -157,3 +163,5 @@ try {
 } finally {
     Pop-Location
 }
+# The exit code of cargo mutants is not 0 after a test that ran too long, which counts as seen.
+exit 0

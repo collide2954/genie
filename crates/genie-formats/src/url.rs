@@ -303,7 +303,7 @@ pub fn with_suffix(address: &str, suffix: &str) -> String {
 /// An address with another extension of its file.
 pub fn with_extension(address: &str, extension: &str) -> String {
     let (path, query) = parts(address);
-    let folder = path.rfind('/').map_or(0, |at| at + 1);
+    let folder = path.rfind('/').unwrap_or(0);
     let stem = path[folder..]
         .rfind('.')
         .map_or(path.len(), |dot| folder + dot);
