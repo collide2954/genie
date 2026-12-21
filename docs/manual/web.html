@@ -82,6 +82,7 @@
 <tbody>
 <tr><td><code>reference</code></td><td>The <code>name</code> of the sequence, the <code>start</code> of its first base (default 1) and the <code>sequence</code> as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome.</td></tr>
 <tr><td><code>locus</code></td><td>The locus at the start, for example <code>chr17:43,044,295-43,125,483</code>. The default is the full reference.</td></tr>
+<tr><td><code>views</code></td><td>Views to step through, each with a <code>locus</code> and a <code>caption</code>. The viewer starts at the first view, in place of <code>locus</code>. A bar under the page shows <b>Back</b>, the number of the view, <b>Next</b> and the caption. An image of <code>genie image</code> shows the first view.</td></tr>
 <tr><td><code>title</code>, <code>label</code></td><td>The words of the first line. <code>caption: false</code> removes the line.</td></tr>
 <tr><td><code>tracks</code></td><td>The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from <code>genie page</code> and the export dialog.</td></tr>
 <tr><td><code>samples</code></td><td>A sample table for the VCF tracks, with a <code>name</code> and <code>data</code>, as in the app.</td></tr>
@@ -119,6 +120,7 @@
 <ul>
 <li><code>ready</code>: a promise that resolves when the viewer shows its page, or rejects with the fault.</li>
 <li><code>goto(locus)</code> goes to a locus, and <code>locus()</code> gives the locus that shows.</li>
+<li><code>view(2)</code> shows the second view of <code>views</code>.</li>
 <li><code>setTheme('dark')</code> and <code>setTheme('light')</code> change the theme.</li>
 <li><code>toSvg()</code> gives the page as SVG, with the fonts of genie in it. <code>toPng({ scale: 2 })</code> gives a PNG. Both take a <code>theme</code>, and both wait for the data of files on a server.</li>
 <li><code>destroy()</code> removes the viewer from the page.</li>
@@ -194,6 +196,7 @@
 <li>The link moves the last viewer before the words, or the first viewer after them if no viewer is before them.</li>
 <li>To move another viewer, give the id of its figure in <code>figure</code>, as in <code>[the promoter]{.genie figure=&quot;fig-tp53&quot; locus=&quot;chr17:7,687,000-7,690,000&quot;}</code>. The id of a viewer, such as <code>genie-2</code>, also works.</li>
 <li>The locus must be on the reference of the viewer. If it is not, the viewer stays as it is, and the problem shows when the pointer is on the link.</li>
+<li>A <code>view</code> in place of a <code>locus</code> shows a view of the viewer by its number, as in <code>[the second step]{.genie view=&quot;2&quot;}</code>.</li>
 <li>In a PDF or another format, the words stay as plain text.</li>
 </ul>
 </article>

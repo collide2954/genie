@@ -37,7 +37,7 @@ const HINT_SIZE: f32 = 11.0;
 const GAP: f32 = 6.0;
 const LOCUS_INSET: f32 = 10.0;
 /// The space at the start of the first line.
-const CAPTION_INSET: f32 = 8.0;
+pub const CAPTION_INSET: f32 = 8.0;
 /// The least space between the words of a line and its scale bar.
 const BAR_SPACE: f32 = 12.0;
 

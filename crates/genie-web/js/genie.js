@@ -61,6 +61,16 @@
     .hint.shown { opacity: 1; }
     .fault { padding: 8px 10px; font: 12px "genie Inter", sans-serif; color: var(--muted);
       background: var(--surface); border: 1px solid var(--line); white-space: pre-wrap; }
+    .views { position: sticky; bottom: 0; display: flex; align-items: center;
+      gap: var(--caption-inset); box-sizing: border-box; min-height: var(--caption-height);
+      padding: 0 var(--caption-inset); border-top: 1px solid var(--line); color: var(--text);
+      background: var(--surface); font: var(--caption-size)/1.3 "genie Inter", Inter, sans-serif;
+      cursor: auto; }
+    .views button { flex: none; padding: 0; border: 0; color: var(--accent); background: none;
+      font: inherit; cursor: pointer; }
+    .views button:disabled { color: var(--muted); cursor: default; }
+    .views .count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .views .words { flex: 1; min-width: 0; user-select: text; -webkit-user-select: text; }
     .card { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex;
       flex-direction: column; gap: 2px; max-height: calc(100vh - 8px); padding: 5px 7px;
       border: 1px solid var(--line); border-radius: var(--radius); color: var(--text);
@@ -790,13 +800,22 @@
       this.hint = document.createElement('div');
       this.hint.className = 'hint';
       this.hint.textContent = (MAC ? 'Cmd' : 'Ctrl') + '+wheel to zoom';
+      // The views of the options, the view that shows from 0, and the bar that steps through them.
+      this.views = Array.isArray(options.views) ? options.views : [];
+      this.at = 0;
+      this.bar = this.views.length > 0 ? this.viewBar() : null;
       this.root.append(this.style, this.page, this.hint);
+      if (this.bar) {
+        this.root.append(this.bar.element);
+        this.stepped();
+      }
       this.theme();
       this.ready = load(options).then((module) => this.open(module));
       this.ready.catch((fault) => this.show(fault));
       this.handle = Object.freeze({
         ready: this.ready,
         goto: (locus) => this.ready.then(() => this.goto(locus)),
+        view: (number) => this.ready.then(() => this.view(number)),
         locus: () => this.locus(),
         setTheme: (theme) => this.setTheme(theme),
         toSvg: (options) => this.ready.then(() => this.svg(options || {})),
@@ -821,6 +840,7 @@
         caption: options.caption,
         locus: options.locus,
         regions: options.regions,
+        views: options.views,
       };
       let sequence = null;
       if (reference && typeof reference === 'object') {
@@ -851,6 +871,7 @@
       }
       this.listen();
       this.paint();
+      this.stepped();
       return this.handle;
     }
 
@@ -1354,6 +1375,61 @@
           }
         }
       }
+    }
+
+    // The bar under the page with Back, the number of the view, Next and the caption of the view.
+    // Presses, keys and the wheel on the bar stay there, so they do not move the view.
+    viewBar() {
+      const button = (words, step) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = words;
+        button.addEventListener('click', () => this.stepTo(this.at + step));
+        return button;
+      };
+      const element = document.createElement('div');
+      element.className = 'views';
+      const back = button('Back', -1);
+      const count = document.createElement('span');
+      count.className = 'count';
+      const next = button('Next', 1);
+      const words = document.createElement('span');
+      words.className = 'words';
+      element.append(back, count, next, words);
+      for (const type of ['pointerdown', 'dblclick', 'wheel', 'keydown']) {
+        element.addEventListener(type, (event) => event.stopPropagation());
+      }
+      return { element, back, count, next, words };
+    }
+
+    // Shows the number and the caption of the view in the bar. Its buttons work when the viewer
+    // is ready.
+    stepped() {
+      const bar = this.bar;
+      if (!bar) {
+        return;
+      }
+      const view = this.views[this.at];
+      bar.count.textContent = this.at + 1 + ' of ' + this.views.length;
+      bar.words.textContent = view && typeof view.caption === 'string' ? view.caption : '';
+      bar.back.disabled = !this.number || this.at === 0;
+      bar.next.disabled = !this.number || this.at === this.views.length - 1;
+    }
+
+    // Shows a view of the options, counted from 0.
+    stepTo(index) {
+      this.goto(this.views[index].locus);
+      this.at = index;
+      this.stepped();
+    }
+
+    // Shows a view of the options by its number, from 1.
+    view(number) {
+      const count = this.views.length;
+      if (!Number.isInteger(number) || number < 1 || number > count) {
+        throw new Error('The viewer has ' + count + (count === 1 ? ' view.' : ' views.'));
+      }
+      this.stepTo(number - 1);
     }
 
     // Shows a fault in place of the page.

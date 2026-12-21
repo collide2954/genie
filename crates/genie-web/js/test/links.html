@@ -12,10 +12,13 @@
 <p>After it, <span class="genie" data-locus="chr17:1,011-1,030" id="middle">the middle</span> and
 <span class="genie" data-locus="chr9:1-20" id="wrong">a wrong locus</span> move it too.
 <span class="genie" data-figure="fig-two" data-locus="chr1:11-30" id="named"><em>The second</em> viewer</span> is far below.
-<span class="genie" id="plain">Words without a locus</span> stay text.</p>
+<span class="genie" id="plain">Words without a locus</span> stay text.
+<span class="genie" data-figure="fig-two" data-view="2" id="step">The second step</span> and
+<span class="genie" data-figure="fig-two" data-view="5" id="missing">a step that is not there</span> show views.</p>
 <div style="height: 4000px"></div>
 <figure id="fig-two"><div id="genie-2" style="width: 400px"></div><figcaption>Second</figcaption></figure>
-<script type="application/json" data-genie="genie-2">{"reference": {"name": "chr1", "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"}}</script>
+<script type="application/json" data-genie="genie-2">{"reference": {"name": "chr1", "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"},
+  "views": [{"locus": "chr1:1-20", "caption": "Start"}, {"locus": "chr1:21-40", "caption": "End"}]}</script>
 <script src="check.js"></script>
 <script src="../genie-wasm.js"></script>
 <script src="../genie.js"></script>
@@ -65,6 +68,14 @@
     return until(() => told['genie-2'] === 'chr1:11-30');
   }).then(() => {
     check.truthy('a link opens the viewer far below', host('genie-2'), 'closed');
+    check.equal('the title of a link to a view names the view', link('step').title, 'View 2');
+    link('step').click();
+    return until(() => told['genie-2'] === 'chr1:21-40');
+  }).then(() => {
+    link('missing').click();
+    return until(() => link('missing').title !== 'View 5');
+  }).then(() => {
+    check.equal('a view that is not there shows the problem', link('missing').title, 'The viewer has 2 views.');
   }).catch((error) => {
     check.fail('the links move the viewers', error);
   }).then(check.done);

@@ -852,6 +852,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | --- | --- |
 | `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
+| `views` | Views to step through, each with a `locus` and a `caption`. The viewer starts at the first view, in place of `locus`. A bar under the page shows **Back**, the number of the view, **Next** and the caption. An image of `genie image` shows the first view. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
 | `tracks` | The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
@@ -888,6 +889,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 - `ready`: a promise that resolves when the viewer shows its page, or rejects with the fault.
 - `goto(locus)` goes to a locus, and `locus()` gives the locus that shows.
+- `view(2)` shows the second view of `views`.
 - `setTheme('dark')` and `setTheme('light')` change the theme.
 - `toSvg()` gives the page as SVG, with the fonts of genie in it. `toPng({ scale: 2 })` gives a PNG. Both take a `theme`, and both wait for the data of files on a server.
 - `destroy()` removes the viewer from the page.
@@ -1005,6 +1007,7 @@ In an HTML page, the words become a link. A click on the link shows the locus in
 - The link moves the last viewer before the words, or the first viewer after them if no viewer is before them.
 - To move another viewer, give the id of its figure in `figure`, as in `[the promoter]{.genie figure="fig-tp53" locus="chr17:7,687,000-7,690,000"}`. The id of a viewer, such as `genie-2`, also works.
 - The locus must be on the reference of the viewer. If it is not, the viewer stays as it is, and the problem shows when the pointer is on the link.
+- A `view` in place of a `locus` shows a view of the viewer by its number, as in `[the second step]{.genie view="2"}`.
 - In a PDF or another format, the words stay as plain text.
 
 ## Commands from other programs

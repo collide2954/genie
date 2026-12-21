@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A viewer steps through the views of its options</title>
+</head>
+<body>
+<pre id="result">waiting</pre>
+<div id="viewer" style="width: 400px"></div>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const viewer = genie.mount(document.getElementById('viewer'), {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT' },
+    locus: 'chr17:1,001-1,020',
+    views: [{ locus: 'chr17:1,011-1,030', caption: 'The middle' }, { locus: 'chr17:1,021-1,040' }],
+  });
+  const bar = () => document.querySelector('#viewer .genie-viewer').shadowRoot.querySelector('.views');
+  const part = (name) => bar().querySelector(name);
+  const button = (words) => Array.from(bar().querySelectorAll('button')).find((found) => found.textContent === words);
+  check.equal('the bar waits for the viewer', button('Next').disabled, true);
+  viewer.ready.then(() => {
+    check.equal('the viewer starts at the first view', viewer.locus(), 'chr17:1,011-1,030');
+    check.equal('the bar shows the number of the view', part('.count').textContent, '1 of 2');
+    check.equal('the bar shows the caption of the view', part('.words').textContent, 'The middle');
+    check.equal('the first view has no step back', button('Back').disabled, true);
+    button('Next').click();
+    check.equal('Next shows the next view', viewer.locus(), 'chr17:1,021-1,040');
+    check.equal('the number follows the view', part('.count').textContent, '2 of 2');
+    check.equal('a view without a caption shows no words', part('.words').textContent, '');
+    check.equal('the last view has no next step', button('Next').disabled, true);
+    button('Back').click();
+    check.equal('Back shows the view before', viewer.locus(), 'chr17:1,011-1,030');
+    return viewer.view(2);
+  }).then(() => {
+    check.equal('the handle shows a view by its number', viewer.locus(), 'chr17:1,021-1,040');
+    return viewer.view(3).then(() => 'shown', (fault) => fault.message);
+  }).then((found) => {
+    check.equal('a view that is not there is a fault', found, 'The viewer has 2 views.');
+  }).catch((error) => {
+    check.fail('the viewer steps through its views', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

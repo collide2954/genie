@@ -3,7 +3,7 @@
 //! have one copy, in genie-render.
 
 use genie_render::palette::{DARK, DARK_DATA, DataColors, LIGHT, LIGHT_DATA, RAISED, Rgba, Tokens};
-use genie_render::{card, controls, menu};
+use genie_render::{card, controls, figure, menu};
 
 /// The numbers of the controls, the places of the cards and the menus, and the style of the
 /// script, as JSON. The style has the CSS properties that both looks share, and the colors of
@@ -34,8 +34,8 @@ pub fn json() -> String {
     )
 }
 
-/// The CSS properties that both looks share, as the sizes of the cards and the menus, and the
-/// shadow of both.
+/// The CSS properties that both looks share, as the sizes of the cards, the menus and the first
+/// line, and the shadow of both.
 fn common() -> String {
     let sizes = [
         ("label", card::LABEL_WIDTH),
@@ -73,6 +73,9 @@ fn common() -> String {
         ("field-y", menu::FIELD_PADDING[0]),
         ("field-x", menu::FIELD_PADDING[1]),
         ("field-radius", menu::FIELD_RADIUS),
+        ("caption-height", figure::CAPTION_HEIGHT),
+        ("caption-size", figure::CAPTION_SIZE),
+        ("caption-inset", figure::CAPTION_INSET),
     ];
     let mut text: Vec<String> = sizes
         .iter()

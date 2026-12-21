@@ -372,7 +372,15 @@ impl Viewer {
         for range in marks::ranges(options, &|locus| viewer.span_of(locus))? {
             viewer.marks.insert(range);
         }
-        if let Some(locus) = options.get("locus").and_then(Json::text) {
+        let views = views_of(options)?;
+        for (index, locus) in views.iter().enumerate() {
+            viewer
+                .place_of(locus)
+                .map_err(|error| format!("The locus of view {} is wrong. {error}", index + 1))?;
+        }
+        // A page with views starts at the first view.
+        let start = views.into_iter().next();
+        if let Some(locus) = start.or_else(|| options.get("locus").and_then(Json::text)) {
             viewer.goto(&locus)?;
         }
         Ok(viewer)
@@ -1473,6 +1481,26 @@ pub(crate) fn hue(name: &str) -> Option<Hue> {
     })
 }
 
+/// The loci of the views in the options of a page. Each view has a locus, and the script of the
+/// page shows its caption.
+fn views_of(options: &Json) -> Result<Vec<String>, String> {
+    let Some(views) = options.get("views") else {
+        return Ok(Vec::new());
+    };
+    let views = views
+        .list()
+        .ok_or("The views of the options must be a list.")?;
+    views
+        .iter()
+        .enumerate()
+        .map(|(index, view)| {
+            view.get("locus")
+                .and_then(Json::text)
+                .ok_or_else(|| format!("View {} has no locus.", index + 1))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use genie_core::Region;
@@ -2040,6 +2068,30 @@ mod tests {
         ] {
             assert_eq!(viewer.add(options, b"").err().unwrap_or_default(), error);
         }
+    }
+
+    /// A page with views starts at the first view, also with a locus in its options. A view
+    /// without a locus, or with a locus off the reference, is a fault.
+    #[test]
+    fn pages_with_views_start_at_the_first_view() {
+        let options = r#"{"reference": {"name": "chr17", "start": 1001,
+            "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"}, "width": 400,
+            "locus": "chr17:1,001-1,020",
+            "views": [{"locus": "chr17:1,011-1,030", "caption": "The middle"},
+                {"locus": "chr17:1,021-1,040"}]}"#;
+        let viewer = Viewer::open(options).unwrap();
+        assert_eq!(viewer.locus(), "chr17:1,011-1,030");
+        let fault = |text: &str| Viewer::open(text).err().unwrap_or_default();
+        let wrong = options.replace("chr17:1,021-1,040", "chr9:1-20");
+        let found = fault(&wrong);
+        assert_eq!(
+            found,
+            "The locus of view 2 is wrong. The reference has only chr17."
+        );
+        let missing = options.replace(r#"{"locus": "chr17:1,021-1,040"}"#, "{}");
+        assert_eq!(fault(&missing), "View 2 has no locus.");
+        let number = options.replace(r#""views": ["#, r#""views": 3, "other": ["#);
+        assert_eq!(fault(&number), "The views of the options must be a list.");
     }
 
     #[test]

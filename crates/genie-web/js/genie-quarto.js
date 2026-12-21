@@ -3,6 +3,7 @@
 // of the page. The data-genie attribute of that script element names the element of the viewer.
 // The words of a span with the class genie and a locus become a link that shows the locus in a
 // viewer. In the document, such a span is [exon 11]{.genie locus="chr17:43,091,000-43,095,000"}.
+// A span with the number of a view in place of the locus shows that view of the viewer.
 (function () {
   'use strict';
 
@@ -35,14 +36,16 @@
     return before.length > 0 ? before[before.length - 1] : elements[0] || null;
   }
 
-  // Makes the spans of the text with the class genie and a locus into links. A click on a link
-  // shows its locus in its viewer, and scrolls the page to the viewer if it is not in view. The
-  // title of a link is its locus, or the problem with the locus after a click.
+  // Makes the spans of the text with the class genie and a locus or a view into links. A click on
+  // a link shows its locus or its view in its viewer. The page scrolls to the viewer if it is not
+  // in view. The title of a link is its locus or its view, or the problem after a click.
   function links(elements, open) {
     const less = window.matchMedia('(prefers-reduced-motion: reduce)');
     for (const span of document.querySelectorAll('span.genie')) {
       const locus = value(span, 'locus');
-      if (!locus) {
+      const view = Number(value(span, 'view'));
+      const what = locus || (view ? 'View ' + view : '');
+      if (!what) {
         continue;
       }
       const element = target(span, elements);
@@ -53,24 +56,23 @@
       const link = document.createElement('a');
       link.className = 'genie-link';
       link.href = '#' + element.id;
-      link.title = locus;
+      link.title = what;
       link.append(...span.childNodes);
       span.append(link);
       link.addEventListener('click', (event) => {
         event.preventDefault();
         const shown = element.closest('figure') || element;
         shown.scrollIntoView({ behavior: less.matches ? 'auto' : 'smooth', block: 'nearest' });
-        open(element)
-          .goto(locus)
-          .then(
-            () => {
-              link.title = locus;
-            },
-            (fault) => {
-              link.title = fault.message;
-              console.warn('genie: ' + fault.message);
-            },
-          );
+        const viewer = open(element);
+        (locus ? viewer.goto(locus) : viewer.view(view)).then(
+          () => {
+            link.title = what;
+          },
+          (fault) => {
+            link.title = fault.message;
+            console.warn('genie: ' + fault.message);
+          },
+        );
       });
     }
   }
