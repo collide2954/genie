@@ -8,7 +8,7 @@ use iced::widget::operation;
 use crate::card::{Card, Detail};
 use crate::chrome;
 use crate::shortcuts::Command;
-use crate::track::{self, Lift, Source};
+use crate::track::{self, Keep, Lift, Source};
 
 use super::{
     Filtering, Genie, MAX_PANELS, Message, Paneling, Popup, Regions, Session, Suggestion, Sweep,
@@ -551,8 +551,7 @@ impl Genie {
             return self.inform(text);
         }
         let source = Arc::clone(&track.source);
-        let (names, rules) = (track.contigs.clone(), track.filter.rules.clone());
-        let (trios, reviews) = (Arc::clone(&track.trios), Arc::clone(&track.reviews));
+        let (names, keep) = (track.contigs.clone(), Keep::of(track));
         let (reference, contig) = (Arc::clone(&session.reference), session.contig);
         Task::perform(
             async move {
@@ -563,7 +562,7 @@ impl Genie {
                     contig,
                     position,
                     forward,
-                    (&rules, &trios, &reviews),
+                    &keep,
                 )
             },
             move |result| Message::Jumped(id, forward, result),
@@ -673,13 +672,11 @@ impl Genie {
         let checks = self.filtered_for(named).into_iter().filter_map(|id| {
             let track = session.tracks.iter().find(|track| track.id == id)?;
             let contig = track.contigs.get(named.contig)?.clone()?;
-            let (source, rules) = (Arc::clone(&track.source), track.filter.rules.clone());
-            let (trios, reviews) = (Arc::clone(&track.trios), Arc::clone(&track.reviews));
+            let (source, keep) = (Arc::clone(&track.source), Keep::of(track));
             let (name, span) = (named.name.clone(), named.span);
             Some(Task::perform(
                 async move {
-                    let keep = (&rules[..], &trios[..], &*reviews);
-                    let hidden = track::hides(&source, &contig, span, &name, keep);
+                    let hidden = track::hides(&source, &contig, span, &name, &keep);
                     (name, hidden)
                 },
                 move |(name, hidden)| Message::Filter(id, Filtering::Checked(name, hidden)),

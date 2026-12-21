@@ -1,8 +1,13 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use genie_core::alignment::{Alignment, Op, Tags};
+use genie_formats::fai::FaiRecord;
 use genie_formats::{bai, bam, bgzf};
+
+use crate::reference::Reference;
 
 pub struct Scratch(PathBuf);
 
@@ -18,6 +23,25 @@ impl Scratch {
         let path = self.0.join(name);
         fs::write(&path, content).unwrap();
         path
+    }
+
+    /// A reference with the names and the bases of these contigs, from a FASTA file with one line
+    /// for each contig.
+    pub fn reference(&self, contigs: &[(&str, &str)]) -> Arc<Reference> {
+        let (mut text, mut records) = (String::new(), Vec::new());
+        for (name, bases) in contigs {
+            writeln!(text, ">{name}").unwrap();
+            let length = bases.len() as u64;
+            records.push(FaiRecord {
+                name: (*name).to_owned(),
+                length,
+                offset: text.len() as u64,
+                line_bases: length,
+                line_width: length + 1,
+            });
+            writeln!(text, "{bases}").unwrap();
+        }
+        Arc::new(Reference::fasta(self.file("ref.fa", text), records).unwrap())
     }
 
     /// A BAM file with reads on one contig, in the order of their starts, and its index beside it.

@@ -411,11 +411,8 @@ mod tests {
         let scope = Scope {
             step: 1,
             detail: true,
-            rules: &[],
             length: 300_000,
-            phased: &[],
-            cells: None,
-            depths: None,
+            ..Scope::default()
         };
         let gene = |loaded: Loaded| {
             let Content::Features(annotation) = loaded.content else {

@@ -15,7 +15,7 @@ use crate::card::{Card, Changes, Detail, Noted};
 use crate::escape::Escape;
 use crate::icon::{self, Icon};
 use crate::location::Location;
-use crate::track::{self, Made, Scope, Track, made};
+use crate::track::{self, Made, Track, made};
 use crate::{paths, style};
 
 use super::labels::Pane;
@@ -118,29 +118,6 @@ fn set_ranges(mark: &mut Mark, which: Ranges, ranges: Option<Vec<Region>>, empty
         }
         (_, None) => false,
     }
-}
-
-/// Loads own features. They are in memory, so each change shows at once.
-pub(super) fn load(
-    track: &mut Track,
-    (panel, contig): (usize, usize),
-    (name, wanted): (&str, Region),
-    (step, length): (u64, u64),
-) {
-    let scope = Scope {
-        step,
-        detail: true,
-        rules: &track.filter.rules,
-        length,
-        phased: &[],
-        cells: None,
-        depths: None,
-    };
-    let lift = track.lift.as_deref();
-    let place = (name, wanted);
-    let no_bases = |_: Region| Ok(Vec::new());
-    let loaded = track::load_track(&track.source, lift, place, track.options, scope, no_bases);
-    track.accept_at(panel, contig, wanted, loaded.map(Arc::new));
 }
 
 impl Genie {

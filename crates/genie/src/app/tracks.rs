@@ -33,9 +33,7 @@ use crate::saved::{self, Saved, SavedTrack};
 use crate::scene::Pointer;
 use crate::settings::starts::Starts;
 use crate::tiles::{Key, TILING};
-use crate::track::{
-    self, Calls, Change, Content, Grouping, Loaded, Phasing, Pile, Scope, Source, Track,
-};
+use crate::track::{self, Calls, Change, Content, Grouping, Job, Loaded, Pile, Source, Track};
 
 use super::orders::Answer;
 use super::view::{
@@ -694,103 +692,42 @@ impl Genie {
         only: Option<u64>,
     ) -> Vec<Task<Message>> {
         let frame = session.shown((contig, viewport));
-        let (visible, step) = (frame.visible, frame.step);
-        let length = viewport.length();
-        let wanted = visible.expand(visible.len(), length);
+        let wanted = frame.visible.expand(frame.visible.len(), viewport.length());
         let (reference, drawing) = (&session.reference, session.drawing);
-        let hidden: Vec<u64> = session
-            .tracks
+        let tracks = &session.tracks;
+        let hidden = |id: u64| tracks.iter().any(|track| track.id == id && track.hidden);
+        let jobs: Vec<(usize, Job)> = tracks
             .iter()
-            .filter(|track| track.hidden)
-            .map(|track| track.id)
-            .collect();
-        let phasings: Vec<(u64, Phasing)> = session
-            .tracks
-            .iter()
-            .filter_map(|track| Some((track.id, Phasing::of(&session.tracks, track, contig)?)))
-            .collect();
-        let depths: Vec<(u64, track::Depths)> = session
-            .tracks
-            .iter()
-            .filter_map(|track| {
-                let found = track::Depths::of(
-                    &session.tracks,
-                    track,
-                    (&reference.assembly, contig),
-                    frame.widest,
-                )?;
-                Some((track.id, found))
-            })
-            .collect();
-        session
-            .tracks
-            .iter_mut()
-            .filter(|track| only.is_none_or(|id| track.id == id) && !track.source.has_domains())
-            .filter(|track| !track.hidden && track.over.is_none_or(|base| !hidden.contains(&base)))
-            .filter(|track| track.needs_within(panel, frame, drawing.span(track)))
-            .filter_map(|track| {
-                let name = track.contigs[contig].clone()?;
-                track.slot_mut(panel).wanted = Some((contig, wanted));
-                if track.source.own().is_some() {
-                    super::own::load(track, (panel, contig), (&name, wanted), (step, length));
-                    return None;
-                }
-                let (id, source, options) = (track.id, Arc::clone(&track.source), track.options);
-                let (reference, rules) = (Arc::clone(reference), track.filter.rules.clone());
-                let (detail, lift) = (source.detailed(frame.widest), track.lift.clone());
-                let ld = options.ld.map(|_| track.ld_samples());
-                let phasing = phasings
-                    .iter()
-                    .find(|(known, _)| *known == id)
-                    .map(|(_, phasing)| phasing.clone());
-                let cells = track.cells.as_ref().map(|cells| Arc::clone(&cells.map));
-                let ratio = depths
-                    .iter()
-                    .find(|(known, _)| *known == id)
-                    .map(|(_, found)| found.clone());
-                Some(Task::perform(
-                    async move {
-                        let started = Instant::now();
-                        let bases =
-                            |window: Region| reference.fetch(contig, window.clamp_to(length));
-                        let phased =
-                            phasing.map_or(Ok(Vec::new()), |phasing| phasing.sites(wanted));
-                        let result = phased.and_then(|phased| {
-                            let scope = Scope {
-                                step,
-                                detail,
-                                rules: &rules,
-                                length,
-                                phased: &phased,
-                                cells: cells.as_ref(),
-                                depths: ratio.as_ref(),
-                            };
-                            let lift = lift.as_deref();
-                            track::load_track(&source, lift, (&name, wanted), options, scope, bases)
-                        });
-                        let result = match &ld {
-                            Some(samples) => {
-                                result.map(|loaded| track::with_ld(loaded, samples.as_deref()))
-                            }
-                            None => result,
-                        };
-                        match &result {
-                            Ok(loaded) => log::debug!(
-                                "Loaded {} items of {} at {name}:{}-{} in {:.0?}",
-                                loaded.count(),
-                                source.name,
-                                wanted.start() + 1,
-                                wanted.end(),
-                                started.elapsed()
-                            ),
-                            Err(error) => log::warn!("{}: {error}", source.name),
-                        }
-                        result.map(Arc::new)
-                    },
-                    move |result| Message::TrackLoaded(id, panel, contig, wanted, result),
+            .enumerate()
+            .filter(|(_, track)| only.is_none_or(|id| track.id == id))
+            .filter(|(_, track)| !track.source.has_domains())
+            .filter(|(_, track)| !track.hidden && !track.over.is_some_and(hidden))
+            .filter(|(_, track)| track.needs_within(panel, frame, drawing.span(track)))
+            .filter_map(|(at, track)| {
+                let place = (&reference.assembly, contig);
+                Some((
+                    at,
+                    Job::of(tracks, track, place, (frame.widest, frame.step))?,
                 ))
             })
-            .collect()
+            .collect();
+        let mut tasks = Vec::new();
+        for (at, job) in jobs {
+            let track = &mut session.tracks[at];
+            track.slot_mut(panel).wanted = Some((contig, wanted));
+            if track.source.own().is_some() {
+                // Own features are in memory, so each change shows at once.
+                let loaded = job.load(reference, wanted).map(Arc::new);
+                track.accept_at(panel, contig, wanted, loaded);
+                continue;
+            }
+            let (id, reference) = (track.id, Arc::clone(reference));
+            tasks.push(Task::perform(
+                async move { job.load(&reference, wanted).map(Arc::new) },
+                move |result| Message::TrackLoaded(id, panel, contig, wanted, result),
+            ));
+        }
+        tasks
     }
 
     fn fetch_bases(&mut self) -> Task<Message> {

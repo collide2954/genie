@@ -43,6 +43,7 @@ pub mod domains;
 mod features;
 mod fragments;
 mod gwas;
+mod job;
 pub mod junctions;
 mod lift;
 mod links;
@@ -62,6 +63,7 @@ pub use domains::DomainFile;
 pub use features::FeatureFile;
 pub use fragments::FragmentFile;
 pub use gwas::GwasFile;
+pub use job::Job;
 pub use junctions::JunctionFile;
 pub use lift::{Lift, load_lifted};
 pub use links::LinkFile;
@@ -3529,11 +3531,8 @@ pub fn load(
     let scope = Scope {
         step,
         detail,
-        rules: &[],
         length: region.end(),
-        phased: &[],
-        cells: None,
-        depths: None,
+        ..Scope::default()
     };
     load_kept(source, contig, region, options, scope, reference)
 }
@@ -3571,11 +3570,8 @@ pub fn cut_signal(
     let scope = Scope {
         step: 1,
         detail: true,
-        rules: &[],
         length: place.1.end(),
-        phased: &[],
-        cells: None,
-        depths: None,
+        ..Scope::default()
     };
     let none = |_: Region| Err(format!("{} has no bases.", source.name));
     match signal::fitted(load_track(source, lift, place, options, scope, none)?) {
@@ -3589,7 +3585,7 @@ pub fn cut_signal(
 /// How to load a region. It has the step of the summaries, whether to load the records or their
 /// density, the filter and the length of the contig. It also has the phased SNVs that give
 /// haplotypes to reads, in the order of their places, and the cell type of each barcode.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Scope<'a> {
     pub step: u64,
     pub detail: bool,
@@ -3761,9 +3757,37 @@ pub fn association_fields(source: &Source, association: &Association) -> Vec<Fie
     }
 }
 
-/// The rules of the filter of a track, and the trios that give its variants their Inheritance
-/// field. The review marks give their Review fields.
-pub type Keep<'a> = (&'a [Rule], &'a [Trio], &'a Reviews);
+/// What decides which features or variants stay in a track. It has the rules of the filter of the
+/// track, and the trios and the review marks that give fields to its variants.
+#[derive(Debug, Clone, Default)]
+pub struct Keep {
+    rules: Vec<Rule>,
+    trios: Arc<[Trio]>,
+    reviews: Arc<Reviews>,
+}
+
+impl Keep {
+    pub fn of(track: &Track) -> Self {
+        Self {
+            rules: track.filter.rules.clone(),
+            trios: Arc::clone(&track.trios),
+            reviews: Arc::clone(&track.reviews),
+        }
+    }
+
+    /// Tells whether a variant stays. The contig has its name in the file.
+    pub fn judge(&self, source: &Source, contig: &str) -> impl Fn(&Variant) -> bool {
+        let trios = trio::on(contig, &self.trios);
+        move |variant| {
+            let review = self.reviews.of(contig, variant);
+            self.rules.is_empty()
+                || fields::passes(
+                    &self.rules,
+                    &variant_fields(source, variant, &trios, review),
+                )
+        }
+    }
+}
 
 pub fn neighbor(
     source: &Source,
@@ -3772,7 +3796,7 @@ pub fn neighbor(
     contig: usize,
     position: u64,
     forward: bool,
-    keep: Keep<'_>,
+    keep: &Keep,
 ) -> Result<Option<(usize, Region)>, String> {
     let count = assembly.contigs().len().min(names.len());
     if !source.can_jump() || contig >= count {
@@ -3802,7 +3826,7 @@ fn nearest(
     length: u64,
     threshold: Option<u64>,
     forward: bool,
-    keep: Keep<'_>,
+    keep: &Keep,
 ) -> Result<Option<Region>, String> {
     let spans = |source: &Source, name: &str, window: Region| kept(source, name, window, keep);
     let key = |span: &Region| (span.start(), span.end());
@@ -3855,33 +3879,26 @@ fn spans(source: &Source, contig: &str, region: Region) -> Result<Vec<Region>, S
     }
 }
 
-fn kept(
-    source: &Source,
-    contig: &str,
-    region: Region,
-    (rules, trios, reviews): Keep<'_>,
-) -> Result<Vec<Region>, String> {
-    if rules.is_empty() {
+fn kept(source: &Source, contig: &str, region: Region, keep: &Keep) -> Result<Vec<Region>, String> {
+    if keep.rules.is_empty() {
         return spans(source, contig, region);
     }
-    let trios = &trio::on(contig, trios);
     Ok(match &source.format {
         Format::Features(file) => file
             .features(source.data(), contig, region)?
             .1
             .iter()
-            .filter(|feature| fields::passes(rules, &feature_fields(source, feature)))
+            .filter(|feature| fields::passes(&keep.rules, &feature_fields(source, feature)))
             .map(Feature::span)
             .collect(),
-        Format::Variants(file) => file
-            .variants(source.data(), contig, region)?
-            .iter()
-            .filter(|variant| {
-                let review = reviews.of(contig, variant);
-                fields::passes(rules, &variant_fields(source, variant, trios, review))
-            })
-            .map(|variant| variant.span)
-            .collect(),
+        Format::Variants(file) => {
+            let judge = keep.judge(source, contig);
+            file.variants(source.data(), contig, region)?
+                .iter()
+                .filter(|variant| judge(variant))
+                .map(|variant| variant.span)
+                .collect()
+        }
         Format::Reads(_)
         | Format::Signal(_)
         | Format::Links(_)
@@ -3898,12 +3915,11 @@ fn kept(
 
 /// True when the track has a feature or a variant with this name at this place and the filter
 /// hides all of them.
-pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: Keep<'_>) -> bool {
-    let (rules, trios, reviews) = keep;
-    if rules.is_empty() {
+pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: &Keep) -> bool {
+    if keep.rules.is_empty() {
         return false;
     }
-    let trios = &trio::on(contig, trios);
+    let judge = keep.judge(source, contig);
     let same = |other: &str| other.eq_ignore_ascii_case(name);
     let passes: Vec<bool> = match &source.format {
         Format::Features(file) => file
@@ -3912,7 +3928,7 @@ pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: Keep
                 features
                     .iter()
                     .filter(|feature| same(feature.name()) && feature.span() == span)
-                    .map(|feature| fields::passes(rules, &feature_fields(source, feature)))
+                    .map(|feature| fields::passes(&keep.rules, &feature_fields(source, feature)))
                     .collect()
             })
             .unwrap_or_default(),
@@ -3922,10 +3938,7 @@ pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: Keep
                 variants
                     .iter()
                     .filter(|variant| same(&variant.id) && variant.span == span)
-                    .map(|variant| {
-                        let review = reviews.of(contig, variant);
-                        fields::passes(rules, &variant_fields(source, variant, trios, review))
-                    })
+                    .map(&judge)
                     .collect()
             })
             .unwrap_or_default(),
@@ -4021,8 +4034,8 @@ mod tests {
 
     use super::reads::Reads;
     use super::{
-        Change, Contacts, Content, FeatureFile, Format, Gather, Grouping, Kept, Kinds, Loaded,
-        Methyl, Options, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source, Splices,
+        Change, Contacts, Content, FeatureFile, Format, Gather, Grouping, Keep, Kept, Kinds,
+        Loaded, Methyl, Options, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source, Splices,
         TAG_GROUPS, Toggle, Track, Typed, VariantFile, change, contig_names, feature_fields, fits,
         hides, is_track, junctions, link_fields, load, load_kept, lookup, names, neighbor, open,
         open_bbi, open_typed, open_with, spans, variant_fields,
@@ -4534,6 +4547,14 @@ mod tests {
         assert_eq!(ids(&tracks), [0, 2]);
     }
 
+    /// The filter of a track with these rules, and with no trios and no review marks.
+    fn keeping(rules: &[Rule]) -> Keep {
+        Keep {
+            rules: rules.to_vec(),
+            ..Keep::default()
+        }
+    }
+
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../genie-formats/tests/data")
@@ -4690,11 +4711,8 @@ mod tests {
         let scope = Scope {
             step,
             detail: false,
-            rules: &[],
             length,
-            phased: &[],
-            cells: None,
-            depths: None,
+            ..Scope::default()
         };
         load_kept(
             source,
@@ -5199,17 +5217,13 @@ mod tests {
             name: "chr1".to_owned(),
             length: 1_000,
         }]);
+        let reviews = Arc::new(reviews);
         let next = |rules: &[Rule]| {
-            neighbor(
-                &source,
-                &names,
-                &assembly,
-                0,
-                19,
-                true,
-                (rules, &[], &reviews),
-            )
-            .unwrap()
+            let keep = Keep {
+                reviews: Arc::clone(&reviews),
+                ..keeping(rules)
+            };
+            neighbor(&source, &names, &assembly, 0, 19, true, &keep).unwrap()
         };
         assert_eq!(next(std::slice::from_ref(&hide)), Some((0, region(39, 40))));
         assert_eq!(next(&[]), Some((0, region(29, 30))));
@@ -5443,7 +5457,7 @@ ORIGIN
                             contig,
                             position,
                             forward,
-                            (&[], &[], &genie_core::review::Reviews::default()),
+                            &Keep::default(),
                         )
                         .unwrap();
                         let expected = scanned(&source, &names, contig, position, forward);
@@ -5486,7 +5500,7 @@ ORIGIN
                 contig,
                 position,
                 forward,
-                (rules, &[], &genie_core::review::Reviews::default()),
+                &keeping(rules),
             )
             .unwrap()
         };
@@ -5515,9 +5529,7 @@ ORIGIN
                 detail: false,
                 rules,
                 length: 20_000,
-                phased: &[],
-                cells: None,
-                depths: None,
+                ..Scope::default()
             };
             let loaded = file
                 .load(source.data(), "chr1", whole, scope, budget)
@@ -5568,28 +5580,28 @@ ORIGIN
             "chr1",
             region(100, 200),
             "tp53",
-            (&keep, &[], &genie_core::review::Reviews::default())
+            &keeping(&keep)
         ));
         assert!(!hides(
             &source,
             "chr1",
             region(300, 400),
             "BRCA1",
-            (&keep, &[], &genie_core::review::Reviews::default())
+            &keeping(&keep)
         ));
         assert!(!hides(
             &source,
             "chr1",
             region(100, 200),
             "TP53",
-            (&[], &[], &genie_core::review::Reviews::default())
+            &Keep::default()
         ));
         assert!(!hides(
             &source,
             "chr1",
             region(500, 600),
             "EGFR",
-            (&keep, &[], &genie_core::review::Reviews::default())
+            &keeping(&keep)
         ));
     }
 
@@ -5606,7 +5618,7 @@ ORIGIN
                 0,
                 position,
                 forward,
-                (&[], &[], &genie_core::review::Reviews::default()),
+                &Keep::default(),
             )
         };
         assert_eq!(next(0, true).unwrap(), Some((0, region(1_050, 3_208))));
@@ -5615,55 +5627,20 @@ ORIGIN
         assert_eq!(next(1_050, false).unwrap(), None);
         let calls = open(fixture("variants.vcf.gz")).unwrap();
         let names = contig_names(calls.contigs(), &assembly);
-        let first = neighbor(
-            &calls,
-            &names,
-            &assembly,
-            0,
-            0,
-            true,
-            (&[], &[], &genie_core::review::Reviews::default()),
-        )
-        .unwrap();
+        let first = neighbor(&calls, &names, &assembly, 0, 0, true, &Keep::default()).unwrap();
         assert_eq!(first, Some((0, region(1_000, 1_001))));
         assert_eq!(
-            neighbor(
-                &calls,
-                &names,
-                &assembly,
-                2,
-                0,
-                true,
-                (&[], &[], &genie_core::review::Reviews::default())
-            )
-            .unwrap(),
+            neighbor(&calls, &names, &assembly, 2, 0, true, &Keep::default()).unwrap(),
             None
         );
-        let last = neighbor(
-            &calls,
-            &names,
-            &assembly,
-            2,
-            0,
-            false,
-            (&[], &[], &genie_core::review::Reviews::default()),
-        )
-        .unwrap()
-        .unwrap();
+        let last = neighbor(&calls, &names, &assembly, 2, 0, false, &Keep::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(last.0, 1);
         let reads = open(fixture("reads.bam")).unwrap();
         let names = contig_names(reads.contigs(), &assembly);
         assert_eq!(
-            neighbor(
-                &reads,
-                &names,
-                &assembly,
-                0,
-                0,
-                true,
-                (&[], &[], &genie_core::review::Reviews::default())
-            )
-            .unwrap(),
+            neighbor(&reads, &names, &assembly, 0, 0, true, &Keep::default()).unwrap(),
             None
         );
     }
@@ -6708,11 +6685,9 @@ ORIGIN
             let scope = Scope {
                 step,
                 detail: true,
-                rules: &[],
                 length: 1_000_000,
-                phased: &[],
-                cells: None,
                 depths: depths.as_ref(),
+                ..Scope::default()
             };
             let bases = |window: Region| Ok(vec![b'A'; window.len() as usize]);
             let loaded =
@@ -6751,11 +6726,8 @@ ORIGIN
         let scope = Scope {
             step: 1,
             detail: true,
-            rules: &[],
             length: 1_000_000,
-            phased: &[],
-            cells: None,
-            depths: None,
+            ..Scope::default()
         };
         let bases = |window: Region| Ok(vec![b'A'; window.len() as usize]);
         let error = load_kept(
@@ -6798,11 +6770,9 @@ ORIGIN
         let scope = Scope {
             step,
             detail: true,
-            rules: &[],
             length: assembly.contigs()[contig].length,
-            phased: &[],
-            cells: None,
             depths: depths.as_ref(),
+            ..Scope::default()
         };
         let name = &assembly.contigs()[contig].name;
         let options = Options::default();
@@ -6878,11 +6848,9 @@ ORIGIN
             let scope = Scope {
                 step: 1,
                 detail: true,
-                rules: &[],
                 length: 1_000_000,
                 phased,
-                cells: None,
-                depths: None,
+                ..Scope::default()
             };
             let options = Options {
                 downsample: false,
@@ -7054,9 +7022,7 @@ ORIGIN
                 detail: true,
                 rules,
                 length: 8_000,
-                phased: &[],
-                cells: None,
-                depths: None,
+                ..Scope::default()
             };
             let loaded = super::load_kept(
                 &source,

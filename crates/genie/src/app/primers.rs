@@ -8,7 +8,6 @@ use std::thread;
 use genie_core::binding::{self, Bind, Binder};
 use genie_core::pcr::LONGEST;
 use genie_core::primer::{self, PCR, Pair, QPCR, SANGER, Settings};
-use genie_core::review::Reviews;
 use genie_core::{Region, Span, Target, grouped};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
@@ -20,7 +19,7 @@ use iced::{Alignment, Element, Length, Task};
 use crate::card::Detail;
 use crate::icon::{self, Icon};
 use crate::reference::Reference;
-use crate::track::{self, Content, Lift, Options, Scope, Source};
+use crate::track::{self, Content, Keep, Lift, Options, Scope, Source, Track};
 use crate::{font, style};
 
 use super::find::Finding;
@@ -92,14 +91,29 @@ pub(super) struct PrimerDialog {
 }
 
 /// A variant track whose variants primers stay off. It has its file and lift, and the name of the
-/// contig in the file. It also has the rules of its filter, and its review marks for the filter.
-type Masker = (
-    Arc<Source>,
-    Option<Arc<Lift>>,
-    String,
-    Vec<genie_formats::fields::Rule>,
-    Arc<Reviews>,
-);
+/// contig in the file. Primers stay off the variants that its filter keeps.
+struct Masker {
+    source: Arc<Source>,
+    lift: Option<Arc<Lift>>,
+    contig: String,
+    keep: Keep,
+}
+
+impl Masker {
+    /// The masker of a track for a contig in view. A track that is hidden or has no variants
+    /// masks nothing.
+    fn of(track: &Track, contig: usize) -> Option<Self> {
+        if track.hidden || !track.source.has_variants() {
+            return None;
+        }
+        Some(Self {
+            source: Arc::clone(&track.source),
+            lift: track.lift.clone(),
+            contig: track.contigs.get(contig)?.clone()?,
+            keep: Keep::of(track),
+        })
+    }
+}
 
 /// What the work needs, which is the reference, the target, the variant tracks that mask places,
 /// and the settings.
@@ -225,16 +239,9 @@ impl Genie {
         dialog.stop = Arc::new(AtomicBool::new(false));
         dialog.progress = Some(DESIGNING.to_owned());
         let contig = dialog.contig;
-        let variants = session
-            .tracks
-            .iter()
-            .filter(|track| track.source.has_variants() && !track.hidden)
-            .filter_map(|track| {
-                let name = track.contigs.get(contig)?.clone()?;
-                let source = Arc::clone(&track.source);
-                let (rules, reviews) = (track.filter.rules.clone(), Arc::clone(&track.reviews));
-                Some((source, track.lift.clone(), name, rules, reviews))
-            })
+        let tracks = session.tracks.iter();
+        let variants = tracks
+            .filter_map(|track| Masker::of(track, contig))
             .collect();
         let job = Job {
             reference: Arc::clone(&session.reference),
@@ -480,20 +487,19 @@ fn pair_rows(dialog: &PrimerDialog) -> Column<'static, Message> {
 fn masked(job: &Job, region: Region) -> Vec<u64> {
     let length = job.reference.assembly.contigs()[job.contig].length;
     let mut places = Vec::new();
-    for (source, lift, name, rules, reviews) in &job.variants {
+    for masker in &job.variants {
+        let (source, contig) = (&masker.source, masker.contig.as_str());
+        let judge = masker.keep.judge(source, contig);
         let scope = Scope {
             step: 1,
             detail: true,
-            rules,
             length,
-            phased: &[],
-            cells: None,
-            depths: None,
+            ..Scope::default()
         };
         let loaded = track::load_track(
             source,
-            lift.as_deref(),
-            (name, region),
+            masker.lift.as_deref(),
+            (contig, region),
             Options::default(),
             scope,
             |_| Err(String::new()),
@@ -504,11 +510,7 @@ fn masked(job: &Job, region: Region) -> Vec<u64> {
         let Content::Variants(calls) = &loaded.content else {
             continue;
         };
-        for variant in &calls.variants {
-            let fields = track::variant_fields(source, variant, &[], reviews.of(name, variant));
-            if !genie_formats::fields::passes(rules, &fields) {
-                continue;
-            }
+        for variant in calls.variants.iter().filter(|variant| judge(variant)) {
             let start = variant.span.start().max(region.start());
             let end = variant.span.end().min(region.end()).max(start + 1);
             places.extend(start..end);
@@ -619,11 +621,13 @@ mod tests {
 
     use genie_core::Region;
     use genie_core::primer::Settings;
+    use genie_core::trio::{DE_NOVO, Sex, Trio};
+    use genie_formats::fields::{Rule, Test};
 
-    use super::{Job, Priming, design_and_check as work};
+    use super::{Job, Masker, Priming, design_and_check as work, masked};
     use crate::app::{Genie, Message};
-    use crate::location::Location;
     use crate::scratch::Scratch;
+    use crate::track::{INHERITANCE, Track, open};
 
     /// Bases that look random, with half G and C.
     fn bases(length: usize, seed: u64) -> String {
@@ -720,14 +724,52 @@ mod tests {
                 place + 1
             ),
         );
-        let source = Arc::new(crate::track::open(Location::File(vcf)).unwrap());
-        job.variants = vec![(source, None, "chr1".to_owned(), Vec::new(), Arc::default())];
+        let track = Track::new(1, Arc::new(open(vcf).unwrap()), &job.reference.assembly);
+        job.variants = Masker::of(&track, 0).into_iter().collect();
         let pairs = work(&job, &mut |_| {}, &AtomicBool::new(false)).unwrap();
         assert!(
             pairs
                 .iter()
                 .all(|pair| !pair.pair.left.span.contains(place))
         );
+    }
+
+    /// A filter on the inheritance of the variants also chooses the variants that primers stay
+    /// off. A hidden track masks nothing.
+    #[test]
+    fn primers_stay_off_the_variants_that_the_filter_of_a_track_keeps() {
+        let scratch = Scratch::new("primers-family");
+        let reference = scratch.reference(&[("chr1", &bases(3_000, 9))]);
+        let text = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tkid\tdad\tmum\n\
+                    chr1\t101\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t0/0\t0/0\n\
+                    chr1\t201\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t0/1\t0/0\n";
+        let source = Arc::new(open(scratch.file("family.vcf", text)).unwrap());
+        let mut track = Track::new(1, source, &reference.assembly);
+        track.trios = Arc::from([Trio {
+            child: 0,
+            father: 1,
+            mother: 2,
+            sex: Sex::Unknown,
+        }]);
+        let places = |track: &Track| {
+            let job = Job {
+                reference: Arc::clone(&reference),
+                contig: 0,
+                target: Region::between(1_400, 1_500),
+                variants: Masker::of(track, 0).into_iter().collect(),
+                settings: Settings::default(),
+                whole: false,
+            };
+            masked(&job, Region::between(0, 1_000))
+        };
+        assert_eq!(places(&track), [100, 200]);
+        track.filter.rules = vec![Rule {
+            label: INHERITANCE.to_owned(),
+            test: Test::Keep(DE_NOVO.to_owned()),
+        }];
+        assert_eq!(places(&track), [100]);
+        track.hidden = true;
+        assert_eq!(places(&track), [0_u64; 0]);
     }
 
     fn opened(scratch: &Scratch) -> Genie {

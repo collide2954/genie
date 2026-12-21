@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
-use genie_core::{Locus, Region, Span, Target};
+use genie_core::{Locus, Span, Target};
 use genie_formats::features::Entry;
 use genie_formats::{bed, http};
 
@@ -353,28 +353,15 @@ impl Genie {
         let (contig, viewport) = (session.contig, session.viewport);
         let reference = Arc::clone(&session.reference);
         let visible = viewport.visible();
-        let step = track::step(viewport.scale());
+        let view = (visible.len(), track::step(viewport.scale()));
         let jobs: Vec<_> = session
             .tracks
             .iter()
             .filter_map(|track| {
                 let (contig, region) = track.slot.wanted?;
-                let name = track.contigs[contig].clone()?;
-                let source = Arc::clone(&track.source);
-                let rules = track.filter.rules.clone();
-                let ld = track.options.ld.map(|_| track.ld_samples());
-                let phasing = track::Phasing::of(&session.tracks, track, contig);
-                let cells = track.cells.as_ref().map(|cells| Arc::clone(&cells.map));
-                let place = (&session.reference.assembly, contig);
-                let depths = track::Depths::of(&session.tracks, track, place, visible.len());
-                Some((
-                    (track.id, track.lift.clone(), ld, phasing, (cells, depths)),
-                    source,
-                    name,
-                    (contig, region),
-                    track.options,
-                    rules,
-                ))
+                let place = (&reference.assembly, contig);
+                let job = track::Job::of(&session.tracks, track, place, view)?;
+                Some((track.id, (contig, region), job))
             })
             .collect();
         if viewport.scale() <= 1.0 {
@@ -385,36 +372,8 @@ impl Genie {
                 self.tile_loaded(self.generation, key, bases.map(Arc::from));
             }
         }
-        let length = viewport.length();
-        for (
-            (id, lift, ld, phasing, (cells, depths)),
-            source,
-            name,
-            (contig, region),
-            options,
-            rules,
-        ) in jobs
-        {
-            let bases = |window: Region| reference.fetch(contig, window.clamp_to(length));
-            let phased = phasing.map_or(Ok(Vec::new()), |phasing| phasing.sites(region));
-            let result = phased.and_then(|phased| {
-                let scope = track::Scope {
-                    step,
-                    detail: source.detailed(visible.len()),
-                    rules: &rules,
-                    length,
-                    phased: &phased,
-                    cells: cells.as_ref(),
-                    depths: depths.as_ref(),
-                };
-                let lift = lift.as_deref();
-                track::load_track(&source, lift, (&name, region), options, scope, bases)
-            });
-            let result = match &ld {
-                Some(samples) => result.map(|loaded| track::with_ld(loaded, samples.as_deref())),
-                None => result,
-            }
-            .map(Arc::new);
+        for (id, (contig, region), job) in jobs {
+            let result = job.load(&reference, region).map(Arc::new);
             self.on_session(|session| session.accept((id, 0), contig, region, result));
         }
         self.on_session(|session| {

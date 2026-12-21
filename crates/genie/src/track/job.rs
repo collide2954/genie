@@ -1,0 +1,151 @@
+//! The load of the data of a track in a region of a contig in view. The window and
+//! `genie snapshot` load in the same way, so they show the same data.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use genie_core::cells::CellMap;
+use genie_core::{Assembly, Region};
+use genie_formats::fields::Rule;
+
+use super::{Depths, Lift, Loaded, Options, Phasing, Scope, Source, Track, load_track, with_ld};
+use crate::reference::Reference;
+
+/// All that a load of a track needs, so that it can run on another thread.
+#[derive(Debug)]
+pub struct Job {
+    source: Arc<Source>,
+    lift: Option<Arc<Lift>>,
+    /// The contig in view, and its name in the file.
+    contig: (usize, String),
+    options: Options,
+    rules: Vec<Rule>,
+    phasing: Option<Phasing>,
+    cells: Option<Arc<CellMap>>,
+    depths: Option<Depths>,
+    /// The samples whose LD shows, or nothing for all samples.
+    samples: Option<Arc<[usize]>>,
+    step: u64,
+    detail: bool,
+}
+
+impl Job {
+    /// The load of a track for a contig of an assembly, with what the track takes from the other
+    /// tracks. `bases` is the width of the view, and `step` is the width of a summary. A file
+    /// without the contig has no load.
+    pub fn of(
+        tracks: &[Track],
+        track: &Track,
+        place: (&Assembly, usize),
+        (bases, step): (u64, u64),
+    ) -> Option<Self> {
+        let contig = place.1;
+        Some(Self {
+            source: Arc::clone(&track.source),
+            lift: track.lift.clone(),
+            contig: (contig, track.contigs.get(contig)?.clone()?),
+            options: track.options,
+            rules: track.filter.rules.clone(),
+            phasing: Phasing::of(tracks, track, contig),
+            cells: track.cells.as_ref().map(|cells| Arc::clone(&cells.map)),
+            depths: Depths::of(tracks, track, place, bases),
+            samples: track.ld_samples(),
+            step,
+            detail: track.source.detailed(bases),
+        })
+    }
+
+    /// Loads a region, and writes to the log how long it took.
+    pub fn load(&self, reference: &Reference, region: Region) -> Result<Loaded, String> {
+        let started = Instant::now();
+        let result = self.read(reference, region);
+        let (file, name) = (&self.source.name, &self.contig.1);
+        match &result {
+            Ok(loaded) => log::debug!(
+                "Loaded {} items of {file} at {name}:{}-{} in {:.0?}",
+                loaded.count(),
+                region.start() + 1,
+                region.end(),
+                started.elapsed()
+            ),
+            Err(error) => log::warn!("{file}: {error}"),
+        }
+        result
+    }
+
+    fn read(&self, reference: &Reference, region: Region) -> Result<Loaded, String> {
+        let (contig, name) = (self.contig.0, self.contig.1.as_str());
+        let length = reference.assembly.contigs()[contig].length;
+        let bases = |window: Region| reference.fetch(contig, window.clamp_to(length));
+        let phased = match &self.phasing {
+            Some(phasing) => phasing.sites(region)?,
+            None => Vec::new(),
+        };
+        let scope = Scope {
+            step: self.step,
+            detail: self.detail,
+            rules: &self.rules,
+            length,
+            phased: &phased,
+            cells: self.cells.as_ref(),
+            depths: self.depths.as_ref(),
+        };
+        let lift = self.lift.as_deref();
+        let loaded = load_track(
+            &self.source,
+            lift,
+            (name, region),
+            self.options,
+            scope,
+            bases,
+        )?;
+        Ok(if self.options.ld.is_some() {
+            with_ld(loaded, self.samples.as_deref())
+        } else {
+            loaded
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use genie_core::Region;
+
+    use super::super::{Content, Track, open};
+    use super::Job;
+    use crate::scratch::Scratch;
+
+    const CALLS: &str = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ta\tb\n\
+                         chr1\t20\trs1\tA\tC\t.\tPASS\t.\tGT\t0/1\t1/1\n\
+                         chr1\t40\trs2\tA\tG\t.\tPASS\t.\tGT\t0/0\t0/1\n\
+                         chr1\t700\trs3\tA\tT\t.\tPASS\t.\tGT\t0/1\t0/0\n";
+
+    /// A load has the variants of its region, and their LD when the track shows it. A track
+    /// whose file does not have the contig in view loads nothing.
+    #[test]
+    fn a_job_loads_a_region_with_the_options_of_its_track() {
+        let scratch = Scratch::new("job");
+        let bases = "A".repeat(1_000);
+        let reference = scratch.reference(&[("chr1", &bases), ("chr2", &bases)]);
+        let source = Arc::new(open(scratch.file("calls.vcf", CALLS)).unwrap());
+        let mut track = Track::new(7, source, &reference.assembly);
+        let region = Region::between(0, 500);
+        let job = |track: &Track, contig: usize| {
+            Job::of(&[], track, (&reference.assembly, contig), (500, 1))
+        };
+        let plain = job(&track, 0).unwrap().load(&reference, region).unwrap();
+        let Content::Variants(calls) = &plain.content else {
+            panic!("expected variants");
+        };
+        let names: Vec<&str> = calls.variants.iter().map(|site| site.id.as_str()).collect();
+        assert_eq!(names, ["rs1", "rs2"]);
+        assert!(plain.ld.is_none());
+        track.set_ld(true, None);
+        let linked = job(&track, 0).unwrap().load(&reference, region).unwrap();
+        assert!(linked.ld.is_some());
+        assert_eq!(linked.options, track.options);
+        assert!(job(&track, 1).is_none());
+    }
+}
