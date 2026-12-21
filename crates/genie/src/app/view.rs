@@ -197,7 +197,7 @@ impl Genie {
                 genome,
                 about,
                 room: chrome::locus_room(Controls::CURRENT, self.window.width),
-                narrow: chrome::narrow(Controls::CURRENT, self.window.width),
+                hidden: chrome::hidden(Controls::CURRENT, self.window.width),
             }
         });
         let mut layers = stack![column![
@@ -735,6 +735,8 @@ impl Genie {
     fn browser<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
         let (count, labels) = (session.count(), session.drawing.labels);
         let (show, portions) = (session.drawing.show, session.portions());
+        // The rows over the tracks have a column of their own. A row that comes or goes then does
+        // not move the tracks in the tree of the widgets, so the tracks keep a drag.
         let mut top = column![];
         if count == 1 {
             let band = show.band.then(|| Self::overview(session));
@@ -776,14 +778,9 @@ impl Genie {
             .style(style::scrollbar)
             .on_scroll(|viewport| Message::Scrolled(viewport.absolute_offset().y))
             .height(Length::Fill);
-        let tracks = top
-            .push(hairline())
-            .push(self.striped(
-                session,
-                tracks,
-                self.sweep.or_else(|| self.labels.drawn(&session.marks)),
-            ))
-            .height(Length::Fill);
+        let range = self.sweep.or_else(|| self.labels.drawn(&session.marks));
+        let tracks = column![top, hairline(), self.striped(session, tracks, range)];
+        let tracks = tracks.height(Length::Fill);
         let navigator = Navigator::new(tracks, self.width)
             .inset(labels.column())
             .panels(count, PANEL_GAP)
@@ -1164,30 +1161,36 @@ fn signal_body(
     Body::Scene(primitives, height)
 }
 
+/// What a track shows when the view is too wide for its data.
+fn zoom_hint(track: &Track) -> &'static str {
+    if track.source.has_reads() {
+        READ_HINT
+    } else if track.source.has_variants() {
+        VARIANT_HINT
+    } else if track.source.has_signal() {
+        SIGNAL_HINT
+    } else if track.source.has_links() {
+        LINK_HINT
+    } else if track.source.has_species() {
+        SPECIES_HINT
+    } else {
+        ZOOM_HINT
+    }
+}
+
 fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack: bool) -> Body {
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
     let mode = track.mode_at(panel, contig);
     let empty = track.source.own().is_some_and(<[_]>::is_empty);
-    let hint = slot.error.as_deref().or(empty.then_some(OWN_HINT));
+    let frame = session.shown((contig, viewport));
+    let error = track.error_at(panel, frame);
+    let hint = error.or(empty.then_some(OWN_HINT));
     if let Some(words) = hint {
         return Body::Hint(words.to_owned());
     }
-    if viewport.visible().len() > session.drawing.span(track) {
-        let words = if track.source.has_reads() {
-            READ_HINT
-        } else if track.source.has_variants() {
-            VARIANT_HINT
-        } else if track.source.has_signal() {
-            SIGNAL_HINT
-        } else if track.source.has_links() {
-            LINK_HINT
-        } else if track.source.has_species() {
-            SPECIES_HINT
-        } else {
-            ZOOM_HINT
-        };
-        return Body::Hint(words.to_owned());
+    if frame.widest > session.drawing.span(track) {
+        return Body::Hint(zoom_hint(track).to_owned());
     }
     let baf = slot.data(contig).filter(|data| data.options.baf.is_some());
     match slot.data(contig).map(|data| &data.content) {
@@ -2349,7 +2352,9 @@ fn species_shape(track: &Track, mode: features::Mode) -> Shape {
 fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape {
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
-    if slot.error.is_some() || viewport.visible().len() > session.drawing.span(track) {
+    let frame = session.shown((contig, viewport));
+    let hidden = frame.widest > session.drawing.span(track);
+    if hidden || track.error_at(panel, frame).is_some() {
         return Shape::plain(EMPTY_HEIGHT);
     }
     let mode = track.mode_at(panel, contig);
@@ -2439,7 +2444,8 @@ pub(super) fn signal_columns(
     summaries: &[genie_core::signal::Summary],
 ) -> Vec<signal::Column> {
     let columns = signal::columns(viewport, summaries);
-    if track.source.is_bigbed() {
+    // The peak of a density depends on the width of its bins, so each column shows its mean.
+    if track.source.has_density() {
         signal::density(columns)
     } else {
         columns
@@ -2455,23 +2461,24 @@ pub(super) fn signal_scale(
     if let Some(range) = track.plot.range {
         return Some(range);
     }
-    let own = signal::range(columns);
     // The whole-genome view gives all chromosomes one scale.
     let panels: Vec<usize> = if session.genome {
         (0..session.count())
-            .filter(|other| *other != panel)
+            .filter(|other| session.sets_scale(*other))
             .collect()
     } else {
-        Vec::new()
+        vec![panel]
     };
+    let own = signal::range(columns).filter(|_| panels.contains(&panel));
     let ranges = |others: &[&Track]| -> Option<signal::Scale> {
         let elsewhere = panels
             .iter()
+            .filter(|other| **other != panel)
             .filter_map(|other| signal::range(&member_columns(session, track, *other)?));
         let members = others.iter().flat_map(|member| {
-            std::iter::once(panel)
-                .chain(panels.iter().copied())
-                .filter_map(|other| signal::range(&member_columns(session, member, other)?))
+            panels
+                .iter()
+                .filter_map(|other| signal::range(&member_columns(session, member, *other)?))
         });
         own.into_iter()
             .chain(elsewhere)

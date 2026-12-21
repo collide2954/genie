@@ -366,7 +366,7 @@ impl Genie {
                 let phasing = track::Phasing::of(&session.tracks, track, contig);
                 let cells = track.cells.as_ref().map(|cells| Arc::clone(&cells.map));
                 let place = (&session.reference.assembly, contig);
-                let depths = track::Depths::of(&session.tracks, track, place, visible);
+                let depths = track::Depths::of(&session.tracks, track, place, visible.len());
                 Some((
                     (track.id, track.lift.clone(), ld, phasing, (cells, depths)),
                     source,
@@ -400,7 +400,7 @@ impl Genie {
             let result = phased.and_then(|phased| {
                 let scope = track::Scope {
                     step,
-                    detail: source.detailed(visible),
+                    detail: source.detailed(visible.len()),
                     rules: &rules,
                     length,
                     phased: &phased,

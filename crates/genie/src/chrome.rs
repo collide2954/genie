@@ -177,8 +177,8 @@ pub struct LocusField {
     /// The widest the box can be, in pixels. It is the room that the tools and the window
     /// buttons at its right leave in the window.
     pub room: u16,
-    /// True in a narrow window. Then the bar hides the buttons that the genie menu also has.
-    pub narrow: bool,
+    /// The number of the spare buttons that the bar hides, because the window is narrow.
+    pub hidden: usize,
 }
 
 /// The width of the zoom buttons after the locus box, with the gap before them.
@@ -188,9 +188,14 @@ const ZOOM_WIDTH: f32 = 8.0 + 4.0 * TOOL_SIZE + 3.0 * TOOL_GAP;
 const TOOLS_WIDTH: f32 = 7.0 * TOOL_SIZE + 6.0 * TOOL_GAP;
 /// The narrowest locus box, when the window has less room.
 const LOCUS_MIN_WIDTH: f32 = 120.0;
-/// The width of the buttons that a narrow window hides because the genie menu also has them.
-/// They are save, export, help, settings and the whole genome.
-const MENU_TOOLS: f32 = 5.0 * (TOOL_SIZE + TOOL_GAP);
+/// The buttons that a narrow window hides, in the order in which they go. The genie menu also has
+/// them.
+const SPARE: [&str; 5] = ["help", "whole-genome", "settings", "export", "save"];
+
+/// Whether the bar shows a button when it hides this number of its spare buttons.
+fn shows(id: &str, hidden: usize) -> bool {
+    !SPARE.iter().take(hidden).any(|spare| *spare == id)
+}
 
 /// The room that all buttons after the locus box leave for it in a window of this width.
 fn free(controls: Controls, window: f32) -> f32 {
@@ -201,21 +206,22 @@ fn free(controls: Controls, window: f32) -> f32 {
     window - locus_x(controls) - ZOOM_WIDTH - TOOLS_WIDTH - END_GAP - buttons
 }
 
-/// True when a window of this width is too narrow for all buttons and the narrowest locus box.
-/// The bar then hides the buttons that the genie menu also has.
-pub fn narrow(controls: Controls, window: f32) -> bool {
-    free(controls, window) < LOCUS_MIN_WIDTH
+/// The number of the spare buttons that a window of this width hides, so that the locus box shows
+/// a whole locus.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn hidden(controls: Controls, window: f32) -> usize {
+    let missing = LOCUS_WIDTH - free(controls, window);
+    // The number is from 0 to 5, so the cast keeps its value.
+    (missing / (TOOL_SIZE + TOOL_GAP))
+        .ceil()
+        .clamp(0.0, SPARE.len() as f32) as usize
 }
 
 /// The room that the buttons after the locus box leave for it in a window of this width.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub fn locus_room(controls: Controls, window: f32) -> u16 {
-    let room = free(controls, window);
-    let room = if narrow(controls, window) {
-        room + MENU_TOOLS
-    } else {
-        room
-    };
+    let gone = hidden(controls, window) as f32 * (TOOL_SIZE + TOOL_GAP);
+    let room = free(controls, window) + gone;
     // The room is clamped to the range of u16 first, so the cast keeps its value.
     room.clamp(0.0, f32::from(u16::MAX)).floor() as u16
 }
@@ -254,9 +260,9 @@ fn brand_button<'a>() -> Element<'a, Message> {
         .into()
 }
 
-/// The tools at the right of the bar. A narrow window hides the tools that the genie menu also
-/// has, and the tools for a session show only while a session is open.
-fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element<'a, Message> {
+/// The tools at the right of the bar. A narrow window hides some of them, and the tools for a
+/// session show only while a session is open.
+fn tools<'a>(appearance: Icon, open: bool, hidden: usize, keys: &Keys) -> Element<'a, Message> {
     let tracks = open.then(|| {
         tool(
             Icon::List,
@@ -273,7 +279,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element
             Message::Regions(Regions::Toggle),
         )
     });
-    let save = (open && !narrow).then(|| {
+    let save = (open && shows("save", hidden)).then(|| {
         let words = keys.tip("Save session", Command::SaveSession);
         tool(
             Icon::Save,
@@ -282,7 +288,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element
             Message::Command(Command::SaveSession),
         )
     });
-    let export = (open && !narrow).then(|| {
+    let export = (open && shows("export", hidden)).then(|| {
         let words = keys.tip("Export PNG", Command::Export);
         tool(
             Icon::Camera,
@@ -291,7 +297,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element
             Message::Command(Command::Export),
         )
     });
-    let help = (!narrow).then(|| {
+    let help = shows("help", hidden).then(|| {
         tool(
             Icon::Help,
             "help",
@@ -299,7 +305,7 @@ fn tools<'a>(appearance: Icon, open: bool, narrow: bool, keys: &Keys) -> Element
             Message::Command(Command::Help),
         )
     });
-    let settings = (!narrow).then(|| {
+    let settings = shows("settings", hidden).then(|| {
         let words = keys.tip("Settings", Command::Settings);
         tool(Icon::Gear, "settings", words, Message::ToggleSettings)
     });
@@ -336,8 +342,8 @@ pub fn title_bar<'a>(
     keys: &Keys,
 ) -> Element<'a, Message> {
     let brand = brand_button();
-    let narrow = locus.as_ref().is_some_and(|field| field.narrow);
-    let tools = tools(appearance, locus.is_some(), narrow, keys);
+    let hidden = locus.as_ref().map_or(0, |field| field.hidden);
+    let tools = tools(appearance, locus.is_some(), hidden, keys);
     let navigation = row![files(locus.is_some(), keys)]
         .push(
             locus
@@ -434,7 +440,7 @@ fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
     let words = keys.tip("Go to a locus, a name or a variant ID", Command::FocusLocus);
     row![
         tip(input, words, tooltip::Position::Bottom),
-        zoom(field.narrow, keys)
+        zoom(field.hidden, keys)
     ]
     .push(
         field
@@ -446,10 +452,9 @@ fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
     .into()
 }
 
-/// The zoom buttons. A `narrow` bar has no button for the whole genome, which the genie menu also
-/// has.
-fn zoom<'a>(narrow: bool, keys: &Keys) -> Element<'a, Message> {
-    let genome = (!narrow).then(|| {
+/// The zoom buttons, and the button for the whole genome if the window has room for it.
+fn zoom<'a>(hidden: usize, keys: &Keys) -> Element<'a, Message> {
+    let genome = shows("whole-genome", hidden).then(|| {
         let hint = keys.hint(Command::Genome);
         let words = if hint.is_empty() {
             "Show the whole genome (type All)".to_owned()
@@ -620,8 +625,9 @@ mod tests {
     use iced_test::simulator::{self, simulator};
 
     use super::{
-        Action, Controls, Edge, GENOME, LOCUS, LOCUS_MIN_WIDTH, LOCUS_WIDTH, LocusField,
-        WINDOW_BUTTON_WIDTH, genome_x, locus_room, locus_x, narrow, resize_handles,
+        Action, Controls, Edge, GENOME, LOCUS, LOCUS_MIN_WIDTH, LOCUS_PADDING, LOCUS_SIZE,
+        LOCUS_WIDTH, LocusField, MONO_ADVANCE, SPARE, WINDOW_BUTTON_WIDTH, genome_x, hidden,
+        locus_room, locus_x, resize_handles,
     };
     use crate::app::{Message, Regions};
     use crate::icon::Icon;
@@ -693,7 +699,7 @@ mod tests {
             genome: "hg38".to_owned(),
             about: "Human GRCh38".to_owned(),
             room: u16::MAX,
-            narrow: false,
+            hidden: 0,
         }
     }
 
@@ -855,6 +861,52 @@ mod tests {
         assert!(width >= LOCUS_WIDTH, "{width}");
     }
 
+    /// A window on half of a common screen is 960 pixels wide.
+    #[test]
+    fn a_whole_locus_shows_in_a_window_on_half_a_screen() {
+        let one = "chr17:43,044,295-43,125,364";
+        let text = one.len() as f32 * MONO_ADVANCE * LOCUS_SIZE + 2.0 * LOCUS_PADDING;
+        for controls in [Controls::Custom, Controls::Native] {
+            for window in [880.0, 960.0, 1_000.0, 1_280.0] {
+                let locus = LocusField {
+                    room: locus_room(controls, window),
+                    hidden: hidden(controls, window),
+                    ..field(one, None)
+                };
+                let bar = title_bar(controls, Icon::Monitor, Some(locus));
+                let mut ui = iced_test::Simulator::with_size(
+                    iced::Settings::default(),
+                    (window, 300.0),
+                    bar,
+                );
+                let width = ui.find(selector::id(LOCUS)).unwrap().bounds().width;
+                assert!(width >= text, "{controls:?} {window} {width}");
+                let end = ui.find(selector::id("appearance")).unwrap().bounds();
+                assert!(end.x + end.width <= window, "{controls:?} {window} {end:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_hides_only_the_buttons_that_are_in_the_way() {
+        let count = |window| hidden(Controls::Custom, window);
+        assert_eq!([count(1_280.0), count(996.0), count(995.0)], [0, 0, 1]);
+        assert_eq!([count(960.0), count(720.0)], [2, 5]);
+        let locus = LocusField {
+            room: locus_room(Controls::Custom, 960.0),
+            hidden: count(960.0),
+            ..field("chr17:43,044,295-43,125,364", None)
+        };
+        let bar = title_bar(Controls::Custom, Icon::Monitor, Some(locus));
+        let mut ui =
+            iced_test::Simulator::with_size(iced::Settings::default(), (960.0, 300.0), bar);
+        for (place, id) in SPARE.into_iter().enumerate() {
+            assert_eq!(ui.find(selector::id(id)).is_err(), place < 2, "{id}");
+        }
+        let end = ui.find(selector::id("close")).unwrap().bounds();
+        assert!(end.x + end.width <= 960.5, "{end:?}");
+    }
+
     /// In the narrowest window, the bar hides the buttons that the genie menu also has. The
     /// other buttons stay in the window, and the locus box keeps its narrowest width.
     #[test]
@@ -866,12 +918,12 @@ mod tests {
             (Controls::Custom, "close"),
             (Controls::Native, "appearance"),
         ] {
-            assert!(narrow(controls, window), "{controls:?}");
-            assert!(!narrow(controls, 1280.0), "{controls:?}");
+            assert_eq!(hidden(controls, window), SPARE.len(), "{controls:?}");
+            assert_eq!(hidden(controls, 1280.0), 0, "{controls:?}");
             for value in [one, two] {
                 let locus = LocusField {
                     room: locus_room(controls, window),
-                    narrow: narrow(controls, window),
+                    hidden: hidden(controls, window),
                     ..field(value, None)
                 };
                 let bar = title_bar(controls, Icon::Monitor, Some(locus));
@@ -884,7 +936,7 @@ mod tests {
                 assert!(end.x + end.width <= window + 0.5, "{controls:?} {end:?}");
                 let width = ui.find(selector::id(LOCUS)).unwrap().bounds().width;
                 assert!(width >= LOCUS_MIN_WIDTH - 0.5, "{controls:?} {width}");
-                for id in ["save", "export", "help", "settings", "whole-genome"] {
+                for id in SPARE {
                     assert!(ui.find(selector::id(id)).is_err(), "{controls:?} {id}");
                 }
                 for id in ["regions", "zoom-in", "whole", "appearance"] {

@@ -5,6 +5,8 @@ use genie_core::{Viewport, layout};
 use genie_render::ruler;
 use iced::Task;
 
+use crate::track::Frame;
+
 use super::{Genie, Message, PANEL_GAP, Panel, Session, panel_width};
 
 /// The least width of a chromosome in the whole-genome view, so that a click can reach it.
@@ -12,7 +14,7 @@ const LEAST: f32 = 3.0;
 /// The width of a letter of a chromosome name of the first size of the ruler.
 const CHARACTER: f32 = 6.0;
 
-/// The name of a chromosome on the ruler of the whole-genome view, without "chr". A name that
+/// The name of a chromosome on the ruler of the whole-genome view, without `chr`. A name that
 /// does not fit in the width of the chromosome with letters of this size gives nothing.
 pub(super) fn name(contig: &str, width: f32, size: f32) -> Option<String> {
     let short = contig
@@ -42,6 +44,28 @@ impl Session {
             .map(|panel| self.view(panel).1.length())
             .collect();
         layout::widths(&lengths, width, PANEL_GAP, LEAST)
+    }
+
+    /// What a panel with this viewport shows. All panels of the whole-genome view choose the kind
+    /// of their data by the longest chromosome.
+    pub(super) fn shown(&self, (contig, viewport): (usize, Viewport)) -> Frame {
+        let frame = Frame::new(contig, viewport);
+        if !self.genome {
+            return frame;
+        }
+        let lengths = (0..self.count()).map(|panel| self.view(panel).1.visible().len());
+        Frame {
+            widest: lengths.max().unwrap_or(frame.widest),
+            ..frame
+        }
+    }
+
+    /// Whether the values of a chromosome count for the scale that all chromosomes share. A
+    /// chromosome with the least width, such as chrM, does not count. Its values can be much higher
+    /// than the values of the others.
+    pub(super) fn sets_scale(&self, panel: usize) -> bool {
+        let wide = |panel: usize| self.view(panel).1.width() > f64::from(LEAST);
+        wide(panel) || !(0..self.count()).any(wide)
     }
 
     /// The share of the width of each panel, for a row of panels.
@@ -153,12 +177,16 @@ mod tests {
 
     /// A genie with four contigs, which are two chromosomes, an unplaced contig and chrM.
     fn genie() -> Genie {
-        let contigs = [
+        with(&[
             ("chr1", 3_000),
             ("chr2", 1_000),
             ("chrUn_x", 500),
             ("chrM", 5),
-        ];
+        ])
+    }
+
+    /// A genie with contigs of these names and lengths.
+    fn with(contigs: &[(&str, u64)]) -> Genie {
         let mut offset = 0;
         let records = contigs
             .iter()
@@ -249,6 +277,99 @@ mod tests {
         assert_eq!(track.slot(0).wanted, Some((0, Region::between(0, 3_000))));
         assert_eq!(track.slot(1).wanted, Some((1, Region::between(0, 1_000))));
         assert_eq!(track.slot(2).wanted, None);
+    }
+
+    /// A chromosome that was open before keeps its data, which has narrower bins than the data
+    /// that the whole-genome view loads for the other chromosomes.
+    #[test]
+    fn densities_are_the_same_with_narrow_and_wide_bins() {
+        use genie_core::Viewport;
+        use genie_core::signal::Tally;
+        use genie_formats::table::Table;
+        use genie_render::signal;
+
+        use crate::app::view::signal_columns;
+
+        let mut genie = genie();
+        let source = Arc::new(Source {
+            location: PathBuf::from("/data/genes.bed").into(),
+            name: "genes.bed".to_owned(),
+            data: None,
+            format: Format::Features(FeatureFile::Table {
+                kind: Kind::Bed,
+                table: Table::new(Vec::new()),
+                names: Vec::new(),
+            }),
+        });
+        let _ = genie.update(Message::TrackOpened(Ok(source)));
+        let track = &genie.session.as_ref().unwrap().tracks[0];
+        let peaks = |step| -> Vec<f32> {
+            let mut tally = Tally::new(Region::between(0, 1_024), step);
+            for start in (0..1_024).step_by(24) {
+                tally.add(start);
+            }
+            let columns = signal_columns(track, Viewport::new(1_024, 8.0), &tally.summaries());
+            (0_u8..8)
+                .map(|pixel| signal::hit(&columns, f32::from(pixel) + 0.5).unwrap())
+                .map(|column| column.bin.max)
+                .collect()
+        };
+        let narrow = peaks(4);
+        assert_eq!(narrow, peaks(64));
+        // The first pixel has 6 features in 128 bases, and the second pixel has 5.
+        assert_eq!(narrow[..2], [46_875.0, 39_062.5]);
+    }
+
+    /// The features of chrM would fit in its own view, but the other chromosomes are too long for
+    /// theirs. All chromosomes then show the same kind of data.
+    #[test]
+    fn short_chromosomes_show_a_density_as_the_others_do() {
+        use genie_core::signal::Summary;
+        use genie_formats::table::Table;
+
+        use crate::track::Loaded;
+
+        let table = FeatureFile::Table {
+            kind: Kind::Bed,
+            table: Table::new(Vec::new()),
+            names: Vec::new(),
+        };
+        let uncounted = FeatureFile::Indexed {
+            kind: Kind::Bed,
+            index: Index::default(),
+        };
+        let mut genie = with(&[("chr1", 30_000_000), ("chrM", 16_569)]);
+        for (name, file) in [("genes.bed", table), ("genes.bed.gz", uncounted)] {
+            let source = Arc::new(Source {
+                location: PathBuf::from("/data").join(name).into(),
+                name: name.to_owned(),
+                data: None,
+                format: Format::Features(file),
+            });
+            let _ = genie.update(Message::TrackOpened(Ok(source)));
+        }
+        for track in &mut genie.session.as_mut().unwrap().tracks {
+            track.contigs = vec![Some("chr1".to_owned()), Some("chrM".to_owned())];
+        }
+        go(&mut genie, "All");
+        let region = Region::between(0, 16_569);
+        let wanted = |genie: &Genie, track: usize| {
+            genie.session.as_ref().unwrap().tracks[track].slot(1).wanted
+        };
+        assert_eq!(wanted(&genie, 0), Some((1, region)));
+        // A file without counts shows no density, so it shows nothing in all panels.
+        assert_eq!(wanted(&genie, 1), None);
+
+        let load = |genie: &mut Genie, loaded: Loaded| {
+            let id = genie.session.as_ref().unwrap().tracks[0].id;
+            let loaded = Ok(Arc::new(loaded));
+            let _ = genie.update(Message::TrackLoaded(id, 1, 1, region, loaded));
+        };
+        load(&mut genie, Loaded::features(region, Vec::new()));
+        assert_eq!(wanted(&genie, 0), Some((1, region)), "features");
+        let summaries = vec![Summary::single(region, 5.0)];
+        load(&mut genie, Loaded::signal(region, summaries, 1));
+        assert_eq!(wanted(&genie, 0), None, "a density");
     }
 
     #[test]
@@ -373,6 +494,7 @@ mod tests {
         assert_eq!(super::name("chr21", 18.0, 16.0), None, "larger letters");
     }
 
+    /// The depth of chrM is often a thousand times the depth of the other chromosomes.
     #[test]
     fn signal_tracks_share_one_scale_across_chromosomes() {
         use genie_core::signal::Summary;
@@ -395,7 +517,7 @@ mod tests {
         genie.session.as_mut().unwrap().tracks[0].contigs =
             names.iter().map(|name| Some((*name).to_owned())).collect();
         go(&mut genie, "All");
-        for (panel, value) in [(0, 10.0), (1, 40.0)] {
+        for (panel, value) in [(0, 10.0), (1, 40.0), (2, 9_000.0)] {
             let (contig, region) = genie.session.as_ref().unwrap().tracks[0]
                 .slot(panel)
                 .wanted
@@ -415,6 +537,7 @@ mod tests {
             signal_scale(session, track, panel, &columns).unwrap()
         };
         assert_eq!(scale(0), scale(1));
+        assert_eq!(scale(0), scale(2));
         assert!((scale(0).max - 40.0).abs() < 1e-3, "{:?}", scale(0));
     }
 }

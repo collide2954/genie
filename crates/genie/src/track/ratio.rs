@@ -43,9 +43,9 @@ pub struct Ratios {
     pub step: u64,
 }
 
-/// A read file of a ratio on a contig, with its source, its name of the contig and the length of
-/// the contig. It also has its names and the lengths of the main chromosomes, which give the
-/// usual depth of the file.
+/// A read file of a ratio on a contig, with the name that the file has for the contig and the
+/// length of the contig. The names and lengths of the main chromosomes give the usual depth of the
+/// file.
 #[derive(Debug, Clone)]
 pub struct Input {
     pub source: Arc<Source>,
@@ -63,13 +63,13 @@ pub struct Depths {
 }
 
 impl Depths {
-    /// The read tracks of a ratio track on a contig of an assembly, from its options, for a view.
-    /// Read tracks with a lift do not count.
+    /// The read tracks of a ratio track on a contig of an assembly, from its options, for a view
+    /// with this number of bases. Read tracks with a lift do not count.
     pub fn of(
         tracks: &[Track],
         track: &Track,
         (assembly, contig): (&Assembly, usize),
-        visible: Region,
+        bases: u64,
     ) -> Option<Self> {
         let (first, second) = track.options.depths?;
         let chromosomes = assembly.chromosomes();
@@ -94,7 +94,7 @@ impl Depths {
         };
         Some(Self {
             inputs: (input(first)?, input(second)?),
-            narrow: visible.len() <= READS_SPAN,
+            narrow: bases <= READS_SPAN,
         })
     }
 }

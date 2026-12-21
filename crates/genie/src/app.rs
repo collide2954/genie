@@ -2224,6 +2224,14 @@ ORIGIN
     }
 
     #[test]
+    fn errors_of_other_places_do_not_hide_the_data() {
+        let mut genie = with_features();
+        let error = "The server is busy.".to_owned();
+        genie.session.as_mut().unwrap().tracks[0].slot.error = Some(error.clone());
+        assert!(!shows(&genie, &error));
+    }
+
+    #[test]
     fn zoomed_out_tracks_ask_to_zoom_in() {
         let records = vec![FaiRecord {
             name: "chr1".to_owned(),
@@ -2416,6 +2424,43 @@ ORIGIN
             &genie,
             "genie copies up to 1 Mb of sequence. Zoom in, or choose a smaller region."
         ));
+    }
+
+    /// Presses the left button at a point, moves the pointer to another point and releases the
+    /// button. The widgets keep their state from view to view, as in a window.
+    fn drag(genie: &mut Genie, (from, to): (Point, Point)) {
+        use iced::advanced::{clipboard, renderer::Headless};
+        use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+        let size = Size::new(1_024.0, 768.0);
+        let text = (crate::font::UI, iced::Pixels(16.0));
+        let renderer = <iced::Renderer as Headless>::new(text.0, text.1, Some("tiny-skia"));
+        let mut renderer = iced::futures::executor::block_on(renderer).unwrap();
+        let mut cache = Cache::new();
+        let half = Point::new(f32::midpoint(from.x, to.x), f32::midpoint(from.y, to.y));
+        let moved = |position| (mouse::Event::CursorMoved { position }, position);
+        let events = [
+            moved(from),
+            (mouse::Event::ButtonPressed(mouse::Button::Left), from),
+            moved(half),
+            moved(to),
+            (mouse::Event::ButtonReleased(mouse::Button::Left), to),
+        ];
+        for (event, at) in events {
+            let mut messages = Vec::new();
+            let mut ui = UserInterface::build(genie.view(), size, cache, &mut renderer);
+            let _ = ui.update(
+                &[Event::Mouse(event)],
+                mouse::Cursor::Available(at),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            cache = ui.into_cache();
+            for message in messages {
+                let _ = genie.update(message);
+            }
+        }
     }
 
     fn left_click(ui: &mut iced_test::Simulator<'_, Message>, at: Point) {
@@ -4531,8 +4576,9 @@ ORIGIN
         use iced::Point;
 
         use super::{
-            AtomicBool, Genie, Message, Preparation, Regions, go, has_id, prepare, preparing_genie,
-            preparing_id, reference, settle, shows, simulator, source, with_features,
+            AtomicBool, Genie, Message, Preparation, Regions, bounds, drag, go, has_id, prepare,
+            preparing_genie, preparing_id, reference, settle, shows, simulator, source,
+            with_features,
         };
         use crate::app::Figuring;
         use crate::app::labels::{Labeling, Pane, Tool};
@@ -4697,6 +4743,23 @@ ORIGIN
             let (_, span, place) = added(&genie).remove(0);
             assert_eq!((span, place), ((100, 201), None));
             assert_eq!(hue(&genie), Some(Hue::Orange));
+        }
+
+        /// The first region of a view adds its band over the tracks. The pointer keeps its hold.
+        #[test]
+        fn a_drag_on_a_track_makes_the_first_region_of_a_view() {
+            for tool in [Tool::Region, Tool::Feature, Tool::Bracket] {
+                let mut genie = with_features();
+                send(&mut genie, [Labeling::Tool(tool)]);
+                let lane = format!("lane-{}", pane(&genie).track);
+                let lane = bounds(&genie, &lane);
+                let from = Point::new(lane.x + 200.0, lane.center_y());
+                drag(&mut genie, (from, Point::new(from.x + 300.0, from.y)));
+                let viewport = genie.session.as_ref().unwrap().viewport;
+                let base = |x: f32| viewport.to_bp(f64::from(x - lane.x)) as u64;
+                let (_, span, _) = added(&genie).remove(0);
+                assert_eq!(span, (base(from.x), base(from.x + 300.0) + 1), "{tool:?}");
+            }
         }
 
         #[test]

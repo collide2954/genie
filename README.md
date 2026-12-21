@@ -260,7 +260,7 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 
 - Drag the tracks to move along the sequence. Turn the wheel with Ctrl (Cmd on macOS) to zoom, or with Shift to move. Push the arrow keys to move and + or - to zoom. The buttons right of the locus box zoom out, zoom in, show the whole chromosome and show the [whole genome](#whole-genome).
 - Click the genie logo for a menu with the main actions and their keys. Push Ctrl+K (Cmd+K on macOS) to find an action by its words, for example "group phase", then push Enter. Push F1 or click the ? button to see all keys and mouse actions.
-- In a narrow window, the title bar hides the buttons that the genie menu also has: save, export, help, settings and the whole genome. Then the other buttons and the locus box stay in the window.
+- In a narrow window, the title bar hides buttons that the genie menu also has, so that the locus box shows a whole locus. They go in this order: help, the whole genome, settings, export and save.
 - Drag on the ruler to zoom to that range. A drag on the tracks with Ctrl (Cmd on macOS) does the same. Push Escape to stop the drag.
 - The [settings](#mouse) can change what the wheel and a drag do on the tracks. For example, the wheel can zoom, and a drag can zoom to a range. Ctrl (Cmd on macOS) then gives the other action.
 - Positions count from 1, as in VCF and GFF files. The setting **First base** can count them from 0, as in BED files. The first 1,000 bases of chr1 are then `chr1:0-1,000`. Session files, the tables that genie saves and the commands of other programs count from 1 in both cases.

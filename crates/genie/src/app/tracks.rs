@@ -693,10 +693,10 @@ impl Genie {
         (contig, viewport): (usize, Viewport),
         only: Option<u64>,
     ) -> Vec<Task<Message>> {
-        let visible = viewport.visible();
+        let frame = session.shown((contig, viewport));
+        let (visible, step) = (frame.visible, frame.step);
         let length = viewport.length();
         let wanted = visible.expand(visible.len(), length);
-        let step = track::step(viewport.scale());
         let (reference, drawing) = (&session.reference, session.drawing);
         let hidden: Vec<u64> = session
             .tracks
@@ -717,7 +717,7 @@ impl Genie {
                     &session.tracks,
                     track,
                     (&reference.assembly, contig),
-                    visible,
+                    frame.widest,
                 )?;
                 Some((track.id, found))
             })
@@ -727,7 +727,7 @@ impl Genie {
             .iter_mut()
             .filter(|track| only.is_none_or(|id| track.id == id) && !track.source.has_domains())
             .filter(|track| !track.hidden && track.over.is_none_or(|base| !hidden.contains(&base)))
-            .filter(|track| track.needs_within(panel, contig, visible, step, drawing.span(track)))
+            .filter(|track| track.needs_within(panel, frame, drawing.span(track)))
             .filter_map(|track| {
                 let name = track.contigs[contig].clone()?;
                 track.slot_mut(panel).wanted = Some((contig, wanted));
@@ -737,7 +737,7 @@ impl Genie {
                 }
                 let (id, source, options) = (track.id, Arc::clone(&track.source), track.options);
                 let (reference, rules) = (Arc::clone(reference), track.filter.rules.clone());
-                let (detail, lift) = (source.detailed(visible), track.lift.clone());
+                let (detail, lift) = (source.detailed(frame.widest), track.lift.clone());
                 let ld = options.ld.map(|_| track.ld_samples());
                 let phasing = phasings
                     .iter()

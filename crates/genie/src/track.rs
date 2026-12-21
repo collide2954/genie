@@ -21,7 +21,7 @@ use genie_core::signal::{Summary, reduce as signal_reduce};
 use genie_core::species::Comparison;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Call, Fraction, Variant};
-use genie_core::{Assembly, Feature, Named, Names, Region, Strand};
+use genie_core::{Assembly, Feature, Named, Names, Region, Strand, Viewport};
 use genie_formats::features::Kind;
 use genie_formats::fields::{self, Field, Rule};
 use genie_formats::{bbi, bed, bedmethyl, gff, gzip, tabix, vcf};
@@ -366,9 +366,40 @@ impl Source {
         }
     }
 
-    /// Whether a view shows the features or the variants, and not their density.
-    pub fn detailed(&self, visible: Region) -> bool {
-        visible.len() <= self.detail()
+    /// Whether a view with this number of bases shows the features or the variants, and not their
+    /// density.
+    pub fn detailed(&self, bases: u64) -> bool {
+        bases <= self.detail()
+    }
+}
+
+/// What a panel shows of a contig.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    pub contig: usize,
+    pub visible: Region,
+    pub step: u64,
+    /// The bases of the panel. In the whole-genome view, it is the bases of the longest
+    /// chromosome, so that short chromosomes show the same kind of data as long ones.
+    pub widest: u64,
+}
+
+impl Frame {
+    /// The frame of a panel that decides for itself what it shows.
+    pub fn new(contig: usize, viewport: Viewport) -> Self {
+        let visible = viewport.visible();
+        Self {
+            contig,
+            visible,
+            step: step(viewport.scale()),
+            widest: visible.len(),
+        }
+    }
+
+    fn within(self, contig: usize, region: Region) -> bool {
+        self.contig == contig
+            && region.start() <= self.visible.start()
+            && self.visible.end() <= region.end()
     }
 }
 
@@ -2523,37 +2554,46 @@ impl Track {
 
     /// Whether a panel needs new data of the track for a view. A view that is wider than `span`
     /// shows no data.
-    pub fn needs_within(
-        &self,
-        panel: usize,
-        contig: usize,
-        visible: Region,
-        step: u64,
-        span: u64,
-    ) -> bool {
-        let slot = self.slot(panel);
-        let covers = |(wanted, region): (usize, Region)| {
-            wanted == contig && region.start() <= visible.start() && visible.end() <= region.end()
-        };
+    pub fn needs_within(&self, panel: usize, frame: Frame, span: u64) -> bool {
+        let covers = |(contig, region): (usize, Region)| frame.within(contig, region);
+        self.contigs.get(frame.contig).is_some_and(Option::is_some)
+            && frame.widest <= span
+            && !self.covers(panel, frame)
+            && !self.slot(panel).wanted.is_some_and(covers)
+    }
+
+    /// Whether the loaded data of a panel shows a view completely, with the options of the track.
+    fn covers(&self, panel: usize, frame: Frame) -> bool {
         let fits = |data: &Loaded| {
             !self.source.has_density()
                 || matches!(data.content, Content::Features(_) | Content::Variants(_))
-                    == self.source.detailed(visible)
+                    == self.source.detailed(frame.widest)
         };
-        let loaded = slot
-            .data(contig)
-            .filter(|data| data.options == self.options && data.step() <= step && fits(data))
-            .map(|data| (contig, data.region));
-        self.contigs.get(contig).is_some_and(Option::is_some)
-            && visible.len() <= span
-            && !loaded.is_some_and(covers)
-            && !slot.wanted.is_some_and(covers)
+        self.slot(panel).data(frame.contig).is_some_and(|data| {
+            data.options == self.options
+                && data.step() <= frame.step
+                && fits(data)
+                && frame.within(frame.contig, data.region)
+        })
+    }
+
+    /// The error of the last load of a panel, when the loaded data does not show the view. A domain
+    /// track has its hint beside its data, so the hint always shows.
+    pub fn error_at(&self, panel: usize, frame: Frame) -> Option<&str> {
+        let error = self.slot(panel).error.as_deref()?;
+        (self.source.has_domains() || !self.covers(panel, frame)).then_some(error)
     }
 
     /// Whether a panel needs new data for a view, with the widest view of the source.
     #[cfg(test)]
     pub fn needs_at(&self, panel: usize, contig: usize, visible: Region, step: u64) -> bool {
-        self.needs_within(panel, contig, visible, step, self.source.span())
+        let frame = Frame {
+            contig,
+            visible,
+            step,
+            widest: visible.len(),
+        };
+        self.needs_within(panel, frame, self.source.span())
     }
 
     pub fn accept_at(
@@ -6614,10 +6654,10 @@ ORIGIN
             Track::new(3, Arc::clone(&ratio), &assembly),
         ];
         let whole = (&assembly, 0);
-        assert!(super::Depths::of(&tracks, &tracks[2], whole, region(0, 10)).is_none());
+        assert!(super::Depths::of(&tracks, &tracks[2], whole, 10).is_none());
         tracks[2].options.depths = Some((1, 2));
         let load = |visible: Region, step: u64| {
-            let depths = super::Depths::of(&tracks, &tracks[2], whole, visible);
+            let depths = super::Depths::of(&tracks, &tracks[2], whole, visible.len());
             assert!(depths.is_some());
             let scope = Scope {
                 step,
@@ -6708,7 +6748,7 @@ ORIGIN
             Track::new(3, Arc::clone(&ratio), &assembly),
         ];
         tracks[2].options.depths = Some((1, 2));
-        let depths = super::Depths::of(&tracks, &tracks[2], (&assembly, contig), visible);
+        let depths = super::Depths::of(&tracks, &tracks[2], (&assembly, contig), visible.len());
         let scope = Scope {
             step,
             detail: true,
@@ -7233,6 +7273,34 @@ ORIGIN
         track.slot.wanted = Some((0, region(0, 300)));
         track.accept_at(0, 0, region(0, 300), Err("The file is broken.".to_owned()));
         assert_eq!(track.slot.error.as_deref(), Some("The file is broken."));
+    }
+
+    /// The view can come back from a place that failed to a place with data. The data then shows.
+    #[test]
+    fn errors_stay_at_the_place_that_failed() {
+        let mut track = track();
+        let (near, far) = (region(0, 300), region(5_000, 5_300));
+        let shown = |contig: usize, visible: Region| super::Frame {
+            contig,
+            visible,
+            step: 1,
+            widest: visible.len(),
+        };
+        track.slot.wanted = Some((0, near));
+        track.accept_at(0, 0, near, Ok(loaded(near, 1)));
+        track.slot.wanted = Some((0, far));
+        track.accept_at(0, 0, far, Err("The server is busy.".to_owned()));
+        assert_eq!(
+            track.error_at(0, shown(0, region(5_100, 5_200))),
+            Some("The server is busy.")
+        );
+        assert_eq!(track.error_at(0, shown(0, region(100, 200))), None);
+        assert!(track.error_at(0, shown(1, region(100, 200))).is_some());
+        assert_eq!(track.error_at(1, shown(0, region(5_100, 5_200))), None);
+
+        // Data with other options is old, so the error of the new load counts.
+        track.options.mapq += 1;
+        assert!(track.error_at(0, shown(0, region(100, 200))).is_some());
     }
 
     #[test]
