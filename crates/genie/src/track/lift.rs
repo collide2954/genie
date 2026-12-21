@@ -508,6 +508,8 @@ mod tests {
             annotations: Annotations::default(),
             structure: None,
             calls: Vec::new(),
+            genotypes: Vec::new(),
+            compared: None,
         };
         let reversed = lifted_variant(variant, Region::between(5, 7), true);
         assert_eq!(reversed.reference, "GT");

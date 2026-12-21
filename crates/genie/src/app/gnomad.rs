@@ -301,6 +301,8 @@ mod tests {
             annotations: Annotations::default(),
             structure: None,
             calls: Vec::new(),
+            genotypes: Vec::new(),
+            compared: None,
         };
         genie.pinned = Some(Card {
             track: 0,

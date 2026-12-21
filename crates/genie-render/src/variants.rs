@@ -537,6 +537,8 @@ mod tests {
             annotations: Annotations::default(),
             structure: None,
             calls: calls.to_vec(),
+            genotypes: Vec::new(),
+            compared: None,
         }
     }
 

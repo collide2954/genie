@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Read, Seek};
 
 use genie_core::Region;
 use genie_core::haplotag::Phased;
-use genie_core::variant::{Call, Fraction, Reads, Variant};
+use genie_core::variant::{self, Call, Fraction, Genotype, Reads, Variant};
 
 use crate::annotations::{self, Layout};
 use crate::bgzf::Bgzf;
@@ -203,7 +203,8 @@ fn record(
     } else {
         info.join(";")
     };
-    let calls = genotypes(&bytes[shared..], (formats, samples), header)?;
+    let samples = (formats, samples);
+    let (calls, genotypes) = genotypes(&bytes[shared..], samples, header, alleles > 2)?;
     let mut texts = texts.into_iter();
     let reference = texts.next().unwrap_or_default();
     let mut alternates: Vec<String> = texts.collect();
@@ -232,36 +233,44 @@ fn record(
         annotations,
         structure,
         calls,
+        genotypes,
+        compared: None,
     };
     Ok((contig, variant))
 }
 
-/// The calls of the samples, from their GT field.
+/// The calls of the samples, from their GT field. The numbers of the alleles come too when the
+/// calls do not tell how often a sample has each of the `several` alternate alleles.
 fn genotypes(
     bytes: &[u8],
     (formats, samples): (u32, u32),
     header: &Header,
-) -> Result<Vec<Call>, Error> {
+    several: bool,
+) -> Result<(Vec<Call>, Vec<Genotype>), Error> {
     let samples = samples as usize;
     let mut values = Values { data: bytes, at: 0 };
     for _ in 0..formats {
         let key = values.int()?.and_then(|place| header.string(place));
         let (kind, count) = values.kind()?;
+        let size = width(kind)? * count;
+        let data = values.take(size * samples)?;
         if key == Some("GT") {
-            let mut calls = Vec::with_capacity(samples);
-            for _ in 0..samples {
-                calls.push(call_of(&values.ints(kind, count)?));
-            }
-            return Ok(calls);
+            // The genotypes are integers. Values of another type give an error here.
+            values.ints(kind, 0)?;
+            let texts = (0..samples).map(|sample| {
+                let at = size * sample;
+                let alleles = Values { data, at }.ints(kind, count);
+                genotype_text(&alleles.unwrap_or_default())
+            });
+            return Ok(variant::genotypes(texts, several));
         }
-        values.take(width(kind)? * count * samples)?;
     }
-    Ok(vec![Call::Missing; samples])
+    Ok((vec![Call::Missing; samples], Vec::new()))
 }
 
-/// The call of the GT values of a sample. Each allele is (allele + 1) << 1 with the phase in the
-/// low bit, and a missing allele is 0.
-fn call_of(alleles: &[Option<i32>]) -> Call {
+/// The GT values of a sample as the text of a VCF file. Each allele is (allele + 1) << 1 with the
+/// phase in the low bit, and a missing allele is 0.
+fn genotype_text(alleles: &[Option<i32>]) -> String {
     let alleles: Vec<String> = alleles
         .iter()
         .map(|allele| match allele {
@@ -269,7 +278,7 @@ fn call_of(alleles: &[Option<i32>]) -> Call {
             _ => ".".to_owned(),
         })
         .collect();
-    Call::parse(&alleles.join("/"))
+    alleles.join("/")
 }
 
 /// The alleles of a record, with the reference allele first.
@@ -414,7 +423,9 @@ fn fraction(
         values.take(size * sample)?;
         let integers = matches!(kind, INT8 | INT16 | INT32);
         match key {
-            Some("GT") if integers => call = call_of(&values.ints(kind, length)?),
+            Some("GT") if integers => {
+                call = Call::parse(&genotype_text(&values.ints(kind, length)?));
+            }
             Some("AD") if integers => {
                 let alleles = values.ints(kind, length)?;
                 reads.alleles = alleles.into_iter().map(count).collect();
@@ -718,7 +729,8 @@ pub(crate) mod tests {
     use genie_core::variant::{Call, Sv};
 
     use super::{
-        fraction, fractions, header, names, phased, query, read_fractions, read_phased, read_table,
+        fraction, fractions, genotypes, header, names, phased, query, read_fractions, read_phased,
+        read_table,
     };
     use crate::annotations;
     use crate::bgzf::{self, Bgzf};
@@ -975,6 +987,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn genotypes_come_after_other_fields_of_the_samples() {
+        let (data, _) = file();
+        let found = header(&mut Bgzf::new(Cursor::new(data))).unwrap();
+        // The depths of three samples, then their genotypes, which are 0/1, 1/. and 1.
+        let mut bytes = Vec::new();
+        int(&mut bytes, 1);
+        descriptor(&mut bytes, 1, 1);
+        bytes.extend([12, 9, 30]);
+        let depths = bytes.clone();
+        int(&mut bytes, 8);
+        descriptor(&mut bytes, 1, 2);
+        bytes.extend([2, 4, 4, 0, 4, 0x81]);
+        let (calls, numbers) = genotypes(&bytes, (2, 3), &found, false).unwrap();
+        assert_eq!(calls, [Call::Het, Call::Alternate, Call::Alternate]);
+        assert_eq!(numbers, [[Some(0), Some(1)], [Some(1), None], [Some(1); 2]]);
+        let (calls, numbers) = genotypes(&depths, (1, 3), &found, true).unwrap();
+        assert_eq!((calls, numbers.len()), (vec![Call::Missing; 3], 0));
+        // Text is not a genotype.
+        let mut words = Vec::new();
+        int(&mut words, 8);
+        descriptor(&mut words, 7, 2);
+        words.extend(b"0/1/./");
+        assert!(genotypes(&words, (1, 3), &found, false).is_err());
+    }
+
+    #[test]
     fn regions_give_their_variants_with_the_index() {
         let (data, index) = file();
         let mut reader = Bgzf::new(Cursor::new(data));
@@ -1012,6 +1050,7 @@ pub(crate) mod tests {
         assert_eq!(insertion.info, "DP=300");
         assert_eq!(insertion.annotations.first[0].gene, "GENEA");
         assert_eq!(insertion.calls, [Call::Missing, Call::Reference]);
+        assert_eq!(insertion.genotypes.len(), 0);
         let deletion = &near[1];
         assert_eq!(deletion.span, Region::between(499, 899));
         assert_eq!(
@@ -1050,6 +1089,7 @@ pub(crate) mod tests {
         );
         assert_eq!(first[0].alternates, ["G", "T"]);
         assert_eq!(first[0].calls, [Call::Het, Call::Alternate]);
+        assert_eq!(first[0].genotypes, [[Some(0), Some(1)], [Some(1); 2]]);
     }
 
     #[test]
@@ -1180,6 +1220,16 @@ pub(crate) mod tests {
             .map(|site| site.position)
             .collect();
         assert_eq!(places, [5, 99]);
+    }
+
+    /// A GT field that holds text gives no call, so the site has no frequency.
+    #[test]
+    fn genotypes_of_another_type_give_no_b_allele_frequency() {
+        let header = header(&mut Cursor::new(header_bytes(FORMATS))).unwrap();
+        let genotypes = (1, 7, 3, b"0/11/1".to_vec());
+        let depths = (2, 1, 2, vec![12, 10, 30, 0]);
+        let (bytes, size) = sampled(99, &[genotypes, depths]);
+        assert_eq!(fraction(&bytes, size, &header, 0).unwrap(), None);
     }
 
     #[test]

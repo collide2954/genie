@@ -5,6 +5,7 @@ mod band;
 pub mod binding;
 pub mod cells;
 pub mod codon;
+pub mod compare;
 pub mod composition;
 pub mod consensus;
 pub mod contact;

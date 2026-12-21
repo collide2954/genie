@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 
 use crate::Region;
+use crate::compare::Found;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Call {
@@ -27,6 +28,43 @@ impl Call {
             Self::Alternate
         }
     }
+}
+
+/// The numbers of the two alleles of a genotype, with nothing for a missing allele.
+pub type Genotype = [Option<u8>; 2];
+
+/// The numbers of the alleles of a genotype. A single allele counts twice. Of more than two
+/// alleles, the first one and the first other one count.
+fn allele_numbers(genotype: &str) -> Genotype {
+    let mut alleles = genotype
+        .trim_start_matches(['/', '|'])
+        .split(['/', '|'])
+        .map(|allele| allele.parse::<u8>().ok());
+    let first = alleles.next().flatten();
+    let second = alleles.find(|allele| *allele != first).unwrap_or(first);
+    [first, second]
+}
+
+/// The calls of the genotypes of a record. The numbers of the alleles come too when the calls do
+/// not tell how often a sample has each allele. This is so when the record has several alternate
+/// alleles, and when only one of the two alleles of a sample is missing.
+pub fn genotypes<T: AsRef<str>>(
+    texts: impl Iterator<Item = T> + Clone,
+    several: bool,
+) -> (Vec<Call>, Vec<Genotype>) {
+    let mut needed = several;
+    let mut calls = Vec::new();
+    for text in texts.clone() {
+        let text = text.as_ref();
+        let call = Call::parse(text);
+        needed |= call != Call::Missing && text.contains('.');
+        calls.push(call);
+    }
+    if !needed {
+        return (calls, Vec::new());
+    }
+    let numbers = texts.map(|text| allele_numbers(text.as_ref()));
+    (calls, numbers.collect())
 }
 
 /// The fewest reads of a site that give a B-allele frequency.
@@ -192,6 +230,11 @@ pub struct Variant {
     pub annotations: Annotations,
     pub structure: Option<Structure>,
     pub calls: Vec<Call>,
+    /// The genotypes of the samples, when the calls do not tell how often a sample has each
+    /// allele. Else there are none.
+    pub genotypes: Vec<Genotype>,
+    /// What a comparison with another file tells of the variant.
+    pub compared: Option<Box<Found>>,
 }
 
 impl Variant {
@@ -228,7 +271,7 @@ impl Variant {
 
 #[cfg(test)]
 mod tests {
-    use super::{Annotations, Call, Fraction, Kind, Reads, Variant};
+    use super::{Annotations, Call, Fraction, Genotype, Kind, Reads, Variant, genotypes};
     use crate::Region;
 
     fn reads(alleles: &[Option<u32>], depth: Option<u32>, fractions: &[Option<f32>]) -> Reads {
@@ -298,7 +341,33 @@ mod tests {
             annotations: Annotations::default(),
             structure: None,
             calls: Vec::new(),
+            genotypes: Vec::new(),
+            compared: None,
         }
+    }
+
+    #[test]
+    fn genotypes_have_numbers_when_the_calls_do_not_tell_the_copies() {
+        let numbers = |text: &str, several| genotypes(text.split_whitespace(), several).1;
+        let none: [Genotype; 0] = [];
+        assert_eq!(numbers("0/1 1/1 ./. 0 .", false), none);
+        assert_eq!(
+            numbers("1/. 0/1 ./1", false),
+            [[Some(1), None], [Some(0), Some(1)], [None, Some(1)]]
+        );
+        assert_eq!(
+            numbers("1|2 2 ./. 0/0/2 /1/3 1/300", true),
+            [
+                [Some(1), Some(2)],
+                [Some(2); 2],
+                [None; 2],
+                [Some(0), Some(2)],
+                [Some(1), Some(3)],
+                [Some(1), None],
+            ]
+        );
+        let calls = genotypes(["0/1", "."].into_iter(), true).0;
+        assert_eq!(calls, [Call::Het, Call::Missing]);
     }
 
     #[test]

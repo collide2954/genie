@@ -5,7 +5,7 @@ use genie_core::Region;
 use genie_core::haplotag::Phased;
 use genie_core::review::{Key, Reviews};
 use genie_core::trio::{self, Trio};
-use genie_core::variant::{Call, Fraction, Reads, Variant};
+use genie_core::variant::{self, Call, Fraction, Reads, Variant};
 
 use crate::annotations::{self, Columns, Layout};
 use crate::bgzf::Bgzf;
@@ -243,17 +243,16 @@ pub fn parse<'a>(line: &'a str, layouts: &[Layout]) -> Result<Option<(&'a str, V
     };
     let filter = field(&mut fields)?;
     let info = field(&mut fields)?;
-    let calls = match fields.next() {
+    let (calls, genotypes) = match fields.next() {
         Some(format) => {
             let at = format.split(':').position(|key| key == "GT");
-            fields
-                .map(|sample| {
-                    at.and_then(|at| sample.split(':').nth(at))
-                        .map_or(Call::Missing, Call::parse)
-                })
-                .collect()
+            let texts = fields.map(|sample| {
+                let text = at.and_then(|at| sample.split(':').nth(at));
+                text.unwrap_or_default()
+            });
+            variant::genotypes(texts, alternates.contains(','))
         }
-        None => Vec::new(),
+        None => (Vec::new(), Vec::new()),
     };
     let start = position.saturating_sub(1);
     let first = alternates.split(',').next().unwrap_or_default();
@@ -280,6 +279,8 @@ pub fn parse<'a>(line: &'a str, layouts: &[Layout]) -> Result<Option<(&'a str, V
             annotations,
             structure: sv::structure(reference, first, info, span),
             calls,
+            genotypes,
+            compared: None,
         },
     )))
 }
@@ -742,6 +743,14 @@ mod tests {
         assert_eq!(variant.filter, "PASS");
         assert_eq!(variant.info, "DP=10;AF=0.5");
         assert_eq!(variant.calls, [Call::Het, Call::Alternate, Call::Missing]);
+        assert_eq!(
+            variant.genotypes,
+            [[Some(0), Some(1)], [Some(1); 2], [None; 2]]
+        );
+        let line = "chr1\t100\trs1\tA\tG\t50.5\tPASS\t.\tDP:GT\t12:0/1\t9";
+        let (_, variant) = parse(line, &[]).unwrap().unwrap();
+        assert_eq!(variant.calls, [Call::Het, Call::Missing]);
+        assert_eq!(variant.genotypes.len(), 0);
     }
 
     /// The fields of a variant start with the fields of its site. The inheritance in trios comes
