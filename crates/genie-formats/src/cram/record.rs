@@ -7,7 +7,7 @@ use genie_core::Region;
 use genie_core::alignment::{Alignment, Mate, Op, REVERSE, Tags};
 use genie_core::modification::Modifications;
 
-use super::bits::{Bits, Bytes, LIMIT, bad};
+use super::bits::{Bits, LIMIT, bad};
 use super::encoding::Streams;
 use super::{Block, CORE, Compression, Cram, EXTERNAL, Fetch, Slice};
 use crate::{Error, Reason, bam, md5};
@@ -83,17 +83,27 @@ struct Series<'h, 'd> {
 impl Series<'_, '_> {
     fn int(&mut self, key: [u8; 2]) -> Result<i32, Error> {
         let encoding = self.header.series.get(&key).ok_or_else(bad)?;
-        encoding.int(&mut self.streams)
+        encoding.int(&mut self.streams).ok_or_else(bad)
     }
 
     fn byte(&mut self, key: [u8; 2]) -> Result<u8, Error> {
         let encoding = self.header.series.get(&key).ok_or_else(bad)?;
-        encoding.byte(&mut self.streams)
+        encoding.byte(&mut self.streams).ok_or_else(bad)
     }
 
     fn bytes(&mut self, key: [u8; 2]) -> Result<Vec<u8>, Error> {
         let encoding = self.header.series.get(&key).ok_or_else(bad)?;
-        encoding.bytes(&mut self.streams)
+        encoding.bytes(&mut self.streams).ok_or_else(bad)
+    }
+
+    /// Takes memory of `size` bytes from the room of the slice. More memory than the room is an
+    /// error.
+    fn claim(&mut self, size: usize) -> Result<(), Error> {
+        if self.streams.claim(size) {
+            Ok(())
+        } else {
+            Err(bad())
+        }
     }
 
     fn run(&mut self, key: [u8; 2], count: usize) -> Result<Vec<u8>, Error> {
@@ -184,10 +194,10 @@ fn raw_records(
         .iter()
         .find(|block| block.content == CORE)
         .map_or(&[][..], |block| block.data.as_slice());
-    let external: HashMap<i32, Bytes> = blocks
+    let external: Vec<(i32, &[u8], usize)> = blocks
         .iter()
         .filter(|block| block.content == EXTERNAL)
-        .map(|block| (block.id, Bytes::new(&block.data)))
+        .map(|block| (block.id, block.data.as_slice(), 0))
         .collect();
     let mut series = Series {
         header,
@@ -202,7 +212,7 @@ fn raw_records(
     let mut records = Vec::new();
     let mut last = slice.start;
     for index in 0..slice.records {
-        series.streams.claim(size_of::<Raw>())?;
+        series.claim(size_of::<Raw>())?;
         let flags = u16::try_from(series.int(*b"BF")?).map_err(|_| bad())?;
         let cf = series.int(*b"CF")?;
         let reference = if slice.reference == MULTIPLE {
@@ -211,7 +221,7 @@ fn raw_records(
             slice.reference
         };
         let length = size(series.int(*b"RL")?)?;
-        series.streams.claim(length.saturating_mul(2))?;
+        series.claim(length.saturating_mul(2))?;
         let step = i64::from(series.int(*b"AP")?);
         let position = if header.delta {
             last += step;
@@ -272,8 +282,8 @@ fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
     for key in header.dictionary.get(line).ok_or_else(bad)? {
         let id = (i32::from(key[0]) << 16) | (i32::from(key[1]) << 8) | i32::from(key[2]);
         let encoding = header.tags.get(&id).ok_or_else(bad)?;
-        series.streams.claim(key.len() + 1)?;
-        let value = encoding.bytes(&mut series.streams)?;
+        series.claim(key.len() + 1)?;
+        let value = encoding.bytes(&mut series.streams).ok_or_else(bad)?;
         record.aux.extend(tag_value(*key, value));
     }
     let (cf, length) = (record.cf, record.length);
@@ -286,7 +296,7 @@ fn tags_and_bases(series: &mut Series, record: &mut Raw) -> Result<(), Error> {
             if at > length + 1 {
                 return Err(bad());
             }
-            series.streams.claim(size_of::<(usize, Feature)>())?;
+            series.claim(size_of::<(usize, Feature)>())?;
             record.features.push((at, feature(series, kind)?));
         }
         record.mapq = u8::try_from(series.int(*b"MQ")?).unwrap_or(u8::MAX);
@@ -724,7 +734,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::super::bits::LIMIT;
-    use super::super::encoding::{Encoding, Huffman};
+    use super::super::encoding::{Encoding, Huffman, Number};
     use super::super::{Compression, Error, Slice};
     use super::{Bases, Feature, Op, REVERSE, Raw, known, push, raw_records, rebuild, tags};
 
@@ -736,7 +746,7 @@ mod tests {
             .iter()
             .map(|(key, value)| {
                 let code = Huffman::new(&[*value], &[0]).unwrap();
-                (*key, Encoding::Huffman(code))
+                (*key, Encoding::Number(Number::Huffman(code)))
             })
             .collect();
         Compression {
@@ -901,12 +911,30 @@ mod tests {
                 (*b"QS", 30),
             ] {
                 let code = Huffman::new(&[value], &[0]).unwrap();
-                header.series.insert(key, Encoding::Huffman(code));
+                header
+                    .series
+                    .insert(key, Encoding::Number(Number::Huffman(code)));
             }
             header
         };
         assert_eq!(records(&many(100), 1).unwrap()[0].features.len(), 100);
         assert!(records(&many(i32::MAX), 1).is_err());
+    }
+
+    /// Each tag of a record takes memory for its key and a NUL byte from the room of the slice.
+    /// Then its value takes its own memory.
+    #[test]
+    fn tags_take_memory_from_the_room() {
+        let code = |value: i32| Number::Huffman(Huffman::new(&[value], &[0]).unwrap());
+        let mut header = reads(0, None);
+        header.dictionary = vec![vec![*b"XAZ"]];
+        let id = (i32::from(b'X') << 16) | (i32::from(b'A') << 8) | i32::from(b'Z');
+        let value = Encoding::ByteArrayLen(code(1), code(i32::from(b'x')));
+        header.tags.insert(id, value);
+        let room = size_of::<Raw>() + 4 + 1;
+        let records = raw_records(&header, &slice(1), &[], room).unwrap();
+        assert_eq!(records[0].aux, b"XAZx\0");
+        assert!(raw_records(&header, &slice(1), &[], room - 1).is_err());
     }
 
     /// A damaged file can give deletions that do not fit in a CIGAR length together.
