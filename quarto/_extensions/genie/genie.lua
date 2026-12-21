@@ -3,9 +3,10 @@
 --   {{< genie brca1.json >}}
 --
 -- An HTML page gets the viewer with the data of its files in the page, so the page works
--- without a server. Other formats, such as PDF, get a PNG image of the same page from genie-cli,
--- which must be on the PATH. The path of the JSON file is relative to the document, and the paths
--- in the options are relative to the JSON file.
+-- without a server. For a page with the reads of a BAM file, genie-cli puts the reads of the
+-- reference of the page in it. Other formats, such as PDF, get a PNG image of the same page from
+-- genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to the
+-- document, and the paths in the options are relative to the JSON file.
 
 local VERSION = "0.4.0"
 local count = 0
@@ -47,6 +48,29 @@ local function embed(options, folder)
   return options
 end
 
+-- True for a track of the reads of a BAM file. The type of the track gives its type, else the
+-- name of the track does, as in the viewer.
+local function has_reads(track)
+  local kind = track.type
+  if kind == nil and type(track.name) == "string" then
+    kind = track.name:lower():gsub("%.gz$", ""):match("%.([^.]+)$")
+  end
+  return type(kind) == "string" and kind:lower() == "bam"
+end
+
+-- The options of a page with the data of its files, from genie-cli. genie-cli cuts the reads of
+-- BAM files for the reference of the page.
+local function page(file)
+  return pandoc.system.with_temporary_directory("genie", function(folder)
+    local output = pandoc.path.join({ folder, "page.json" })
+    local ok, problem = pcall(pandoc.pipe, "genie-cli", { "page", file, output }, "")
+    if not ok then
+      error("genie-cli cannot make the page of " .. file .. ". " .. tostring(problem))
+    end
+    return quarto.json.decode(read(output))
+  end)
+end
+
 -- The viewer for an HTML page. The script genie-quarto.js opens it when it comes into view.
 local function viewer(file)
   quarto.doc.add_html_dependency({
@@ -54,7 +78,16 @@ local function viewer(file)
     version = VERSION,
     scripts = { "genie-wasm.js", "genie.js", "genie-quarto.js" },
   })
-  local options = embed(quarto.json.decode(read(file)), pandoc.path.directory(file))
+  local options = quarto.json.decode(read(file))
+  local reads = false
+  for _, track in ipairs(options.tracks or {}) do
+    reads = reads or (type(track) == "table" and has_reads(track))
+  end
+  if reads then
+    options = page(file)
+  else
+    options = embed(options, pandoc.path.directory(file))
+  end
   count = count + 1
   local id = "genie-" .. count
   -- Text such as "</script>" in the JSON can end the script element early, so the JSON writes

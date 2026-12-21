@@ -7,16 +7,18 @@ use std::sync::Arc;
 
 use genie_core::variant::Variant;
 use genie_core::{Counting, Feature, Form, Hue, Item, Locus, Mark, Place, Region, Span};
-use genie_formats::fields::Field;
+use genie_formats::fields::{Field, Rule};
 use genie_formats::json::Json;
 use genie_formats::{bed, vcf};
 use genie_render::features::MODES;
 use iced::Task;
 
+use crate::page::data_url;
 use crate::paths::file_name;
 use crate::reference::Reference;
 use crate::saved::HUES;
-use crate::track::{Content, Format, Track, feature_fields};
+use crate::track::reads::Reads;
+use crate::track::{self, Content, Format, Loaded, Source, Track, feature_fields};
 
 use super::{Genie, Message, Session};
 
@@ -28,19 +30,36 @@ const FIRST: &str = "The file has only the first locus.";
 /// The keys and the values of an object of the file.
 type Options = Vec<(&'static str, Json)>;
 
-/// A page of the web viewer, still without the bases of its reference.
+/// A page of the web viewer, still without the bases of its reference and the reads of its read
+/// tracks.
 #[derive(Debug)]
 pub(super) struct Page {
     contig: usize,
     name: String,
     region: Region,
     options: Options,
+    /// The options of each track, with the reads that a read track still needs.
+    tracks: Vec<(Options, Option<Pending>)>,
     /// What the page does not have, in sentences for the user.
     pub(super) note: String,
 }
 
+/// The reads of a read track that a page cuts from the file of the track, with the options and
+/// the rules of the track.
+#[derive(Debug)]
+struct Pending {
+    source: Arc<Source>,
+    /// The name of the contig of the page in the file.
+    contig: String,
+    /// The region of the reads that the app loaded, which sets how many reads it keeps.
+    loaded: Region,
+    options: track::Options,
+    rules: Vec<Rule>,
+}
+
 impl Page {
-    /// The text of the file, with the bases from the reference.
+    /// The text of the file, with the bases from the reference and the reads from the files of
+    /// the read tracks.
     pub(super) fn text(self, reference: &Reference) -> Result<String, String> {
         let bases = reference.fetch(self.contig, self.region)?;
         let piece = object(vec![
@@ -50,6 +69,19 @@ impl Page {
         ]);
         let mut options = self.options;
         options.insert(0, ("reference", piece));
+        let mut tracks = Vec::with_capacity(self.tracks.len());
+        for (mut track, pending) in self.tracks {
+            if let Some(pending) = pending {
+                let kept = (pending.options, &pending.rules[..]);
+                let regions = (self.region, pending.loaded);
+                let cut = track::cut(&pending.source, &pending.contig, regions, kept)
+                    .map_err(|error| format!("{}: {error}", pending.source.name))?;
+                track.push(("coverage", data_url(&cut.counts)));
+                track.push(("data", data_url(&cut.bam)));
+            }
+            tracks.push(object(track));
+        }
+        options.push(("tracks", Json::List(tracks)));
         Ok(object(options).write())
     }
 
@@ -113,18 +145,26 @@ impl Session {
         }
         let shown = || self.tracks.iter().filter(|track| !track.hidden);
         let samples = view.samples(shown());
-        let mut tracks = Vec::new();
+        let (mut tracks, mut wide) = (Vec::new(), 0);
         for track in shown() {
-            tracks.extend(view.track(track, samples.is_some())?.map(object));
+            if !track.source.has_reads() {
+                let options = view.track(track, samples.is_some())?;
+                tracks.extend(options.map(|options| (options, None)));
+            } else if view.region.len() > self.drawing.span(track) {
+                wide += 1;
+            } else {
+                tracks.extend(view.reads(track)?);
+            }
         }
         let mut notes = Vec::new();
-        let left = match shown().count() - tracks.len() {
-            0 => None,
-            1 => Some("1 track is".to_owned()),
-            left => Some(format!("{left} tracks are")),
-        };
-        notes.extend(left.map(|left| {
-            format!("{left} not in the file, because the web viewer shows features and variants.")
+        notes.extend(left_out(shown().count() - tracks.len() - wide, "track").map(|left| {
+            format!(
+                "{left} not in the file, because the web viewer shows features, variants and the \
+                 reads of BAM files."
+            )
+        }));
+        notes.extend(left_out(wide, "read track").map(|left| {
+            format!("{left} not in the file, because the view is too wide for reads.")
         }));
         notes.extend((self.count() > 1).then(|| FIRST.to_owned()));
         let mut options = Vec::new();
@@ -132,14 +172,24 @@ impl Session {
         options.push(("label", words(&self.reference.label())));
         options.extend(view.regions());
         options.extend(samples.map(|samples| ("samples", samples)));
-        options.push(("tracks", Json::List(tracks)));
         Ok(Page {
             contig: view.contig,
             name: view.name.to_owned(),
             region: view.region,
             options,
+            tracks,
             note: notes.join(" "),
         })
+    }
+}
+
+/// The start of the sentence about some tracks that a page leaves out, such as "2 tracks are".
+/// Nothing when it leaves none out.
+fn left_out(count: usize, kind: &str) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(format!("1 {kind} is")),
+        count => Some(format!("{count} {kind}s are")),
     }
 }
 
@@ -228,17 +278,7 @@ impl View<'_> {
         if !track.source.has_features() && !track.source.has_variants() {
             return Ok(None);
         }
-        let whole = |region: Region| {
-            region.start() <= self.region.start() && region.end() >= self.region.end()
-        };
-        let data = track.slot(0).data(self.contig);
-        let Some(data) = data.filter(|data| whole(data.region)) else {
-            return Err(format!(
-                "{} has no data for this view. Wait for its data, zoom in or hide the track. Then \
-                 export again.",
-                track.name
-            ));
-        };
+        let data = self.data(track)?;
         let mut options = vec![("name", words(&track.name)), color(track.hue)];
         let mode = MODES.iter().find(|(_, mode)| Some(*mode) == track.mode);
         options.extend(mode.map(|(name, _)| ("mode", words(name))));
@@ -249,6 +289,49 @@ impl View<'_> {
             _ => return Ok(None),
         });
         Ok(Some(options))
+    }
+
+    /// The data of a track for all of the view.
+    fn data<'t>(&self, track: &'t Track) -> Result<&'t Loaded, String> {
+        let whole = |region: Region| {
+            region.start() <= self.region.start() && region.end() >= self.region.end()
+        };
+        let data = track.slot(0).data(self.contig);
+        data.filter(|data| whole(data.region)).ok_or_else(|| {
+            format!(
+                "{} has no data for this view. Wait for its data, zoom in or hide the track. Then \
+                 export again.",
+                track.name
+            )
+        })
+    }
+
+    /// The options of a read track of a BAM file, with the reads that the page cuts from the
+    /// file. Nothing for a CRAM file, or for a file without the contig of the page.
+    fn reads(&self, track: &Track) -> Result<Option<(Options, Option<Pending>)>, String> {
+        let Format::Reads(file) = &track.source.format else {
+            return Ok(None);
+        };
+        let contig = track.contigs.get(self.contig).cloned().flatten();
+        let (Reads::Bam(_), Some(contig)) = (&file.index, contig) else {
+            return Ok(None);
+        };
+        let loaded = self.data(track)?.region;
+        let mut options = vec![("name", words(&track.name)), ("type", words("bam"))];
+        // The page has the mode of the app, which depends on all the loaded reads.
+        let mode = track.mode_at(0, self.contig);
+        let mode = MODES.iter().find(|(_, one)| *one == mode);
+        options.extend(mode.map(|(name, _)| ("mode", words(name))));
+        options.extend(track.height.map(|height| ("height", pixels(height))));
+        options.extend(self.labels(track));
+        let pending = Pending {
+            source: Arc::clone(&track.source),
+            contig,
+            loaded,
+            options: track.options,
+            rules: track.filter.rules.clone(),
+        };
+        Ok(Some((options, Some(pending))))
     }
 
     /// The options of a track of features, with the features in view as BED lines. The columns

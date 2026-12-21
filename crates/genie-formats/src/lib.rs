@@ -17,6 +17,7 @@ pub mod columns;
 pub mod contigs;
 #[cfg(feature = "net")]
 pub mod cool;
+pub mod counts;
 pub mod cram;
 pub mod crc;
 pub mod cytoband;

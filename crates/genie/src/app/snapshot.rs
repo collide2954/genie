@@ -436,7 +436,7 @@ mod tests {
 
     use super::{Genie, Message, Request, USAGE, image_names};
     use crate::saved::Saved;
-    use crate::scratch::Scratch;
+    use crate::scratch::{Scratch, read};
     use crate::theme::Appearance;
     use crate::{export, font, paths, svg};
 
@@ -909,6 +909,46 @@ mod tests {
                 "\"tail\": [-60, 30]",
                 "\"variant\": \"C>T\"",
                 "\"columns\": [",
+            ] {
+                assert!(text.contains(part), "{part} is not in\n{text}");
+            }
+            let text = text.replacen('{', "{\"width\": 800,", 1);
+            let none = |name: &str| Err(format!("{name} is not in the page"));
+            let mut viewer = Viewer::from_page(&text, &none).unwrap();
+            same_pages(&genie, &mut viewer, dark);
+        }
+    }
+
+    /// The file for the web viewer has the reads of a BAM file in view, and the web viewer draws
+    /// them as the app does. The reads match the reference. One read ends at the first base of
+    /// the page, two go out of the page, and one is far from it.
+    #[test]
+    fn written_pages_draw_the_reads_of_the_app() {
+        use genie_core::alignment::REVERSE;
+        font::load();
+        let scratch = Scratch::new("reads-page");
+        let reads = [
+            read("edge", 10, 40, 0),
+            read("early", 30, 60, 0),
+            read("a", 100, 60, 0),
+            read("b", 120, 60, REVERSE),
+            read("c", 200, 80, 0),
+            read("d", 300, 60, REVERSE),
+            read("late", 420, 60, 0),
+            read("far", 600, 60, 0),
+        ];
+        scratch.bam("reads.bam", ("chr1", 1_000), &reads);
+        let session = page_session(&scratch, "[track]\nfile = reads.bam\n");
+        for dark in [false, true] {
+            let genie = page_view(&session, dark);
+            let shown = genie.session.as_ref().unwrap();
+            let page = shown.page().unwrap();
+            assert_eq!(page.note, "");
+            let text = page.text(&shown.reference).unwrap();
+            for part in [
+                "\"type\": \"bam\"",
+                "\"mode\": \"expanded\"",
+                "\"coverage\": \"data:application/octet-stream;base64,",
             ] {
                 assert!(text.contains(part), "{part} is not in\n{text}");
             }

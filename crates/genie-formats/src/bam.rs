@@ -1,4 +1,4 @@
-use std::io::{self, ErrorKind, Read, Seek};
+use std::io::{self, ErrorKind, Read, Seek, Write};
 
 use genie_core::alignment::{Alignment, Mate, Op, REVERSE, Tags, parts};
 use genie_core::{Region, Strand, modification};
@@ -160,24 +160,141 @@ pub fn query<R: Read + Seek>(
     region: Region,
     mut each: impl FnMut(Alignment) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    query_records(index, reader, reference, region, |_, alignment| {
+        each(alignment)
+    })
+}
+
+/// Gives each read that overlaps a region with the bytes of its record, as `raw` gives them.
+pub fn query_records<R: Read + Seek>(
+    index: &Index,
+    reader: &mut Bgzf<R>,
+    reference: usize,
+    region: Region,
+    mut each: impl FnMut(&[u8], Alignment) -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut buffer = Vec::new();
     for chunk in index.chunks(reference, region) {
         if reader.virtual_offset()? != chunk.start {
             reader.seek(chunk.start)?;
         }
         while reader.virtual_offset()? < chunk.end {
-            let Some((id, alignment)) = record(reader, &mut buffer)? else {
+            if !raw(reader, &mut buffer)? {
                 break;
-            };
+            }
+            let (id, alignment) = decode(&buffer)?;
             if usize::try_from(id).ok() != Some(reference) || alignment.start >= region.end() {
                 return Ok(());
             }
             if alignment.span().overlaps(region) {
-                each(alignment)?;
+                each(&buffer, alignment)?;
             }
         }
     }
     Ok(())
+}
+
+/// Writes the header of a BAM file, with its SAM text and its references.
+pub fn write_header(
+    out: &mut impl Write,
+    text: &str,
+    references: &[(String, u64)],
+) -> io::Result<()> {
+    out.write_all(MAGIC)?;
+    write_count(out, text.len())?;
+    out.write_all(text.as_bytes())?;
+    write_count(out, references.len())?;
+    for (name, length) in references {
+        write_count(out, name.len() + 1)?;
+        out.write_all(name.as_bytes())?;
+        out.write_all(&[0])?;
+        let length = u32::try_from(*length).map_err(|_| io::Error::other(bad()))?;
+        out.write_all(&length.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+/// Writes a record, as `raw` gives it, with its size before it.
+pub fn write_record(out: &mut impl Write, record: &[u8]) -> io::Result<()> {
+    write_count(out, record.len())?;
+    out.write_all(record)
+}
+
+/// Sets the references of a record, as `raw` gives it. They are the places in the header of the
+/// contig of the read and of the contig of its mate, or nothing.
+pub fn set_references(record: &mut [u8], reference: Option<usize>, mate: Option<usize>) {
+    if record.len() >= FIXED {
+        record[..4].copy_from_slice(&id(reference).to_le_bytes());
+        record[20..24].copy_from_slice(&id(mate).to_le_bytes());
+    }
+}
+
+/// The bytes of the record of an alignment, as `raw` gives them. `aux` holds the tags as BAM
+/// holds them. Nothing for a name of more than 254 bytes, or for more CIGAR operations or bases
+/// than a record holds.
+pub fn encode(reference: Option<usize>, alignment: &Alignment, aux: &[u8]) -> Option<Vec<u8>> {
+    let name = u8::try_from(alignment.name.len() + 1).ok()?;
+    let operations = u16::try_from(alignment.cigar.len()).ok()?;
+    let length = i32::try_from(alignment.bases.len()).ok()?;
+    let start = i32::try_from(alignment.start).ok()?;
+    let mut out = Vec::with_capacity(FIXED + alignment.bases.len() * 2 + aux.len());
+    out.extend(id(reference).to_le_bytes());
+    out.extend(start.to_le_bytes());
+    out.extend([name, alignment.mapq]);
+    out.extend(bin_of(alignment.start, alignment.end()).to_le_bytes());
+    out.extend(operations.to_le_bytes());
+    out.extend(alignment.flags.to_le_bytes());
+    out.extend(length.to_le_bytes());
+    let mate = alignment.mate;
+    out.extend(id(mate.map(|mate| mate.contig)).to_le_bytes());
+    let mate_start = mate.and_then(|mate| i32::try_from(mate.start).ok());
+    out.extend(mate_start.unwrap_or(-1).to_le_bytes());
+    let insert = mate.and_then(|mate| i32::try_from(mate.insert).ok());
+    out.extend(insert.unwrap_or(0).to_le_bytes());
+    out.extend(alignment.name.as_bytes());
+    out.push(0);
+    for (op, count) in &alignment.cigar {
+        let code = OPS.iter().position(|known| known == op).unwrap_or(0) as u32;
+        out.extend((count << 4 | code).to_le_bytes());
+    }
+    let code = |base: u8| {
+        let base = base.to_ascii_uppercase();
+        CODES.iter().position(|known| *known == base).unwrap_or(15) as u8
+    };
+    for pair in alignment.bases.chunks(2) {
+        out.push(code(pair[0]) << 4 | pair.get(1).map_or(0, |base| code(*base)));
+    }
+    if alignment.qualities.len() == alignment.bases.len() {
+        out.extend(&alignment.qualities);
+    } else {
+        out.extend(std::iter::repeat_n(0xFF, alignment.bases.len()));
+    }
+    out.extend(aux);
+    Some(out)
+}
+
+/// The place of a contig in a header as a record holds it, with -1 for none.
+fn id(place: Option<usize>) -> i32 {
+    place
+        .and_then(|place| i32::try_from(place).ok())
+        .unwrap_or(-1)
+}
+
+/// The bin of the bases from `start` to `end` in the index of a BAM file, as the SAM
+/// specification computes it.
+fn bin_of(start: u64, end: u64) -> u16 {
+    let last = end.max(start + 1) - 1;
+    for (shift, first) in [(14, 4_681), (17, 585), (20, 73), (23, 9), (26, 1)] {
+        if start >> shift == last >> shift {
+            return u16::try_from(first + (start >> shift)).unwrap_or(0);
+        }
+    }
+    0
+}
+
+fn write_count(out: &mut impl Write, count: usize) -> io::Result<()> {
+    let count = i32::try_from(count).map_err(|_| io::Error::other(bad()))?;
+    out.write_all(&count.to_le_bytes())
 }
 
 struct Fields<'a> {
@@ -764,6 +881,84 @@ pub mod tests {
         assert_eq!(second.bases, b"GGT");
         assert_eq!(second.qualities, []);
         assert_eq!(record(&mut reader, &mut buffer).unwrap(), None);
+    }
+
+    #[test]
+    fn written_files_give_back_their_header_and_records() {
+        let mut first = alignment(
+            99,
+            "r1",
+            0x63,
+            vec![(Op::Match, 4), (Op::Insertion, 1)],
+            "ACGTN",
+        );
+        first.mate = Some(genie_core::alignment::Mate {
+            contig: 1,
+            start: 300,
+            insert: -201,
+        });
+        let mut second = alignment(150, "r2", 0, vec![(Op::Match, 3)], "GGT");
+        second.qualities = Vec::new();
+        let records = [
+            super::encode(Some(0), &first, b"NMC\x00").unwrap(),
+            super::encode(Some(0), &second, b"NMC\x00").unwrap(),
+        ];
+        let mut bytes = Vec::new();
+        let references = [("chr1".to_owned(), 1_000), ("chr2".to_owned(), 500)];
+        super::write_header(&mut bytes, "@HD\tVN:1.6\n", &references).unwrap();
+        for record in &records {
+            super::write_record(&mut bytes, record).unwrap();
+        }
+        let mut reader = Cursor::new(bytes);
+        assert_eq!(header(&mut reader).unwrap().references, references);
+        let mut buffer = Vec::new();
+        assert_eq!(
+            super::record(&mut reader, &mut buffer).unwrap(),
+            Some((0, first))
+        );
+        let found = place(&buffer).unwrap();
+        assert_eq!((found.start, found.end), (99, 103));
+        assert_eq!(
+            super::record(&mut reader, &mut buffer).unwrap(),
+            Some((0, second))
+        );
+        assert_eq!(super::record(&mut reader, &mut buffer).unwrap(), None);
+        let mut moved = records[0].clone();
+        super::set_references(&mut moved, Some(3), None);
+        let (id, read) = super::decode(&moved).unwrap();
+        assert_eq!((id, read.mate), (3, None));
+        let long = alignment(5, &"n".repeat(255), 0, vec![(Op::Match, 1)], "A");
+        assert!(super::encode(Some(0), &long, b"").is_none());
+    }
+
+    #[test]
+    fn queries_give_the_records_of_reads_with_their_bytes() {
+        let head = head(&[("chr1", 1_000)]);
+        let mut data = head.clone();
+        let records: Vec<Vec<u8>> = [10, 100, 200]
+            .iter()
+            .map(|&start| read(start, &format!("r{start}"), 0, &[(10, 0)], "ACGTACGTAC"))
+            .collect();
+        for record in &records {
+            data.extend(record);
+        }
+        let end = (block(&data).len() as u64) << 16;
+        let bins: Bins = &[(4681, &[(head.len() as u64, end)])];
+        let index = Index::read(Cursor::new(index(&[(bins, &[0])]))).unwrap();
+        let mut reader = Bgzf::new(Cursor::new(file(&[&data])));
+        let mut found = Vec::new();
+        let region = Region::new(95, 205).unwrap();
+        super::query_records(&index, &mut reader, 0, region, |bytes, read| {
+            found.push((bytes.to_vec(), read.name));
+            Ok(())
+        })
+        .unwrap();
+        let expected: Vec<(Vec<u8>, String)> = records[1..]
+            .iter()
+            .zip(["r100", "r200"])
+            .map(|(record, name)| (record[4..].to_vec(), name.to_owned()))
+            .collect();
+        assert_eq!(found, expected);
     }
 
     #[test]

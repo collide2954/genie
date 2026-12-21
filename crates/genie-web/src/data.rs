@@ -1,9 +1,13 @@
 //! The data of the tracks of a viewer. A page gives each track as bytes, plain or compressed with
-//! gzip. The viewer reads the features or the variants on the contig of its view.
+//! gzip. The viewer reads the features, the variants or the reads on the contig of its view.
 
+use genie_core::alignment::Alignment;
 use genie_core::variant::Variant;
 use genie_core::{Feature, Region};
-use genie_formats::{bed, gzip, vcf};
+use genie_formats::{bam, bed, gzip, vcf};
+
+/// The most bytes of the reads of a track that the viewer inflates.
+const MOST_READS: usize = 256 << 20;
 
 /// The text of the bytes of a track. Bytes that start as a gzip file are inflated first.
 pub fn text(bytes: &[u8]) -> Result<String, String> {
@@ -131,12 +135,61 @@ pub fn vcf_variants(text: &str, contig: &str) -> Result<(vcf::Header, Vec<Varian
     Ok((header, variants))
 }
 
-#[cfg(test)]
-mod tests {
-    use genie_core::{Region, Strand};
-    use genie_formats::gzip;
+/// The reads of BAM data, such as a cut of a BAM file that genie-cli makes. They are the reads on
+/// a contig in a part of it or at its edges, as in the images of the app. The data also gives the
+/// names of its contigs, for the mates of reads, and the place of the contig in them. The data is
+/// plain or compressed with BGZF.
+pub fn bam_reads(bytes: &[u8], contig: &str, part: Region) -> Result<Reads, String> {
+    let fault = |error| format!("The BAM data cannot be read. {error}");
+    let plain = if bytes.starts_with(&[0x1F, 0x8B]) {
+        gzip::inflate_within(bytes, MOST_READS).map_err(fault)?
+    } else {
+        bytes.to_vec()
+    };
+    let mut reader = plain.as_slice();
+    let header = bam::header(&mut reader).map_err(fault)?;
+    let names: Vec<String> = header
+        .references
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let place = names.iter().position(|name| same_contig(name, contig));
+    let mut alignments = Vec::new();
+    let mut buffer = Vec::new();
+    while let Some((id, alignment)) = bam::record(&mut reader, &mut buffer).map_err(fault)? {
+        let span = alignment.span();
+        if place.is_some()
+            && usize::try_from(id).ok() == place
+            && span.start() <= part.end()
+            && span.end() >= part.start()
+        {
+            alignments.push(alignment);
+        }
+    }
+    Ok(Reads {
+        names,
+        place,
+        alignments,
+    })
+}
 
-    use super::{bed_features, bytes_of, same_contig, text, vcf_variants};
+/// The reads of BAM data on the contig of a view.
+#[derive(Debug, PartialEq)]
+pub struct Reads {
+    /// The names of the contigs of the data.
+    pub names: Vec<String>,
+    /// The place of the contig of the view in `names`, if the data has it.
+    pub place: Option<usize>,
+    pub alignments: Vec<Alignment>,
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use genie_core::alignment::{Alignment, Op, Tags};
+    use genie_core::{Region, Strand};
+    use genie_formats::{bam, bgzf, gzip};
+
+    use super::{bam_reads, bed_features, bytes_of, same_contig, text, vcf_variants};
 
     #[test]
     fn gzip_bytes_are_inflated() {
@@ -229,5 +282,65 @@ mod tests {
         assert!(variants[0].info.contains("IMPACT=HIGH"));
         assert!(!variants[1].passes());
         assert_eq!(header.infos[0].0, "AF");
+    }
+
+    pub fn read(name: &str, start: u64) -> Alignment {
+        Alignment {
+            name: name.to_owned(),
+            start,
+            flags: 0,
+            mapq: 60,
+            cigar: vec![(Op::Match, 4)],
+            bases: b"ACGT".to_vec(),
+            qualities: vec![30; 4],
+            mate: None,
+            tags: Tags::default(),
+        }
+    }
+
+    /// BAM data with two contigs and a read at each start on the contig at each place.
+    pub fn bam_data(reads: &[(usize, Alignment)]) -> Vec<u8> {
+        let mut plain = Vec::new();
+        let contigs = [("1".to_owned(), 5_000), ("chr17".to_owned(), 5_000)];
+        bam::write_header(&mut plain, "@HD\tVN:1.6\tSO:coordinate\n", &contigs).unwrap();
+        for (place, alignment) in reads {
+            let record = bam::encode(Some(*place), alignment, b"").unwrap();
+            bam::write_record(&mut plain, &record).unwrap();
+        }
+        let mut writer = bgzf::Writer::new(Vec::new());
+        std::io::Write::write_all(&mut writer, &plain).unwrap();
+        writer.finish().unwrap()
+    }
+
+    #[test]
+    fn bam_data_gives_the_reads_of_the_contig_in_the_part() {
+        let reads = [
+            (0, read("other", 1_100)),
+            (1, read("out", 995)),
+            (1, read("touch", 996)),
+            (1, read("before", 998)),
+            (1, read("in", 1_100)),
+            (1, read("edge", 1_200)),
+            (1, read("after", 1_201)),
+        ];
+        let part = Region::new(1_000, 1_200).unwrap();
+        let found = bam_reads(&bam_data(&reads), "17", part).unwrap();
+        assert_eq!(found.names, ["1", "chr17"]);
+        assert_eq!(found.place, Some(1));
+        let names: Vec<&str> = found
+            .alignments
+            .iter()
+            .map(|read| read.name.as_str())
+            .collect();
+        assert_eq!(names, ["touch", "before", "in", "edge"]);
+        let none = bam_reads(&bam_data(&reads), "chr2", part).unwrap();
+        assert_eq!((none.place, none.alignments.len()), (None, 0));
+        let error = bam_reads(b"BAM", "chr17", part).unwrap_err();
+        assert!(error.starts_with("The BAM data cannot be read."), "{error}");
+        let error = bam_reads(&gzip::compress(b"VCF\x01"), "chr17", part).unwrap_err();
+        assert_eq!(
+            error,
+            "The BAM data cannot be read. The file is not a BAM file."
+        );
     }
 }

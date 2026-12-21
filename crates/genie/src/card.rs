@@ -1,6 +1,4 @@
-use genie_core::alignment::{
-    Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, PAIRED, Part, REVERSE, SECOND,
-};
+use genie_core::alignment::{Alignment, MATE_UNMAPPED, PAIRED, Part};
 use genie_core::association::Association;
 use genie_core::interaction::Interaction;
 use genie_core::pileup::Junction;
@@ -15,6 +13,7 @@ use genie_render::card::{
     EDGE, FIELD_GAP, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE,
     TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
+pub use genie_render::card::{cigar, insertion_words, modification_line, pair_lines, read_facts};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
@@ -37,7 +36,6 @@ const CHARACTER: f32 = 6.0;
 const TITLE_CHARACTER: f32 = 7.0;
 const WRAP: text::Wrapping = text::Wrapping::WordOrGlyph;
 const PART: &str = "Other part";
-const CIGAR_LIMIT: usize = 30;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Detail {
@@ -530,113 +528,6 @@ fn annotations(detail: &Detail) -> (Vec<String>, Option<String>) {
     genie_render::card::annotations(variant)
 }
 
-pub fn read_facts(read: &Alignment) -> String {
-    let length = if read.bases.is_empty() {
-        read.span().len()
-    } else {
-        read.bases.len() as u64
-    };
-    let mut facts = vec![format!("{} bp", grouped(length))];
-    facts.extend(strand(read.strand()).map(str::to_owned));
-    facts.push(format!("MAPQ {}", read.mapq));
-    if read.mapq == 0 {
-        facts.push("placed in more than one spot".to_owned());
-    }
-    facts.join(" · ")
-}
-
-pub fn cigar(read: &Alignment) -> String {
-    let mut ops = String::new();
-    for (op, length) in &read.cigar {
-        let part = format!("{length}{}", op.letter());
-        if ops.len() + part.len() > CIGAR_LIMIT {
-            return format!("CIGAR {ops}…");
-        }
-        ops.push_str(&part);
-    }
-    format!("CIGAR {ops}")
-}
-
-fn mate_line(
-    read: &Alignment,
-    mate: Option<&str>,
-    same: bool,
-    counting: Counting,
-) -> Option<String> {
-    if !read.has(PAIRED) {
-        return None;
-    }
-    if read.has(MATE_UNMAPPED) {
-        return Some("Mate unmapped".to_owned());
-    }
-    let (position, name) = (read.mate?, mate?);
-    let mut parts = vec![format!("Mate {name}:{}", counting.place(position.start))];
-    if position.insert != 0 {
-        parts.push(format!(
-            "insert {}",
-            grouped(position.insert.unsigned_abs())
-        ));
-    }
-    if same {
-        let letter = |reverse| if reverse { 'R' } else { 'F' };
-        let (own, other) = (letter(read.has(REVERSE)), letter(read.has(MATE_REVERSE)));
-        let (left, right) = if read.start <= position.start {
-            (own, other)
-        } else {
-            (other, own)
-        };
-        parts.push(format!("{left}{right}"));
-    }
-    if read.has(FIRST) {
-        parts.push("first".to_owned());
-    } else if read.has(SECOND) {
-        parts.push("second".to_owned());
-    }
-    Some(parts.join(" · "))
-}
-
-pub fn pair_lines(
-    read: &Alignment,
-    mate: Option<&str>,
-    same: bool,
-    counting: Counting,
-) -> Vec<String> {
-    let mut lines: Vec<String> = mate_line(read, mate, same, counting).into_iter().collect();
-    let mut tags = Vec::new();
-    if let Some(phase) = read.tags.phase {
-        tags.push(if read.tags.phase_from_vcf {
-            format!("HP {phase} from the VCF")
-        } else {
-            format!("HP {phase}")
-        });
-    }
-    if let Some(group) = &read.tags.group {
-        tags.push(format!("RG {group}"));
-    }
-    if !tags.is_empty() {
-        lines.push(tags.join(" · "));
-    }
-    lines
-}
-
-fn modification_line(read: &Alignment) -> Option<String> {
-    let counts = read.tags.mods.counts();
-    if counts.is_empty() {
-        return None;
-    }
-    let parts: Vec<String> = counts
-        .into_iter()
-        .map(|(name, modified, total)| {
-            format!(
-                "{name} {} of {}",
-                grouped(modified as u64),
-                grouped(total as u64)
-            )
-        })
-        .collect();
-    Some(format!("Modified {}", parts.join(" · ")))
-}
-
 fn amount(value: f64) -> String {
     if value != 0.0 && value.abs() < 0.001 {
         return format!("{value:.2e}");
@@ -665,16 +556,6 @@ pub fn signal_facts(bin: Bin) -> (String, Option<String>) {
         amount(f64::from(bin.max))
     );
     (format!("Mean {}", amount(bin.mean())), Some(range))
-}
-
-/// The words of an insertion, for example "Insertion of 12 bp after base 1,234". The position is
-/// that of the base after the insertion.
-pub(crate) fn insertion_words(position: u64, length: u32, counting: Counting) -> String {
-    let place = position.checked_sub(1).map_or_else(
-        || "before the first base".to_owned(),
-        |base| format!("after base {}", counting.place(base)),
-    );
-    format!("Insertion of {} bp {place}", grouped(u64::from(length)))
 }
 
 /// The title, the span and the lines of the card of a read. The lines give its facts, its CIGAR,

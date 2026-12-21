@@ -1,9 +1,11 @@
 //! Tests that keep the web viewer up to date with the app. Each format of track in the app is
 //! here, with the types of file that the web viewer shows for it.
 
+use std::path::PathBuf;
+
 use genie_web::viewer::TYPES;
 
-use crate::scratch::Scratch;
+use crate::scratch::{Scratch, read};
 use crate::track::{self, Format};
 
 /// The types of file that the web viewer shows for a format of the app. A format with no types
@@ -13,8 +15,8 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
     match format {
         Format::Features(_) => &["bed"],
         Format::Variants(_) => &["vcf"],
-        Format::Reads(_)
-        | Format::Signal(_)
+        Format::Reads(_) => &["bam"],
+        Format::Signal(_)
         | Format::Links(_)
         | Format::Segments(_)
         | Format::Contacts(_)
@@ -28,27 +30,34 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
 }
 
 /// A small file of each type that the web viewer shows, in the order of its types.
-const SAMPLES: [(&str, &str); 2] = [
-    ("bed", "chr1\t100\t400\tgeneA\t0\t+\n"),
-    (
-        "vcf",
-        "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
-         chr1\t150\trs1\tA\tG\t.\tPASS\t.\n",
-    ),
-];
+const SAMPLES: [&str; 3] = ["bed", "vcf", "bam"];
+
+/// Writes the small file of a type.
+fn sample(scratch: &Scratch, kind: &str) -> PathBuf {
+    let name = format!("sample.{kind}");
+    match kind {
+        "bed" => scratch.file(&name, "chr1\t100\t400\tgeneA\t0\t+\n"),
+        "vcf" => scratch.file(
+            &name,
+            "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+             chr1\t150\trs1\tA\tG\t.\tPASS\t.\n",
+        ),
+        "bam" => scratch.bam(&name, ("chr1", 1_000), &[read("r1", 100, 50, 0)]),
+        _ => panic!("no sample of type {kind}"),
+    }
+}
 
 /// Each type of file that the web viewer shows opens in the app, and the format that the app
 /// gives it lists the type.
 #[test]
 fn each_type_of_the_web_viewer_has_a_format_of_the_app() {
-    let kinds: Vec<&str> = SAMPLES.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
-        kinds, TYPES,
+        SAMPLES, TYPES,
         "each type of the web viewer needs a sample here"
     );
     let scratch = Scratch::new("web-types");
-    for (kind, text) in SAMPLES {
-        let path = scratch.file(&format!("sample.{kind}"), text);
+    for kind in SAMPLES {
+        let path = sample(&scratch, kind);
         let source = track::open(path).unwrap_or_else(|error| panic!("{kind}: {error}"));
         assert!(
             shown_on_the_web(&source.format).contains(&kind),

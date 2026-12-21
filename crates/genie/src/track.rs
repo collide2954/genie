@@ -66,7 +66,7 @@ pub use links::LinkFile;
 pub use made::{Made, MadeFile};
 pub use motifs::MotifFile;
 pub use ratio::{Depths, RatioFile, Ratios};
-pub use reads::ReadFile;
+pub use reads::{Cut, ReadFile};
 pub use segments::SegmentFile;
 pub use signal::SignalFile;
 pub use species::{Species, SpeciesFile};
@@ -1544,13 +1544,19 @@ fn kept_reads(region: Region) -> usize {
     usize::try_from(each).unwrap_or(DEPTH).clamp(1, DEPTH)
 }
 
+/// The most reads that genie keeps of each window of a load of a region, for the options of a
+/// track. A track that does not down-sample keeps all of them.
+fn read_limit(options: Options, region: Region) -> usize {
+    if options.downsample {
+        kept_reads(region)
+    } else {
+        usize::MAX
+    }
+}
+
 impl Gather {
     pub fn new(region: Region, contig: usize, options: Options) -> Self {
-        let limit = if options.downsample {
-            kept_reads(region)
-        } else {
-            usize::MAX
-        };
+        let limit = read_limit(options, region);
         Self {
             contig,
             options,
@@ -3342,28 +3348,7 @@ pub fn feature_fields(source: &Source, feature: &Feature) -> Vec<Field> {
     }
 }
 
-/// The fields of a read for its card and its filters. They are MAPQ, the insert size of a pair,
-/// and the small tags.
-pub fn read_fields(read: &Alignment) -> Vec<Field> {
-    let mut found = vec![Field {
-        label: "MAPQ".to_owned(),
-        value: read.mapq.to_string(),
-    }];
-    if let Some(mate) = read
-        .mate
-        .filter(|mate| read.has(PAIRED) && mate.insert != 0)
-    {
-        found.push(Field {
-            label: "Insert size".to_owned(),
-            value: mate.insert.unsigned_abs().to_string(),
-        });
-    }
-    found.extend(read.tags.all.iter().map(|(name, value)| Field {
-        label: String::from_utf8_lossy(name).into_owned(),
-        value: value.clone(),
-    }));
-    found
-}
+pub use genie_render::card::read_fields;
 
 pub fn link_fields(source: &Source, link: &Interaction) -> Vec<Field> {
     match &source.format {
@@ -3472,6 +3457,21 @@ pub fn load(
         depths: None,
     };
     load_kept(source, contig, region, options, scope, reference)
+}
+
+/// A cut of the reads of a read file in a region for the web viewer, with the options and the
+/// rules of its track. The cut keeps the reads that the app keeps of a load of `loaded`.
+pub fn cut(
+    source: &Source,
+    contig: &str,
+    (region, loaded): (Region, Region),
+    (options, rules): (Options, &[Rule]),
+) -> Result<Cut, String> {
+    let limit = read_limit(options, loaded);
+    match &source.format {
+        Format::Reads(file) => file.cut(source.data(), (contig, region, limit), (options, rules)),
+        _ => Err(format!("{} has no reads.", source.name)),
+    }
 }
 
 /// How to load a region. It has the step of the summaries, whether to load the records or their
@@ -6431,6 +6431,78 @@ ORIGIN
             pile.reads
                 .iter()
                 .all(|read| !read.alignment.has(DUPLICATE | QC_FAIL | SECONDARY))
+        );
+    }
+
+    /// A cut for the web viewer has the reads and the depth that the app loads. The contig of the
+    /// reads is first in its header.
+    #[test]
+    fn cuts_have_the_reads_and_the_depth_that_the_app_loads() {
+        let source = open(fixture("reads.bam")).unwrap();
+        let window = region(5_000, 8_000);
+        let reference = |window: Region| Ok(vec![b'A'; window.len() as usize]);
+        let options = Options::default();
+        let loaded = load(&source, "chr1", window, options, 1, true, reference).unwrap();
+        let Content::Reads(pile) = &loaded.content else {
+            panic!("expected reads");
+        };
+        let cut = super::cut(&source, "chr1", (window, window), (options, &[])).unwrap();
+        let found = genie_web::data::bam_reads(&cut.bam, "chr1", window).unwrap();
+        assert_eq!(found.names[0], "chr1");
+        let inside = |alignment: &&Alignment| alignment.span().overlaps(window);
+        let loaded: Vec<&str> = pile
+            .reads
+            .iter()
+            .map(|read| &read.alignment)
+            .filter(inside)
+            .map(|alignment| alignment.name.as_str())
+            .collect();
+        let shown: Vec<&str> = found
+            .alignments
+            .iter()
+            .filter(inside)
+            .map(|alignment| alignment.name.as_str())
+            .collect();
+        assert_eq!(shown, loaded);
+        assert!(shown.len() >= 10, "{}", shown.len());
+        let counts = genie_formats::counts::read(&cut.counts).unwrap();
+        assert_eq!(counts.coverage, pile.coverage);
+        assert_eq!(counts.left, []);
+        let fault = super::cut(&source, "chrX", (window, window), (options, &[])).unwrap_err();
+        assert_eq!(fault, "The file has no contig chrX.");
+    }
+
+    /// A cut keeps the reads that the app keeps of a load. That is up to 100 of the reads that
+    /// start in each window of 50 bases, and fewer for a wide load. A track that does not
+    /// down-sample keeps all of them. The counts have the windows where the cut left reads out.
+    #[test]
+    fn cuts_down_sample_the_reads_as_the_app_does() {
+        use crate::scratch::{Scratch, read};
+        let scratch = Scratch::new("cut-sample");
+        let reads: Vec<Alignment> = (0..150)
+            .map(|index| read(&format!("r{index}"), 1_010, 40, 0))
+            .collect();
+        let source = open(scratch.bam("deep.bam", ("chr1", 5_000), &reads)).unwrap();
+        let view = region(1_000, 1_100);
+        let count = |loaded: Region, options: Options| {
+            let cut = super::cut(&source, "chr1", (view, loaded), (options, &[])).unwrap();
+            let found = genie_web::data::bam_reads(&cut.bam, "chr1", view).unwrap();
+            let counts = genie_formats::counts::read(&cut.counts).unwrap();
+            assert_eq!(counts.coverage.depth(1_020), 150);
+            (found.alignments.len(), counts.left)
+        };
+        let sampled = Options::default();
+        let window = region(1_000, 1_050);
+        assert_eq!(count(view, sampled), (100, vec![(window, 50)]));
+        let all = Options {
+            downsample: false,
+            ..sampled
+        };
+        assert_eq!(count(view, all), (150, vec![]));
+        // The app keeps 20 reads in each window of a load of 1 Mb.
+        assert_eq!(
+            count(region(0, 1_000_000), sampled),
+            (20, vec![(window, 130)])
         );
     }
 

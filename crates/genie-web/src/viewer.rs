@@ -2,6 +2,7 @@
 //! is the figure page of the app.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::trio::{self, Trio};
@@ -10,7 +11,7 @@ use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
-use genie_formats::{bed, fields};
+use genie_formats::{bed, counts, fields};
 use genie_render::card::{
     annotations, feature_words, genotype, group_lines, row_call, trio_lines, variant_words,
 };
@@ -28,11 +29,12 @@ use genie_render::{bands, guides, labels, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
+use crate::pile::{Hit, Pile};
 use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
 /// format of track there.
-pub const TYPES: [&str; 2] = ["bed", "vcf"];
+pub const TYPES: [&str; 3] = ["bed", "vcf", "bam"];
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
@@ -53,8 +55,15 @@ pub struct Reference {
 }
 
 impl Reference {
-    fn part(&self) -> Region {
+    /// The bases of the contig that the piece holds.
+    pub fn part(&self) -> Region {
         Region::between(self.start, self.start + self.bases.len() as u64)
+    }
+
+    /// The base at a position of the contig, if the piece holds it.
+    fn base(&self, position: u64) -> Option<u8> {
+        let index = usize::try_from(position.checked_sub(self.start)?).ok()?;
+        self.bases.get(index).copied()
     }
 }
 
@@ -65,6 +74,7 @@ pub enum Data {
         header: Header,
         variants: Vec<Variant>,
     },
+    Reads(Arc<Pile>),
 }
 
 pub struct Track {
@@ -133,6 +143,7 @@ impl Track {
                     variants: kept,
                 }
             }
+            Data::Reads(pile) => Data::Reads(Arc::clone(pile)),
         };
         self.values = match (&self.coloring, &self.data) {
             (Some((key, table)), Data::Variants { variants, .. }) => {
@@ -321,6 +332,11 @@ impl Viewer {
         Ok(viewer)
     }
 
+    /// The piece of the contig that the viewer shows.
+    pub fn reference(&self) -> &Reference {
+        &self.reference
+    }
+
     /// Sets the sample table of the viewer from its options in JSON and the bytes of its file,
     /// plain or gzip. The name of the file tells a PLINK file from a table with a header, as in the
     /// app.
@@ -388,15 +404,20 @@ impl Viewer {
         if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
+        let counts = counts_of(options, kind.eq_ignore_ascii_case("bam"))?;
         let place = self.tracks.len() as u64;
         let found = marks::of_track(options, (place, &kind), &|locus| self.span_of(locus))?;
-        let text = data::text(bytes)?;
         let contig = &self.reference.name;
         let data = match kind.to_ascii_lowercase().as_str() {
-            "bed" => Data::Features(data::bed_features(&text, contig)?),
+            "bed" => Data::Features(data::bed_features(&data::text(bytes)?, contig)?),
             "vcf" => {
-                let (header, variants) = data::vcf_variants(&text, contig)?;
+                let (header, variants) = data::vcf_variants(&data::text(bytes)?, contig)?;
                 Data::Variants { header, variants }
+            }
+            "bam" => {
+                let found = data::bam_reads(bytes, contig, self.reference.part())?;
+                let piece = (&self.reference.bases[..], self.reference.start);
+                Data::Reads(Arc::new(Pile::new(found, counts, piece)))
             }
             _ => {
                 return Err(format!(
@@ -624,6 +645,7 @@ impl Viewer {
                 let mode = track.variant_mode(header.samples.len());
                 [shared::modes(mode), shared::arranged(&track.choice)].concat()
             }
+            Data::Reads(pile) => shared::modes(pile.mode(track.mode)),
         };
         let filter = shared::filter(&track.rules, track.label.as_deref());
         let width = if filter.is_empty() {
@@ -643,9 +665,13 @@ impl Viewer {
     }
 
     /// The menu of an item of the value of a field in a kept card of a track, as in the app. A
-    /// field of the sample table arranges the samples, and another field filters the track.
+    /// field of the sample table arranges the samples, and another field filters the track. The
+    /// fields of reads have no menu.
     pub fn field_menu(&self, place: usize, label: &str, item: &str, sample: bool) -> Option<Menu> {
         let track = self.tracks.get(place)?;
+        if matches!(track.data, Data::Reads(_)) {
+            return None;
+        }
         let items = if sample {
             shared::sample_field(label, &track.choice)
         } else {
@@ -794,11 +820,16 @@ impl Viewer {
                 let shape = variants::shape(arcs + variants::SITE_HEIGHT, mode, rows);
                 (shape, Body::Scene(primitives))
             }
+            Data::Reads(pile) => {
+                let mode = pile.mode(track.mode);
+                let base = |position| self.reference.base(position);
+                (pile.shape(mode), pile.body(viewport, mode, base))
+            }
         }
     }
 
-    /// The card of the feature, the variant or the range at a point of the page, as the page was
-    /// last drawn. The point is in pixels from the top left corner of the page.
+    /// The card of the feature, the variant, the read or the range at a point of the page, as the
+    /// page was last drawn. The point is in pixels from the top left corner of the page.
     pub fn card_at(&self, x: f32, y: f32) -> Option<Card> {
         if let Some(card) = self.range_at(x, y) {
             return Some(card);
@@ -885,7 +916,37 @@ impl Viewer {
                     track: place,
                 })
             }
+            Data::Reads(pile) => self.read_card(pile, track, place, (x, y - top)),
         }
+    }
+
+    /// The card of a read, or of a window where reads were left out, at a point of the lane of a
+    /// BAM track. The point is in pixels from the top left corner of the lane.
+    fn read_card(
+        &self,
+        pile: &Pile,
+        track: &Track,
+        place: usize,
+        point: (f32, f32),
+    ) -> Option<Card> {
+        let mode = pile.mode(track.mode);
+        let ((title, span, lines), fields) = match pile.at(self.viewport, mode, point)? {
+            Hit::Read(index, insertion) => {
+                let (title, span, lines, fields) = pile.read_words(index, insertion);
+                ((title, span, lines), fields)
+            }
+            Hit::Left(index) => (pile.left_words(index), Vec::new()),
+        };
+        Some(Card {
+            title,
+            locus: locus(&self.reference.name, span),
+            lines,
+            notes: Vec::new(),
+            others: None,
+            fields,
+            samples: 0,
+            track: place,
+        })
     }
 }
 
@@ -1070,6 +1131,29 @@ fn rules_of(options: &Json) -> Result<Vec<Rule>, String> {
     Ok(rules)
 }
 
+/// The counts of the reads of a BAM track, from its option `coverage`. Only BED and VCF tracks
+/// take the rules of the filter, so a BAM track with a rule is an error.
+fn counts_of(options: &Json, reads: bool) -> Result<Option<counts::Counts>, String> {
+    if reads
+        && let Some(key) = fields::RULE_KEYS
+            .iter()
+            .find(|key| options.get(key).is_some())
+    {
+        return Err(format!("Only BED and VCF tracks take {key}."));
+    }
+    match options.get("coverage") {
+        None => Ok(None),
+        Some(_) if !reads => Err("Only BAM tracks take coverage.".to_owned()),
+        Some(Json::Text(coverage)) => {
+            let bytes = data::bytes_of(coverage, "the coverage")?;
+            counts::read(&bytes)
+                .map(Some)
+                .map_err(|error| format!("The coverage of the track cannot be read. {error}"))
+        }
+        Some(_) => Err("The coverage of a track must be a data URL.".to_owned()),
+    }
+}
+
 /// The mode of a track from its options, by the names of the modes in sessions.
 fn mode_of(options: &Json) -> Result<Option<Mode>, String> {
     let Some(value) = options.get("mode") else {
@@ -1102,7 +1186,7 @@ fn height_of(options: &Json) -> Result<Option<f32>, String> {
 }
 
 /// The type of a track from the name of its file, such as genes.bed.gz.
-fn kind_of(name: &str) -> String {
+pub fn kind_of(name: &str) -> String {
     let name = name.to_ascii_lowercase();
     let name = name.strip_suffix(".gz").unwrap_or(&name);
     name.rsplit_once('.')
@@ -1123,7 +1207,12 @@ pub(crate) fn hue(name: &str) -> Option<Hue> {
 #[cfg(test)]
 mod tests {
     use genie_core::Region;
+    use genie_core::alignment::{
+        Alignment, DUPLICATE, FIRST, MATE_REVERSE, MATE_UNMAPPED, Mate, PAIRED, SECOND,
+    };
+    use genie_core::pileup::Coverage;
     use genie_core::samples::Arranging;
+    use genie_formats::counts;
     use genie_formats::fields::{Rule, Test};
     use genie_render::features::Mode;
     use genie_render::figure::Body;
@@ -1135,6 +1224,7 @@ mod tests {
 
     use super::{Data, PADDING, TYPES, Viewer};
     use crate::card::Card;
+    use crate::data::tests::{bam_data, read};
     use crate::menu::Menu;
 
     fn estimate(content: &str, size: f32, _: Face) -> f32 {
@@ -1682,15 +1772,188 @@ mod tests {
 
     #[test]
     fn the_viewer_shows_each_of_its_types() {
-        let samples = [
-            ("bed", "chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
-            ("vcf", VCF),
+        let bam = bam_data(&[(1, read("r1", 1_008))]);
+        let samples: [(&str, &[u8]); 3] = [
+            ("bed", b"chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
+            ("vcf", VCF.as_bytes()),
+            ("bam", &bam),
         ];
         assert_eq!(samples.map(|(kind, _)| kind), TYPES);
-        for (kind, text) in samples {
+        for (kind, bytes) in samples {
             let mut viewer = viewer();
             let options = format!(r#"{{"name": "a.{kind}"}}"#);
-            viewer.add(&options, text.as_bytes()).unwrap();
+            viewer.add(&options, bytes).unwrap();
+        }
+    }
+
+    /// The options of a BAM track with the data of its reads, and its counts as a data URL.
+    fn with_counts(counts: &[u8]) -> String {
+        let url = format!("data:;base64,{}", genie_render::svg::base64(counts));
+        format!(r#"{{"name": "a.bam", "coverage": "{url}"}}"#)
+    }
+
+    /// The words of the cards of a BAM track at points of its lane.
+    fn read_cards(viewer: &mut Viewer, points: &[(f32, f32)]) -> Vec<Option<(String, String)>> {
+        viewer.picture(false, estimate);
+        let top = viewer.lanes[0].0;
+        points
+            .iter()
+            .map(|&(x, y)| {
+                let card = viewer.card_at(x, top + y)?;
+                Some((card.title, card.locus))
+            })
+            .collect()
+    }
+
+    /// A BAM track shows the coverage and the reads under it, as the app does. The card of a read
+    /// has the words of the app, and the coverage has no card.
+    #[test]
+    fn bam_tracks_show_the_coverage_and_the_reads() {
+        let mut first = read("r1", 1_008);
+        first.flags = PAIRED | FIRST | MATE_REVERSE;
+        first.mate = Some(Mate {
+            contig: 1,
+            start: 1_012,
+            insert: 8,
+        });
+        let mut other = read("r2", 1_008);
+        other.flags = PAIRED | SECOND | MATE_UNMAPPED;
+        let hidden = Alignment {
+            flags: DUPLICATE,
+            ..read("dup", 1_008)
+        };
+        let reads = [(1, first), (1, other), (1, hidden), (0, read("far", 1_008))];
+        let mut viewer = viewer();
+        viewer
+            .add(r#"{"name": "a.bam"}"#, &bam_data(&reads))
+            .unwrap();
+        // Two reads in two rows of 10 pixels, under the coverage of 36 pixels and a line.
+        assert_eq!(lane_height(&mut viewer), 36.0 + 1.0 + 20.0);
+        let page = viewer.page(false, estimate);
+        assert!(page.contains(">0-2<"), "{page}");
+        // The view has 2 pixels for each base from position 1,000.
+        let cards = read_cards(&mut viewer, &[(17.0, 40.0), (17.0, 50.0), (17.0, 20.0)]);
+        let locus = "chr17:1,009-1,012".to_owned();
+        assert_eq!(
+            cards,
+            [
+                Some(("r1".to_owned(), locus.clone())),
+                Some(("r2".to_owned(), locus)),
+                None
+            ]
+        );
+        let top = viewer.lanes[0].0;
+        let card = viewer.card_at(17.0, top + 40.0).unwrap();
+        let lines = [
+            "4 bp · forward strand · MAPQ 60",
+            "CIGAR 4M",
+            "Mate chr17:1,013 · insert 8 · FR · first",
+        ];
+        assert_eq!(card.lines, lines);
+        assert_eq!(pairs(&card), [("MAPQ", "60"), ("Insert size", "8")]);
+        let card = viewer.card_at(17.0, top + 50.0).unwrap();
+        assert_eq!(card.lines[2], "Mate unmapped");
+        let menu = viewer.menu(0).unwrap();
+        assert_eq!(menu_words(&menu), ["Expanded *", "Squished", "Collapsed"]);
+        assert_eq!(viewer.field_menu(0, "MAPQ", "60", false), None);
+        viewer.act(0, Act::Mode(Mode::Collapsed)).unwrap();
+        assert_eq!(lane_height(&mut viewer), 36.0);
+        assert_eq!(read_cards(&mut viewer, &[(17.0, 40.0)]), [None]);
+    }
+
+    /// A BAM track keeps up to 100 of the reads that start in each window of 50 bases, as IGV and
+    /// the app do. A line under the coverage marks the windows where reads were left out, and its
+    /// cards count them.
+    #[test]
+    fn bam_tracks_keep_up_to_100_reads_in_each_window() {
+        let reads: Vec<(usize, Alignment)> = (0..150)
+            .map(|index| (1, read(&format!("r{index}"), 1_008)))
+            .collect();
+        let mut viewer = viewer();
+        viewer
+            .add(r#"{"name": "a.bam"}"#, &bam_data(&reads))
+            .unwrap();
+        // The 100 reads in 100 rows of 10 pixels are under the coverage and the line.
+        assert_eq!(lane_height(&mut viewer), 36.0 + 4.0 + 1.0 + 100.0 * 10.0);
+        let page = viewer.page(false, estimate);
+        assert!(page.contains(">0-150<"), "{page}");
+        let cards = read_cards(&mut viewer, &[(17.0, 38.0), (150.0, 38.0)]);
+        let left = (
+            "50 reads left out".to_owned(),
+            "chr17:1,001-1,050".to_owned(),
+        );
+        assert_eq!(cards, [Some(left), None]);
+        let top = viewer.lanes[0].0;
+        let card = viewer.card_at(17.0, top + 38.0).unwrap();
+        let line = "Where the reads are deep, the page shows a part of the reads that start in each \
+             window of 50 bp.";
+        assert_eq!(card.lines, [line]);
+    }
+
+    /// The page shows all the reads of a cut of genie, which left out the reads that the app
+    /// left out. Here a window has more than 100 of them.
+    #[test]
+    fn pages_show_all_the_reads_of_a_cut() {
+        let reads: Vec<(usize, Alignment)> = (0..150)
+            .map(|index| (1, read(&format!("r{index}"), 1_008)))
+            .collect();
+        let mut depth = Coverage::new(Region::new(1_000, 1_100).unwrap());
+        for (_, alignment) in &reads {
+            depth.add(alignment);
+        }
+        let options = with_counts(&counts::write(&depth, &[]));
+        let mut viewer = viewer();
+        viewer.add(&options, &bam_data(&reads)).unwrap();
+        // 150 rows are too many to expand, so they are squished rows of 3 pixels.
+        assert_eq!(lane_height(&mut viewer), 36.0 + 1.0 + 150.0 * 3.0);
+    }
+
+    /// The counts of a cut of genie-cli give the depth of all the reads and the windows where the
+    /// cut left reads out. The reads of the cut are the reads that the app showed.
+    #[test]
+    fn coverage_options_give_the_depth_of_all_the_reads_of_a_cut() {
+        let kept = Alignment {
+            flags: DUPLICATE,
+            ..read("shown", 1_008)
+        };
+        let mut depth = Coverage::new(Region::new(1_000, 1_100).unwrap());
+        for _ in 0..7 {
+            depth.add(&read("any", 1_008));
+        }
+        let window = Region::new(1_000, 1_050).unwrap();
+        let options = with_counts(&counts::write(&depth, &[(window, 20)]));
+        let mut viewer = viewer();
+        viewer.add(&options, &bam_data(&[(1, kept)])).unwrap();
+        let page = viewer.page(false, estimate);
+        assert!(page.contains(">0-7<"), "{page}");
+        let cards = read_cards(&mut viewer, &[(17.0, 38.0), (17.0, 45.0)]);
+        let locus = "chr17:1,009-1,012".to_owned();
+        let left = (
+            "20 reads left out".to_owned(),
+            "chr17:1,001-1,050".to_owned(),
+        );
+        assert_eq!(cards, [Some(left), Some(("shown".to_owned(), locus))]);
+        let faults = [
+            (
+                r#"{"name": "a.bed", "coverage": "data:,"}"#,
+                "Only BAM tracks take coverage.",
+            ),
+            (
+                r#"{"name": "a.bam", "coverage": 7}"#,
+                "The coverage of a track must be a data URL.",
+            ),
+            (
+                r#"{"name": "a.bam", "coverage": "data:,GNC"}"#,
+                "The coverage of the track cannot be read. The file is not compressed with gzip.",
+            ),
+            (
+                r#"{"name": "a.bam", "least": "MAPQ: 20"}"#,
+                "Only BED and VCF tracks take least.",
+            ),
+        ];
+        for (options, fault) in faults {
+            let error = viewer.add(options, &bam_data(&[])).err();
+            assert_eq!(error.as_deref(), Some(fault), "{options}");
         }
     }
 
@@ -1792,7 +2055,8 @@ mod tests {
     const CODING: &str = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n\
         chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n";
 
-    /// The names of the features or the IDs of the variants that the first track shows.
+    /// The names of the features, the IDs of the variants or the names of the reads that the
+    /// first track shows.
     fn shown(viewer: &Viewer) -> Vec<String> {
         match &viewer.tracks[0].data {
             Data::Features(features) => features
@@ -1802,6 +2066,11 @@ mod tests {
             Data::Variants { variants, .. } => {
                 variants.iter().map(|variant| variant.id.clone()).collect()
             }
+            Data::Reads(pile) => pile
+                .reads
+                .iter()
+                .map(|read| read.alignment.name.clone())
+                .collect(),
         }
     }
 
@@ -1896,20 +2165,26 @@ mod tests {
     fn tracks_need_a_known_type_and_color() {
         let mut viewer = viewer();
         let error = viewer.add("{}", b"").err().unwrap_or_default();
-        assert_eq!(error, "The track needs a type, bed or vcf.");
+        assert_eq!(error, "The track needs a type, bed, vcf or bam.");
+        let error = viewer
+            .add(r#"{"name": "a.xyz"}"#, b"x")
+            .err()
+            .unwrap_or_default();
+        let shown = "genie cannot show tracks of type \"xyz\". It shows bed, vcf and bam.";
+        assert_eq!(error, shown);
+        let error = viewer
+            .add(r#"{"name": "a.bed", "type": "sam"}"#, b"")
+            .err()
+            .unwrap_or_default();
+        assert!(
+            error.starts_with("genie cannot show tracks of type \"sam\""),
+            "{error}"
+        );
         let error = viewer
             .add(r#"{"name": "a.bam"}"#, b"x")
             .err()
             .unwrap_or_default();
-        assert!(error.contains("bed"), "{error}");
-        let error = viewer
-            .add(r#"{"name": "a.bed", "type": "bam"}"#, b"")
-            .err()
-            .unwrap_or_default();
-        assert!(
-            error.starts_with("genie cannot show tracks of type \"bam\""),
-            "{error}"
-        );
+        assert!(error.starts_with("The BAM data cannot be read."), "{error}");
         let error = viewer
             .add(r#"{"name": "a.bed", "color": "red"}"#, b"")
             .err()

@@ -8,6 +8,7 @@ pub mod fonts;
 pub mod look;
 mod marks;
 pub mod menu;
+pub mod pile;
 pub mod viewer;
 
 /// The version of genie. The script of the viewer must have the same version.

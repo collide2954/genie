@@ -1,10 +1,14 @@
-//! The words of the cards of genie. The app and the web viewer give a feature or a variant the
-//! same title, lines and fields.
+//! The words of the cards of genie. The app and the web viewer give a feature, a variant or a
+//! read the same title, lines and fields.
 
+use genie_core::alignment::{
+    Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, PAIRED, REVERSE, SECOND,
+};
 use genie_core::samples::Arrangement;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
 use genie_core::{Counting, Feature, Strand, grouped};
+use genie_formats::fields::Field;
 
 use crate::variants;
 
@@ -38,6 +42,8 @@ const GROUP_LINES: usize = 10;
 /// An allele longer than this shows its first bases and its length.
 const ALLELE_LIMIT: usize = 12;
 const ALLELE_KEEP: usize = 8;
+/// The most characters of the operations of a CIGAR in a card.
+const CIGAR_LIMIT: usize = 30;
 
 /// The strand in words, or nothing for an unknown strand.
 pub fn strand(strand: Strand) -> Option<&'static str> {
@@ -299,6 +305,152 @@ pub fn short(value: &str) -> String {
     let mut short: String = value.chars().take(VALUE_LIMIT - 1).collect();
     short.push('…');
     short
+}
+
+/// The length, the strand and the MAPQ of a read, for example "100 bp · reverse strand · MAPQ
+/// 42". A read without bases has the length of its span.
+pub fn read_facts(read: &Alignment) -> String {
+    let length = if read.bases.is_empty() {
+        read.span().len()
+    } else {
+        read.bases.len() as u64
+    };
+    let mut facts = vec![format!("{} bp", grouped(length))];
+    facts.extend(strand(read.strand()).map(str::to_owned));
+    facts.push(format!("MAPQ {}", read.mapq));
+    if read.mapq == 0 {
+        facts.push("placed in more than one spot".to_owned());
+    }
+    facts.join(" · ")
+}
+
+/// The CIGAR of a read. A long CIGAR shows its first operations.
+pub fn cigar(read: &Alignment) -> String {
+    let mut ops = String::new();
+    for (op, length) in &read.cigar {
+        let part = format!("{length}{}", op.letter());
+        if ops.len() + part.len() > CIGAR_LIMIT {
+            return format!("CIGAR {ops}…");
+        }
+        ops.push_str(&part);
+    }
+    format!("CIGAR {ops}")
+}
+
+fn mate_line(
+    read: &Alignment,
+    mate: Option<&str>,
+    same: bool,
+    counting: Counting,
+) -> Option<String> {
+    if !read.has(PAIRED) {
+        return None;
+    }
+    if read.has(MATE_UNMAPPED) {
+        return Some("Mate unmapped".to_owned());
+    }
+    let (position, name) = (read.mate?, mate?);
+    let mut parts = vec![format!("Mate {name}:{}", counting.place(position.start))];
+    if position.insert != 0 {
+        parts.push(format!(
+            "insert {}",
+            grouped(position.insert.unsigned_abs())
+        ));
+    }
+    if same {
+        let letter = |reverse| if reverse { 'R' } else { 'F' };
+        let (own, other) = (letter(read.has(REVERSE)), letter(read.has(MATE_REVERSE)));
+        let (left, right) = if read.start <= position.start {
+            (own, other)
+        } else {
+            (other, own)
+        };
+        parts.push(format!("{left}{right}"));
+    }
+    if read.has(FIRST) {
+        parts.push("first".to_owned());
+    } else if read.has(SECOND) {
+        parts.push("second".to_owned());
+    }
+    Some(parts.join(" · "))
+}
+
+/// The line of the mate of a read and the line of its HP and RG tags. `mate` names the contig of
+/// the mate, and `same` is true when the mate is on the contig of the read.
+pub fn pair_lines(
+    read: &Alignment,
+    mate: Option<&str>,
+    same: bool,
+    counting: Counting,
+) -> Vec<String> {
+    let mut lines: Vec<String> = mate_line(read, mate, same, counting).into_iter().collect();
+    let mut tags = Vec::new();
+    if let Some(phase) = read.tags.phase {
+        tags.push(if read.tags.phase_from_vcf {
+            format!("HP {phase} from the VCF")
+        } else {
+            format!("HP {phase}")
+        });
+    }
+    if let Some(group) = &read.tags.group {
+        tags.push(format!("RG {group}"));
+    }
+    if !tags.is_empty() {
+        lines.push(tags.join(" · "));
+    }
+    lines
+}
+
+/// The line of the modified bases of a read, for example "Modified 5mC 12 of 40".
+pub fn modification_line(read: &Alignment) -> Option<String> {
+    let counts = read.tags.mods.counts();
+    if counts.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = counts
+        .into_iter()
+        .map(|(name, modified, total)| {
+            format!(
+                "{name} {} of {}",
+                grouped(modified as u64),
+                grouped(total as u64)
+            )
+        })
+        .collect();
+    Some(format!("Modified {}", parts.join(" · ")))
+}
+
+/// The words of an insertion, for example "Insertion of 12 bp after base 1,234". The position is
+/// that of the base after the insertion.
+pub fn insertion_words(position: u64, length: u32, counting: Counting) -> String {
+    let place = position.checked_sub(1).map_or_else(
+        || "before the first base".to_owned(),
+        |base| format!("after base {}", counting.place(base)),
+    );
+    format!("Insertion of {} bp {place}", grouped(u64::from(length)))
+}
+
+/// The fields of a read for its card and its filters. They are MAPQ, the insert size of a pair,
+/// and the small tags.
+pub fn read_fields(read: &Alignment) -> Vec<Field> {
+    let mut found = vec![Field {
+        label: "MAPQ".to_owned(),
+        value: read.mapq.to_string(),
+    }];
+    if let Some(mate) = read
+        .mate
+        .filter(|mate| read.has(PAIRED) && mate.insert != 0)
+    {
+        found.push(Field {
+            label: "Insert size".to_owned(),
+            value: mate.insert.unsigned_abs().to_string(),
+        });
+    }
+    found.extend(read.tags.all.iter().map(|(name, value)| Field {
+        label: String::from_utf8_lossy(name).into_owned(),
+        value: value.clone(),
+    }));
+    found
 }
 
 #[cfg(test)]

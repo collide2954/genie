@@ -738,12 +738,14 @@ The image shows the locus, the ruler and all tracks, also the tracks that are no
 
 ### Files for the web viewer
 
-With **Web viewer**, genie writes a JSON file with the options of the [web viewer](#web-viewer). Show the file in a [Quarto](#quarto) document, draw it with `genie image`, or give its options to `genie.mount`. The file has the bases, the features and the variants in view, so it needs no other files. It also has the title, the look of each track, the sample table and the annotations.
+With **Web viewer**, genie writes a JSON file with the options of the [web viewer](#web-viewer). Show the file in a [Quarto](#quarto) document, draw it with `genie image`, or give its options to `genie.mount`. The file has the bases, the features, the variants and the reads in view, so it needs no other files. It also has the title, the look of each track, the sample table and the annotations.
 
 - The view can have up to 1 Mb, because the file has each base in view.
 - The file has only the features and the variants that the filters of the tracks keep. The cards of the features have the same fields as in the app.
 - The genotypes have no phase. A variant has its three most severe annotations.
-- The web viewer shows features and variants. If the view has other tracks, such as reads or signals, genie tells you that they are not in the file.
+- A BAM track is in the file when the view shows its reads. The file has the reads that the track shows and the depth of all its reads.
+- The reads have the look of a new track. Groups, soft clips, modified bases and pairs in one row do not show.
+- The web viewer shows features, variants and the reads of BAM files. If the view has other tracks, such as signals or the reads of CRAM files, genie tells you that they are not in the file.
 - If the view has more than one locus, the file has the first.
 
 ## Images from the command line
@@ -798,7 +800,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
-| `tracks` | The tracks, with the options in the next table. The viewer shows BED and VCF files. |
+| `tracks` | The tracks, with the options in the next table. The viewer shows BED, VCF and BAM files. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
 | `regions` | The regions, which show as bands under the ruler. Each has a `locus`, and can have a `name`, a `color` and a `note`. A region with a color shows through all tracks. The card of its band shows the note. |
 | `width`, `height` | A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than `height` scrolls. |
@@ -808,7 +810,8 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 | Track option | Use |
 | --- | --- |
-| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` sets the type when the name does not end in `.bed` or `.vcf`. |
+| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` sets the type when the name does not end in `.bed`, `.vcf` or `.bam`. |
+| `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
 | `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. |
 | `colors` | The colors of the file of a BED track, which show by default. With `false`, the features show in the color of the track. |
@@ -832,9 +835,11 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 Drag the page, or use the arrow keys, to move along the reference. Shift and an arrow key move one page. To zoom, use Ctrl and the wheel (Cmd on a Mac), double-click, or the + and - keys. The wheel alone scrolls the web page. To move with the wheel, turn it to the side or hold Shift. On a phone, move with one finger and zoom with two.
 
-Point at a feature or a variant to see its card, and click to keep the card open. Escape closes the card.
+Point at a feature, a variant or a read to see its card, and click to keep the card open. Escape closes the card.
 
 A VCF track with breakends (BND) shows them as arcs above its sites, as in the app. Two breakends that join each other give one arc, and a breakend to another chromosome gives a stub. Point at an arc or a stub to see the card of its breakend.
+
+A BAM track shows the coverage and the reads under it, as in the app. Its data is usually a cut of a BAM file from `genie page` or the export dialog, with the reads that the app shows. Where the reads are deep, the app keeps up to 100 of the reads that start in each window of 50 bases, as IGV does. A line under the coverage marks the windows with reads that were left out, and the card of a mark gives their number. Data without `coverage`, such as a small BAM file, gets the same limit. The viewer then also hides duplicates, secondary reads and reads that failed the quality checks.
 
 Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
 
@@ -851,8 +856,23 @@ genie image brca1.json brca1.png
 ```
 
 - The JSON file has the options of `genie.mount`. The export dialog of the app writes such a file. In it, a reference, a sample table or a track can have a `path` in place of its data. A path is relative to the JSON file.
+- For a BAM track with a `path`, the image shows the reads of the reference, as `genie page` cuts them.
 - `--width POINTS` sets the width, from 200 to 4,096. The default is the `width` of the options, else 1,280. A PNG image has two pixels for each point.
 - `--theme dark` uses the dark theme. The default is light.
+- On Windows, use `genie-cli.exe`, as for `genie snapshot`.
+
+### Pages with their data
+
+`genie page` writes the options of a viewer with the data of their files in them, so the page needs no other files. The Quarto extension uses it for pages with reads.
+
+```bash
+genie page brca1.json page.json
+```
+
+- As for `genie image`, a reference, a sample table or a track can have a `path`. The page has the data of each file as a data URL.
+- For a BAM track, the page has a cut of the BAM file with the reads of the reference, as the export dialog makes it. The BAM file needs its index next to it, and the reference can have up to 30,000 bases.
+- The cut has the reads that a new track shows with the first values of the settings.
+- Without the second file, genie writes the page to the output.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.
 
 ## Quarto
@@ -863,7 +883,9 @@ The genie extension for Quarto shows a web viewer in a Quarto document with one 
 {{< genie brca1.json >}}
 ```
 
-The JSON file has the options of the viewer, as for `genie image`. To make it from a view of the app, use the export dialog (see [Files for the web viewer](#files-for-the-web-viewer)). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For that, `genie-cli` must be on the PATH.
+The JSON file has the options of the viewer, as for `genie image`. To make it from a view of the app, use the export dialog (see [Files for the web viewer](#files-for-the-web-viewer)). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. For a page with a BAM track, the extension gets the page from `genie-cli page`, which puts the reads of the reference in it.
+
+The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For pages with reads and for images, `genie-cli` must be on the PATH.
 
 To add the extension to a Quarto project, use the zip file `genie-quarto-0.4.0.zip` that `tools/web.ps1` makes in `target/web`. Each release of genie has it too.
 

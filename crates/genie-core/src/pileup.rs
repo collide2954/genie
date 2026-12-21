@@ -45,6 +45,12 @@ impl Coverage {
         }
     }
 
+    /// Coverage with the counts of the bases at each place of a region, as `counts` gives them.
+    /// Nothing when the counts are not one for each place.
+    pub fn with_counts(region: Region, counts: Vec<[u32; 5]>) -> Option<Self> {
+        (counts.len() as u64 == region.len()).then_some(Self { region, counts })
+    }
+
     pub fn region(&self) -> Region {
         self.region
     }
@@ -88,18 +94,30 @@ impl Coverage {
     }
 }
 
+/// Keeps up to `limit` of the items that start in each window of `window` bases, as IGV keeps
+/// reads. The items come in the order of their starts. A window keeps a random sample of its
+/// items, the same each time.
 #[derive(Debug)]
-pub struct Sampler {
+pub struct Sampler<T = Alignment> {
     window: u64,
     limit: usize,
     bucket: Option<u64>,
     seen: usize,
     state: u64,
-    sample: Vec<(usize, Alignment)>,
-    kept: Vec<Alignment>,
+    sample: Vec<(usize, T)>,
+    kept: Vec<T>,
+    /// The windows where the sampler left items out, with the number of those items.
+    left: Vec<(Region, u32)>,
 }
 
-impl Sampler {
+impl Sampler<Alignment> {
+    pub fn push(&mut self, alignment: Alignment) {
+        let start = alignment.start;
+        self.push_at(start, alignment);
+    }
+}
+
+impl<T> Sampler<T> {
     pub fn new(window: u64, limit: usize) -> Self {
         Self {
             window: window.max(1),
@@ -109,25 +127,27 @@ impl Sampler {
             state: 1,
             sample: Vec::new(),
             kept: Vec::new(),
+            left: Vec::new(),
         }
     }
 
-    pub fn push(&mut self, alignment: Alignment) {
-        let bucket = alignment.start / self.window;
+    /// Adds an item that starts at a place.
+    pub fn push_at(&mut self, start: u64, item: T) {
+        let bucket = start / self.window;
         if self.bucket != Some(bucket) {
             self.flush();
             self.bucket = Some(bucket);
             self.state = bucket.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         }
         if self.sample.len() < self.limit {
-            self.sample.push((self.seen, alignment));
+            self.sample.push((self.seen, item));
         } else {
             self.state ^= self.state << 13;
             self.state ^= self.state >> 7;
             self.state ^= self.state << 17;
             let pick = (self.state % (self.seen as u64 + 1)) as usize;
             if pick < self.limit {
-                self.sample[pick] = (self.seen, alignment);
+                self.sample[pick] = (self.seen, item);
             }
         }
         self.seen += 1;
@@ -137,15 +157,29 @@ impl Sampler {
         self.sample.len() + self.kept.len()
     }
 
-    pub fn finish(mut self) -> Vec<Alignment> {
+    pub fn finish(self) -> Vec<T> {
+        self.finish_with_left().0
+    }
+
+    /// The items that the sampler keeps, and the windows where it left items out with the number
+    /// of those items.
+    pub fn finish_with_left(mut self) -> (Vec<T>, Vec<(Region, u32)>) {
         self.flush();
-        self.kept
+        (self.kept, self.left)
     }
 
     fn flush(&mut self) {
+        if let Some(bucket) = self.bucket
+            && self.seen > self.sample.len()
+        {
+            let start = bucket.saturating_mul(self.window);
+            let count = u32::try_from(self.seen - self.sample.len()).unwrap_or(u32::MAX);
+            let window = Region::between(start, start.saturating_add(self.window));
+            self.left.push((window, count));
+        }
         self.sample.sort_unstable_by_key(|(seen, _)| *seen);
         self.kept
-            .extend(self.sample.drain(..).map(|(_, alignment)| alignment));
+            .extend(self.sample.drain(..).map(|(_, item)| item));
         self.seen = 0;
     }
 }
@@ -464,6 +498,29 @@ mod tests {
         assert!(kept.windows(2).all(|pair| pair[0].start <= pair[1].start));
         assert_eq!(kept.iter().filter(|read| read.start < 50).count(), 100);
         assert_eq!(downsample(reads), kept);
+    }
+
+    #[test]
+    fn downsampling_counts_the_reads_that_it_leaves_out_in_each_window() {
+        let mut sampler = Sampler::new(50, 100);
+        for index in 0..300_u64 {
+            sampler.push_at(index / 3, index);
+        }
+        let (kept, left) = sampler.finish_with_left();
+        assert_eq!(kept.len(), 200);
+        assert_eq!(left, [(region(0, 50), 50), (region(50, 100), 50)]);
+        let mut under = Sampler::new(50, 100);
+        under.push_at(10, "one");
+        assert_eq!(under.finish_with_left(), (vec!["one"], Vec::new()));
+    }
+
+    #[test]
+    fn coverage_takes_the_counts_of_each_place_of_its_region() {
+        let counts = vec![[1, 0, 0, 0, 0], [0, 2, 0, 1, 0]];
+        let coverage = Coverage::with_counts(region(10, 12), counts).unwrap();
+        assert_eq!(coverage.depth(11), 3);
+        assert_eq!(coverage.counts(10), Some([1, 0, 0, 0, 0]));
+        assert!(Coverage::with_counts(region(10, 13), vec![[0; 5]]).is_none());
     }
 
     #[test]

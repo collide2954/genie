@@ -38,7 +38,7 @@
   const viewer = genie.mount(document.getElementById('view'), {});
   const track = genie.mount(document.getElementById('track'), {
     reference: { name: 'chr1', sequence: 'ACGT' },
-    tracks: [{ name: 'reads.bam', data: 'x' }],
+    tracks: [{ name: 'reads.cram', data: 'x' }],
   });
   const colors = genie.mount(document.getElementById('colors'), {
     reference: { name: 'chr1', sequence: 'ACGT' },
@@ -54,7 +54,7 @@
     return track.ready.then(() => {
       check.fail('a bad track rejects', 'the viewer opened');
     }, (error) => {
-      check.truthy('a bad track gives its fault', error.message.startsWith('genie cannot show tracks of type "bam"'), error.message);
+      check.truthy('a bad track gives its fault', error.message.startsWith('genie cannot show tracks of type "cram"'), error.message);
       check.truthy('the viewer shows the fault of the track', shown('track').startsWith('genie cannot show'), shown('track'));
       check.equal('a viewer with a fault has no locus', track.locus(), '');
       return colors.ready.then(() => {

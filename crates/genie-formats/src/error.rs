@@ -66,6 +66,7 @@ pub enum Reason {
     MutationMaf,
     NoBlocks,
     LargeMaf,
+    BadCounts,
 }
 
 impl fmt::Display for Error {
@@ -176,6 +177,7 @@ impl fmt::Display for Reason {
                 "the file has more than 200 MB of alignment blocks, which is too much without an \
                  index, so make a bigMaf file of it"
             }
+            Self::BadCounts => "the counts of the reads are not valid",
         })
     }
 }

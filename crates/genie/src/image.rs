@@ -110,10 +110,10 @@ fn run(request: &Request) -> Result<Vec<String>, String> {
     let options = fs::read_to_string(&request.options)
         .map_err(|error| format!("genie cannot read {}. {error}", request.options.display()))?;
     let folder = request.options.parent().unwrap_or(Path::new(""));
-    let read = |name: &str| {
-        fs::read(folder.join(name)).map_err(|error| format!("genie cannot read {name}. {error}"))
-    };
-    let mut viewer = Viewer::from_page(&options, &read)?;
+    // The page has the data of its files, with the reads of BAM files in the reference.
+    let page = crate::page::embedded(&options, folder)?;
+    let none = |name: &str| Err(format!("genie cannot read {name}."));
+    let mut viewer = Viewer::from_page(&page, &none)?;
     if let Some(width) = request.width {
         viewer.resize(f64::from(width));
     }

@@ -461,9 +461,9 @@ mod tests {
         assert!(genie_add(viewer), "{}", outbox());
         assert!(genie_draw(viewer, true));
         assert!(outbox().contains(">BRCA1-201<"), "{}", outbox());
-        send(&[br#"{"name": "a.bam"}"#, b""]);
+        send(&[br#"{"name": "a.cram"}"#, b""]);
         assert!(!genie_add(viewer));
-        assert!(outbox().starts_with("genie cannot show tracks of type \"bam\""));
+        assert!(outbox().starts_with("genie cannot show tracks of type \"cram\""));
     }
 
     #[test]
