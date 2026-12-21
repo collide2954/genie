@@ -65,6 +65,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Epialleles",
             "Consensus",
             "Repeat expansions",
+            "Signal around features",
             "Single-cell",
             "Reference tracks",
             "Motif sites",

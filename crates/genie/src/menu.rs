@@ -15,7 +15,7 @@ use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
     Agreeing, Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking,
-    Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
+    Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Surrounding, Tabling,
 };
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
@@ -207,6 +207,11 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
             0.0
         }
         + if has_enzymes(track) { LINK_HEIGHT } else { 0.0 }
+        + if crate::track::around::can_profile(track) {
+            LINK_HEIGHT
+        } else {
+            0.0
+        }
         + if track.source.motifs().is_some() {
             2.0 * LINK_HEIGHT
         } else {
@@ -1083,6 +1088,10 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     if track.source.is_paf() {
         let open = Message::Plot(Plotting::Open(id));
         items = items.push(item("Dot plot", open, false, true));
+    }
+    if crate::track::around::can_profile(track) {
+        let open = Message::Around(Surrounding::Open(id));
+        items = items.push(item("Signal around features", open, false, true));
     }
     if track.shows_difference() {
         let open = Message::Dmrs(Dmring::Open(id));

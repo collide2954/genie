@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -61,6 +61,7 @@
           <li><a href="#epialleles">Epialleles</a></li>
           <li><a href="#consensus">Consensus</a></li>
           <li><a href="#repeat-expansions">Repeat expansions</a></li>
+          <li><a href="#signal-around-features">Signal around features</a></li>
           <li><a href="#single-cell">Single-cell</a></li>
           <li><a href="#reference-tracks">Reference tracks</a></li>
           <li><a href="#motif-sites">Motif sites</a></li>
@@ -317,6 +318,18 @@
 <li>The copies of a repeat can have more than one form, as CAG and CAA in HTT. Each form has a color and a letter, up to 16 forms, and the head of the panel shows the bases of each form. Each copy of the reference is a form. So is a copy that at least 2 reads, and half of the reads of an allele, have at one place. Another copy is most often an error of a read. It has the pale color of the form that is nearest to it. Bases that are no copy of the motif are gray.</li>
 <li>Put the pointer on a box to see the name of the read, the copy, and the read in a short form, as <code>[CAG]19 [CAA]1 [CAG]1</code>. <b>Export…</b> saves the panel as a PNG or SVG image. With the extension <code>.tsv</code>, it saves a table with the copies, the short form and the bases of each read. With the extension <code>.fa</code>, it saves the bases of the reference and the consensus of each allele.</li>
 <li>To put the alleles in the tracks, click <b>Group reads</b> on the card of the repeat. genie puts the reads of each read track in rows by allele, as &quot;Allele 1 · 42 CAG · 18 reads (40-44)&quot;. The reads that do not span the repeat go in &quot;Not spanning&quot;. The methylation lanes show each allele, so <b>Methylation difference</b> compares the two alleles, for example the methylation of an expanded FMR1 allele. Click <b>Group reads</b> again, or <b>Group by repeat</b> in the track menu, to stop. Sessions and undo keep the grouping.</li>
+</ul>
+<h2 id="signal-around-features">Signal around features</h2>
+<p>A signal, as the coverage of a histone mark, is often high at the start of genes or in the middle of peaks. genie shows the signal around a set of features as a profile and a heatmap, as <code>computeMatrix</code> and <code>plotHeatmap</code> of <code>deepTools</code> do.</p>
+<ul>
+<li>Right-click a feature track, as genes or peaks in a BED, GFF3, GTF or bigBed file, and click <b>Signal around features</b>. The palette also has <b>Show the signal around the features</b>. A panel under the tracks puts the signal tracks side by side. A signal track can be a bigWig, bedGraph or bedMethyl file. Hide a signal track to leave it out.</li>
+<li>genie reads the features of the track that pass its filter, on all contigs. Features with the same window count once. So with <b>Start</b>, transcripts that start at the same base give one row. Above 20,000 features, genie uses 20,000 of them, spread over the whole track, and the bar gives the two numbers.</li>
+<li><b>Start</b> lines up the features on their first base, on their strand. A feature on the minus strand starts at its end, and genie turns its row around, so that upstream is on the left. <b>Center</b> lines up the middle of each feature, as for peaks. <b>Body</b> scales each feature to one length, with 2 kb on each side.</li>
+<li>A row has bins of 40 bases, from 2 kb before the anchor to 2 kb after it. A bin has the mean of the signal in it. A bin past the end of a contig, or without signal, has no value and no color.</li>
+<li>The line over a heatmap gives the mean of each bin over all rows. The rows go from the highest mean of the first signal to the lowest. The other signals keep this order, so a row is one feature in all heatmaps.</li>
+<li>Each heatmap has its own colors, from gray at zero to vermillion. The value that is higher than 98 % of the values gets the full color. When 2 % of the values or more are under zero, as for a log2 ratio, the values under zero are blue.</li>
+<li>Put the pointer on a heatmap to see the feature of a row and the value of a bin. Click a row to go to its feature, with 2 kb on each side. <b>Export…</b> saves the panel as a PNG or SVG image. With the extension <code>.tsv</code>, it saves a table with the place of each feature and the value of each bin of each signal.</li>
+<li>genie reads the signal around each feature, so a file on the web takes longer. A motif track, and a track that a liftover moves, have no <b>Signal around features</b>.</li>
 </ul>
 <h2 id="single-cell">Single-cell</h2>
 <p>The reads of single-cell RNA-seq and ATAC-seq have the barcode of their cell. The barcode is in the CB tag of 10x Genomics, or in the XC tag of Drop-seq. A table of the cells gives each barcode a cell type.</p>

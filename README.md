@@ -608,6 +608,19 @@ A tandem repeat can be longer or shorter in a sample than in the reference, for 
 - Put the pointer on a box to see the name of the read, the copy, and the read in a short form, as `[CAG]19 [CAA]1 [CAG]1`. **Export…** saves the panel as a PNG or SVG image. With the extension `.tsv`, it saves a table with the copies, the short form and the bases of each read. With the extension `.fa`, it saves the bases of the reference and the consensus of each allele.
 - To put the alleles in the tracks, click **Group reads** on the card of the repeat. genie puts the reads of each read track in rows by allele, as "Allele 1 · 42 CAG · 18 reads (40-44)". The reads that do not span the repeat go in "Not spanning". The methylation lanes show each allele, so **Methylation difference** compares the two alleles, for example the methylation of an expanded FMR1 allele. Click **Group reads** again, or **Group by repeat** in the track menu, to stop. Sessions and undo keep the grouping.
 
+## Signal around features
+
+A signal, as the coverage of a histone mark, is often high at the start of genes or in the middle of peaks. genie shows the signal around a set of features as a profile and a heatmap, as `computeMatrix` and `plotHeatmap` of `deepTools` do.
+
+- Right-click a feature track, as genes or peaks in a BED, GFF3, GTF or bigBed file, and click **Signal around features**. The palette also has **Show the signal around the features**. A panel under the tracks puts the signal tracks side by side. A signal track can be a bigWig, bedGraph or bedMethyl file. Hide a signal track to leave it out.
+- genie reads the features of the track that pass its filter, on all contigs. Features with the same window count once. So with **Start**, transcripts that start at the same base give one row. Above 20,000 features, genie uses 20,000 of them, spread over the whole track, and the bar gives the two numbers.
+- **Start** lines up the features on their first base, on their strand. A feature on the minus strand starts at its end, and genie turns its row around, so that upstream is on the left. **Center** lines up the middle of each feature, as for peaks. **Body** scales each feature to one length, with 2 kb on each side.
+- A row has bins of 40 bases, from 2 kb before the anchor to 2 kb after it. A bin has the mean of the signal in it. A bin past the end of a contig, or without signal, has no value and no color.
+- The line over a heatmap gives the mean of each bin over all rows. The rows go from the highest mean of the first signal to the lowest. The other signals keep this order, so a row is one feature in all heatmaps.
+- Each heatmap has its own colors, from gray at zero to vermillion. The value that is higher than 98 % of the values gets the full color. When 2 % of the values or more are under zero, as for a log2 ratio, the values under zero are blue.
+- Put the pointer on a heatmap to see the feature of a row and the value of a bin. Click a row to go to its feature, with 2 kb on each side. **Export…** saves the panel as a PNG or SVG image. With the extension `.tsv`, it saves a table with the place of each feature and the value of each bin of each signal.
+- genie reads the signal around each feature, so a file on the web takes longer. A motif track, and a track that a liftover moves, have no **Signal around features**.
+
 ## Single-cell
 
 The reads of single-cell RNA-seq and ATAC-seq have the barcode of their cell. The barcode is in the CB tag of 10x Genomics, or in the XC tag of Drop-seq. A table of the cells gives each barcode a cell type.

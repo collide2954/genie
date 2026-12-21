@@ -43,6 +43,7 @@ use crate::{font, paths, timer, update};
 
 mod address;
 mod app_menu;
+mod around;
 mod assemblies;
 mod blat;
 mod caching;
@@ -95,6 +96,7 @@ mod view;
 mod web;
 mod whole;
 
+pub(crate) use around::Surrounding;
 pub(crate) use assemblies::Assembling;
 pub(crate) use blat::Blatting;
 pub(crate) use cells::Celling;
@@ -210,6 +212,8 @@ pub struct Genie {
     splices: Option<splices::SpliceTable>,
     /// The copies of a tandem repeat in the reads.
     repeats: Option<repeats::RepeatPanel>,
+    /// The signal of the signal tracks around the features of a track.
+    profiles: Option<around::ProfilePanel>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -345,6 +349,7 @@ impl Default for Genie {
             isoforms: None,
             splices: None,
             repeats: None,
+            profiles: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -938,6 +943,8 @@ pub enum Message {
     Splicing(Splicing),
     /// The copies of a tandem repeat in the reads.
     Repeats(Repeating),
+    /// The signal of the signal tracks around the features of a track.
+    Around(Surrounding),
     /// Saves the consensus of the reads of a track.
     Consensus(Agreeing),
     /// The cell table of a single-cell track.
@@ -1244,7 +1251,7 @@ impl Genie {
             *sidebar = Sidebar::default();
         }
         self.labels = labels::Bar::default();
-        self.repeats = None;
+        (self.repeats, self.profiles) = (None, None);
         self.forget_matches();
         self.session = Some(Session {
             drawing: Drawing::of(&self.settings),
@@ -1282,9 +1289,10 @@ impl Genie {
         self.refresh_splices();
         self.refresh_repeats();
         let plot = self.refresh_plot();
+        let around = self.refresh_around();
         self.answer();
         self.stats.update = started.elapsed();
-        Task::batch([task, own, plot])
+        Task::batch([task, own, plot, around])
     }
 
     /// Sends each message to the work that it asks for, with one arm for each kind of message.
@@ -1334,6 +1342,7 @@ impl Genie {
             | Message::Isoforms(_)
             | Message::Splicing(_)
             | Message::Repeats(_)
+            | Message::Around(_)
             | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
@@ -1434,7 +1443,7 @@ impl Genie {
     /// Closes the table or the panel under the tracks. Only one of them shows at a time.
     fn close_panels(&mut self) {
         (self.table, self.dmrs, self.isoforms) = (None, None, None);
-        (self.splices, self.repeats) = (None, None);
+        (self.splices, self.repeats, self.profiles) = (None, None, None);
     }
 
     /// The messages of the dot plot, and of the tables and the panels under the tracks.
@@ -1446,6 +1455,7 @@ impl Genie {
             Message::Isoforms(isoforming) => self.isoforming(isoforming),
             Message::Splicing(splicing) => self.splicing_table(splicing),
             Message::Repeats(repeating) => self.repeating(repeating),
+            Message::Around(surrounding) => self.surrounding(surrounding),
             Message::Consensus(agreeing) => self.agreeing(agreeing),
             Message::Cells(celling) => self.celling(celling),
             _ => Task::none(),
@@ -1680,8 +1690,8 @@ mod tests {
     use super::{
         Address, Agreeing, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering,
         Genie, Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
-        Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status, Sweep,
-        Tabling, mouse_button, shortcut, window_event,
+        Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status, Surrounding,
+        Sweep, Tabling, mouse_button, shortcut, window_event,
     };
     use crate::card::Changes;
     use crate::export;
@@ -11755,6 +11765,88 @@ ORIGIN
         let _ = genie.update(Message::Prepare(work));
         let _ = genie.update(Message::Cache(Caching::Clear));
         assert_eq!(genie.cache_size, Some(0));
+    }
+
+    /// The signal of a bedGraph track around the genes of a BED track has a row for each gene,
+    /// from the highest mean. The bar has the words of the bin under the pointer, and a click
+    /// goes to the gene of a row.
+    #[test]
+    fn panels_show_the_signal_around_the_features_of_a_track() {
+        use genie_core::around::Anchor;
+        use genie_render::around::Plan;
+
+        let scratch = crate::scratch::Scratch::new("app-around");
+        let mut genie = Genie::default();
+        let (first, second) = ("A".repeat(10_000), "C".repeat(3_000));
+        let reference = scratch.reference(&[("chr1", &first), ("chr2", &second)]);
+        let _ = genie.update(Message::Opened(Ok(reference)));
+        let genes = [
+            "chr1\t3000\t4000\tg1\t0\t+\n",
+            "chr1\t6000\t7000\tg2\t0\t-\n",
+            "chr2\t1000\t1500\tg3\t0\t+\n",
+        ];
+        let signal = "chr1\t0\t5000\t2\nchr1\t5000\t10000\t8\n";
+        for (name, text) in [
+            ("genes.bed", genes.concat()),
+            ("H3K4me3.bedgraph", signal.to_owned()),
+        ] {
+            let source = crate::track::open(scratch.file(name, text)).unwrap();
+            let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        }
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        let mut ui = simulator(genie.view());
+        ui.click("Signal around features").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(messages.contains(&Message::Around(Surrounding::Open(0))));
+        let words = "Show the signal around the features";
+        assert!(palette_shows(&mut genie, "signal around", words));
+        let _ = genie.update(Message::Around(Surrounding::Open(0)));
+        assert!(shows(&genie, "Signal around genes.bed"));
+        assert!(shows(&genie, "Finding the features…"));
+        let (number, job) = {
+            let (session, panel) = (genie.session.as_ref(), genie.profiles.as_ref());
+            let (session, panel) = (session.unwrap(), panel.unwrap());
+            (panel.number, super::around::job(session, panel).unwrap().1)
+        };
+        let profile = crate::track::around::read(&job, &AtomicBool::new(false), &|_| {});
+        let read = Surrounding::Read(number, Ok(Arc::new(profile.unwrap())));
+        let _ = genie.update(Message::Around(read));
+        assert!(shows(&genie, "3 features"));
+
+        let width = genie.main_width(genie.session.as_ref().unwrap());
+        let plan = Plan::new(Anchor::Start, 1, 3, width);
+        let x = 8.0 + (plan.width() - 16.0) * 0.505;
+        let hover = |y| Message::Around(Surrounding::Hover(Some((x, y))));
+        let _ = genie.update(hover(30.0));
+        let mean = "0 to +40 bp from the start · mean of H3K4me3.bedgraph 5";
+        assert!(shows(&genie, mean));
+        let _ = genie.update(hover(100.0));
+        let row = "g2 · chr1:6,001-7,000 − · 0 to +40 bp from the start · H3K4me3.bedgraph 8";
+        assert!(shows(&genie, row));
+
+        let path = scratch.file("rows.tsv", "");
+        let export = Surrounding::ExportPicked(Some(path.clone()));
+        let _ = genie.update(Message::Around(export));
+        let table = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(lines.len(), 4, "{table}");
+        let header = "Contig\tStart\tEnd\tName\tStrand\tH3K4me3.bedgraph -2000\t";
+        assert!(lines[0].starts_with(header), "{}", lines[0]);
+        let g2 = format!("chr1\t6000\t7000\tg2\t-{}", "\t8".repeat(100));
+        assert_eq!(lines[1], g2);
+        let g3 = format!("chr2\t1000\t1500\tg3\t+{}", "\t".repeat(100));
+        assert_eq!(lines[3], g3);
+
+        let _ = genie.update(Message::Around(Surrounding::Go(x, 150.0)));
+        settle(&mut genie);
+        assert!(
+            shows(&genie, "chr1:1,001-6,000"),
+            "g1 with 2 kb on each side"
+        );
+        let _ = genie.update(Message::Around(Surrounding::Anchor(Anchor::Body)));
+        assert!(shows(&genie, "Finding the features…"));
+        let _ = genie.update(Message::TrackChanged(0, Change::Remove));
+        assert!(genie.profiles.is_none());
     }
 
     #[test]
