@@ -930,6 +930,16 @@ mod tests {
             let read = cram.query(&index, &mut reader, 0, region, &mut wrong, |_| {});
             assert_eq!(read.is_err(), fails, "{known:?}");
         }
+        // Nothing asks for the bases of slices beside the piece.
+        let cram = Cram {
+            known: Some(Region::between(110_000, 120_000)),
+            ..cram
+        };
+        let mut none = |_: usize, _: Region| Err("no bases".to_owned());
+        let mut reads = 0;
+        cram.query(&index, &mut reader, 0, region, &mut none, |_| reads += 1)
+            .unwrap();
+        assert_eq!(reads, all.len());
     }
 
     /// The query asks for the parts that the index names, and it does not read the slices between

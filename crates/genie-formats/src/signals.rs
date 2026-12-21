@@ -104,10 +104,7 @@ fn signals(plain: &[u8]) -> Option<Signals> {
         1 => false,
         _ => return None,
     };
-    // Each takes a byte or more for its gap and its length, so more of them are damaged.
-    if count > rest.len() / (2 + NUMBER) {
-        return None;
-    }
+    // The first number that is missing ends a list, so a damaged count takes no memory.
     let mut whole = || -> Option<Vec<u64>> { (0..count).map(|_| take(&mut rest)).collect() };
     let (gaps, lengths) = (whole()?, whole()?);
     let counts = if values { Vec::new() } else { whole()? };
@@ -398,6 +395,18 @@ mod tests {
             assert!((all.mean() - fewer.mean()).abs() < 0.5);
             assert!((all.count - fewer.count).abs() < 20.0);
         }
+    }
+
+    /// The limit for summaries counts from the first summary that is not one value.
+    #[test]
+    fn a_summary_before_values_sets_the_limit_for_summaries() {
+        let mut fit = Fit::new((4, 2));
+        fit.push(Summary {
+            count: 3,
+            ..value(0, 10, 1.0)
+        });
+        fit.extend([value(10, 20, 1.0), value(1_000, 1_010, 1.0)]);
+        assert_eq!(fit.finish().len(), 2);
     }
 
     /// One summary has no neighbor to join, so it stays with a limit of 0.

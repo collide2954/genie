@@ -257,8 +257,7 @@ pub fn encode(reference: Option<usize>, alignment: &Alignment, aux: &[u8]) -> Op
         &words
     };
     let operations = u16::try_from(cigar.len()).ok()?;
-    let size = FIXED + 4 * words.len() + 2 * alignment.bases.len() + aux.len();
-    let mut out = Vec::with_capacity(size + alignment.name.len() + 16);
+    let mut out = Vec::new();
     out.extend(id(reference).to_le_bytes());
     out.extend(start.to_le_bytes());
     out.extend([name, alignment.mapq]);
@@ -975,6 +974,59 @@ pub mod tests {
             .collect();
         assert_eq!(words, [70_000 << 4 | 4, 105_000 << 4 | 3]);
         assert_eq!(super::decode(&record).unwrap(), (0, read));
+
+        let most: Vec<(Op, u32)> = [(Op::Match, 1), (Op::Deletion, 1)]
+            .into_iter()
+            .cycle()
+            .take(65_535)
+            .collect();
+        let read = alignment(0, "most", 0, most, &"A".repeat(32_768));
+        let record = super::encode(Some(0), &read, b"NMC\x00").unwrap();
+        assert_eq!(record[12..14], [0xFF, 0xFF], "the number of operations");
+        assert_eq!(super::decode(&record).unwrap(), (0, read));
+    }
+
+    /// A read without a mate has -1 for the contig and the start of its mate, and an insert size
+    /// of 0.
+    #[test]
+    fn written_records_have_the_fields_of_the_sam_specification() {
+        let read = alignment(16_380, "r1", 16, vec![(Op::Match, 10)], "ACGTACGTAC");
+        let record = super::encode(Some(2), &read, b"").unwrap();
+        let expected = [
+            &2_i32.to_le_bytes()[..],
+            &16_380_i32.to_le_bytes(),
+            &[3, 60],
+            &585_u16.to_le_bytes(),
+            &1_u16.to_le_bytes(),
+            &16_u16.to_le_bytes(),
+            &10_i32.to_le_bytes(),
+            &(-1_i32).to_le_bytes(),
+            &(-1_i32).to_le_bytes(),
+            &0_i32.to_le_bytes(),
+        ]
+        .concat();
+        assert_eq!(record[..FIXED], expected);
+    }
+
+    /// The bins have 16 kb, 128 kb, 1 Mb, 8 Mb, 64 Mb and 512 Mb. A read goes in the smallest bin
+    /// that holds all of it.
+    #[test]
+    fn bins_are_those_of_the_sam_specification() {
+        for (start, end, bin) in [
+            (0, 1, 4_681),
+            (16_383, 16_384, 4_681),
+            (16_384, 16_385, 4_682),
+            // A read without a base on the reference has the bin of its start.
+            (16_384, 16_384, 4_682),
+            (536_870_911, 536_870_912, 37_448),
+            (16_383, 16_385, 585),
+            (131_071, 131_073, 73),
+            (1_048_575, 1_048_577, 9),
+            (8_388_607, 8_388_609, 1),
+            (67_108_863, 67_108_865, 0),
+        ] {
+            assert_eq!(super::bin_of(start, end), bin, "{start}-{end}");
+        }
     }
 
     #[test]

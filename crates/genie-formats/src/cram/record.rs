@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use genie_core::Region;
-use genie_core::alignment::{Alignment, Mate, Op, REVERSE};
+use genie_core::alignment::{Alignment, Mate, Op, REVERSE, Tags};
 use genie_core::modification::Modifications;
 
 use super::bits::{Bits, Bytes, LIMIT, bad};
@@ -629,6 +629,32 @@ fn known(bases: &mut [u8]) -> bool {
     whole
 }
 
+/// The tags of a read and their bytes as BAM holds them, with its read group. The MM tag counts the
+/// bases of the read. So a read has no modified bases when it has a hard clip, or bases that nobody
+/// knows (`whole` is false).
+fn tags(
+    raw: &Raw,
+    groups: &[String],
+    (cigar, sequence): (&[(Op, u32)], &[u8]),
+    whole: bool,
+) -> (Tags, Vec<u8>) {
+    let mut aux = raw.aux.clone();
+    if let Some(group) = usize::try_from(raw.group)
+        .ok()
+        .and_then(|index| groups.get(index))
+    {
+        aux.extend(*b"RGZ");
+        aux.extend(group.as_bytes());
+        aux.push(0);
+    }
+    let clipped = cigar.iter().any(|(op, _)| *op == Op::HardClip);
+    let mut tags = bam::tags(&aux, sequence, raw.flags & REVERSE != 0, clipped);
+    if !whole {
+        tags.mods = Modifications::default();
+    }
+    (tags, aux)
+}
+
 /// The reads of a slice with the numbers of their references. Each read also has its tags as BAM
 /// holds them, with its read group. With `only`, genie builds just the reads of that reference, so
 /// it needs only the bases of that reference.
@@ -667,21 +693,7 @@ pub(crate) fn decode(
             sequence.clear();
         }
         let whole = known(&mut sequence);
-        let mut aux = raw.aux.clone();
-        if let Some(group) = usize::try_from(raw.group)
-            .ok()
-            .and_then(|index| cram.groups.get(index))
-        {
-            aux.extend(*b"RGZ");
-            aux.extend(group.as_bytes());
-            aux.push(0);
-        }
-        let clipped = cigar.iter().any(|(op, _)| *op == Op::HardClip);
-        let mut tags = bam::tags(&aux, &sequence, raw.flags & REVERSE != 0, clipped);
-        if !whole {
-            // The MM tag counts the bases of the read, so its places need all of them.
-            tags.mods = Modifications::default();
-        }
+        let (tags, aux) = tags(raw, &cram.groups, (&cigar, &sequence), whole);
         let mate = (raw.mate_reference >= 0 && raw.mate_position >= 1).then(|| Mate {
             contig: raw.mate_reference as usize,
             start: (raw.mate_position - 1) as u64,
@@ -714,7 +726,7 @@ mod tests {
     use super::super::bits::LIMIT;
     use super::super::encoding::{Encoding, Huffman};
     use super::super::{Compression, Error, Slice};
-    use super::{Bases, Feature, Op, Raw, known, push, raw_records, rebuild};
+    use super::{Bases, Feature, Op, REVERSE, Raw, known, push, raw_records, rebuild, tags};
 
     const ROOM: usize = 1 << 20;
 
@@ -804,6 +816,33 @@ mod tests {
             );
             assert!(known(&mut bases));
         }
+    }
+
+    /// The second C of a read has a modification. The MM tag counts from the end of a read on the
+    /// reverse strand, where a C is a G of the reference. The places are not known in a read with
+    /// a hard clip or without some of its bases.
+    #[test]
+    fn modified_bases_need_all_bases_of_the_read() {
+        let mut read = records(&reads(7, None), 1).unwrap().remove(0);
+        read.aux = b"MMZC+m,1;\0MLBC\x01\0\0\0\xC8".to_vec();
+        read.group = 1;
+        let groups = ["first".to_owned(), "second".to_owned()];
+        let places = |flags: u16, cigar: &[(Op, u32)], whole: bool| -> Vec<u32> {
+            let read = Raw {
+                flags,
+                ..read.clone()
+            };
+            let (tags, bytes) = tags(&read, &groups, (cigar, b"ACGCGCG"), whole);
+            assert_eq!(tags.group.as_deref(), Some("second"));
+            assert_eq!(bytes, [&read.aux[..], b"RGZsecond\0"].concat());
+            tags.mods.calls.iter().map(|call| call.at).collect()
+        };
+        let all = [(Op::Match, 7)];
+        let hard = [(Op::HardClip, 2), (Op::Match, 7)];
+        assert_eq!(places(0, &all, true), [3]);
+        assert_eq!(places(REVERSE | 1, &all, true), [4]);
+        assert_eq!(places(0, &hard, true), [0; 0]);
+        assert_eq!(places(0, &all, false), [0; 0]);
     }
 
     /// The header of mapped reads of `length` bases, each with a deletion at `position` when

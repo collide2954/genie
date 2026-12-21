@@ -178,6 +178,19 @@ mod tests {
         assert!(Index::read(&gzip::compress(b"0\t1\t2\n")[..]).is_err());
     }
 
+    /// The parts of a query are the first 64 KB of each container and its slices. The part of a
+    /// slice has 1 KB more, for a header before the slice.
+    #[test]
+    fn a_query_reads_the_headers_and_the_slices() {
+        let text = "0\t101\t100\t500\t10\t50\n0\t181\t100\t500\t60\t50\n1\t1\t50\t900\t5\t40\n";
+        let index = Index::read(&gzip::compress(text.as_bytes())[..]).unwrap();
+        assert_eq!(
+            index.parts(0, Region::between(150, 200)),
+            [(500, 66_036), (510, 1_584), (500, 66_036), (560, 1_634)]
+        );
+        assert_eq!(index.parts(0, Region::between(0, 100)), []);
+    }
+
     /// The bytes of each slice spread over the bases that it covers estimate the depth, as
     /// goleft indexcov finds it.
     #[test]

@@ -432,6 +432,13 @@ mod tests {
         assert_eq!(plain.to_string(), "http://localhost:8080/");
         let default = Url::parse("https://example.org:443/x").unwrap();
         assert_eq!(default.to_string(), "https://example.org/x");
+        for (text, whole) in [
+            ("https://example.org?x=1", "https://example.org/?x=1"),
+            ("http://[::1]/x", "http://[::1]/x"),
+            ("http://[::1]:8080/x", "http://[::1]:8080/x"),
+        ] {
+            assert_eq!(Url::parse(text).unwrap().to_string(), whole);
+        }
         assert!(Url::parse("ftp://example.org/x").is_err());
         assert!(Url::parse("https://user:secret@example.org/x").is_err());
         assert!(Url::parse("https:///x").is_err());
@@ -619,5 +626,8 @@ mod tests {
         assert_eq!(join("//cdn.org/c.bb"), "https://cdn.org/c.bb");
         assert_eq!(join("http://other.org/d.bb"), "http://other.org/d.bb");
         assert_eq!(join("../../../../e.bb"), "https://example.org/e.bb");
+        assert_eq!(join("/..//e.bb"), "https://example.org//e.bb");
+        assert_eq!(join("a/.."), "https://example.org/hubs/mine/");
+        assert_eq!(join("a/."), "https://example.org/hubs/mine/a/");
     }
 }

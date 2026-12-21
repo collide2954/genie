@@ -53,28 +53,19 @@ pub fn read(bytes: &[u8]) -> Result<Counts, Error> {
     let plain = gzip::inflate_within(bytes, MOST)?;
     let mut rest = plain.strip_prefix(MAGIC).ok_or_else(bad)?;
     let region = span(&mut rest)?;
-    // Each place takes five bytes or more, so a longer region is damaged.
-    if region.len() > rest.len() as u64 / 5 {
-        return Err(bad());
-    }
-    let mut counts = Vec::with_capacity(region.len() as usize);
-    for _ in 0..region.len() {
-        let mut place = [0; 5];
-        for count in &mut place {
-            *count = u32::try_from(take(&mut rest)?).map_err(|_| bad())?;
-        }
-        counts.push(place);
-    }
-    let windows = take(&mut rest)?;
-    if windows > rest.len() as u64 / 3 {
-        return Err(bad());
-    }
-    let mut left = Vec::with_capacity(windows as usize);
-    for _ in 0..windows {
-        let window = span(&mut rest)?;
-        let count = u32::try_from(take(&mut rest)?).map_err(|_| bad())?;
-        left.push((window, count));
-    }
+    // Both lists end with the first number that is missing, so a damaged length takes no memory.
+    let counts = (0..region.len())
+        .map(|_| {
+            let mut place = [0; 5];
+            for count in &mut place {
+                *count = small(&mut rest)?;
+            }
+            Ok(place)
+        })
+        .collect::<Result<_, Error>>()?;
+    let left = (0..take(&mut rest)?)
+        .map(|_| Ok((span(&mut rest)?, small(&mut rest)?)))
+        .collect::<Result<_, Error>>()?;
     if !rest.is_empty() {
         return Err(bad());
     }
@@ -87,6 +78,10 @@ fn span(bytes: &mut &[u8]) -> Result<Region, Error> {
     let start = take(bytes)?;
     let end = start.checked_add(take(bytes)?).ok_or_else(bad)?;
     Region::new(start, end).ok_or_else(bad)
+}
+
+fn small(bytes: &mut &[u8]) -> Result<u32, Error> {
+    u32::try_from(take(bytes)?).map_err(|_| bad())
 }
 
 fn take(bytes: &mut &[u8]) -> Result<u64, Error> {
@@ -151,6 +146,8 @@ mod tests {
         assert_eq!(damaged(&long), words);
         let large = b"GNC\x01\x05\x01\xFF\xFF\xFF\xFF\x1F\x00\x00\x00\x00\x00";
         assert_eq!(damaged(large), words);
+        let windows = b"GNC\x01\x05\x01\x00\x00\x00\x00\x00\xFF\xFF\xFF\xFF\xFF\x1F\x05\x01\x02";
+        assert_eq!(damaged(windows), words);
         assert!(read(b"GNC\x01").is_err());
     }
 }
