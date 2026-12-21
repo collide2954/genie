@@ -2,6 +2,7 @@ pub mod alignments;
 pub mod bands;
 pub mod card;
 pub mod cells;
+pub mod consensus;
 pub mod contacts;
 pub mod controls;
 pub mod difference;

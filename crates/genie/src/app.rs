@@ -49,6 +49,7 @@ mod caching;
 mod cells;
 #[cfg(test)]
 mod clips;
+mod consensus;
 mod copy;
 mod dmrs;
 mod dotplot;
@@ -97,6 +98,7 @@ mod whole;
 pub(crate) use assemblies::Assembling;
 pub(crate) use blat::Blatting;
 pub(crate) use cells::Celling;
+pub(crate) use consensus::Agreeing;
 pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
 pub(crate) use export::Figuring;
@@ -776,6 +778,13 @@ impl Session {
         self.counting().write(&self.locus_in(contig, span))
     }
 
+    /// The text of a region in the name of a FASTA record, for example "chr1:1000-2000". It counts
+    /// from 1 and has no commas, so that other programs can read it.
+    fn record_text(&self, contig: usize, span: Region) -> String {
+        let name = &self.reference.assembly.contigs()[contig].name;
+        format!("{name}:{}-{}", span.start() + 1, span.end())
+    }
+
     fn destination(&self) -> Viewport {
         self.transition
             .as_ref()
@@ -929,6 +938,8 @@ pub enum Message {
     Splicing(Splicing),
     /// The copies of a tandem repeat in the reads.
     Repeats(Repeating),
+    /// Saves the consensus of the reads of a track.
+    Consensus(Agreeing),
     /// The cell table of a single-cell track.
     Cells(Celling),
     /// Adds or changes a track that genie makes from the reference.
@@ -1323,6 +1334,7 @@ impl Genie {
             | Message::Isoforms(_)
             | Message::Splicing(_)
             | Message::Repeats(_)
+            | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
             }
@@ -1434,6 +1446,7 @@ impl Genie {
             Message::Isoforms(isoforming) => self.isoforming(isoforming),
             Message::Splicing(splicing) => self.splicing_table(splicing),
             Message::Repeats(repeating) => self.repeating(repeating),
+            Message::Consensus(agreeing) => self.agreeing(agreeing),
             Message::Cells(celling) => self.celling(celling),
             _ => Task::none(),
         }
@@ -1665,8 +1678,8 @@ mod tests {
     use super::tracks::{NO_REFERENCE, REMOTE_SESSION};
     use super::view::{DROP_HINT, SIGNAL_HINT, VARIANT_HINT, ZOOM_HINT};
     use super::{
-        Address, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering, Genie,
-        Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
+        Address, Agreeing, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering,
+        Genie, Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
         Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status, Sweep,
         Tabling, mouse_button, shortcut, window_event,
     };
@@ -6796,11 +6809,21 @@ ORIGIN
         name: &str,
         reads: Vec<genie_core::alignment::Alignment>,
     ) {
+        add_grouped_reads(genie, name, Grouping::None, reads);
+    }
+
+    fn add_grouped_reads(
+        genie: &mut Genie,
+        name: &str,
+        group: Grouping,
+        reads: Vec<genie_core::alignment::Alignment>,
+    ) {
         let _ = genie.update(Message::TrackOpened(Ok(read_source(name))));
         let region = Region::between(0, 1_000);
         let track = genie.session.as_mut().unwrap().tracks.last_mut().unwrap();
+        track.options.group = group;
         track.slot.wanted = Some((0, region));
-        let mut gather = crate::track::Gather::new(region, 0, Options::default());
+        let mut gather = crate::track::Gather::new(region, 0, track.options);
         for read in reads {
             gather.add(read);
         }
@@ -7815,17 +7838,7 @@ ORIGIN
         let mut reads: Vec<_> = (0..8).map(|at| phased(format!("a{at}"), 1, 250)).collect();
         reads.extend((0..8).map(|at| phased(format!("b{at}"), 2, 10)));
         let mut genie = opened();
-        let _ = genie.update(Message::TrackOpened(Ok(read_source("reads.bam"))));
-        let track = genie.session.as_mut().unwrap().tracks.last_mut().unwrap();
-        track.options.group = Grouping::Phase;
-        let region = Region::between(0, 1_000);
-        track.slot.wanted = Some((0, region));
-        let mut gather = crate::track::Gather::new(region, 0, track.options);
-        for read in reads {
-            gather.add(read);
-        }
-        let loaded = Loaded::reads(gather, vec![b'A'; 1_000], 0);
-        track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
+        add_grouped_reads(&mut genie, "reads.bam", Grouping::Phase, reads);
         let _ = genie.update(Message::TrackChanged(0, Change::Mods));
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 200.0)));
         assert!(shows(&genie, "Methylation difference"));
@@ -7850,6 +7863,172 @@ ORIGIN
         ] {
             assert!(shows(&genie, line), "{line}");
         }
+    }
+
+    /// A read track with three reads of haplotype 1 and three of haplotype 2 from base 11 to base
+    /// 50. The first have T at base 21, and the others lack the bases 26 to 28. The track shows
+    /// the consensus of each haplotype.
+    fn with_consensus() -> Genie {
+        let mut genie = opened();
+        add_consensus(&mut genie);
+        genie
+    }
+
+    fn add_consensus(genie: &mut Genie) {
+        use genie_core::alignment::Op;
+        let mut reads = Vec::new();
+        for at in 0..3 {
+            let mut first = read(&format!("a{at}"), 10);
+            first.bases[10] = b'T';
+            first.tags.phase = Some(1);
+            let mut second = read(&format!("b{at}"), 10);
+            second.cigar = vec![(Op::Match, 15), (Op::Deletion, 3), (Op::Match, 22)];
+            second.bases.truncate(37);
+            second.tags.phase = Some(2);
+            reads.extend([first, second]);
+        }
+        add_grouped_reads(genie, "reads.bam", Grouping::Phase, reads);
+        let _ = genie.update(Message::TrackChanged(0, Change::Consensus));
+    }
+
+    /// The consensus of each haplotype has a lane between the coverage and the reads. The card of
+    /// a lane tells what most reads of the haplotype have.
+    #[test]
+    fn each_haplotype_shows_its_consensus_in_a_lane() {
+        let mut genie = with_consensus();
+        for (x, y, lines) in [
+            (
+                20.5,
+                8.0,
+                ["Consensus · Haplotype 1", "A > T · 3 of 3 reads"],
+            ),
+            (
+                26.5,
+                25.0,
+                ["Consensus · Haplotype 2", "Deletion of 3 bp · 3 of 3 reads"],
+            ),
+            (
+                30.5,
+                25.0,
+                [
+                    "Consensus · Haplotype 2",
+                    "A, as in the reference · 3 of 3 reads",
+                ],
+            ),
+            (20.5, 53.0, ["a0", "40 bp · forward strand · MAPQ 60"]),
+        ] {
+            let _ = genie.update(Message::TrackHovered(0, 0, Some(over(x, y))));
+            for line in lines {
+                assert!(shows(&genie, line), "{line} at {x}, {y}");
+            }
+        }
+        let fixed = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            let (shapes, _) = super::view::shapes(session, &session.tracks[0], false);
+            shapes[0].fixed
+        };
+        let with = fixed(&genie);
+        let _ = genie.update(Message::TrackChanged(0, Change::Consensus));
+        assert!((with - fixed(&genie) - 34.0).abs() < 1e-3);
+    }
+
+    /// The menu and the palette save the consensus in view while the lanes show. A FASTA file has
+    /// the bases of each haplotype. A table has what they change in the reference.
+    #[test]
+    fn the_consensus_in_view_goes_to_files() {
+        let mut genie = with_consensus();
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        let mut ui = simulator(genie.view());
+        ui.click("Save the consensus…").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(messages.contains(&Message::Consensus(Agreeing::Save(0))));
+        let words = "Save the consensus…";
+        assert!(palette_shows(&mut genie, "save the consensus", words));
+
+        let scratch = Scratch::new("app-consensus");
+        let save = |genie: &mut Genie, name: &str, saved: &str| {
+            let path = scratch.file(name, "");
+            let picked = Agreeing::Picked(0, Some(path.clone()));
+            let _ = genie.update(Message::Consensus(picked));
+            assert!(shows(genie, &format!("Saved {saved}.")), "{saved}");
+            std::fs::read_to_string(path.with_file_name(saved)).unwrap()
+        };
+        go(&mut genie, "chr1:11-50");
+        let (first, second) = (
+            format!("{}T{}", "A".repeat(10), "A".repeat(29)),
+            "A".repeat(37),
+        );
+        let records = format!(
+            ">reads.bam_Haplotype_1_chr1:11-50\n{first}\n\
+             >reads.bam_Haplotype_2_chr1:11-50\n{second}\n"
+        );
+        assert_eq!(save(&mut genie, "both.FA", "both.FA"), records);
+        assert_eq!(save(&mut genie, "both", "both.fa"), records);
+        let head = "Track\tGroup\tChrom\tPosition\tReference\tConsensus\tReads\tAll reads\n";
+        let base = "reads.bam\tHaplotype 1\tchr1\t21\tA\tT\t3\t3\n";
+        let gap = "reads.bam\tHaplotype 2\tchr1\t25\tAAAA\tA\t3\t3\n";
+        assert_eq!(
+            save(&mut genie, "both.tsv", "both.tsv"),
+            format!("{head}{base}{gap}")
+        );
+        go(&mut genie, "chr1:22-61");
+        assert_eq!(
+            save(&mut genie, "gap.tsv", "gap.tsv"),
+            format!("{head}{gap}")
+        );
+    }
+
+    const NO_CONSENSUS: &str =
+        "There is no consensus in view. Zoom in until the reads show, then save it again.";
+
+    #[test]
+    fn a_view_without_reads_has_no_consensus_to_save() {
+        let mut genie = with_consensus();
+        let _ = genie.update(Message::Consensus(Agreeing::Save(0)));
+        assert!(genie.notice.is_none());
+        let scratch = Scratch::new("app-no-consensus");
+        let path = scratch.file("reads.fa", "old");
+        go(&mut genie, "chr1:301-400");
+        for agreeing in [Agreeing::Save(0), Agreeing::Picked(0, Some(path.clone()))] {
+            genie.notice = None;
+            let _ = genie.update(Message::Consensus(agreeing));
+            assert!(shows(&genie, NO_CONSENSUS));
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        genie.notice = None;
+        let _ = genie.update(Message::Consensus(Agreeing::Picked(0, None)));
+        assert!(genie.notice.is_none());
+    }
+
+    /// The reads of the last view stay in memory when a wide view hides them.
+    #[test]
+    fn a_view_that_hides_the_reads_has_no_consensus_to_save() {
+        let records = vec![FaiRecord {
+            name: "chr1".to_owned(),
+            length: 50_000_000,
+            offset: 6,
+            line_bases: 60,
+            line_width: 61,
+        }];
+        let reference = Reference::fasta(PathBuf::from("big.fa"), records).unwrap();
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
+        add_consensus(&mut genie);
+        go(&mut genie, "chr1:1-30,000");
+        let _ = genie.update(Message::Consensus(Agreeing::Save(0)));
+        assert!(genie.notice.is_none());
+        go(&mut genie, "chr1:1-30,001");
+        let _ = genie.update(Message::Consensus(Agreeing::Save(0)));
+        assert!(shows(&genie, NO_CONSENSUS));
+    }
+
+    #[test]
+    fn the_names_of_records_have_no_commas() {
+        let genie = opened();
+        let session = genie.session.as_ref().unwrap();
+        let last = Region::between(999, 1_000);
+        assert_eq!(session.record_text(0, last), "chr1:1000-1000");
+        assert_eq!(session.region_text(0, last), "chr1:1,000-1,000");
     }
 
     /// A read from 100 that spans a repeat of 4 CAG at 120-132 with 20 bases on each side. It has
@@ -8916,6 +9095,7 @@ ORIGIN
             with_phased_reads(),
             with_ratio(),
             with_spliced_groups(),
+            with_consensus(),
             with_epialleles(),
             with_repeat_alleles(),
             with_domains(),

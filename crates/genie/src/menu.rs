@@ -14,8 +14,8 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
-    Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking, Plotting,
-    Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
+    Agreeing, Celling, Dmring, Filtering, Isoforming, Lifting, Making, Message, Motifing, Picking,
+    Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing, Tabling,
 };
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
@@ -199,7 +199,8 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         }
         + if track.source.has_reads() {
             let splices = f32::from(u8::from(track.plot.splicing.is_some()));
-            (2.0 + splices) * LINK_HEIGHT
+            let consensus = f32::from(u8::from(track.plot.consensus));
+            (2.0 + splices + consensus) * LINK_HEIGHT
         } else if track.source.has_fragments() || track.source.has_species() {
             LINK_HEIGHT
         } else {
@@ -472,9 +473,10 @@ fn compares_groups(track: &Track) -> bool {
 fn kind_height(track: &Track) -> f32 {
     let choices = modification_choices(track).len() as f32 * LINK_HEIGHT;
     if track.source.has_reads() {
-        // The Sashimi plot, its two rows when it shows, Isoforms, and the lanes of cell types.
+        // The consensus, the Sashimi plot, its two rows when it shows, Isoforms, and the lanes of
+        // cell types.
         let sashimi =
-            if track.plot.sashimi { 4.0 } else { 2.0 } + f32::from(u8::from(track.cells.is_some()));
+            if track.plot.sashimi { 5.0 } else { 3.0 } + f32::from(u8::from(track.cells.is_some()));
         // Group by epiallele, with the row of the number of epialleles when it is chosen.
         let epialleles = 1.0
             + f32::from(u8::from(matches!(
@@ -745,6 +747,7 @@ fn read_items<'a>(track: &Track, place: &Place) -> Vec<Element<'a, Message>> {
             difference,
         ));
     }
+    items.push(item("Consensus", Change::Consensus, track.plot.consensus));
     items.push(item("Sashimi plot", Change::Sashimi, track.plot.sashimi));
     if track.plot.sashimi {
         items.push(junction_row(track));
@@ -1091,6 +1094,10 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     if track.source.has_reads() && track.plot.splicing.is_some() {
         let open = Message::Splicing(Splicing::Open(id));
         items = items.push(item("Splicing table", open, false, true));
+    }
+    if track.source.has_reads() && track.plot.consensus {
+        let save = Message::Consensus(Agreeing::Save(id));
+        items = items.push(item("Save the consensus…", save, false, true));
     }
     if track.source.has_reads() || track.source.has_fragments() {
         let pick = Message::Cells(Celling::Pick(id));

@@ -428,6 +428,7 @@ fn plot(section: &Section) -> Plot {
         },
         colors: section.value("colors") != Some("off"),
         range: section.value("range").and_then(range),
+        consensus: section.value("consensus") == Some("on"),
         sashimi: section.value("sashimi") == Some("on"),
         isoforms: section.value("isoforms") == Some("on"),
         cells: section.value("cell lanes") == Some("on"),
@@ -643,6 +644,9 @@ fn plot_entries(plot: &Plot) -> Vec<(&'static str, String)> {
     }
     if plot.look.difference {
         entries.push(("methylation difference", on()));
+    }
+    if plot.consensus {
+        entries.push(("consensus", on()));
     }
     if plot.sashimi {
         entries.push(("sashimi", on()));
@@ -1429,6 +1433,16 @@ mod tests {
         assert!(text.contains("junction reads = 5"), "{text}");
         assert_eq!(Saved::parse(&text, &base()), Ok(sashimi));
         assert!(!saved().text(&base()).contains("sashimi"));
+    }
+
+    #[test]
+    fn read_tracks_keep_their_consensus() {
+        let mut consensus = saved();
+        consensus.tracks[0].plot.consensus = true;
+        let text = consensus.text(&base());
+        assert!(text.contains("consensus = on"), "{text}");
+        assert_eq!(Saved::parse(&text, &base()), Ok(consensus));
+        assert!(!saved().text(&base()).contains("consensus"));
     }
 
     #[test]

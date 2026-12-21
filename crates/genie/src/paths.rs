@@ -44,6 +44,15 @@ fn launched_from(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     var("OWD").map(PathBuf::from)
 }
 
+/// Whether a path has one of some extensions, in upper or lower case.
+pub fn has_extension(path: &Path, known: &[&str]) -> bool {
+    path.extension().is_some_and(|extension| {
+        known
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
 pub fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),

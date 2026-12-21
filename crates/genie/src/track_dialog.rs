@@ -132,6 +132,8 @@ fn read_lines<'a>(track: &Track) -> Vec<Element<'a, Message>> {
     }
     lines.push(line("Group", choices(groups)));
     let plot = track.plot;
+    let consensus = [("Consensus", change(Change::Consensus), plot.consensus)];
+    lines.push(line("Lanes", choices(consensus)));
     let mut sashimi = vec![("Sashimi plot", change(Change::Sashimi), plot.sashimi)];
     if plot.sashimi {
         sashimi.push(("Shared scale", change(Change::Link), plot.linked));

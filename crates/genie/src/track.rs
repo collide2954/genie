@@ -26,6 +26,7 @@ use genie_formats::features::Kind;
 use genie_formats::fields::{self, Field, Rule};
 use genie_formats::{bbi, bed, bedmethyl, gff, gzip, tabix, vcf};
 use genie_render::alignments::{self, Look, MethylationLane};
+use genie_render::consensus::Lane;
 use genie_render::features::Mode;
 use genie_render::rows;
 use genie_render::samples::Rows;
@@ -36,6 +37,7 @@ use crate::location::{Location, Reader};
 
 mod cells;
 mod columns;
+mod consensus;
 mod contacts;
 pub mod domains;
 mod features;
@@ -724,6 +726,9 @@ pub struct Plot {
     pub look: Look,
     pub colors: bool,
     pub range: Option<Scale>,
+    /// Whether a read track shows the consensus of its reads in a lane. Reads in groups have a
+    /// lane for each group.
+    pub consensus: bool,
     /// Whether a read track shows a Sashimi plot of its coverage and its splice junctions.
     pub sashimi: bool,
     /// Whether a read track shows its isoforms, with a row for each chain of splice junctions of
@@ -767,6 +772,7 @@ impl Default for Plot {
             },
             colors: true,
             range: None,
+            consensus: false,
             sashimi: false,
             isoforms: false,
             cells: false,
@@ -873,6 +879,8 @@ pub struct Pile {
     pub splicing: Memo<Option<Arc<SpliceDifference>>>,
     /// The alleles of a tandem repeat, which genie finds again only for another repeat.
     alleles: Memo<RepeatAlleles>,
+    /// The lanes with the consensus of the reads, which genie finds when they first show.
+    consensus: Memo<Vec<Lane>>,
     pub methylation: Methylation<GroupKey>,
     pub rows: Vec<usize>,
     pub count: usize,
@@ -1072,23 +1080,13 @@ fn layout(reads: &[Read], chosen: &[usize], mates: bool) -> Vec<usize> {
     rows
 }
 
-/// The rows of some reads of a pile, and the first row and the name of each group. The names of
-/// epialleles tell about these reads and the CpGs of a region.
-fn pack(
+/// The group of each of some reads of a pile, and the groups in the order of their rows.
+fn groups_of(
     reads: &[Read],
     members: &[usize],
-    (grouping, values, mates): (Grouping, &Values, bool),
-    region: Region,
-) -> (Vec<usize>, Vec<(usize, String)>) {
-    if grouping == Grouping::None {
-        return (layout(reads, members, mates), Vec::new());
-    }
-    let names: Cow<[String]> = if matches!(grouping, Grouping::Epiallele(_)) {
-        epiallele_headings(reads, members, values, region).into()
-    } else {
-        values.headings.as_slice().into()
-    };
-    let mut keys: Vec<(u8, i64)> = members
+    (grouping, values): (Grouping, &Values),
+) -> (Vec<GroupKey>, Vec<GroupKey>) {
+    let mut keys: Vec<GroupKey> = members
         .iter()
         .map(|&index| group_key(reads, index, grouping, values))
         .collect();
@@ -1107,6 +1105,26 @@ fn pack(
             })
         });
     }
+    (keys, order)
+}
+
+/// The rows of some reads of a pile, and the first row and the name of each group. The names of
+/// epialleles tell about these reads and the CpGs of a region.
+fn pack(
+    reads: &[Read],
+    members: &[usize],
+    (grouping, values, mates): (Grouping, &Values, bool),
+    region: Region,
+) -> (Vec<usize>, Vec<(usize, String)>) {
+    if grouping == Grouping::None {
+        return (layout(reads, members, mates), Vec::new());
+    }
+    let names: Cow<[String]> = if matches!(grouping, Grouping::Epiallele(_)) {
+        epiallele_headings(reads, members, values, region).into()
+    } else {
+        values.headings.as_slice().into()
+    };
+    let (keys, order) = groups_of(reads, members, (grouping, values));
     let mut rows = vec![0; members.len()];
     let mut groups = Vec::new();
     let mut next = 0;
@@ -1770,6 +1788,7 @@ impl Loaded {
                 isoforms: Memo::default(),
                 splicing: Memo::default(),
                 alleles: Memo::default(),
+                consensus: Memo::default(),
                 methylation,
                 rows,
                 count,
@@ -2374,6 +2393,15 @@ impl Track {
             .unzip()
     }
 
+    /// The lanes with the consensus of the reads, when the track shows them.
+    pub fn consensus_lanes(&self, pile: &Pile) -> Arc<Vec<Lane>> {
+        if self.plot.consensus {
+            pile.consensus()
+        } else {
+            Arc::default()
+        }
+    }
+
     pub fn refilter(&mut self) {
         let shown = self
             .slot
@@ -2654,6 +2682,8 @@ pub enum Change {
     Link,
     Pairs,
     Mods,
+    /// Show the consensus of the reads of a track, or stop.
+    Consensus,
     /// Show the reads of a track as a Sashimi plot, or show the reads again.
     Sashimi,
     /// Show the isoforms of the reads of a track, or show the reads again.
@@ -2719,6 +2749,7 @@ pub fn change(tracks: &mut Vec<Track>, id: u64, change: Change) {
         | Change::Link
         | Change::Pairs
         | Change::Mods
+        | Change::Consensus
         | Change::Sashimi
         | Change::Isoforms
         | Change::CellLanes
@@ -2799,7 +2830,8 @@ pub fn change(tracks: &mut Vec<Track>, id: u64, change: Change) {
 }
 
 /// Changes how a track shows its data. It can set the style of a signal, a shared scale, the
-/// colors of pairs and modifications, a Sashimi plot, isoforms or a methylation difference.
+/// colors of pairs and modifications, or a Sashimi plot. It can also set the isoforms, the
+/// consensus or the methylation difference of the reads.
 fn replot(plot: &mut Plot, change: Change) {
     match change {
         Change::Difference => plot.look.difference ^= true,
@@ -2812,6 +2844,7 @@ fn replot(plot: &mut Plot, change: Change) {
         }
         Change::Pairs => plot.look.pairs = !plot.look.pairs,
         Change::Mods => plot.look.mods = !plot.look.mods,
+        Change::Consensus => plot.consensus = !plot.consensus,
         Change::Sashimi => {
             plot.sashimi = !plot.sashimi;
             plot.isoforms &= !plot.sashimi;

@@ -20,7 +20,7 @@ use super::export::is_svg;
 use super::view::hairline;
 use super::{Genie, Message, Session};
 use crate::icon::{self, Icon};
-use crate::paths::{self, file_name};
+use crate::paths::{self, file_name, has_extension};
 use crate::picture::Drawing;
 use crate::theme::{look, tokens};
 use crate::track::{Content, Pile, RepeatKey, Track};
@@ -233,16 +233,9 @@ enum Format {
 /// The format of a file from its extension. A file with another extension is a PNG image, and
 /// the code that writes the image adds the extension.
 fn format(path: &std::path::Path) -> Format {
-    let is = |known: &[&str]| {
-        path.extension().is_some_and(|extension| {
-            known
-                .iter()
-                .any(|known| extension.eq_ignore_ascii_case(known))
-        })
-    };
-    if is(&["tsv"]) {
+    if has_extension(path, &["tsv"]) {
         Format::Tsv
-    } else if is(&["fa", "fasta"]) {
+    } else if has_extension(path, &["fa", "fasta"]) {
         Format::Fasta
     } else if is_svg(path) {
         Format::Svg
@@ -455,7 +448,7 @@ impl Genie {
                     let text = if format(&path) == Format::Tsv {
                         found.tsv()
                     } else {
-                        found.fasta(&session.region_text(panel.contig, panel.key.span()))
+                        found.fasta(&session.record_text(panel.contig, panel.key.span()))
                     };
                     paths::replace(&path, &text)
                         .map_err(|error| format!("The copies could not be saved. {error}"))

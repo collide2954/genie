@@ -13,8 +13,9 @@ use genie_render::card::{
     EDGE, FIELD_GAP, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE,
     TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
-use genie_render::card::{amount, signal_facts};
+use genie_render::card::{amount, consensus_lines, signal_facts};
 pub use genie_render::card::{cigar, insertion_words, modification_line, pair_lines, read_facts};
+use genie_render::consensus::Under;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
@@ -70,6 +71,13 @@ pub enum Detail {
         name: String,
         groups: (String, String),
         difference: genie_core::methylation::Difference,
+    },
+    /// What the consensus of reads has at a place, with the name of its lane and the base of the
+    /// reference there.
+    Consensus {
+        name: String,
+        under: Under,
+        reference: Option<u8>,
     },
     /// The B-allele frequency of a sample at a site.
     Fraction {
@@ -843,6 +851,11 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
             groups,
             difference,
         } => difference_content(name, groups, difference),
+        Detail::Consensus {
+            name,
+            under,
+            reference,
+        } => consensus_content(name, under, *reference, counting),
         Detail::Fraction { sample, fraction } => fraction_content(sample, fraction),
         Detail::Ld {
             first,
@@ -892,6 +905,24 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
         Detail::Association { association, name } => association_content(association, name),
         Detail::Species { name, span, lines } => (name.clone(), *span, lines.clone()),
     }
+}
+
+/// The card of a consensus at a place. An insertion is between two bases, so its card has the
+/// place of both.
+fn consensus_content(
+    name: &str,
+    under: &Under,
+    reference: Option<u8>,
+    counting: Counting,
+) -> (String, Region, Vec<String>) {
+    let place = under.span.start();
+    let span = if under.span.is_empty() {
+        Region::between(place.saturating_sub(1), place + 1)
+    } else {
+        under.span
+    };
+    let lines = consensus_lines(under, reference, counting);
+    (name.to_owned(), span, lines)
 }
 
 /// The -log10 p and the p-value of a row of GWAS summary statistics.

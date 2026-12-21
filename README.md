@@ -567,6 +567,19 @@ An epiallele is a group of reads with the same pattern of methylation at the CpG
 - The methylation lanes show each epiallele, and **Methylation difference** and the **DMR table** compare epiallele 1 with epiallele 2. Put the pointer on a read to see its epiallele in its card.
 - genie finds the epialleles from all calls of the reads that it loads, also from calls outside the view. So a read keeps its epiallele when you move the view a little. Down-sampling can hide some reads. Sessions keep the grouping and the number of epialleles.
 
+## Consensus
+
+The consensus of some reads is the sequence that most of them have. With the reads in groups by haplotype, it is the sequence of each haplotype.
+
+- Right-click a read track and click **Consensus**. The palette also has **Consensus**. The track then shows the consensus in a lane under the coverage. The lane is gray where the consensus has the bases of the reference. Another base shows with its color and its letter, and deletions and insertions show as in a read.
+- Reads in groups have a lane for each group with 3 reads or more, as with **Group by phase**. The groups can also be epialleles, alleles of a repeat, strands, cell types or the values of a tag. Reads without a haplotype or a value have no lane. When no group has 3 reads, one lane shows the consensus of all reads.
+- A base or a deletion needs 3 reads, and more than half of the reads at its place. A place without them is N. A base that less than three quarters of the reads have is pale.
+- An insertion needs 3 reads, and more than half of the reads over its place. An aligner can put a long insertion at another place of a repeat in each read. So genie counts insertions of 10 bases or more as one when each is 50 bases or less from the next. The consensus has the bases that most of the insertions have.
+- Put the pointer on a lane to see what the reads of the group have at a place, as "A > T · 13 of 14 reads".
+- **Save the consensus…** in the track menu saves the part in view. A file with the extension `.fa` gets the bases of each lane. A file with the extension `.tsv` gets a row for each change of the reference, with the alleles as in a VCF file.
+- genie uses the reads that the track loads. So the filter of the track, **MAPQ ≥** and **Down-sample** can change the consensus. The qualities of the bases do not count.
+- Sessions, images and undo keep the lanes.
+
 ## Repeat expansions
 
 A tandem repeat can be longer or shorter in a sample than in the reference, for example the CAG repeat of HTT in Huntington disease. Long reads that span a repeat give its length on each allele.

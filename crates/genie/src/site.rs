@@ -62,6 +62,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Splicing differences",
             "Phase reads",
             "Epialleles",
+            "Consensus",
             "Repeat expansions",
             "Single-cell",
             "Reference tracks",

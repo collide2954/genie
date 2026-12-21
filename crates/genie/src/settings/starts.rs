@@ -88,6 +88,7 @@ impl TrackKind {
                 "modifications",
                 "methylation",
                 "methylation difference",
+                "consensus",
                 "sashimi",
                 "junction reads",
                 "isoforms",
@@ -258,6 +259,7 @@ mod tests {
         reads.height = Some(240.4);
         reads.options.mapq = 20;
         reads.options.group = Grouping::Tag(*b"CB");
+        reads.plot.consensus = true;
         reads.plot.sashimi = true;
         reads.plot.range = Some(Scale { min: 0.0, max: 9.0 });
         reads.plot.viewpoint = Some(99);
@@ -275,6 +277,7 @@ mod tests {
             ("height", "240"),
             ("group", "tag CB"),
             ("mapq", "20"),
+            ("consensus", "on"),
             ("sashimi", "on"),
         ]);
         assert_eq!(kept(TrackKind::Reads, &reads), wanted);

@@ -1391,6 +1391,7 @@ fn detail_fields(
         Detail::Splice { .. }
         | Detail::Methylation { .. }
         | Detail::Difference { .. }
+        | Detail::Consensus { .. }
         | Detail::Fraction { .. }
         | Detail::Ld { .. }
         | Detail::CellLane { .. }
@@ -1502,6 +1503,17 @@ fn read_detail(
         }
     }
     let y = y - above;
+    let consensus = track.consensus_lanes(pile);
+    let height = genie_render::consensus::height(consensus.len());
+    if y < height {
+        let (index, under) = genie_render::consensus::hit(viewport, &consensus, (x, y))?;
+        return Some(Detail::Consensus {
+            name: consensus[index].name(),
+            reference: pile.base(under.span.start()),
+            under,
+        });
+    }
+    let y = y - height;
     if y < pile.arc_height() {
         let index = alignments::arc_hit(viewport, &pile.junctions, x, y)?;
         return Some(Detail::Junction(pile.junctions[index]));

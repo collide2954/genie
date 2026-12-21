@@ -2018,6 +2018,10 @@ fn read_lane(
         lane.extend(bars.into_iter().map(|primitive| primitive.lowered(above)));
         above += genie_render::difference::HEIGHT + 1.0;
     }
+    let consensus = track.consensus_lanes(pile);
+    let shown = genie_render::consensus::scene(viewport, &consensus, drawing.labels.size);
+    lane.extend(shown.into_iter().map(|primitive| primitive.lowered(above)));
+    above += genie_render::consensus::height(consensus.len());
     let height = alignments::JUNCTION_HEIGHT;
     let arcs = alignments::arcs_looked(viewport, &pile.junctions, height, looks);
     lane.extend(arcs.into_iter().map(|primitive| primitive.lowered(above)));
@@ -2064,7 +2068,9 @@ pub(super) fn lanes_height(track: &Track, pile: &Pile) -> f32 {
     } else {
         0.0
     };
-    alignments::methylation_height(track.methylation_lanes(pile).1.len()) + difference
+    alignments::methylation_height(track.methylation_lanes(pile).1.len())
+        + difference
+        + genie_render::consensus::height(track.consensus_lanes(pile).len())
 }
 
 fn track_view<'a>(

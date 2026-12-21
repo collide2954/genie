@@ -4,6 +4,7 @@
 use genie_core::alignment::{
     Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, PAIRED, REVERSE, SECOND,
 };
+use genie_core::consensus::{self, LEAST_READS, Place};
 use genie_core::samples::Arrangement;
 use genie_core::signal::Bin;
 use genie_core::trio::{self, Trio};
@@ -11,6 +12,7 @@ use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
 use genie_core::{Counting, Feature, Strand, grouped};
 use genie_formats::fields::Field;
 
+use crate::consensus::Under;
 use crate::variants;
 
 /// The most fields that a card shows before somebody keeps it open.
@@ -431,6 +433,66 @@ pub fn insertion_words(position: u64, length: u32, counting: Counting) -> String
     format!("Insertion of {} bp {place}", grouped(u64::from(length)))
 }
 
+/// A number of reads with its noun.
+fn reads(count: u32) -> String {
+    let noun = if count == 1 { "read" } else { "reads" };
+    format!("{} {noun}", grouped(count.into()))
+}
+
+/// The reads of a place by what they have there, with the most common first, as "T 13 · C 1".
+/// Nothing when all reads have the same.
+fn votes(place: Place) -> Option<String> {
+    let names = ["A", "C", "G", "T", "deletion"];
+    let mut own: Vec<(u32, &str)> = place.votes.into_iter().zip(names).collect();
+    own.retain(|&(count, _)| count > 0);
+    own.sort_by_key(|&(count, _)| std::cmp::Reverse(count));
+    let words: Vec<String> = own
+        .iter()
+        .map(|(count, name)| format!("{name} {count}"))
+        .collect();
+    (words.len() > 1).then(|| words.join(" · "))
+}
+
+/// The lines of the card of a consensus at a place. They give the change of the reference with the
+/// reads that have it, and what the other reads have. `reference` is the base of the reference.
+pub fn consensus_lines(under: &Under, reference: Option<u8>, counting: Counting) -> Vec<String> {
+    let reference = reference.map(|base| char::from(base.to_ascii_uppercase()));
+    let mut lines = Vec::new();
+    let share = |agree: u32, all: u32| format!("{} of {}", grouped(agree.into()), reads(all));
+    if let Some(difference) = &under.difference {
+        let bases = String::from_utf8_lossy(&difference.bases);
+        let share = share(difference.agree, difference.reads);
+        if difference.span.is_empty() {
+            let length = u32::try_from(bases.len()).unwrap_or(u32::MAX);
+            let position = difference.span.start();
+            lines.push(insertion_words(position, length, counting));
+            lines.push(format!("{} · {share}", short(&bases)));
+        } else if bases.is_empty() {
+            let length = grouped(difference.span.len());
+            lines.push(format!("Deletion of {length} bp · {share}"));
+        } else {
+            lines.push(format!("{} > {bases} · {share}", reference.unwrap_or('N')));
+        }
+    } else if let Some(place) = under.place {
+        let all = place.reads();
+        lines.push(match place.call {
+            consensus::Call::Base(base) => {
+                let base = char::from(base);
+                let same = if reference == Some(base) {
+                    ", as in the reference"
+                } else {
+                    ""
+                };
+                format!("{base}{same} · {}", share(place.agree(), all))
+            }
+            _ if all < LEAST_READS => format!("{}, too few for a consensus", reads(all)),
+            _ => format!("No base is in more than half of the {}", reads(all)),
+        });
+    }
+    lines.extend(under.place.and_then(votes));
+    lines
+}
+
 /// A number of a card with three digits after the point, or in powers of ten when it is small.
 pub fn amount(value: f64) -> String {
     if value != 0.0 && value.abs() < 0.001 {
@@ -479,6 +541,7 @@ pub fn read_fields(read: &Alignment) -> Vec<Field> {
 
 #[cfg(test)]
 mod tests {
+    use genie_core::consensus::{self, Difference, Place};
     use genie_core::samples::{Arrangement, Group};
     use genie_core::signal::Bin;
     use genie_core::trio::{Sex, Trio};
@@ -486,12 +549,79 @@ mod tests {
     use genie_core::{Counting, Feature, Region, Strand};
 
     use super::{
-        annotations, call_words, coding, facts, feature_words, genotype, group_lines, more,
-        row_call, short, signal_facts, trio_lines, variant_words,
+        annotations, call_words, coding, consensus_lines, facts, feature_words, genotype,
+        group_lines, more, row_call, short, signal_facts, trio_lines, variant_words,
     };
+    use crate::consensus::Under;
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
+    }
+
+    /// What a consensus lane shows at base 42 of the contig without a change of the reference.
+    fn voted(call: consensus::Call, votes: consensus::Votes) -> Under {
+        Under {
+            span: region(41, 42),
+            place: Some(Place { call, votes }),
+            difference: None,
+        }
+    }
+
+    #[test]
+    fn consensus_cards_tell_what_most_reads_have() {
+        use consensus::Call;
+        let lines = |under: &Under| consensus_lines(under, Some(b'c'), Counting::One);
+        let same = voted(Call::Base(b'C'), [0, 14, 0, 0, 0]);
+        assert_eq!(lines(&same), ["C, as in the reference · 14 of 14 reads"]);
+        assert_eq!(
+            consensus_lines(&same, None, Counting::One),
+            ["C · 14 of 14 reads"]
+        );
+        let unsure = voted(Call::Unknown, [7, 0, 6, 0, 1]);
+        assert_eq!(
+            lines(&unsure),
+            [
+                "No base is in more than half of the 14 reads",
+                "A 7 · G 6 · deletion 1"
+            ]
+        );
+        let few = voted(Call::Unknown, [0, 2, 0, 0, 0]);
+        assert_eq!(lines(&few), ["2 reads, too few for a consensus"]);
+        let one = voted(Call::Unknown, [0, 1, 0, 0, 0]);
+        assert_eq!(lines(&one), ["1 read, too few for a consensus"]);
+        let none = Under { place: None, ..one };
+        assert_eq!(lines(&none), [""; 0]);
+    }
+
+    #[test]
+    fn consensus_cards_tell_what_differs_from_the_reference() {
+        let changed = |span: Region, bases: &[u8], agree: u32| Difference {
+            span,
+            bases: bases.to_vec(),
+            agree,
+            reads: 14,
+        };
+        let lines = |difference: Difference, place: Option<Place>| {
+            let under = Under {
+                span: difference.span,
+                place,
+                difference: Some(difference),
+            };
+            consensus_lines(&under, Some(b'c'), Counting::One)
+        };
+        let votes = voted(consensus::Call::Base(b'T'), [0, 1, 0, 13, 0]).place;
+        assert_eq!(
+            lines(changed(region(41, 42), b"T", 13), votes),
+            ["C > T · 13 of 14 reads", "T 13 · C 1"]
+        );
+        assert_eq!(
+            lines(changed(region(41, 44), b"", 12), None),
+            ["Deletion of 3 bp · 12 of 14 reads"]
+        );
+        assert_eq!(
+            lines(changed(region(41, 41), b"ACG", 9), None),
+            ["Insertion of 3 bp after base 41", "ACG · 9 of 14 reads"]
+        );
     }
 
     fn site(id: &str) -> Variant {

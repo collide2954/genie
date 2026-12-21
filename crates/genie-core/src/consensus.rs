@@ -24,7 +24,10 @@ const BASES: &[u8; 4] = b"ACGT";
 /// The place of a deletion in the votes, after the four bases.
 const GONE: usize = 4;
 /// The number of reads with A, C, G, T and a deletion.
-type Votes = [u32; 5];
+pub type Votes = [u32; 5];
+/// The quality of a base in an alignment of a consensus. It is high for a base that three quarters
+/// of the reads or more have, and low for another base, which so shows pale.
+const QUALITIES: (u8, u8) = (60, 10);
 
 /// What most of the reads have at a place of the reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,12 +38,23 @@ pub enum Call {
     Unknown,
 }
 
-/// The call at a place of the reference, with the reads that have it and all reads.
+/// The call at a place of the reference, with the votes of the reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     pub call: Call,
-    pub agree: u32,
-    pub reads: u32,
+    pub votes: Votes,
+}
+
+impl Place {
+    /// All reads at the place.
+    pub fn reads(self) -> u32 {
+        self.votes.iter().sum()
+    }
+
+    /// The reads that have the base, or the deletion, with the most votes.
+    pub fn agree(self) -> u32 {
+        most(&self.votes).1
+    }
 }
 
 /// Bases that most of the reads have before a position of the reference, with the reads that have
@@ -72,6 +86,31 @@ pub struct Difference {
     pub reads: u32,
 }
 
+impl Difference {
+    /// The position from 1, the bases of the reference and the bases of the consensus, as a VCF
+    /// file has them. An insertion and a deletion also have the base before them. At the start of
+    /// a contig they have the base after them. `base` gives the bases of the reference.
+    pub fn alleles(&self, base: impl Fn(u64) -> u8) -> (u64, String, String) {
+        let base = |position: u64| char::from(base(position).to_ascii_uppercase());
+        let reference: String = (self.span.start()..self.span.end()).map(base).collect();
+        let own = String::from_utf8_lossy(&self.bases).into_owned();
+        let start = self.span.start();
+        if !reference.is_empty() && !own.is_empty() {
+            return (start + 1, reference, own);
+        }
+        if start == 0 {
+            let after = base(self.span.end());
+            return (1, format!("{reference}{after}"), format!("{own}{after}"));
+        }
+        let before = base(start - 1);
+        (
+            start,
+            format!("{before}{reference}"),
+            format!("{before}{own}"),
+        )
+    }
+}
+
 fn code(base: u8) -> Option<usize> {
     let base = base.to_ascii_uppercase();
     BASES.iter().position(|&known| known == base)
@@ -83,9 +122,9 @@ fn most(votes: &Votes) -> (usize, u32) {
     votes.max_by_key(|&(_, count)| count).unwrap_or_default()
 }
 
-fn place(votes: &Votes) -> Place {
-    let reads = votes.iter().sum();
-    let (best, agree) = most(votes);
+fn place(&votes: &Votes) -> Place {
+    let reads: u32 = votes.iter().sum();
+    let (best, agree) = most(&votes);
     let call = if reads < LEAST_READS || 2 * agree <= reads {
         Call::Unknown
     } else if best == GONE {
@@ -93,7 +132,7 @@ fn place(votes: &Votes) -> Place {
     } else {
         Call::Base(BASES[best])
     };
-    Place { call, agree, reads }
+    Place { call, votes }
 }
 
 /// The bases that a read has more than the reference before a position, with the place of the read.
@@ -284,13 +323,14 @@ impl Consensus {
         found
     }
 
-    /// The consensus as alignments to the reference, one for each part of the region with reads.
-    /// They show in a lane as reads do.
+    /// The consensus as alignments to the reference, one for each part of the region with
+    /// `LEAST_READS` reads or more. They show in a lane as reads do. A place without a call is N.
     pub fn alignments(&self, name: &str) -> Vec<Alignment> {
         let mut found: Vec<Alignment> = Vec::new();
         let mut open = false;
         for (position, place, inserted) in self.within(self.region) {
-            if place.reads == 0 {
+            let (agree, reads) = (place.agree(), place.reads());
+            if reads < LEAST_READS {
                 open = false;
                 continue;
             }
@@ -318,31 +358,40 @@ impl Consensus {
             if !inserted.is_empty() && position > read.start {
                 step(Op::Insertion, u32::try_from(inserted.len()).unwrap_or(0));
                 read.bases.extend(inserted);
+                read.qualities.resize(read.bases.len(), QUALITIES.0);
             }
-            match place.call {
-                Call::Deletion => step(Op::Deletion, 1),
-                Call::Base(base) => {
-                    step(Op::Match, 1);
-                    read.bases.push(base);
+            let base = match place.call {
+                Call::Deletion => {
+                    step(Op::Deletion, 1);
+                    continue;
                 }
-                Call::Unknown => {
-                    step(Op::Match, 1);
-                    read.bases.push(b'N');
-                }
-            }
+                Call::Base(base) => base,
+                Call::Unknown => b'N',
+            };
+            step(Op::Match, 1);
+            read.bases.push(base);
+            read.qualities.push(if 4 * agree >= 3 * reads {
+                QUALITIES.0
+            } else {
+                QUALITIES.1
+            });
         }
         found
     }
 
-    /// The parts of the consensus that differ from the bases of the reference, which start at the
-    /// start of the region. Deleted bases that are neighbors are one deletion, with the reads of
-    /// its first base.
-    pub fn differences(&self, reference: &[u8]) -> Vec<Difference> {
+    /// The parts of the consensus that differ from the bases of the reference, which start at
+    /// `offset`. A place where the reference has N, or no base, has no other base. Deleted bases
+    /// that are neighbors are one deletion, with the reads of its first base.
+    pub fn differences(&self, reference: &[u8], offset: u64) -> Vec<Difference> {
+        let differs = |position: u64, base: u8| {
+            let at = position.checked_sub(offset);
+            let known = at.and_then(|at| reference.get(usize::try_from(at).ok()?));
+            known.is_some_and(|known| ![base, b'N'].contains(&known.to_ascii_uppercase()))
+        };
         let mut found: Vec<Difference> = Vec::new();
         let mut deleted = false;
         let mut insertions = self.insertions.iter().peekable();
-        for ((position, place), &known) in (self.region.start()..).zip(&self.places).zip(reference)
-        {
+        for (position, place) in (self.region.start()..).zip(&self.places) {
             while let Some(insertion) = insertions.next_if(|next| next.position == position) {
                 found.push(Difference {
                     span: Region::between(position, position),
@@ -357,8 +406,8 @@ impl Consensus {
                 found.push(Difference {
                     span,
                     bases,
-                    agree: place.agree,
-                    reads: place.reads,
+                    agree: place.agree(),
+                    reads: place.reads(),
                 });
             };
             match place.call {
@@ -368,7 +417,7 @@ impl Consensus {
                     }
                 }
                 Call::Deletion => add(Vec::new()),
-                Call::Base(base) if base != known.to_ascii_uppercase() => add(vec![base]),
+                Call::Base(base) if differs(position, base) => add(vec![base]),
                 _ => {}
             }
             deleted = place.call == Call::Deletion;
@@ -660,11 +709,12 @@ mod tests {
         ];
         let consensus = Consensus::new(&reads, Region::between(8, 20));
         assert_eq!(calls(&consensus), "??ACT??CG???");
-        let place = |at: usize| (consensus.places[at].agree, consensus.places[at].reads);
+        let place = |at: usize| (consensus.places[at].agree(), consensus.places[at].reads());
         // A C G T - in the third place are 0 0 1 4 0 with the read that starts there.
         assert_eq!(place(4), (5, 6));
         // Three of six reads have the deletion, which is half of them.
         assert_eq!(place(5), (3, 6));
+        assert_eq!(consensus.places[5].votes, [1, 0, 0, 2, 3]);
         // The N of a read does not count.
         assert_eq!(place(9), (2, 4));
         assert_eq!(place(0), (0, 0));
@@ -687,7 +737,7 @@ mod tests {
         reads.push(read(0, &[(Op::Match, 7)], b"ACTTTGT"));
         let consensus = Consensus::new(&reads, Region::between(0, 7));
         assert_eq!(calls(&consensus), "AC???GT");
-        let reads: Vec<u32> = consensus.places.iter().map(|place| place.reads).collect();
+        let reads: Vec<u32> = consensus.places.iter().map(|place| place.reads()).collect();
         assert_eq!(reads, [4, 4, 1, 1, 1, 4, 4]);
     }
 
@@ -812,7 +862,9 @@ mod tests {
             (Op::Match, 1),
         ];
         let mut reads = vec![read(10, &cigar, b"ACTGTA"); 3];
-        reads.push(read(30, &[(Op::Match, 2)], b"GG"));
+        // Two reads give no part. Three reads give one.
+        reads.extend(vec![read(20, &[(Op::Match, 5)], b"GGGGG"); 2]);
+        reads.push(read(23, &[(Op::Match, 2)], b"GG"));
         let consensus = Consensus::new(&reads, Region::between(5, 40));
         let shown = consensus.alignments("HP1");
         assert_eq!(shown.len(), 2);
@@ -821,7 +873,21 @@ mod tests {
             (&shown[0].cigar[..], &shown[0].bases[..]),
             (&cigar[..], &b"ACTGTA"[..])
         );
-        assert_eq!((shown[1].start, &shown[1].bases[..]), (30, &b"NN"[..]));
+        assert_eq!(shown[0].qualities, [60; 6]);
+        assert_eq!((shown[1].start, &shown[1].bases[..]), (23, &b"GG"[..]));
+    }
+
+    /// A base that fewer than three quarters of the reads have shows pale. So does N, for a place
+    /// without a base that most of the reads have.
+    #[test]
+    fn unsure_bases_of_the_consensus_have_a_low_quality() {
+        let reads = [b"ACGAT", b"ACGAT", b"ACGCT", b"ACTCA", b"AGTTN"]
+            .map(|bases| read(10, &[(Op::Match, 5)], bases));
+        let consensus = Consensus::new(&reads, Region::between(10, 15));
+        let shown = consensus.alignments("");
+        assert_eq!(shown[0].bases, b"ACGNT");
+        // The reads with these bases are 5 of 5, 4 of 5, 3 of 5, 2 of 5 and 3 of 4.
+        assert_eq!(shown[0].qualities, [60, 60, 10, 10, 60]);
     }
 
     /// Each read has N before its extra base. So this place has no reads, and a new part starts
@@ -864,7 +930,7 @@ mod tests {
             reads: 4,
         };
         assert_eq!(
-            consensus.differences(b"Tacgtgtagg"),
+            consensus.differences(b"Tacgtgtagg", 9),
             [
                 difference(12, 12, b"TT"),
                 difference(13, 14, b"A"),
@@ -872,6 +938,37 @@ mod tests {
                 difference(17, 18, b"C"),
             ]
         );
+        // The reference has N at 13 and ends before 17.
+        assert_eq!(
+            consensus.differences(b"ggTacgngta", 7),
+            [difference(12, 12, b"TT"), difference(14, 16, b"")]
+        );
+        assert_eq!(
+            consensus.differences(b"", 40),
+            [difference(12, 12, b"TT"), difference(14, 16, b"")]
+        );
+    }
+
+    #[test]
+    fn differences_have_the_alleles_of_a_vcf_file() {
+        let alleles = |start: u64, end: u64, bases: &[u8]| {
+            let difference = Difference {
+                span: Region::between(start, end),
+                bases: bases.to_vec(),
+                agree: 4,
+                reads: 4,
+            };
+            let (position, reference, own) = difference.alleles(|at| b"taCGTGTAGG"[at as usize]);
+            format!("{position} {reference} {own}")
+        };
+        assert_eq!(alleles(4, 5, b"A"), "5 T A");
+        assert_eq!(alleles(3, 3, b"TT"), "3 C CTT");
+        assert_eq!(alleles(5, 7, b""), "5 TGT T");
+        assert_eq!(alleles(1, 2, b""), "1 TA T");
+        // At the start of a contig, the base after the change is in the alleles.
+        assert_eq!(alleles(0, 0, b"GG"), "1 T GGT");
+        assert_eq!(alleles(0, 2, b""), "1 TAC C");
+        assert_eq!(alleles(0, 1, b"C"), "1 T C");
     }
 
     /// The steps of an alignment as letters, with = for a pair of equal bases.

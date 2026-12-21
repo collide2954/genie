@@ -14,8 +14,8 @@ use genie_core::grouped;
 
 use super::hubs::Hubbing;
 use super::{
-    Arranging, Assembling, Blatting, Celling, Genie, Lifting, Making, Message, Motifing, Paletting,
-    Picking, Popup, Ranging, Renaming, Sampling, Session, Splicing, Tabling, Updating,
+    Agreeing, Arranging, Assembling, Blatting, Celling, Genie, Lifting, Making, Message, Motifing,
+    Paletting, Picking, Popup, Ranging, Renaming, Sampling, Session, Splicing, Tabling, Updating,
     arranging_words,
 };
 
@@ -75,6 +75,7 @@ fn read_actions(track: &Track) -> Vec<Action> {
     actions.extend(
         GROUPS.map(|(label, grouping)| Action::new(label, name, change(Change::Group(grouping)))),
     );
+    actions.push(Action::new("Consensus", name, change(Change::Consensus)));
     actions.push(Action::new("Sashimi plot", name, change(Change::Sashimi)));
     actions.push(Action::new("Isoforms", name, change(Change::Isoforms)));
     if track.plot.sashimi {
@@ -102,6 +103,10 @@ fn read_actions(track: &Track) -> Vec<Action> {
     if track.plot.splicing.is_some() {
         let open = Message::Splicing(Splicing::Open(id));
         actions.push(Action::new("Show the splicing table", name, open));
+    }
+    if track.plot.consensus {
+        let save = Message::Consensus(Agreeing::Save(id));
+        actions.push(Action::new("Save the consensus…", name, save));
     }
     actions
 }

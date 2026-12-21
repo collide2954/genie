@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -58,6 +58,7 @@
           <li><a href="#splicing-differences">Splicing differences</a></li>
           <li><a href="#phase-reads">Phase reads</a></li>
           <li><a href="#epialleles">Epialleles</a></li>
+          <li><a href="#consensus">Consensus</a></li>
           <li><a href="#repeat-expansions">Repeat expansions</a></li>
           <li><a href="#single-cell">Single-cell</a></li>
           <li><a href="#reference-tracks">Reference tracks</a></li>
@@ -277,6 +278,18 @@
 <li>The reads can have HP tags, or haplotypes from <b>Phase by</b>. Then the name of each epiallele gives its reads of each haplotype, as &quot;HP1 38, HP2 2&quot;. With 2 epialleles, p comes from Fisher's exact test of the epialleles against the two haplotypes. A small p shows an epiallele of one allele. With a cell table, the name gives the 3 cell types with the most reads of the epiallele.</li>
 <li>The methylation lanes show each epiallele, and <b>Methylation difference</b> and the <b>DMR table</b> compare epiallele 1 with epiallele 2. Put the pointer on a read to see its epiallele in its card.</li>
 <li>genie finds the epialleles from all calls of the reads that it loads, also from calls outside the view. So a read keeps its epiallele when you move the view a little. Down-sampling can hide some reads. Sessions keep the grouping and the number of epialleles.</li>
+</ul>
+<h2 id="consensus">Consensus</h2>
+<p>The consensus of some reads is the sequence that most of them have. With the reads in groups by haplotype, it is the sequence of each haplotype.</p>
+<ul>
+<li>Right-click a read track and click <b>Consensus</b>. The palette also has <b>Consensus</b>. The track then shows the consensus in a lane under the coverage. The lane is gray where the consensus has the bases of the reference. Another base shows with its color and its letter, and deletions and insertions show as in a read.</li>
+<li>Reads in groups have a lane for each group with 3 reads or more, as with <b>Group by phase</b>. The groups can also be epialleles, alleles of a repeat, strands, cell types or the values of a tag. Reads without a haplotype or a value have no lane. When no group has 3 reads, one lane shows the consensus of all reads.</li>
+<li>A base or a deletion needs 3 reads, and more than half of the reads at its place. A place without them is N. A base that less than three quarters of the reads have is pale.</li>
+<li>An insertion needs 3 reads, and more than half of the reads over its place. An aligner can put a long insertion at another place of a repeat in each read. So genie counts insertions of 10 bases or more as one when each is 50 bases or less from the next. The consensus has the bases that most of the insertions have.</li>
+<li>Put the pointer on a lane to see what the reads of the group have at a place, as &quot;A &gt; T · 13 of 14 reads&quot;.</li>
+<li><b>Save the consensus…</b> in the track menu saves the part in view. A file with the extension <code>.fa</code> gets the bases of each lane. A file with the extension <code>.tsv</code> gets a row for each change of the reference, with the alleles as in a VCF file.</li>
+<li>genie uses the reads that the track loads. So the filter of the track, <b>MAPQ ≥</b> and <b>Down-sample</b> can change the consensus. The qualities of the bases do not count.</li>
+<li>Sessions, images and undo keep the lanes.</li>
 </ul>
 <h2 id="repeat-expansions">Repeat expansions</h2>
 <p>A tandem repeat can be longer or shorter in a sample than in the reference, for example the CAG repeat of HTT in Huntington disease. Long reads that span a repeat give its length on each allele.</p>
