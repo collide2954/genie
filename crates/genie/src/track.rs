@@ -873,7 +873,7 @@ impl<T> Default for Memo<T> {
 }
 
 impl<T> Memo<T> {
-    /// The value for a key. It is the kept value when the key is the same, or else a new value.
+    /// The value for a key. The same key gives the kept value, and another key gives a new value.
     pub fn get_or(&self, key: u64, make: impl FnOnce() -> T) -> Arc<T> {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((known, value)) = kept.as_ref()
@@ -3408,7 +3408,7 @@ pub fn labeled_rules(source: &Source, rules: &[fields::Rule]) -> Vec<fields::Rul
     vcf::labeled_rules(rules, infos)
 }
 
-/// The fields of a variant for its card, its filters and the variant table. With the trios of
+/// The fields of a variant for its card, the filters and the variant table. With the trios of
 /// the track, the Inheritance field lists what their calls say, as Mendelian error, De novo or
 /// Consistent. The review mark of the variant gives the first fields.
 pub fn variant_fields(
@@ -3460,16 +3460,19 @@ pub fn load(
 }
 
 /// A cut of the reads of a read file in a region for the web viewer, with the options and the
-/// rules of its track. The cut keeps the reads that the app keeps of a load of `loaded`.
+/// rules of its track. The cut keeps the reads that the app keeps of a load of `loaded`. A CRAM
+/// file needs the bases of its reference, which `reference` gives for a region of the contig.
 pub fn cut(
     source: &Source,
     contig: &str,
     (region, loaded): (Region, Region),
     (options, rules): (Options, &[Rule]),
+    reference: impl FnMut(Region) -> Result<Vec<u8>, String>,
 ) -> Result<Cut, String> {
     let limit = read_limit(options, loaded);
+    let kept = (options, rules);
     match &source.format {
-        Format::Reads(file) => file.cut(source.data(), (contig, region, limit), (options, rules)),
+        Format::Reads(file) => file.cut(source.data(), (contig, region, limit), kept, reference),
         _ => Err(format!("{} has no reads.", source.name)),
     }
 }
@@ -6446,7 +6449,8 @@ ORIGIN
         let Content::Reads(pile) = &loaded.content else {
             panic!("expected reads");
         };
-        let cut = super::cut(&source, "chr1", (window, window), (options, &[])).unwrap();
+        let cut = super::cut(&source, "chr1", (window, window), (options, &[]), reference);
+        let cut = cut.unwrap();
         let found = genie_web::data::bam_reads(&cut.bam, "chr1", window).unwrap();
         assert_eq!(found.names[0], "chr1");
         let inside = |alignment: &&Alignment| alignment.span().overlaps(window);
@@ -6468,8 +6472,44 @@ ORIGIN
         let counts = genie_formats::counts::read(&cut.counts).unwrap();
         assert_eq!(counts.coverage, pile.coverage);
         assert_eq!(counts.left, []);
-        let fault = super::cut(&source, "chrX", (window, window), (options, &[])).unwrap_err();
-        assert_eq!(fault, "The file has no contig chrX.");
+        let fault = super::cut(&source, "chrX", (window, window), (options, &[]), reference);
+        assert_eq!(fault.unwrap_err(), "The file has no contig chrX.");
+    }
+
+    /// A cut of a CRAM file has the reads, the depth and the header of the cut of the same reads
+    /// in a BAM file. The CRAM file needs the bases of its reference.
+    #[test]
+    fn cram_cuts_have_the_reads_of_bam_cuts() {
+        let reference =
+            crate::reference::open(fixture("reference.fa.gz"), None, &mut |_| {}).unwrap();
+        let cram = open(fixture("cram30.cram")).unwrap();
+        let bam = open(fixture("cram.bam")).unwrap();
+        for (contig, name, start, end) in [(0, "chr1", 10_000, 14_000), (1, "chr2", 0, 3_000)] {
+            let window = region(start, end);
+            let bases = |window: Region| reference.fetch(contig, window);
+            let cut = |source: &Source| {
+                let options = (Options::default(), &[][..]);
+                let cut = super::cut(source, name, (window, window), options, bases).unwrap();
+                let mut found = genie_web::data::bam_reads(&cut.bam, name, window).unwrap();
+                for alignment in &mut found.alignments {
+                    let tags = &mut alignment.tags.all;
+                    tags.retain(|(tag, _)| !matches!(tag, b"NM" | b"MD"));
+                    tags.sort();
+                }
+                (found.names, found.alignments, cut.counts)
+            };
+            let from_cram = cut(&cram);
+            assert!(from_cram.1.len() >= 10, "{name} {}", from_cram.1.len());
+            assert_eq!(from_cram, cut(&bam), "{name}");
+        }
+        let wrong = |window: Region| Ok(vec![b'A'; window.len() as usize]);
+        let options = (Options::default(), &[][..]);
+        let window = region(10_000, 14_000);
+        let fault = super::cut(&cram, "chr1", (window, window), options, wrong).unwrap_err();
+        assert_eq!(
+            fault,
+            "The reference is not the reference of the CRAM file here."
+        );
     }
 
     /// A cut keeps the reads that the app keeps of a load. That is up to 100 of the reads that
@@ -6484,8 +6524,10 @@ ORIGIN
             .collect();
         let source = open(scratch.bam("deep.bam", ("chr1", 5_000), &reads)).unwrap();
         let view = region(1_000, 1_100);
+        let reference = |window: Region| Ok(vec![b'A'; window.len() as usize]);
         let count = |loaded: Region, options: Options| {
-            let cut = super::cut(&source, "chr1", (view, loaded), (options, &[])).unwrap();
+            let cut = super::cut(&source, "chr1", (view, loaded), (options, &[]), reference);
+            let cut = cut.unwrap();
             let found = genie_web::data::bam_reads(&cut.bam, "chr1", view).unwrap();
             let counts = genie_formats::counts::read(&cut.counts).unwrap();
             assert_eq!(counts.coverage.depth(1_020), 150);

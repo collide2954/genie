@@ -70,7 +70,7 @@
 <li>A track that comes back loads its data again.</li>
 </ul>
 <h2 id="sessions">Sessions</h2>
-<p>A session keeps the reference, the tracks, the view, the regions, the track hubs and the sample table. The tracks keep their names, colors, ranges, overlays, sample fields and chain files. To save a session, push Ctrl+S (Cmd+S on macOS) or click the save button. To open a session, open its <code>.genie</code> file. genie keeps the last session when you close it, and the start view can restore it. To open it at each start, set <b>At the start</b> in the <a href="settings.html#settings">settings</a> to <b>Last session</b>.</p>
+<p>A session keeps the reference, tracks, view, regions, track hubs and sample table. The tracks keep their names, colors, ranges, overlays, sample fields and chain files. To save a session, push Ctrl+S (Cmd+S on macOS) or click the save button. To open a session, open its <code>.genie</code> file. genie keeps the last session when you close it, and the start view can restore it. To open it at each start, set <b>At the start</b> in the <a href="settings.html#settings">settings</a> to <b>Last session</b>.</p>
 <p>If a file is in the folder of the session file, the session file has its path relative to that folder.</p>
 <h2 id="export">Export</h2>
 <p>To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:</p>
@@ -87,14 +87,14 @@
 <li>Other names give a PNG image. The scale of a PNG image is 2. Its maximum height is 16,384 px. If the view is taller, the image shows only the top part, and genie tells you.</li>
 </ul>
 <h3 id="files-for-the-web-viewer">Files for the web viewer</h3>
-<p>With <b>Web viewer</b>, genie writes a JSON file with the options of the <a href="web.html#web-viewer">web viewer</a>. Show the file in a <a href="web.html#quarto">Quarto</a> document, draw it with <code>genie image</code>, or give its options to <code>genie.mount</code>. The file has the bases, the features, the variants and the reads in view, so it needs no other files. It also has the title, the look of each track, the sample table and the annotations.</p>
+<p>With <b>Web viewer</b>, genie writes a JSON file with the options of the <a href="web.html#web-viewer">web viewer</a>. Show the file in a <a href="web.html#quarto">Quarto</a> document, draw it with <code>genie image</code>, or give its options to <code>genie.mount</code>. The file has the bases, features, variants and reads in view, so it needs no other files. It also has the title, the look of each track, the sample table and the annotations.</p>
 <ul>
 <li>The view can have up to 1 Mb, because the file has each base in view.</li>
 <li>The file has only the features and the variants that the filters of the tracks keep. The cards of the features have the same fields as in the app.</li>
 <li>The genotypes have no phase. A variant has its three most severe annotations.</li>
-<li>A BAM track is in the file when the view shows its reads. The file has the reads that the track shows and the depth of all its reads.</li>
-<li>The reads have the look of a new track. Groups, soft clips, modified bases and pairs in one row do not show.</li>
-<li>The web viewer shows features, variants and the reads of BAM files. If the view has other tracks, such as signals or the reads of CRAM files, genie tells you that they are not in the file.</li>
+<li>A BAM or CRAM track is in the file when the view shows its reads. The file has the reads that the track shows and the depth of all its reads. The reads of a CRAM file are in the file as BAM data.</li>
+<li>The reads have the look of a new track. Groups, soft clips, modified bases, junction arcs and pairs in one row do not show.</li>
+<li>The web viewer shows only features, variants and reads. If the view has other tracks, such as signals, genie tells you that they are not in the file.</li>
 <li>If the view has more than one locus, the file has the first.</li>
 </ul>
 <h2 id="images-from-the-command-line">Images from the command line</h2>

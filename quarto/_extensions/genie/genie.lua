@@ -3,10 +3,10 @@
 --   {{< genie brca1.json >}}
 --
 -- An HTML page gets the viewer with the data of its files in the page, so the page works
--- without a server. For a page with the reads of a BAM file, genie-cli puts the reads of the
--- reference of the page in it. Other formats, such as PDF, get a PNG image of the same page from
--- genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to the
--- document, and the paths in the options are relative to the JSON file.
+-- without a server. For a page with the reads of a BAM or CRAM file, genie-cli puts the reads of
+-- the reference of the page in it. Other formats, such as PDF, get a PNG image of the same page
+-- from genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to
+-- the document, and the paths in the options are relative to the JSON file.
 
 local VERSION = "0.4.0"
 local count = 0
@@ -28,12 +28,16 @@ local function data_url(path)
 end
 
 -- Puts the data of the files that the options name in the options, as data URLs. They are the
--- reference, the sample table and the files of the tracks.
+-- reference, the sample table and the files of the tracks. The genome of the reference is only
+-- for the reads of CRAM files, which genie-cli puts in the page, so it stays out.
 local function embed(options, folder)
   local reference = options.reference
-  if type(reference) == "table" and reference.path then
-    reference.sequence = data_url(pandoc.path.join({ folder, reference.path }))
-    reference.path = nil
+  if type(reference) == "table" then
+    reference.genome = nil
+    if reference.path then
+      reference.sequence = data_url(pandoc.path.join({ folder, reference.path }))
+      reference.path = nil
+    end
   end
   local files = { options.samples }
   for _, track in ipairs(options.tracks or {}) do
@@ -48,18 +52,18 @@ local function embed(options, folder)
   return options
 end
 
--- True for a track of the reads of a BAM file. The type of the track gives its type, else the
--- name of the track does, as in the viewer.
+-- True for a track of the reads of a BAM or CRAM file. The type of the track gives its type, else
+-- the name of the track does, as in the viewer.
 local function has_reads(track)
   local kind = track.type
   if kind == nil and type(track.name) == "string" then
     kind = track.name:lower():gsub("%.gz$", ""):match("%.([^.]+)$")
   end
-  return type(kind) == "string" and kind:lower() == "bam"
+  return type(kind) == "string" and (kind:lower() == "bam" or kind:lower() == "cram")
 end
 
 -- The options of a page with the data of its files, from genie-cli. genie-cli cuts the reads of
--- BAM files for the reference of the page.
+-- BAM and CRAM files for the reference of the page.
 local function page(file)
   return pandoc.system.with_temporary_directory("genie", function(folder)
     local output = pandoc.path.join({ folder, "page.json" })

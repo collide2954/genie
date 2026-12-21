@@ -230,14 +230,35 @@ pub fn set_references(record: &mut [u8], reference: Option<usize>, mate: Option<
 }
 
 /// The bytes of the record of an alignment, as `raw` gives them. `aux` holds the tags as BAM
-/// holds them. Nothing for a name of more than 254 bytes, or for more CIGAR operations or bases
-/// than a record holds.
+/// holds them. A CIGAR of more than 65,535 operations goes in the tag CG, as htslib writes it.
+/// Nothing for a name of more than 254 bytes, or for more bases than a record holds.
 pub fn encode(reference: Option<usize>, alignment: &Alignment, aux: &[u8]) -> Option<Vec<u8>> {
     let name = u8::try_from(alignment.name.len() + 1).ok()?;
-    let operations = u16::try_from(alignment.cigar.len()).ok()?;
     let length = i32::try_from(alignment.bases.len()).ok()?;
     let start = i32::try_from(alignment.start).ok()?;
-    let mut out = Vec::with_capacity(FIXED + alignment.bases.len() * 2 + aux.len());
+    let words: Vec<u32> = alignment
+        .cigar
+        .iter()
+        .map(|(op, count)| {
+            count << 4 | OPS.iter().position(|known| known == op).unwrap_or(0) as u32
+        })
+        .collect();
+    let long = words.len() > usize::from(u16::MAX);
+    let placeholder;
+    let cigar: &[u32] = if long {
+        // A soft clip of all the bases and a skip of the span, which htslib reads as "see CG".
+        let span = u32::try_from(alignment.end() - alignment.start).ok()?;
+        placeholder = [
+            u32::try_from(alignment.bases.len()).ok()? << 4 | 4,
+            span << 4 | 3,
+        ];
+        &placeholder
+    } else {
+        &words
+    };
+    let operations = u16::try_from(cigar.len()).ok()?;
+    let size = FIXED + 4 * words.len() + 2 * alignment.bases.len() + aux.len();
+    let mut out = Vec::with_capacity(size + alignment.name.len() + 16);
     out.extend(id(reference).to_le_bytes());
     out.extend(start.to_le_bytes());
     out.extend([name, alignment.mapq]);
@@ -253,9 +274,8 @@ pub fn encode(reference: Option<usize>, alignment: &Alignment, aux: &[u8]) -> Op
     out.extend(insert.unwrap_or(0).to_le_bytes());
     out.extend(alignment.name.as_bytes());
     out.push(0);
-    for (op, count) in &alignment.cigar {
-        let code = OPS.iter().position(|known| known == op).unwrap_or(0) as u32;
-        out.extend((count << 4 | code).to_le_bytes());
+    for word in cigar {
+        out.extend(word.to_le_bytes());
     }
     let code = |base: u8| {
         let base = base.to_ascii_uppercase();
@@ -270,6 +290,13 @@ pub fn encode(reference: Option<usize>, alignment: &Alignment, aux: &[u8]) -> Op
         out.extend(std::iter::repeat_n(0xFF, alignment.bases.len()));
     }
     out.extend(aux);
+    if long {
+        out.extend(b"CGBI");
+        out.extend(u32::try_from(words.len()).ok()?.to_le_bytes());
+        for word in &words {
+            out.extend(word.to_le_bytes());
+        }
+    }
     Some(out)
 }
 
@@ -310,7 +337,7 @@ impl<'a> Fields<'a> {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<(i32, Alignment), Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<(i32, Alignment), Error> {
     let int =
         |at: usize| i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
     let short = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
@@ -557,7 +584,7 @@ pub mod tests {
     use genie_core::alignment::{Alignment, Op};
     use genie_core::{Region, Strand};
 
-    use super::{Place, header, place, query, raw, record, samples};
+    use super::{FIXED, Place, header, place, query, raw, record, samples};
     use crate::{
         Error, Reason,
         bai::{Index, tests::index},
@@ -929,6 +956,25 @@ pub mod tests {
         assert_eq!((id, read.mate), (3, None));
         let long = alignment(5, &"n".repeat(255), 0, vec![(Op::Match, 1)], "A");
         assert!(super::encode(Some(0), &long, b"").is_none());
+    }
+
+    /// A record has space for 65,535 CIGAR operations. A longer CIGAR goes in the tag CG, as
+    /// htslib writes it. In its place, the record has a soft clip of the bases and a skip of the
+    /// span.
+    #[test]
+    fn written_records_keep_long_cigars_in_the_cg_tag() {
+        let cigar: Vec<(Op, u32)> = (0..35_000)
+            .flat_map(|_| [(Op::Match, 2), (Op::Deletion, 1)])
+            .collect();
+        let read = alignment(1_000, "long", 0, cigar, &"AC".repeat(35_000));
+        let record = super::encode(Some(0), &read, b"NMC\x00").unwrap();
+        let at = FIXED + read.name.len() + 1;
+        let words: Vec<u32> = record[at..at + 8]
+            .chunks(4)
+            .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+            .collect();
+        assert_eq!(words, [70_000 << 4 | 4, 105_000 << 4 | 3]);
+        assert_eq!(super::decode(&record).unwrap(), (0, read));
     }
 
     #[test]

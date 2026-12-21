@@ -598,8 +598,9 @@ pub(crate) fn spans(
         .collect())
 }
 
-/// The reads of a slice with the numbers of their references. With `only`, genie builds just the
-/// reads of that reference, so it needs only the bases of that reference.
+/// The reads of a slice with the numbers of their references. Each read also has its tags as BAM
+/// holds them, with its read group. With `only`, genie builds just the reads of that reference, so
+/// it needs only the bases of that reference.
 pub(crate) fn decode(
     cram: &Cram,
     header: &Compression,
@@ -607,7 +608,7 @@ pub(crate) fn decode(
     blocks: &[Block],
     only: Option<i32>,
     fetch: &mut Fetch,
-) -> Result<Vec<(i32, Alignment)>, Error> {
+) -> Result<Vec<(i32, Alignment, Vec<u8>)>, Error> {
     let mut records = raw_records(header, slice, blocks, LIMIT)?;
     link_mates(&mut records)?;
     let wanted: Vec<&Raw> = records
@@ -664,7 +665,7 @@ pub(crate) fn decode(
             mate,
             tags,
         };
-        reads.push((raw.reference, alignment));
+        reads.push((raw.reference, alignment, aux));
     }
     Ok(reads)
 }

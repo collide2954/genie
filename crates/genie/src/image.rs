@@ -139,7 +139,7 @@ fn viewer(request: &Request) -> Result<Viewer, String> {
         options = with_width(&options, width)?;
     }
     let folder = request.options.parent().unwrap_or(Path::new(""));
-    // The page has the data of its files, with the reads of BAM files in the reference.
+    // The page has the data of its files, with the reads of BAM and CRAM files in the reference.
     let page = crate::page::embedded(&options, folder)?;
     let none = |name: &str| Err(format!("genie cannot read {name}."));
     Viewer::from_page(&page, &none)

@@ -82,7 +82,7 @@
 <li>genie finds the bases on the two strands. A lane under the find bar shows a bar for each match in the view, with arrows for its strand. A sequence that is the same on the two strands, such as <code>GAATTC</code>, shows one bar without arrows.</li>
 <li>Click 1, 2 or 3 next to <b>Mismatches</b> to also find near matches. Near matches have a light color, and when you zoom in, the wrong bases have a vermillion mark. Each mismatch needs 4 bases in the sequence, for example 8 bases for 2 mismatches. Unknown bases (N) in the reference do not match.</li>
 <li>Push Enter to go to the next match, and Shift+Enter to go to the previous match. If there is no match near the view, genie reads 20 Mb of the reference each time that you push Enter. At the end of a chromosome, it continues on the next chromosome.</li>
-<li>Put the pointer on a match to see its locus, its strand, its mismatches and its bases as they read on its strand. Wrong bases are lower case. Click to keep the card open.</li>
+<li>Put the pointer on a match to see its locus, strand and mismatches. The card also has its bases as they read on its strand. Wrong bases are lower case. Click to keep the card open.</li>
 <li>genie finds sequences when the view is 10 Mb or less, and shows up to 100,000 matches. Push Escape or click × to close the find bar.</li>
 </ul>
 <h3 id="primer-pairs">Primer pairs</h3>
@@ -90,7 +90,7 @@
 <li>Click <b>Primers</b> in the find bar to find the products of a primer pair in a polymerase chain reaction (PCR), as an in-silico PCR. Type the forward primer and the reverse primer, each from its 5′ end to its 3′ end. Each primer needs 12 bases or more.</li>
 <li>A product starts at the forward primer on one strand and ends at the reverse primer on the other strand. genie finds the products on the two strands of the reference, up to 4,000 bp long. In the lane, a product is a line with a block for each primer and arrows for its strand.</li>
 <li><b>Mismatches</b> allows 1, 2 or 3 wrong bases in each primer. The 5 bases at the 3′ end of each primer must match, because the polymerase extends from there.</li>
-<li>Push Enter and Shift+Enter to go to the next and the previous product. Put the pointer on a product to see its locus, its length, its strand, its mismatches and its primers.</li>
+<li>Push Enter and Shift+Enter to go to the next and the previous product. Put the pointer on a product to see its locus, length, strand, mismatches and primers.</li>
 <li>Click <b>Bases</b> to find one sequence again.</li>
 </ul>
 <h3 id="primer-design">Primer design</h3>
@@ -101,7 +101,7 @@
 <li>Each primer has 18 to 25 bases and a melting temperature (Tm) of 57 to 63 °C. It has 20 to 80 % GC and no run of more than 4 of one base. The 5 bases at its 3′ end have 1 to 3 G or C. The Tm comes from the nearest-neighbor values of SantaLucia (1998), as in Primer3. The values are for 50 mM of monovalent ions, 1.5 mM of Mg²⁺, 0.6 mM of dNTPs and 50 nM of each primer. The two primers of a pair differ by 5 °C at most in Tm. The primers do not pair much with themselves or with each other. The best pairs have a Tm near 60 °C and 20 bases.</li>
 <li>Primers stay off the variants of the variant tracks that show. A track with a filter keeps primers off only the variants that the filter keeps. An example is the variants with a frequency of 1 % or more.</li>
 <li>genie then checks where each primer binds, on the two strands. A primer binds where the 8 bases at its 3′ end match and its other bases have 2 mismatches at most. A pair that also makes other products of 4 kb or less drops out. For a reference on this computer, genie checks all chromosomes. For a human genome, the check takes some seconds to a minute. For a reference on the web, it checks 1 Mb around the target. If each pair makes other products, the dialog shows the best ones with a note.</li>
-<li>Each pair shows its product and its products in the genome. It also shows each primer from its 5′ end, with its length, its Tm and its GC content. Click <b>Show</b> to go to the product. The find bar then shows it as the PCR product of the two primers. Click <b>Copy</b> to copy the two primers, each with the locus of the product.</li>
+<li>Each pair shows its product and its products in the genome. It also shows each primer from its 5′ end, with its length, Tm and GC content. Click <b>Show</b> to go to the product. The find bar then shows it as the PCR product of the two primers. Click <b>Copy</b> to copy the two primers, each with the locus of the product.</li>
 </ul>
 <h3 id="blat">BLAT</h3>
 <p>The BLAT server of UCSC finds where a sequence aligns in the whole genome, also with gaps and introns. genie can send a sequence to it when the open genome is a genome of UCSC, such as hg38 or mm39.</p>
@@ -111,8 +111,8 @@
 <li>UCSC takes BLAT searches from programs only with the API key of a person. To make your key, log in to your account at genome.ucsc.edu and open the Hub Development page. Make a key in its API key part. Paste the key in <b>UCSC API key</b> in the dialog. genie keeps the key in its settings file on this computer and does not show it in messages.</li>
 <li>Without a key, <b>Search on the UCSC page</b> opens the same search in your web browser. genie also opens PSL files that you save from UCSC.</li>
 <li>genie sends only the bases and your key to UCSC. UCSC asks for at most one search each 15 seconds, so genie waits that long between two searches.</li>
-<li>The dialog lists the alignments, the best score first, with the locus, the strand, the identity, the score and the length. Click an alignment to go there.</li>
-<li>genie keeps the alignments as a PSL file in its cache folder and opens it as a track. The track has the name &quot;BLAT&quot; and the name of the sequence. The track shows each alignment with its blocks. Ctrl+F and Ctrl+B go to the next and the previous alignment. The card of an alignment shows the place on the query, the identity, the score, the matches, the mismatches and the gaps.</li>
+<li>The dialog lists the alignments, the best score first, with the locus, strand, identity, score and length. Click an alignment to go there.</li>
+<li>genie keeps the alignments as a PSL file in its cache folder and opens it as a track. The track has the name &quot;BLAT&quot; and the name of the sequence. The track shows each alignment with its blocks. Ctrl+F and Ctrl+B go to the next and the previous alignment. The card of an alignment shows the place on the query, identity, score, matches, mismatches and gaps.</li>
 <li>genie opens other PSL files too, for example from BLAT on the command line. Index a large PSL file without its header with <code>tabix -0 -s14 -b16 -e17</code>, or let genie prepare it in its cache.</li>
 </ul>
 <h2 id="loci-side-by-side">Loci side by side</h2>
@@ -127,7 +127,7 @@
 <h2 id="whole-genome">Whole genome</h2>
 <ul>
 <li>To see all main chromosomes side by side, type <code>All</code> (or <code>genome</code>) in the locus box. You can also click the button with four bars right of the zoom buttons. The genie menu and the palette also have <b>Show the whole genome</b>.</li>
-<li>Each chromosome is as wide as its share of the genome, and at least 3 pixels wide. The ruler shows the names of the chromosomes that have space, without &quot;chr&quot;. genie does not show alt, random, unplaced and patch contigs (names with <code>_</code>). If a reference has more than 50 contigs, genie shows the 50 longest.</li>
+<li>Each chromosome is as wide as its share of the genome, and at least 3 pixels wide. The ruler shows the names of the chromosomes that have space, without <code>chr</code>. genie does not show alt, random, unplaced and patch contigs (names with <code>_</code>). If a reference has more than 50 contigs, genie shows the 50 longest.</li>
 <li>Tracks show what they show for a whole chromosome. Signal tracks show their bars, copy number tracks their rows, and feature and variant tracks their density. All chromosomes use one scale, and the range shows once at the right of the track. Read tracks and other tracks that need a closer view show one hint.</li>
 <li>Click a chromosome on the ruler or on a track to show it. Drag across a part of a chromosome to show that region. Put the pointer on the data to see its card.</li>
 <li>Back and forward return to the whole-genome view. Sessions keep it.</li>
@@ -136,7 +136,7 @@
 <ul>
 <li>Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.</li>
 <li>Click a region to go to it. The region that you clicked has squares for its color and a field for a note. Double-click a region to change its name, then push Enter.</li>
-<li>Type words in <b>Find</b> to see only the annotations with these words in the name, the type, the note or the locus.</li>
+<li>Type words in <b>Find</b> to see only the annotations with these words in the name, type, note or locus.</li>
 <li>A region with a color also shows through all tracks, in the window and in images. A region without a color shows only under the ruler.</li>
 <li>Import BED and Export BED read and write the regions as a BED file. genie reads plain BED files up to 50 MB. It does not import regions on contigs that are not in the reference. A region takes the color of genie that is the nearest to the color in the file. The file keeps the colors but not the notes.</li>
 <li>To put a text, an arrow or a bracket on a track, click <b>+</b> in the annotations. A bar opens with the tools <b>Region</b>, <b>Feature</b>, <b>Text</b>, <b>Arrow</b> and <b>Bracket</b>, and with the colors. You can also right-click a track and add a label at that place.</li>
@@ -154,7 +154,7 @@
 <li>The track <b>My features</b> shows the features that you make. Examples are an enhancer, and a transcript that you see in your reads.</li>
 <li>To draw a feature, click <b>+</b> in the annotations, click the tool <b>Feature</b> and drag over the bases on a track. Type the name in the bar. You can also right-click a track and click <b>Add a feature here…</b>. The first feature adds the track.</li>
 <li>To copy a feature from a different track, open its card and click <b>Copy to My features</b>. The copy keeps the strand, the parts and the coding part.</li>
-<li>Click a feature on the track to open its card. Its fields change the name, the type, the strand, the parts, the coding part and the note. The squares change the color, and the button with the bin removes the feature. Write the parts as ranges, for example &quot;101-200, 301-450&quot;.</li>
+<li>Click a feature on the track to open its card. Its fields change the name, type, strand, parts, coding part and note. The squares change the color, and the button with the bin removes the feature. Write the parts as ranges, for example &quot;101-200, 301-450&quot;.</li>
 <li>The annotations list your features, and the locus bar finds them by name. Sessions keep them. They go away when you close the track.</li>
 <li>To write the features to a file, right-click the track and click <b>Export features…</b>. A GFF3 file keeps all the fields. A BED file does not have the type and the note.</li>
 <li>A second track can keep a different set of features. To add it, click <b>New feature track</b> in the genie menu. A feature that you draw on this track goes there. All others go to the first track.</li>

@@ -375,6 +375,39 @@ impl Cram {
         fetch: &mut Fetch,
         mut each: impl FnMut(Alignment),
     ) -> Result<u64, Error> {
+        self.query_tagged(index, reader, (reference, region), fetch, |read, _| {
+            each(read);
+        })
+    }
+
+    /// The reads of a reference in a region as `query` gives them, each with the bytes of its
+    /// BAM record. The record has the tags of the read and its read group. A read that a record
+    /// cannot hold, with a name of more than 254 bytes, is left out.
+    pub fn query_records(
+        &self,
+        index: &crai::Index,
+        reader: &mut (impl Read + Seek),
+        reference: usize,
+        region: Region,
+        fetch: &mut Fetch,
+        mut each: impl FnMut(&[u8], Alignment),
+    ) -> Result<u64, Error> {
+        self.query_tagged(index, reader, (reference, region), fetch, |read, aux| {
+            if let Some(record) = crate::bam::encode(Some(reference), &read, aux) {
+                each(&record, read);
+            }
+        })
+    }
+
+    /// The reads of a reference in a region, each with its tags as BAM holds them.
+    fn query_tagged(
+        &self,
+        index: &crai::Index,
+        reader: &mut (impl Read + Seek),
+        (reference, region): (usize, Region),
+        fetch: &mut Fetch,
+        mut each: impl FnMut(Alignment, &[u8]),
+    ) -> Result<u64, Error> {
         let wanted = i32::try_from(reference).map_err(|_| bad())?;
         let mut headers: HashMap<u64, (Container, Compression)> = HashMap::new();
         let mut records = 0;
@@ -386,9 +419,9 @@ impl Cram {
             let (head, blocks) = slice_at(reader, found, slice)?;
             records += head.records as u64;
             let reads = record::decode(self, compression, &head, &blocks, Some(wanted), fetch)?;
-            for (id, alignment) in reads {
+            for (id, alignment, aux) in reads {
                 if id == wanted && alignment.span().overlaps(region) {
-                    each(alignment);
+                    each(alignment, &aux);
                 }
             }
         }
@@ -408,7 +441,7 @@ impl Cram {
                 let (_, compression) = compression_at(reader, offset)?;
                 for landmark in &found.landmarks {
                     let (head, blocks) = slice_at(reader, &found, *landmark)?;
-                    for (id, alignment) in
+                    for (id, alignment, _) in
                         record::decode(self, &compression, &head, &blocks, None, fetch)?
                     {
                         each(id, alignment);
@@ -792,6 +825,34 @@ mod tests {
                 "{reference} {region:?}"
             );
         }
+    }
+
+    /// Each read of a region comes with a BAM record that gives back the same read, with its
+    /// tags and its read group.
+    #[test]
+    fn region_records_give_back_their_reads() {
+        let contigs = reference();
+        let mut reader = open("cram31.cram");
+        let cram = Cram::read(&mut reader).unwrap();
+        let index = crai::Index::read(File::open(data("cram31.cram.crai")).unwrap()).unwrap();
+        let region = Region::between(19_000, 21_000);
+        let mut reads = Vec::new();
+        let fetch = &mut fetcher(&contigs);
+        cram.query(&index, &mut reader, 0, region, fetch, |read| {
+            reads.push(read);
+        })
+        .unwrap();
+        let mut records = Vec::new();
+        cram.query_records(&index, &mut reader, 0, region, fetch, |record, read| {
+            records.push((record.to_vec(), read));
+        })
+        .unwrap();
+        assert_eq!(records.len(), reads.len());
+        for ((record, read), expected) in records.iter().zip(&reads) {
+            assert_eq!(read, expected);
+            assert_eq!(bam::decode(record).unwrap(), (0, expected.clone()));
+        }
+        assert!(reads.iter().any(|read| read.tags.get(*b"RG").is_some()));
     }
 
     #[test]

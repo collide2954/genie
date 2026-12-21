@@ -803,6 +803,11 @@ mod tests {
 
     /// The app with the page of a session, in the light or the dark look.
     fn page_view(session: &Path, dark: bool) -> Genie {
+        view_of(session, dark, (50, 450))
+    }
+
+    /// The app with a region of chr1 of a session, in the light or the dark look.
+    fn view_of(session: &Path, dark: bool, (start, end): (u64, u64)) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         genie.settings.appearance = if dark {
@@ -815,7 +820,7 @@ mod tests {
             .unwrap();
         let _ = genie.update(Message::Resized(800.0));
         genie.on_session(|session| session.figure.title = "geneA".to_owned());
-        genie.visit(&entry("geneA", "chr1", 50, 450)).unwrap();
+        genie.visit(&entry("geneA", "chr1", start, end)).unwrap();
         genie
     }
 
@@ -952,6 +957,39 @@ mod tests {
             ] {
                 assert!(text.contains(part), "{part} is not in\n{text}");
             }
+            let text = text.replacen('{', "{\"width\": 800,", 1);
+            let none = |name: &str| Err(format!("{name} is not in the page"));
+            let mut viewer = Viewer::from_page(&text, &none).unwrap();
+            same_pages(&genie, &mut viewer, dark);
+        }
+    }
+
+    /// The file for the web viewer has the reads of a CRAM file as a BAM file. The web viewer
+    /// draws them as the app does. No read goes over an edge of the region, because the page has
+    /// no bases there to find mismatches. No read near the region is spliced, because the web
+    /// viewer has no junction arcs.
+    #[test]
+    fn written_pages_draw_the_reads_of_cram_files() {
+        font::load();
+        let scratch = Scratch::new("cram-page");
+        let data = |name: &str| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../genie-formats/tests/data")
+                .join(name)
+        };
+        let session = format!(
+            "[session]\nreference = {}\nlocus = chr1:114371-114770\n[track]\nfile = {}\n",
+            data("reference.fa.gz").display(),
+            data("cram30.cram").display()
+        );
+        let session = scratch.file("work.genie", session);
+        for dark in [false, true] {
+            let genie = view_of(&session, dark, (114_370, 114_770));
+            let shown = genie.session.as_ref().unwrap();
+            let page = shown.page().unwrap();
+            assert_eq!(page.note, "");
+            let text = page.text(&shown.reference).unwrap();
+            assert!(text.contains("\"type\": \"bam\""), "{text}");
             let text = text.replacen('{', "{\"width\": 800,", 1);
             let none = |name: &str| Err(format!("{name} is not in the page"));
             let mut viewer = Viewer::from_page(&text, &none).unwrap();

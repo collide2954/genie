@@ -17,7 +17,6 @@ use crate::page::data_url;
 use crate::paths::file_name;
 use crate::reference::Reference;
 use crate::saved::HUES;
-use crate::track::reads::Reads;
 use crate::track::{self, Content, Format, Loaded, Source, Track, feature_fields};
 
 use super::{Genie, Message, Session};
@@ -69,12 +68,14 @@ impl Page {
         ]);
         let mut options = self.options;
         options.insert(0, ("reference", piece));
+        let length = reference.assembly.contigs()[self.contig].length;
+        let bases = |window: Region| reference.fetch(self.contig, window.clamp_to(length));
         let mut tracks = Vec::with_capacity(self.tracks.len());
         for (mut track, pending) in self.tracks {
             if let Some(pending) = pending {
                 let kept = (pending.options, &pending.rules[..]);
                 let regions = (self.region, pending.loaded);
-                let cut = track::cut(&pending.source, &pending.contig, regions, kept)
+                let cut = track::cut(&pending.source, &pending.contig, regions, kept, bases)
                     .map_err(|error| format!("{}: {error}", pending.source.name))?;
                 track.push(("coverage", data_url(&cut.counts)));
                 track.push(("data", data_url(&cut.bam)));
@@ -159,8 +160,8 @@ impl Session {
         let mut notes = Vec::new();
         notes.extend(left_out(shown().count() - tracks.len() - wide, "track").map(|left| {
             format!(
-                "{left} not in the file, because the web viewer shows features, variants and the \
-                 reads of BAM files."
+                "{left} not in the file, because the web viewer shows only features, variants and \
+                 reads."
             )
         }));
         notes.extend(left_out(wide, "read track").map(|left| {
@@ -306,14 +307,12 @@ impl View<'_> {
         })
     }
 
-    /// The options of a read track of a BAM file, with the reads that the page cuts from the
-    /// file. Nothing for a CRAM file, or for a file without the contig of the page.
+    /// The options of a read track, with the reads that the page cuts from the file of the
+    /// track. Nothing for a file without the contig of the page. The page gets a BAM file with
+    /// the reads, also for a CRAM file.
     fn reads(&self, track: &Track) -> Result<Option<(Options, Option<Pending>)>, String> {
-        let Format::Reads(file) = &track.source.format else {
-            return Ok(None);
-        };
         let contig = track.contigs.get(self.contig).cloned().flatten();
-        let (Reads::Bam(_), Some(contig)) = (&file.index, contig) else {
+        let (Format::Reads(_), Some(contig)) = (&track.source.format, contig) else {
             return Ok(None);
         };
         let loaded = self.data(track)?.region;

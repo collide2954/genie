@@ -1,4 +1,4 @@
-use std::io::BufReader;
+use std::io::{self, BufReader};
 
 use genie_core::Region;
 use genie_core::alignment::{Alignment, DUPLICATE, Filter, QC_FAIL, SECONDARY, SUPPLEMENTARY};
@@ -192,16 +192,15 @@ impl ReadFile {
     /// A cut of the reads of a region for the web viewer. It has the reads that pass the options
     /// and the rules, as `load` gives them. As `load` does, it keeps up to `limit` of the reads
     /// that start in each window. A read at an edge of the region is in the cut, as in a view of
-    /// the app. The counts have the depth of all the reads that pass. Only BAM files have cuts.
+    /// the app. The counts have the depth of all the reads that pass. The reads of a CRAM file go
+    /// in the cut as BAM records, built with the bases of `reference`.
     pub fn cut(
         &self,
         location: &Location,
         (contig, region, limit): (&str, Region, usize),
         (options, rules): (Options, &[Rule]),
+        mut reference: impl FnMut(Region) -> Result<Vec<u8>, String>,
     ) -> Result<Cut, String> {
-        let Reads::Bam(index) = &self.index else {
-            return Err("The web viewer shows the reads of BAM files.".to_owned());
-        };
         let id = self
             .contigs
             .iter()
@@ -220,55 +219,79 @@ impl ReadFile {
         );
         let mut coverage = Coverage::new(region);
         let mut sampler = Sampler::new(super::WINDOW, limit);
-        let mut reader = Bgzf::new(location.open()?);
-        bam::query_records(index, &mut reader, id, wider, |record, alignment| {
+        let mut add = |record: &[u8], alignment: Alignment| {
             if keeps(&alignment) && touches(alignment.span()) {
                 coverage.add(&alignment);
                 let mate = alignment.mate.map(|mate| mate.contig);
                 sampler.push_at(alignment.start, (record.to_vec(), mate));
             }
-            Ok(())
-        })
-        .map_err(|error| error.to_string())?;
-        let (kept, left) = sampler.finish_with_left();
-        let header =
-            bam::header(&mut Bgzf::new(location.open()?)).map_err(|error| error.to_string())?;
-        // The contig of the region comes first, then the contigs of mates.
-        let mut mates: Vec<usize> = kept.iter().filter_map(|(_, mate)| *mate).collect();
-        mates.retain(|mate| *mate != id);
-        mates.sort_unstable();
-        mates.dedup();
-        let place = |contig: usize| match contig {
-            contig if contig == id => Some(0),
-            contig => mates.binary_search(&contig).ok().map(|at| at + 1),
         };
-        let references: Vec<(String, u64)> = std::iter::once(id)
-            .chain(mates.iter().copied())
-            .map(|at| header.references.get(at).cloned().unwrap_or_default())
-            .collect();
-        let mut lines = vec!["@HD\tVN:1.6\tSO:coordinate".to_owned()];
-        lines.extend(
-            references
-                .iter()
-                .map(|(name, length)| format!("@SQ\tSN:{name}\tLN:{length}")),
-        );
-        lines.push(format!(
-            "@PG\tID:genie\tPN:genie\tVN:{}",
-            env!("CARGO_PKG_VERSION")
-        ));
-        let text = lines.join("\n") + "\n";
-        let failed = |error: std::io::Error| format!("The cut of the reads failed. {error}");
-        let mut writer = bgzf::Writer::new(Vec::new());
-        bam::write_header(&mut writer, &text, &references).map_err(failed)?;
-        for (mut record, mate) in kept {
-            bam::set_references(&mut record, Some(0), mate.and_then(place));
-            bam::write_record(&mut writer, &record).map_err(failed)?;
-        }
+        let contigs = match &self.index {
+            Reads::Bam(index) => {
+                let mut reader = Bgzf::new(location.open()?);
+                bam::query_records(index, &mut reader, id, wider, |record, alignment| {
+                    add(record, alignment);
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())?;
+                bam::header(&mut Bgzf::new(location.open()?))
+                    .map_err(|error| error.to_string())?
+                    .references
+            }
+            Reads::Cram(cram, index) => {
+                let mut reader = BufReader::new(location.open()?);
+                let mut fetch = |_: usize, window: Region| reference(window);
+                cram.query_records(index, &mut reader, id, wider, &mut fetch, add)
+                    .map_err(|error| error.to_string())?;
+                cram.references.clone()
+            }
+        };
+        let (kept, left) = sampler.finish_with_left();
         Ok(Cut {
-            bam: writer.finish().map_err(failed)?,
+            bam: written(kept, id, &contigs)
+                .map_err(|error| format!("The cut of the reads failed. {error}"))?,
             counts: counts::write(&coverage, &left),
         })
     }
+}
+
+/// A BAM file with records of reads of one contig, each with the contig of its mate. `id` is the
+/// number of the contig in `contigs`, which are the names and lengths of the contigs of the file
+/// of the reads. The contig comes first in the header, then the contigs of the mates.
+fn written(
+    kept: Vec<(Vec<u8>, Option<usize>)>,
+    id: usize,
+    contigs: &[(String, u64)],
+) -> io::Result<Vec<u8>> {
+    let mut mates: Vec<usize> = kept.iter().filter_map(|(_, mate)| *mate).collect();
+    mates.retain(|mate| *mate != id);
+    mates.sort_unstable();
+    mates.dedup();
+    let place = |contig: usize| match contig {
+        contig if contig == id => Some(0),
+        contig => mates.binary_search(&contig).ok().map(|at| at + 1),
+    };
+    let references: Vec<(String, u64)> = std::iter::once(id)
+        .chain(mates.iter().copied())
+        .map(|at| contigs.get(at).cloned().unwrap_or_default())
+        .collect();
+    let mut lines = vec!["@HD\tVN:1.6\tSO:coordinate".to_owned()];
+    lines.extend(
+        references
+            .iter()
+            .map(|(name, length)| format!("@SQ\tSN:{name}\tLN:{length}")),
+    );
+    lines.push(format!(
+        "@PG\tID:genie\tPN:genie\tVN:{}",
+        env!("CARGO_PKG_VERSION")
+    ));
+    let mut writer = bgzf::Writer::new(Vec::new());
+    bam::write_header(&mut writer, &(lines.join("\n") + "\n"), &references)?;
+    for (mut record, mate) in kept {
+        bam::set_references(&mut record, Some(0), mate.and_then(place));
+        bam::write_record(&mut writer, &record)?;
+    }
+    writer.finish()
 }
 
 /// Reads the reads of a region and gives each one to a function, each time that genie calls it.

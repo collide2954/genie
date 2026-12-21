@@ -10895,8 +10895,8 @@ ORIGIN
         let _ = genie.update(Message::Command(Command::Export));
         let _ = genie.update(Message::Figure(Figuring::Web(true)));
         assert!(genie.web);
-        let note = "1 track is not in the file, because the web viewer shows features, variants \
-                    and the reads of BAM files.";
+        let note = "1 track is not in the file, because the web viewer shows only features, \
+                    variants and reads.";
         let page = genie.session.as_ref().unwrap().page().unwrap();
         assert_eq!(page.note, note);
         let path = PathBuf::from("/data/view.json");
