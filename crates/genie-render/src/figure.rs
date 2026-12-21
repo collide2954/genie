@@ -7,7 +7,7 @@ use crate::guides::Guides;
 use crate::palette::{Look, Rgba};
 use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
-use crate::{ruler, translation};
+use crate::{ruler, sequence, translation};
 
 /// The height of the first line of a figure, with the title, reference and locus.
 pub const CAPTION_HEIGHT: f32 = 22.0;
@@ -90,6 +90,39 @@ impl Labels {
     pub fn lines(self, height: f32) -> usize {
         (height / (self.size * LINE_HEIGHT)).floor().max(1.0) as usize
     }
+
+    /// The start of a panel that the name chip of a lane takes, with the space after the chip. The
+    /// chip is at the start of the first panel when the names are on the lanes. `measure` gives
+    /// the width of a text.
+    pub fn taken<'a>(
+        self,
+        panel: usize,
+        names: impl IntoIterator<Item = &'a str>,
+        measure: impl Fn(&str, f32, Face) -> f32,
+    ) -> f32 {
+        if panel > 0 || self.names != Names::Lanes {
+            return 0.0;
+        }
+        let widths: Vec<f32> = names
+            .into_iter()
+            .map(|name| measure(name, self.size, Face::Ui))
+            .collect();
+        chip_width(&widths) + GAP
+    }
+}
+
+/// The middle of a hint, a line of text in place of the data, in a panel of a width. `half` is
+/// half the width of the hint, and `taken` is the start of the panel that the name chip of the
+/// lane takes. The hint stays in the middle when the chip leaves room for it. If not, the hint
+/// starts after the chip, or it ends at the end of a panel without room for both.
+pub fn hint_middle(column: f32, taken: f32, half: f32) -> f32 {
+    (column / 2.0).max((taken + half).min(column - half))
+}
+
+/// The width of the name chip of a lane, from the widths of its names.
+fn chip_width(widths: &[f32]) -> f32 {
+    let gaps = GAP * widths.len().saturating_sub(1) as f32;
+    widths.iter().sum::<f32>() + gaps + 8.0
 }
 
 /// What the first line of a figure says.
@@ -379,15 +412,21 @@ impl Page {
         let block = BASE_HEIGHT + frames as f32 * translation::ROW_HEIGHT;
         let top = y + padding;
         let bottom = y + block + 2.0 * padding;
+        let names = [("Sequence", self.look.0.muted)];
         self.lines((y, bottom), false);
         for (panel, (bases, codons)) in sequences.iter().enumerate() {
-            let parts = [(&bases[..], top), (&codons[..], top + BASE_HEIGHT)];
+            let measure = |text: &str, size, face| self.svg.text_width(text, size, face);
+            let taken = self
+                .labels
+                .taken(panel, names.map(|(name, _)| name), measure);
+            let hint = sequence::moved_hint(bases, self.panels[panel].1, taken, measure);
+            let bases = hint.as_ref().map_or(&bases[..], std::slice::from_ref);
+            let parts = [(bases, top), (&codons[..], top + BASE_HEIGHT)];
             self.draw_in(panel, (top, block), &parts);
         }
         self.lines((y, bottom), true);
         self.gaps(top, block);
-        let muted = self.look.0.muted;
-        self.names((y, bottom), padding, &[("Sequence", muted)]);
+        self.names((y, bottom), padding, &names);
         self.hairline(bottom);
         bottom + 1.0
     }
@@ -402,14 +441,18 @@ impl Page {
             let (x, column) = self.panels[panel];
             self.svg.clip((x, y, column, lane.height + 2.0 * padding));
             match body {
-                Body::Hint(words) => self.svg.text(
-                    (x + column / 2.0, top + EMPTY_HEIGHT / 2.0),
-                    words,
-                    HINT_SIZE,
-                    Face::Ui,
-                    muted,
-                    Align::Center,
-                ),
+                Body::Hint(words) => {
+                    let measure = |text: &str, size, face| self.svg.text_width(text, size, face);
+                    let names = lane.names.iter().map(|(name, _)| *name);
+                    let taken = self.labels.taken(panel, names, measure);
+                    let half = measure(words, HINT_SIZE, Face::Ui) / 2.0;
+                    let at = (
+                        x + hint_middle(column, taken, half),
+                        top + EMPTY_HEIGHT / 2.0,
+                    );
+                    self.svg
+                        .text(at, words, HINT_SIZE, Face::Ui, muted, Align::Center);
+                }
                 Body::Space => {}
                 Body::Scene(primitives) => self.draw(primitives, (x, top)),
                 Body::Reads {
@@ -557,8 +600,7 @@ impl Page {
             .iter()
             .map(|(name, _)| self.svg.text_width(name, self.labels.size, Face::Ui))
             .collect();
-        let gaps = GAP * names.len().saturating_sub(1) as f32;
-        let width = widths.iter().sum::<f32>() + gaps + 8.0;
+        let width = chip_width(&widths);
         (widths, width)
     }
 
@@ -623,9 +665,13 @@ mod tests {
     use crate::guides::Guides;
     use crate::palette;
     use crate::scene::{Align, Hue, Paint, Primitive};
+    use crate::sequence;
     use crate::svg::{Face, Mark};
 
-    use super::{Body, Caption, Header, Labels, Lane, Names, Page, Ruler, Shape, wrapped};
+    use super::{
+        BASE_HEIGHT, Body, Caption, Header, Labels, Lane, Names, Page, Ruler, Shape, hint_middle,
+        wrapped,
+    };
 
     #[test]
     fn shapes_count_the_rows_that_a_height_hides() {
@@ -906,6 +952,84 @@ mod tests {
         assert!(svg.contains(">a.bw</text>"), "{svg}");
         assert!(svg.contains(">b.bw</text>"), "{svg}");
         assert!(!svg.contains("rows</text>"), "{svg}");
+    }
+
+    /// The three tests of `hint_middle` use a hint of 100 pixels and a name chip of 70 pixels.
+    #[test]
+    fn a_hint_in_a_narrow_panel_starts_after_the_name_chip() {
+        assert_eq!(hint_middle(220.0, 70.0, 50.0), 120.0);
+    }
+
+    #[test]
+    fn a_hint_in_a_wide_panel_stays_in_the_middle() {
+        assert_eq!(hint_middle(1_000.0, 70.0, 50.0), 500.0);
+        assert_eq!(
+            hint_middle(220.0, 0.0, 50.0),
+            110.0,
+            "a panel without a chip"
+        );
+    }
+
+    #[test]
+    fn a_panel_too_narrow_for_both_keeps_the_hint_inside() {
+        assert_eq!(
+            hint_middle(160.0, 70.0, 50.0),
+            110.0,
+            "the hint ends at the end"
+        );
+        assert_eq!(
+            hint_middle(80.0, 70.0, 50.0),
+            40.0,
+            "a hint wider than the panel"
+        );
+    }
+
+    /// In the first of two narrow panels, the hints start after the name chips of their lanes.
+    /// The second panel has no chip, so its hints stay in its middle.
+    #[test]
+    fn hints_of_narrow_panels_start_after_the_name_chip() {
+        const READS: &str = "Zoom in to see the reads";
+        let look = palette::look(false);
+        let mut page = Page::new(601.0, &[300.0, 300.0], Labels::default(), look, estimate);
+        page.record();
+        let zoomed_out = Viewport::new(1_000_000, 300.0);
+        let bases = || {
+            let hint = sequence::scene(zoomed_out, [(0, &b"ACGT"[..])], BASE_HEIGHT, false);
+            (hint, Vec::new())
+        };
+        let mut y = page.sequence(0.0, 2.0, &[bases(), bases()], 0);
+        let lane = Lane {
+            names: vec![("HG002_SNRPN.bam", look.0.muted)],
+            height: 20.0,
+            bodies: vec![Body::Hint(READS.to_owned()), Body::Hint(READS.to_owned())],
+            notes: Vec::new(),
+            hidden: 0,
+        };
+        y = page.lane(y, 2.0, &lane);
+        let hints: Vec<(String, f32)> = page
+            .picture(y)
+            .marks
+            .into_iter()
+            .filter_map(|mark| match mark {
+                Mark::Text { content, at, .. } if content.starts_with("Zoom") => {
+                    Some((content, at.0))
+                }
+                _ => None,
+            })
+            .collect();
+        // A letter is 0.6 of its size wide. The chip of the sequence takes 56 pixels and the chip
+        // of the reads takes 98 pixels, with 6 pixels after each chip.
+        let wanted = [
+            (sequence::HINT, 62.0 + 97.2),
+            (sequence::HINT, 301.0 + 150.0),
+            (READS, 104.0 + 79.2),
+            (READS, 301.0 + 150.0),
+        ];
+        assert_eq!(hints.len(), wanted.len(), "{hints:?}");
+        for ((words, x), (hint, middle)) in hints.iter().zip(wanted) {
+            assert_eq!(words, hint);
+            assert!((x - middle).abs() < 0.01, "{words} at {x}, not at {middle}");
+        }
     }
 
     /// A text with its place.

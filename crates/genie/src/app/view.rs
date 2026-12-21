@@ -9,8 +9,9 @@ use genie_core::pileup::sort_rows;
 use genie_core::{Counting, Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
 use genie_render::alignments::HINT as READ_HINT;
-use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape};
+use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape, hint_middle};
 use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
+use genie_render::svg::Face;
 use genie_render::{
     alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
     ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
@@ -39,7 +40,7 @@ use crate::shortcuts::Command;
 use crate::theme::{Appearance, tokens};
 use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
-use crate::{font, scene, style};
+use crate::{font, scene, style, svg};
 
 use super::labels::{Pane, Pen};
 use super::tracks::TRACK_NAME;
@@ -630,7 +631,7 @@ impl Genie {
         if !repack {
             for item in &session.preparing {
                 data = data
-                    .push(preparing_lane(item, session.drawing.labels))
+                    .push(preparing_lane(item, session.drawing.labels, self.width))
                     .push(hairline());
             }
         }
@@ -643,15 +644,21 @@ impl Genie {
         let padding = self.settings.density.padding();
         let frames = reading.frames();
         let codon_height = frames.len() as f32 * translation::ROW_HEIGHT;
+        let labels = session.drawing.labels;
         let strands = across(&session.portions(), BASE_HEIGHT + codon_height, |panel| {
             let (contig, viewport) = session.view(panel);
             let visible = viewport.visible();
-            let bases = sequence::scene(
+            let mut bases = sequence::scene(
                 viewport,
                 self.tiles.chunks(contig, visible),
                 BASE_HEIGHT,
                 reading.reverse,
             );
+            let taken = labels.taken(panel, ["Sequence"], svg::width);
+            let width = viewport.width() as f32;
+            if let Some(hint) = sequence::moved_hint(&bases, width, taken, svg::width) {
+                bases = vec![hint];
+            }
             let mut strands = column![scene::view(bases, BASE_HEIGHT)];
             if !frames.is_empty() {
                 let chunks = self.tiles.chunks(contig, visible);
@@ -661,7 +668,7 @@ impl Genie {
             strands.into()
         });
         let spot = Spot {
-            labels: session.drawing.labels,
+            labels,
             height: BASE_HEIGHT + codon_height,
             padding,
         };
@@ -971,7 +978,10 @@ fn track_body<'a>(
         }
     };
     let content = match body(session, track, panel, shape, repack) {
-        Body::Hint(words) => hint(words),
+        Body::Hint(words) => {
+            let width = session.view(panel).1.width() as f32;
+            hint(words, width, chip_taken(session, track, panel))
+        }
         Body::Space(height) => space().width(Length::Fill).height(height).into(),
         Body::Scene(mut primitives, height) => {
             if session.genome {
@@ -2101,7 +2111,16 @@ fn track_view<'a>(
     let (shapes, tallest) = shapes(session, track, repack);
     let height = track.height.unwrap_or(tallest.height);
     let body = match genome_hint(session, track, &shapes, repack) {
-        Some(words) => hint(words),
+        Some(words) => {
+            let panels = 0..session.count();
+            let gaps = PANEL_GAP * panels.len().saturating_sub(1) as f32;
+            let widths = panels.map(|panel| session.view(panel).1.width() as f32);
+            hint(
+                words,
+                widths.sum::<f32>() + gaps,
+                chip_taken(session, track, 0),
+            )
+        }
         None => across(&session.portions(), height, |panel| {
             let body = track_body(session, track, panel, shapes[panel], repack);
             if session.genome {
@@ -3047,20 +3066,37 @@ pub(super) fn panel_label<'a>(session: &Session, panel: usize) -> Element<'a, Me
         .into()
 }
 
-fn hint<'a>(message: String) -> Element<'a, Message> {
+/// A hint in place of the data of a space of a width, such as "Zoom in to see the reads". A name
+/// chip can take the start of the space up to `taken`. `hint_middle` gives the place of the hint.
+fn hint<'a>(message: String, width: f32, taken: f32) -> Element<'a, Message> {
+    let half = svg::width(&message, HINT_SIZE, Face::Ui) / 2.0;
+    // The hint is in the middle of the space after this padding.
+    let padding = Padding {
+        left: 2.0 * hint_middle(width, taken, half) - width,
+        ..Padding::ZERO
+    };
     container(text(message).size(HINT_SIZE).style(style::muted))
+        .padding(padding)
         .center_x(Length::Fill)
         .height(EMPTY_HEIGHT)
         .align_y(Alignment::Center)
         .into()
 }
 
+/// The start of a panel that the name chip of a track takes, with the space after the chip.
+fn chip_taken(session: &Session, track: &Track, panel: usize) -> f32 {
+    let tracks = std::iter::once(track).chain(members(session, track));
+    let names = tracks.map(|track| track.name.as_str());
+    session.drawing.labels.taken(panel, names, svg::width)
+}
+
 fn indexing(name: &str, percent: u8) -> String {
     format!("Indexing {name}… {percent} %")
 }
 
-/// A lane for a file that genie prepares, with the progress and a button that stops the work.
-fn preparing_lane(item: &Preparing, labels: Labels) -> Element<'_, Message> {
+/// A lane of a width for a file that genie prepares, with the progress and a button that stops the
+/// work.
+fn preparing_lane(item: &Preparing, labels: Labels, width: f32) -> Element<'_, Message> {
     let percent = (item.share * 100.0) as u8;
     let words = format!("{} {}… {percent} %", item.step.verb(), item.name);
     let stop = button(icon::view(Icon::Close, 10.0))
@@ -3079,8 +3115,9 @@ fn preparing_lane(item: &Preparing, labels: Labels) -> Element<'_, Message> {
         height: EMPTY_HEIGHT - 2.0 * PREPARING_PADDING,
         padding: PREPARING_PADDING,
     };
+    let taken = labels.taken(0, [item.name.as_str()], svg::width);
     let name = spot.names([text(item.name.as_str()).style(style::muted)]);
-    spot.lane(name, stack![hint(words), stop])
+    spot.lane(name, stack![hint(words, width, taken), stop])
 }
 
 fn toasts<'a>(progress: Option<String>, notice: Option<&'a Notice>) -> Element<'a, Message> {

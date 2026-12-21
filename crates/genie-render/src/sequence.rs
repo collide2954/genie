@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use genie_core::{Viewport, codon};
 
+use crate::figure::hint_middle;
 use crate::scene::{Align, Base, Font, Paint, Primitive};
+use crate::svg::Face;
 
 pub const HINT: &str = "Zoom in to see the sequence";
 
@@ -72,6 +74,40 @@ pub fn scene<'a>(
     primitives
 }
 
+/// The hint of a panel of a width without bases, moved after `taken`, the start that the name chip
+/// takes. `hint_middle` gives its place, and `measure` gives the width of a text. None for a panel
+/// with bases.
+pub fn moved_hint(
+    bases: &[Primitive],
+    column: f32,
+    taken: f32,
+    measure: impl Fn(&str, f32, Face) -> f32,
+) -> Option<Primitive> {
+    let [
+        Primitive::Text {
+            y,
+            content,
+            size,
+            paint,
+            font,
+            align,
+            ..
+        },
+    ] = bases
+    else {
+        return None;
+    };
+    (*content == HINT).then(|| Primitive::Text {
+        x: hint_middle(column, taken, measure(HINT, *size, Face::Ui) / 2.0),
+        y: *y,
+        content: content.clone(),
+        size: *size,
+        paint: *paint,
+        font: *font,
+        align: *align,
+    })
+}
+
 fn letter(byte: u8) -> Cow<'static, str> {
     Cow::Borrowed(match byte {
         b'A' => "A",
@@ -92,8 +128,9 @@ fn letter(byte: u8) -> Cow<'static, str> {
 mod tests {
     use genie_core::{Region, Viewport};
 
-    use super::{HINT, scene};
+    use super::{HINT, moved_hint, scene};
     use crate::scene::{Base, Paint, Primitive};
+    use crate::svg::Face;
 
     fn viewport(start: u64, end: u64, width: f64) -> Viewport {
         Viewport::new(1_000_000, width).show(Region::new(start, end).unwrap())
@@ -131,6 +168,27 @@ mod tests {
         );
         assert_eq!(texts(&primitives), [HINT]);
         assert_eq!(rects(&primitives), []);
+    }
+
+    /// A letter is 0.6 of its size wide, so the hint is 194.4 pixels wide. A name chip takes the
+    /// first 62 pixels of a panel of 300 pixels.
+    #[test]
+    fn hints_move_after_the_name_chip_and_bases_stay() {
+        let measure = |text: &str, size: f32, _: Face| text.chars().count() as f32 * size * 0.6;
+        let hint = scene(
+            Viewport::new(1_000_000, 300.0),
+            [(0, &b"ACGT"[..])],
+            20.0,
+            false,
+        );
+        let Some(Primitive::Text { x, content, .. }) = moved_hint(&hint, 300.0, 62.0, measure)
+        else {
+            panic!("expected the hint");
+        };
+        assert_eq!(content, HINT);
+        assert!((x - 159.2).abs() < 0.01, "{x}");
+        let bases = scene(viewport(0, 10, 100.0), [(0, &[b'A'; 10][..])], 20.0, false);
+        assert_eq!(moved_hint(&bases, 100.0, 62.0, measure), None);
     }
 
     #[test]

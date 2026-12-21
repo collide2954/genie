@@ -2307,6 +2307,34 @@ ORIGIN
         assert!(shows(&genie, SIGNAL_HINT));
     }
 
+    /// In four panels side by side, the hint of the first panel starts after the name chip.
+    #[test]
+    fn hints_of_narrow_panels_start_after_the_name_chip() {
+        crate::font::load();
+        let records = vec![FaiRecord {
+            name: "chr1".to_owned(),
+            length: 50_000_000,
+            offset: 6,
+            line_bases: 60,
+            line_width: 61,
+        }];
+        let reference = Reference::fasta(PathBuf::from("big.fa"), records).unwrap();
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
+        let _ = genie.update(Message::TrackOpened(Ok(source("genes.bed.gz"))));
+        go(&mut genie, &["chr1:1-50000000"; 4].join(" "));
+        assert_eq!(genie.session.as_ref().unwrap().count(), 4);
+        let mut ui = simulator(genie.view());
+        let name = ui.find("genes.bed.gz").unwrap().bounds();
+        let hint = ui.find(ZOOM_HINT).unwrap().bounds();
+        let chip = name.x + name.width + genie_render::scene::CHIP_PADDING;
+        assert!(
+            hint.x >= chip,
+            "the hint starts at {}, before {chip}",
+            hint.x
+        );
+    }
+
     /// A density that lands after a zoom to a narrow view gives the narrow view its features.
     #[test]
     fn a_density_that_lands_after_a_zoom_asks_for_the_features() {
