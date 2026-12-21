@@ -186,6 +186,16 @@
 <p>To add the extension to a Quarto project, use the zip file <code>genie-quarto-0.4.0.zip</code> that <code>tools/web.ps1</code> makes in <code>target/web</code>. Each release of genie has it too.</p>
 <pre><code>quarto add genie-quarto-0.4.0.zip</code></pre>
 <p>The folder <code>quarto</code> of the repository has the source of the extension and an example document.</p>
+<h3 id="links-in-the-text">Links in the text</h3>
+<p>Words in the text can show a locus in a viewer. Put the words in a span with the class <code>genie</code> and a <code>locus</code>:</p>
+<pre><code>The fault is in [exon 11]{.genie locus=&quot;chr17:43,091,000-43,095,000&quot;}.</code></pre>
+<p>In an HTML page, the words become a link. A click on the link shows the locus in a viewer. If the viewer is not in view, the page scrolls to it.</p>
+<ul>
+<li>The link moves the last viewer before the words, or the first viewer after them if no viewer is before them.</li>
+<li>To move another viewer, give the id of its figure in <code>figure</code>, as in <code>[the promoter]{.genie figure=&quot;fig-tp53&quot; locus=&quot;chr17:7,687,000-7,690,000&quot;}</code>. The id of a viewer, such as <code>genie-2</code>, also works.</li>
+<li>The locus must be on the reference of the viewer. If it is not, the viewer stays as it is, and the problem shows when the pointer is on the link.</li>
+<li>In a PDF or another format, the words stay as plain text.</li>
+</ul>
 </article>
 </div>
 </main>

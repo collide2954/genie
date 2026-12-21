@@ -1,6 +1,8 @@
 // Opens the genie viewers of a Quarto page when they come into view, and gives them the light or
 // dark theme of the page. The genie shortcode puts the options of each viewer in a script element
 // of the page. The data-genie attribute of that script element names the element of the viewer.
+// The words of a span with the class genie and a locus become a link that shows the locus in a
+// viewer. In the document, such a span is [exon 11]{.genie locus="chr17:43,091,000-43,095,000"}.
 (function () {
   'use strict';
 
@@ -12,46 +14,108 @@
     return document.body.classList.contains('quarto-dark') ? 'dark' : 'light';
   }
 
-  function start() {
-    const viewers = [];
-    // Opens the viewer of a script element. The element of the viewer tells the page about a
-    // new locus with a genie-locus event.
-    const open = (script) => {
-      const element = document.getElementById(script.dataset.genie);
-      if (!element) {
-        return;
+  // A value of a span of the text. In HTML5, Pandoc writes the value locus of a span as the
+  // attribute data-locus.
+  function value(span, name) {
+    return span.getAttribute('data-' + name) || span.getAttribute(name) || '';
+  }
+
+  // The element of the viewer that a link moves. The figure of the link is the id of the element
+  // of a viewer, or of an element that holds one. Without a figure, the link moves the last viewer
+  // before it, or the first viewer after it if no viewer is before it.
+  function target(span, elements) {
+    const figure = value(span, 'figure').replace(/^#/, '');
+    if (figure) {
+      const named = document.getElementById(figure);
+      return elements.find((element) => named && named.contains(element)) || null;
+    }
+    const before = elements.filter(
+      (element) => span.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    return before.length > 0 ? before[before.length - 1] : elements[0] || null;
+  }
+
+  // Makes the spans of the text with the class genie and a locus into links. A click on a link
+  // shows its locus in its viewer, and scrolls the page to the viewer if it is not in view. The
+  // title of a link is its locus, or the problem with the locus after a click.
+  function links(elements, open) {
+    const less = window.matchMedia('(prefers-reduced-motion: reduce)');
+    for (const span of document.querySelectorAll('span.genie')) {
+      const locus = value(span, 'locus');
+      if (!locus) {
+        continue;
       }
-      const options = JSON.parse(script.textContent);
-      options.theme = theme();
-      options.onLocus = (locus) => {
-        element.dispatchEvent(new CustomEvent('genie-locus', { detail: locus, bubbles: true }));
-      };
-      viewers.push(genie.mount(element, options));
+      const element = target(span, elements);
+      if (!element) {
+        console.warn('genie: the link "' + span.textContent.trim() + '" has no viewer.');
+        continue;
+      }
+      const link = document.createElement('a');
+      link.className = 'genie-link';
+      link.href = '#' + element.id;
+      link.title = locus;
+      link.append(...span.childNodes);
+      span.append(link);
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        const shown = element.closest('figure') || element;
+        shown.scrollIntoView({ behavior: less.matches ? 'auto' : 'smooth', block: 'nearest' });
+        open(element)
+          .goto(locus)
+          .then(
+            () => {
+              link.title = locus;
+            },
+            (fault) => {
+              link.title = fault.message;
+              console.warn('genie: ' + fault.message);
+            },
+          );
+      });
+    }
+  }
+
+  function start() {
+    // The script element of each viewer, by the element of the viewer.
+    const scripts = new Map();
+    for (const script of document.querySelectorAll('script[data-genie]')) {
+      const element = document.getElementById(script.dataset.genie);
+      if (element) {
+        scripts.set(element, script);
+      }
+    }
+    const elements = Array.from(scripts.keys());
+    const viewers = new Map();
+    // Opens the viewer of an element once, and gives the viewer. The element of the viewer tells
+    // the page about a new locus with a genie-locus event.
+    const open = (element) => {
+      if (!viewers.has(element)) {
+        const options = JSON.parse(scripts.get(element).textContent);
+        options.theme = theme();
+        options.onLocus = (locus) => {
+          element.dispatchEvent(new CustomEvent('genie-locus', { detail: locus, bubbles: true }));
+        };
+        viewers.set(element, genie.mount(element, options));
+      }
+      return viewers.get(element);
     };
-    const scripts = Array.from(document.querySelectorAll('script[data-genie]'));
     if (typeof IntersectionObserver === 'function') {
-      const waiting = new Map();
       const observer = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
             if (entry.isIntersecting) {
               observer.unobserve(entry.target);
-              open(waiting.get(entry.target));
+              open(entry.target);
             }
           }
         },
         { rootMargin: NEAR },
       );
-      for (const script of scripts) {
-        const element = document.getElementById(script.dataset.genie);
-        if (element) {
-          waiting.set(element, script);
-          observer.observe(element);
-        }
-      }
+      elements.forEach((element) => observer.observe(element));
     } else {
-      scripts.forEach(open);
+      elements.forEach((element) => open(element));
     }
+    links(elements, open);
     new MutationObserver(() => {
       viewers.forEach((viewer) => viewer.setTheme(theme()));
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });

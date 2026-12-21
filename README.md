@@ -992,6 +992,21 @@ quarto add genie-quarto-0.4.0.zip
 
 The folder `quarto` of the repository has the source of the extension and an example document.
 
+### Links in the text
+
+Words in the text can show a locus in a viewer. Put the words in a span with the class `genie` and a `locus`:
+
+```markdown
+The fault is in [exon 11]{.genie locus="chr17:43,091,000-43,095,000"}.
+```
+
+In an HTML page, the words become a link. A click on the link shows the locus in a viewer. If the viewer is not in view, the page scrolls to it.
+
+- The link moves the last viewer before the words, or the first viewer after them if no viewer is before them.
+- To move another viewer, give the id of its figure in `figure`, as in `[the promoter]{.genie figure="fig-tp53" locus="chr17:7,687,000-7,690,000"}`. The id of a viewer, such as `genie-2`, also works.
+- The locus must be on the reference of the viewer. If it is not, the viewer stays as it is, and the problem shows when the pointer is on the link.
+- In a PDF or another format, the words stay as plain text.
+
 ## Commands from other programs
 
 While genie runs, programs on the same computer can control it through port 60151, as with the batch port of IGV. Examples of programs are R, Python and Jupyter. Send one command on each line. genie answers each line with `OK` or with the reason for a problem. It answers when the work is complete, for example when a new track is open and its data is loaded.

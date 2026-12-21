@@ -34,7 +34,7 @@ $limits = @{
     'genie.wasm'       = 1750000
     'genie.js'         = 60000
     'genie-wasm.js'    = 2340000
-    'genie-quarto.js'  = 3000
+    'genie-quarto.js'  = 5700
     'genie-quarto.zip' = 1290000
 }
 

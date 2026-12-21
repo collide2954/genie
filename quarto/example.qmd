@@ -6,3 +6,7 @@ The viewer shows 240 bases of chr17, a transcript and eight variants. The data i
 Each variant has the color of its IMPACT value.
 
 {{< genie example/locus.json >}}
+
+The transcript is on the minus strand, so [its first exon]{.genie locus="chr17:1,081-1,160"} is at
+the right. A click on these words shows the exon in the viewer. A click on
+[the piece]{.genie locus="chr17:1,001-1,240"} shows all 240 bases again.

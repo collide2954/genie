@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Words of the text of a Quarto page show a locus in a viewer</title>
+</head>
+<body class="quarto-light">
+<pre id="result">waiting</pre>
+<p>Before all viewers, <span class="genie" data-locus="chr17:1,021-1,040" id="first">the end</span> moves the first viewer.</p>
+<div id="genie-1" style="width: 400px"></div>
+<script type="application/json" data-genie="genie-1">{"reference": {"name": "chr17", "start": 1001, "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"}}</script>
+<p>After it, <span class="genie" data-locus="chr17:1,011-1,030" id="middle">the middle</span> and
+<span class="genie" data-locus="chr9:1-20" id="wrong">a wrong locus</span> move it too.
+<span class="genie" data-figure="fig-two" data-locus="chr1:11-30" id="named"><em>The second</em> viewer</span> is far below.
+<span class="genie" id="plain">Words without a locus</span> stay text.</p>
+<div style="height: 4000px"></div>
+<figure id="fig-two"><div id="genie-2" style="width: 400px"></div><figcaption>Second</figcaption></figure>
+<script type="application/json" data-genie="genie-2">{"reference": {"name": "chr1", "sequence": "ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT"}}</script>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script src="../genie-quarto.js"></script>
+<script>
+  const host = (id) => document.getElementById(id).querySelector('.genie-viewer');
+  const link = (id) => document.getElementById(id).querySelector('a.genie-link');
+
+  // Waits until the test is true, for at most 10 seconds.
+  function until(test) {
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + 10000;
+      const step = () => {
+        if (test()) {
+          resolve();
+        } else if (Date.now() > deadline) {
+          reject(new Error('The wait ended after 10 seconds.'));
+        } else {
+          setTimeout(step, 20);
+        }
+      };
+      step();
+    });
+  }
+
+  const told = {};
+  document.addEventListener('genie-locus', (event) => {
+    told[event.target.id] = event.detail;
+  });
+  until(() => link('middle') && told['genie-1'] === 'chr17:1,001-1,040').then(() => {
+    check.equal('a link before all viewers moves the first viewer', link('first').getAttribute('href'), '#genie-1');
+    check.equal('a link moves the last viewer before it', link('middle').getAttribute('href'), '#genie-1');
+    check.equal('a link with a figure moves the viewer in it', link('named').getAttribute('href'), '#genie-2');
+    check.equal('the words of the span are in the link', link('named').innerHTML, '<em>The second</em> viewer');
+    check.equal('the title of a link is its locus', link('middle').title, 'chr17:1,011-1,030');
+    check.equal('words without a locus stay text', link('plain'), null);
+    link('middle').click();
+    return until(() => told['genie-1'] === 'chr17:1,011-1,030');
+  }).then(() => {
+    link('wrong').click();
+    return until(() => link('wrong').title !== 'chr9:1-20');
+  }).then(() => {
+    check.equal('the title shows the problem of a wrong locus', link('wrong').title, 'The reference has only chr17.');
+    check.equal('a wrong locus keeps the view', told['genie-1'], 'chr17:1,011-1,030');
+    check.equal('the viewer far below waits', host('genie-2'), null);
+    link('named').click();
+    return until(() => told['genie-2'] === 'chr1:11-30');
+  }).then(() => {
+    check.truthy('a link opens the viewer far below', host('genie-2'), 'closed');
+  }).catch((error) => {
+    check.fail('the links move the viewers', error);
+  }).then(check.done);
+</script>
+</body>
+</html>
