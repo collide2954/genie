@@ -871,6 +871,8 @@ pub struct Pile {
     /// The splicing difference of the pile, which genie finds again only when what it compares
     /// with changes.
     pub splicing: Memo<Option<Arc<SpliceDifference>>>,
+    /// The alleles of a tandem repeat, which genie finds again only for another repeat.
+    alleles: Memo<RepeatAlleles>,
     pub methylation: Methylation<GroupKey>,
     pub rows: Vec<usize>,
     pub count: usize,
@@ -920,6 +922,16 @@ impl<T> std::fmt::Debug for Memo<T> {
 impl<T> PartialEq for Memo<T> {
     fn eq(&self, _: &Self) -> bool {
         true
+    }
+}
+
+impl Pile {
+    /// The alleles of a tandem repeat in the reads, as `repeat_alleles` finds them.
+    pub fn alleles(&self, span: Region, motif: &str) -> Arc<RepeatAlleles> {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let key = BuildHasherDefault::<DefaultHasher>::default().hash_one((span, motif));
+        self.alleles
+            .get_or(key, || repeat_alleles(&self.reads, span, motif))
     }
 }
 
@@ -1213,7 +1225,7 @@ pub struct RepeatAllele {
 
 impl RepeatAllele {
     /// The name of the row of the allele, as "Allele 1 · 42 CAG · 18 reads (40-44)".
-    fn heading(&self, motif: &str) -> String {
+    pub fn heading(&self, motif: &str) -> String {
         let allele = &self.allele;
         let reads = if allele.reads == 1 { "read" } else { "reads" };
         format!(
@@ -1245,7 +1257,7 @@ pub struct RepeatAlleles {
 /// have HP1 and 2 or more have HP2. Then a spanning read without either joins the haplotype with
 /// the nearest middle copies. Else there are one or two alleles by their copies, the shorter
 /// first.
-pub fn repeat_alleles(reads: &[Read], span: Region, motif: &str) -> RepeatAlleles {
+fn repeat_alleles(reads: &[Read], span: Region, motif: &str) -> RepeatAlleles {
     use genie_core::repeat::{Allele, alleles, histogram, measure};
     let copies: Vec<Option<u32>> = reads
         .iter()
@@ -1757,6 +1769,7 @@ impl Loaded {
                 chains: chains.finish(),
                 isoforms: Memo::default(),
                 splicing: Memo::default(),
+                alleles: Memo::default(),
                 methylation,
                 rows,
                 count,

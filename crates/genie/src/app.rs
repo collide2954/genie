@@ -76,6 +76,7 @@ mod palette;
 mod preferences;
 mod primers;
 mod regions;
+mod repeats;
 mod review;
 mod samples;
 mod sessions;
@@ -112,6 +113,7 @@ use orders::Answer;
 pub(crate) use own::Owning;
 pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
+pub(crate) use repeats::Repeating;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
 pub(crate) use species::Picking;
@@ -204,6 +206,8 @@ pub struct Genie {
     isoforms: Option<isoforms::IsoformTable>,
     /// The table of the splice junctions in view of the splicing difference of a read track.
     splices: Option<splices::SpliceTable>,
+    /// The copies of a tandem repeat in the reads.
+    repeats: Option<repeats::RepeatPanel>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -338,6 +342,7 @@ impl Default for Genie {
             dmrs: None,
             isoforms: None,
             splices: None,
+            repeats: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -922,6 +927,8 @@ pub enum Message {
     Isoforms(Isoforming),
     /// The table of the splice junctions of the splicing difference of a read track.
     Splicing(Splicing),
+    /// The copies of a tandem repeat in the reads.
+    Repeats(Repeating),
     /// The cell table of a single-cell track.
     Cells(Celling),
     /// Adds or changes a track that genie makes from the reference.
@@ -1226,6 +1233,7 @@ impl Genie {
             *sidebar = Sidebar::default();
         }
         self.labels = labels::Bar::default();
+        self.repeats = None;
         self.forget_matches();
         self.session = Some(Session {
             drawing: Drawing::of(&self.settings),
@@ -1261,6 +1269,7 @@ impl Genie {
         self.refresh_dmrs();
         self.refresh_isoforms();
         self.refresh_splices();
+        self.refresh_repeats();
         let plot = self.refresh_plot();
         self.answer();
         self.stats.update = started.elapsed();
@@ -1313,6 +1322,7 @@ impl Genie {
             | Message::Dmrs(_)
             | Message::Isoforms(_)
             | Message::Splicing(_)
+            | Message::Repeats(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
             }
@@ -1409,7 +1419,13 @@ impl Genie {
         }
     }
 
-    /// The messages of the variant table, of the dot plot and of the DMR table.
+    /// Closes the table or the panel under the tracks. Only one of them shows at a time.
+    fn close_panels(&mut self) {
+        (self.table, self.dmrs, self.isoforms) = (None, None, None);
+        (self.splices, self.repeats) = (None, None);
+    }
+
+    /// The messages of the dot plot, and of the tables and the panels under the tracks.
     fn pane_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Table(tabling) => self.tabling(tabling),
@@ -1417,6 +1433,7 @@ impl Genie {
             Message::Dmrs(dmring) => self.dmring(dmring),
             Message::Isoforms(isoforming) => self.isoforming(isoforming),
             Message::Splicing(splicing) => self.splicing_table(splicing),
+            Message::Repeats(repeating) => self.repeating(repeating),
             Message::Cells(celling) => self.celling(celling),
             _ => Task::none(),
         }
@@ -1650,8 +1667,8 @@ mod tests {
     use super::{
         Address, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering, Genie,
         Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
-        Ranging, Regions, Renaming, Reviewing, Sampling, Splicing, Status, Sweep, Tabling,
-        mouse_button, shortcut, window_event,
+        Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status, Sweep,
+        Tabling, mouse_button, shortcut, window_event,
     };
     use crate::card::Changes;
     use crate::export;
@@ -7858,6 +7875,139 @@ ORIGIN
         }
     }
 
+    /// Pins the card of a repeat of CAG.
+    fn pin_repeat(genie: &mut Genie, span: Region) {
+        let repeat = genie_core::Feature::new("(CAG)4", span, Strand::Unknown);
+        genie.pinned = Some(crate::card::Card {
+            track: 0,
+            contig: "chr1".to_owned(),
+            samples: Vec::new(),
+            detail: crate::card::Detail::Feature(repeat),
+            at: Point::ORIGIN,
+            fields: Vec::new(),
+            effects: Changes::default(),
+        });
+    }
+
+    /// The Show copies button on the card of a tandem repeat opens a panel with a row for each
+    /// read, by allele. The panel names the read and the copy under the pointer, and it saves the
+    /// rows as a table and as an image. It keeps its rows when the view goes away, and closes with
+    /// a second click or with a new reference.
+    #[test]
+    fn the_copies_of_a_repeat_show_in_a_panel() {
+        let mut genie = opened();
+        let mut reads: Vec<_> = (0..3)
+            .map(|at| repeat_read(&format!("a{at}"), 0, Some(1)))
+            .collect();
+        reads.extend((0..3).map(|at| repeat_read(&format!("b{at}"), 2, Some(2))));
+        reads.push(read("far", 500));
+        add_named_reads(&mut genie, "reads.bam", reads);
+        pin_repeat(&mut genie, Region::between(120, 132));
+        let mut ui = simulator(genie.view());
+        ui.click("Show copies").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert!(messages.contains(&Message::Repeats(Repeating::Open)));
+        let _ = genie.update(Message::Repeats(Repeating::Open));
+        for words in ["(CAG)n", "chr1:121-132", "6 reads", "Export…"] {
+            assert!(shows(&genie, words), "{words}");
+        }
+        let fetched = |number, bases: &[u8]| {
+            Message::Repeats(Repeating::Fetched(number, Ok(Arc::from(bases))))
+        };
+        let hover = |x, y| Message::Repeats(Repeating::Hover(Some((x, y))));
+        let _ = genie.update(fetched(7, b"TTTTTTTTTTTT"));
+        let _ = genie.update(hover(20.0, 34.0));
+        let first = "a0 · copy 1 CAG · 4 copies · 12 bp · [CAG]4";
+        assert!(shows(&genie, first), "there is no row for the reference");
+        let _ = genie.update(fetched(0, b"cagcagcaacag"));
+        let _ = genie.update(hover(20.0, 20.0));
+        let own = "Reference · copy 1 CAG · 4 copies · 12 bp · [CAG]2 [CAA]1 [CAG]1";
+        assert!(shows(&genie, own));
+        let _ = genie.update(hover(20.0, 50.0));
+        let consensus = "Consensus of HP1 · copy 1 CAG · 4 copies · 12 bp · [CAG]4";
+        assert!(shows(&genie, consensus));
+        let _ = genie.update(hover(20.0, 64.0));
+        assert!(shows(&genie, first));
+        let _ = genie.update(Message::Repeats(Repeating::Hover(None)));
+
+        let scratch = crate::scratch::Scratch::new("app-repeats");
+        let save = |genie: &mut Genie, name: &str| {
+            let path = scratch.file(name, "");
+            let export = Repeating::ExportPicked(Some(path.clone()));
+            let _ = genie.update(Message::Repeats(export));
+            std::fs::read_to_string(&path).unwrap()
+        };
+        let table = save(&mut genie, "copies.tsv");
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(lines.len(), 10, "{table}");
+        assert_eq!(
+            lines[1],
+            "Reference\t\t\t4\t12\t[CAG]2 [CAA]1 [CAG]1\tAABA\tCAGCAGCAACAG"
+        );
+        assert_eq!(
+            lines[3],
+            "reads.bam\tHP2\tconsensus\t6\t18\t[CAG]6\tAAAAAA\tCAGCAGCAGCAGCAGCAG"
+        );
+        assert_eq!(
+            lines[7],
+            "reads.bam\tHP2\tb0\t6\t18\t[CAG]6\tAAAAAA\tCAGCAGCAGCAGCAGCAG"
+        );
+        assert_eq!(
+            save(&mut genie, "copies.fa"),
+            ">Reference_chr1:121-132 4 CAG\nCAGCAGCAACAG\n\
+             >reads.bam_HP1_chr1:121-132 4 CAG\nCAGCAGCAGCAG\n\
+             >reads.bam_HP2_chr1:121-132 6 CAG\nCAGCAGCAGCAGCAGCAG\n"
+        );
+        let picture = save(&mut genie, "copies.svg");
+        for words in ["(CAG)n", "HP2 · 6 CAG · 3 reads (6-6)", "chr1:121-132"] {
+            assert!(picture.contains(words), "{words}");
+        }
+
+        genie.session.as_mut().unwrap().tracks[0].drop_data();
+        let _ = genie.update(Message::MenuDismissed);
+        assert!(shows(&genie, "6 reads"), "the rows stay");
+        let _ = genie.update(Message::Table(Tabling::Open(0)));
+        assert!(genie.repeats.is_none(), "one panel shows at a time");
+        pin_repeat(&mut genie, Region::between(120, 132));
+        let _ = genie.update(Message::Repeats(Repeating::Open));
+        assert!(shows(
+            &genie,
+            "No read in view spans the repeat with 20 bases on each side."
+        ));
+        let _ = genie.update(Message::Repeats(Repeating::Open));
+        assert!(genie.repeats.is_none());
+        let _ = genie.update(Message::Repeats(Repeating::Open));
+        let _ = genie.update(Message::Opened(Ok(reference())));
+        assert!(
+            genie.repeats.is_none(),
+            "another reference closes the panel"
+        );
+    }
+
+    /// With reads of more than one track, the name of each allele has the name of its track.
+    #[test]
+    fn the_copies_of_two_tracks_show_together() {
+        let mut genie = opened();
+        for (name, extra) in [("child.bam", 3), ("mother.bam", 0)] {
+            let reads = (0..2).map(|at| repeat_read(&format!("{name}{at}"), extra, None));
+            add_named_reads(&mut genie, name, reads.collect());
+        }
+        pin_repeat(&mut genie, Region::between(120, 132));
+        let _ = genie.update(Message::Repeats(Repeating::Open));
+        assert!(shows(&genie, "4 reads"));
+        let scratch = crate::scratch::Scratch::new("app-repeat-tracks");
+        let path = scratch.file("copies.svg", "");
+        let export = Repeating::ExportPicked(Some(path.clone()));
+        let _ = genie.update(Message::Repeats(export));
+        let picture = std::fs::read_to_string(&path).unwrap();
+        for words in [
+            "child.bam · Allele 1 · 7 CAG · 2 reads (7-7)",
+            "mother.bam · Allele 1 · 4 CAG · 2 reads (4-4)",
+        ] {
+            assert!(picture.contains(words), "{words}");
+        }
+    }
+
     /// The card of a tandem repeat gives the alleles of the reads of each read track, with a
     /// histogram. When the reads have HP tags, it gives them by haplotype. Its Group reads button
     /// groups the reads of the read tracks by the alleles, and a second click stops it.
@@ -7887,16 +8037,7 @@ ORIGIN
                 ("HP2", "6 CAG (6-6) · 3 reads █"),
             ]
         );
-        let repeat = genie_core::Feature::new("(CAG)4", span, Strand::Unknown);
-        genie.pinned = Some(crate::card::Card {
-            track: 0,
-            contig: "chr1".to_owned(),
-            samples: Vec::new(),
-            detail: crate::card::Detail::Feature(repeat),
-            at: Point::ORIGIN,
-            fields: Vec::new(),
-            effects: Changes::default(),
-        });
+        pin_repeat(&mut genie, span);
         let mut ui = simulator(genie.view());
         ui.click("Group reads").unwrap();
         let messages: Vec<Message> = ui.into_messages().collect();

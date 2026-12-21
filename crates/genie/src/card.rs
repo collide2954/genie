@@ -1128,8 +1128,8 @@ pub(crate) fn repeat_of(detail: &Detail, fields: &[Field]) -> Option<(Region, St
 }
 
 /// The buttons of a pinned card. A read has BLAT, and a read with a mapped mate also has View
-/// mate. A variant has Primers, a dot of a GWAS track has Lead, and a tandem repeat has Group
-/// reads.
+/// mate. A variant has Primers, a dot of a GWAS track has Lead, and a tandem repeat has Show copies
+/// and Group reads.
 fn buttons(card: &Card) -> (bool, bool, bool, bool, bool) {
     match &card.detail {
         Detail::Read { read, mate, .. } => {
@@ -1150,7 +1150,8 @@ fn buttons(card: &Card) -> (bool, bool, bool, bool, bool) {
 /// side. A pinned variant card has a button that designs primers around the variant. Read cards
 /// and variant cards without a note have a button that opens the field of one. A pinned
 /// GWAS card has a button that makes its dot the lead of the LocusZoom colors. A pinned card of
-/// a tandem repeat has a button that groups the reads by the alleles of the repeat.
+/// a tandem repeat has two buttons. One shows the copies in the reads, and the other one groups the
+/// reads by the alleles of the repeat.
 fn heading<'a>(
     title: String,
     pinned: bool,
@@ -1207,12 +1208,15 @@ fn heading<'a>(
         );
     }
     if pinned && repeat {
-        heading = heading.push(
-            button(text("Group reads").size(TEXT_SIZE))
-                .padding([1, 6])
-                .style(style::ghost)
-                .on_press(Message::RepeatGroup),
-        );
+        let open = Message::Repeats(crate::app::Repeating::Open);
+        for (words, message) in [("Show copies", open), ("Group reads", Message::RepeatGroup)] {
+            heading = heading.push(
+                button(text(words).size(TEXT_SIZE))
+                    .padding([1, 6])
+                    .style(style::ghost)
+                    .on_press(message),
+            );
+        }
     }
     if pinned {
         heading = heading.push(

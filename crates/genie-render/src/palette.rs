@@ -15,6 +15,12 @@ const PLAIN: f32 = 0.6;
 const MARK_FLOOR: f32 = 0.25;
 /// The share of an accent with a hue in the fill of a selection.
 const SELECTION: f32 = 0.2;
+/// The share of the text color in the colors after the first eight, for the forms of the copies of
+/// a repeat.
+const DEEP: f32 = 0.45;
+/// The share of the background in such a color when it is near the text color.
+const LESS: f32 = 0.3;
+const NEAR: f32 = 0.3;
 /// The dark and the light text on the colors of the data.
 const INK: Rgba = Rgba::hex(0x1A1A1A, 1.0);
 const PAPER: Rgba = Rgba::hex(0xFFFFFF, 1.0);
@@ -74,6 +80,12 @@ impl Rgba {
             }
         };
         0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
+    }
+
+    /// The distance between the red, green and blue parts of two colors.
+    fn distance(self, other: Self) -> f32 {
+        let parts = [self.r - other.r, self.g - other.g, self.b - other.b];
+        parts.iter().map(|part| part * part).sum::<f32>().sqrt()
     }
 
     /// The dark or the light text color, whichever has more contrast on this color.
@@ -331,6 +343,22 @@ fn shaded(color: Rgba, shade: Shade) -> Rgba {
     }
 }
 
+/// The color of a form of the copies of a tandem repeat. The first forms have the colors of sample
+/// values. The next forms have the same colors nearer to the color of the text. A color that is
+/// already near it goes nearer to the background instead.
+fn form(place: u8, tokens: &Tokens, data: &DataColors) -> Rgba {
+    let (place, count) = (usize::from(place), data.categories.len());
+    let own = data.categories[place % count];
+    if place < count {
+        return own;
+    }
+    if own.distance(tokens.text) < NEAR {
+        own.blend(tokens.canvas, LESS)
+    } else {
+        own.blend(tokens.text, DEEP)
+    }
+}
+
 /// The color of a paint in a look.
 pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
     match paint {
@@ -351,6 +379,9 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
             });
             shaded(color, shade)
         }
+        Paint::Form(place, true) => form(place, tokens, data),
+        Paint::Form(place, false) => form(place, tokens, data).scale_alpha(HALF),
+        Paint::OnForm(place) => form(place, tokens, data).text_on(),
         Paint::HomRef => data.codons[1],
         Paint::Base(base) => data.bases[base as usize],
         Paint::OnBase(base) => data.on_bases[base as usize],
@@ -598,6 +629,34 @@ mod tests {
             assert_eq!(value(None, Shade::Half), tokens.muted.scale_alpha(0.5));
         }
     }
+
+    /// The 16 forms of the copies of a repeat have 16 colors, and the text on each color has a good
+    /// contrast. A copy that differs from its form is pale.
+    #[test]
+    fn forms_of_copies_have_a_color_each() {
+        for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {
+            let paint = |paint| color(paint, tokens, data);
+            let forms: Vec<Rgba> = (0..16).map(|at| paint(Paint::Form(at, true))).collect();
+            assert_eq!(forms[..8], data.categories);
+            for (at, first) in forms.iter().enumerate() {
+                let pale = |other: &Rgba| other.blend(tokens.canvas, 0.5);
+                for (place, second) in forms.iter().enumerate() {
+                    let apart = first.distance(*second);
+                    assert!(place == at || apart > 0.12, "{at} {place} {apart}");
+                    let apart = first.distance(pale(second));
+                    assert!(apart > 0.12, "{at} and the pale {place} {apart}");
+                }
+                let place = u8::try_from(at).unwrap();
+                let (a, b) = (
+                    first.luminance() + 0.05,
+                    paint(Paint::OnForm(place)).luminance() + 0.05,
+                );
+                assert!(a.max(b) / a.min(b) > 4.0, "{first:?}");
+                assert_eq!(paint(Paint::Form(place, false)), first.scale_alpha(0.5));
+            }
+        }
+    }
+
     #[test]
     fn sample_paints_take_eight_colors_or_a_ramp_to_blue() {
         for (tokens, data) in [(&LIGHT, &LIGHT_DATA), (&DARK, &DARK_DATA)] {

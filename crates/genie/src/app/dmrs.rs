@@ -130,10 +130,8 @@ impl Genie {
             Dmring::Open(id) => {
                 self.close_menus();
                 let open = self.dmrs.as_ref().is_some_and(|table| table.track == id);
+                self.close_panels();
                 self.dmrs = (!open).then(|| DmrTable::new(id));
-                if self.dmrs.is_some() {
-                    (self.table, self.isoforms, self.splices) = (None, None, None);
-                }
             }
             Dmring::Close => self.dmrs = None,
             Dmring::Least(least) => {

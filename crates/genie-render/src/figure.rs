@@ -448,6 +448,14 @@ impl Page {
         bottom + 1.0
     }
 
+    /// A scene of a height over the whole width of the page.
+    pub fn scene(&mut self, y: f32, height: f32, primitives: &[Primitive]) -> f32 {
+        self.svg.clip((0.0, y, self.width, height));
+        self.draw(primitives, (0.0, y));
+        self.svg.unclip();
+        y + height
+    }
+
     /// Records the marks of the page from now on, for its picture.
     pub fn record(&mut self) {
         self.svg.record();

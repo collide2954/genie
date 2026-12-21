@@ -454,10 +454,8 @@ impl Genie {
                     .isoforms
                     .as_ref()
                     .is_some_and(|table| table.track == id);
+                self.close_panels();
                 self.isoforms = (!open).then(|| IsoformTable::new(id));
-                if self.isoforms.is_some() {
-                    (self.table, self.dmrs, self.splices) = (None, None, None);
-                }
             }
             Isoforming::Close => self.isoforms = None,
             Isoforming::All => {

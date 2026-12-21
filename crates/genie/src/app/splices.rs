@@ -258,10 +258,8 @@ impl Genie {
             Splicing::Open(id) => {
                 self.close_menus();
                 let open = self.splices.as_ref().is_some_and(|table| table.track == id);
+                self.close_panels();
                 self.splices = (!open).then(|| SpliceTable::new(id));
-                if self.splices.is_some() {
-                    (self.table, self.dmrs, self.isoforms) = (None, None, None);
-                }
             }
             Splicing::Close => self.splices = None,
             Splicing::Differ => {

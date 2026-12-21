@@ -142,13 +142,11 @@ impl Genie {
             Tabling::Open(id) => {
                 self.close_menus();
                 let open = self.table.as_ref().is_some_and(|table| table.track == id);
+                self.close_panels();
                 self.table = (!open).then(|| VariantTable {
                     track: id,
                     ..VariantTable::default()
                 });
-                if self.table.is_some() {
-                    (self.dmrs, self.isoforms, self.splices) = (None, None, None);
-                }
             }
             Tabling::Close => self.table = None,
             Tabling::Sort(column) => {

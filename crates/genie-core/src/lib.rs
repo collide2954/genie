@@ -6,6 +6,7 @@ pub mod binding;
 pub mod cells;
 pub mod codon;
 pub mod composition;
+pub mod consensus;
 pub mod contact;
 pub mod cpg;
 pub mod depth;
@@ -48,6 +49,7 @@ mod tile;
 pub mod trio;
 pub mod variant;
 mod viewport;
+pub mod waterfall;
 
 pub use assembly::{Assembly, Contig, Target, same_contig};
 pub use band::{Band, Stain};

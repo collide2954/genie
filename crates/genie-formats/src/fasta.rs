@@ -219,6 +219,24 @@ pub fn record(header: &str, bases: &[u8]) -> String {
     text
 }
 
+/// Names of records that other programs can tell apart. The name of a record ends at the first
+/// space of its line, so `_` takes the place of spaces. A name that an earlier record has gets a
+/// number.
+pub fn unique(names: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::with_capacity(names.len());
+    for name in names {
+        let name = name.split_whitespace().collect::<Vec<_>>().join("_");
+        let mut unique = name.clone();
+        let mut number = 1;
+        while found.contains(&unique) {
+            number += 1;
+            unique = format!("{name}_{number}");
+        }
+        found.push(unique);
+    }
+    found
+}
+
 fn bases(reader: &mut impl Read, length: usize) -> Result<Vec<u8>, Error> {
     let mut bytes = vec![0; length];
     reader.read_exact(&mut bytes)?;
@@ -232,7 +250,7 @@ mod tests {
 
     use genie_core::Region;
 
-    use super::{fetch, fetch_bgzf, record};
+    use super::{fetch, fetch_bgzf, record, unique};
     use crate::bgzf::{self, Bgzf};
     use crate::{Reason, fai, gzi};
 
@@ -281,6 +299,15 @@ mod tests {
         let lines: Vec<usize> = record("x", &long).lines().map(str::len).collect();
         assert_eq!(lines, [2, 60, 60, 10]);
         assert_eq!(record("x", b""), ">x\n");
+    }
+
+    #[test]
+    fn names_of_records_have_no_spaces_and_differ() {
+        let names = ["reads HP1", "reads_HP1", " reads  HP1 ", "chr1"].map(str::to_owned);
+        assert_eq!(
+            unique(&names),
+            ["reads_HP1", "reads_HP1_2", "reads_HP1_3", "chr1"]
+        );
     }
 
     /// A damaged index gives an error, and no panic or bytes from a wrong place. The damage can

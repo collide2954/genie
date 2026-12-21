@@ -1,8 +1,9 @@
 //! Tandem repeats are runs of copies of a short motif, found in the reference or read from a
-//! catalog. Each read that spans a repeat gives its length in copies of its motif, as TRGT gives
-//! repeat lengths. The reads of a repeat make one or two alleles.
+//! catalog. An alignment to the motif gives the copies in the bases of each read that spans a
+//! repeat. The reads of a repeat make one or two alleles by their copies.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::Region;
 use crate::alignment::{Alignment, Op};
@@ -79,34 +80,6 @@ pub fn tandem(bases: &[u8], start: u64) -> Vec<Repeat> {
     found
 }
 
-/// The place in the bases of a read of the base on a reference position. When the read has a
-/// deletion there, it is the place of the next base after it.
-fn query_at(read: &Alignment, position: u64) -> Option<usize> {
-    let (mut reference, mut query) = (read.start, 0_usize);
-    for &(op, length) in &read.cigar {
-        let size = u64::from(length);
-        let consumes_query = matches!(
-            op,
-            Op::Match | Op::Equal | Op::Diff | Op::Insertion | Op::SoftClip
-        );
-        if op.consumes_reference() {
-            if position < reference + size {
-                let inside = if consumes_query {
-                    usize::try_from(position - reference).ok()?
-                } else {
-                    0
-                };
-                return Some(query + inside);
-            }
-            reference += size;
-        }
-        if consumes_query {
-            query += length as usize;
-        }
-    }
-    None
-}
-
 /// The length of a repeat in a read, with its bases between the two flanks and the copies of the
 /// motif in them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,51 +88,321 @@ pub struct Length {
     pub copies: u32,
 }
 
-/// The copies of a motif in bases. A copy is a run of the length of the motif that differs from
-/// a rotation of the motif in at most one base. For a motif of 1 or 2 bases, it must not differ.
-/// After a part that is not a copy, the count goes on one base later.
-pub fn copies(bases: &[u8], motif: &[u8]) -> u32 {
-    let size = motif.len();
-    if size == 0 {
-        return 0;
-    }
-    let motif: Vec<u8> = motif.iter().map(|&base| upper(base)).collect();
-    let rotations: Vec<Vec<u8>> = (0..size)
-        .map(|at| [&motif[at..], &motif[..at]].concat())
-        .collect();
-    let allowed = usize::from(size >= 3);
-    let (mut count, mut at) = (0, 0);
-    while at + size <= bases.len() {
-        let unit = &bases[at..at + size];
-        let fewest = rotations
-            .iter()
-            .map(|rotation| {
-                let pairs = rotation.iter().zip(unit);
-                pairs.filter(|(a, b)| **a != upper(**b)).count()
-            })
-            .min()
-            .unwrap_or(size);
-        if fewest <= allowed {
-            count += 1;
-            at += size;
-        } else {
-            at += 1;
-        }
-    }
-    count
+/// What a part of the bases of a repeat is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A copy of the motif, with the number of its bases that differ, are missing or are extra.
+    Copy(u32),
+    /// The part of a copy at an end of the repeat, with its number of bases of the motif.
+    Piece(usize),
+    /// Bases that are no copy of the motif.
+    Other,
 }
 
-/// The length of a repeat in a read that spans it with `FLANK` bases or more on each side. It
-/// gives the bases of the read between the two flanks, from the alignment, and the copies of the
-/// motif in them.
-pub fn measure(read: &Alignment, span: Region, motif: &[u8]) -> Option<Length> {
+/// A part of the bases of a repeat, from `start` to before `end`. `place` is the number of copies
+/// before it. Other bases count as the copies that have as many bases. So an error in a read does
+/// not change the places of the copies after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub start: usize,
+    pub end: usize,
+    pub place: u32,
+    pub kind: Kind,
+}
+
+impl Part {
+    /// The number of places that the part takes. Bases that are no copy take as many places as the
+    /// copies of a motif of `size` bases with as many bases.
+    fn taken(self, size: usize) -> usize {
+        match self.kind {
+            Kind::Other if size > 0 => (self.end - self.start + size / 2) / size,
+            _ => 1,
+        }
+    }
+}
+
+/// The cost of a base that differs, is missing or is extra in a copy.
+const EDIT: u32 = 2;
+/// The cost of a base between two copies. About half of the bases of another sequence differ from
+/// the motif. So such a sequence costs less between the copies than in them, and the copies beside
+/// it stay whole.
+const BETWEEN: u32 = 1;
+/// The cost of a repeat that starts inside its motif.
+const INSIDE: u32 = 1;
+/// The most cells of the table of an alignment to a motif. Longer bases have no parts.
+const MOST_CELLS: usize = 1 << 24;
+
+/// The differences that a run through a number of bases of the motif can have as a copy. They are
+/// 3 of 10 bases. A copy of 3 bases or more can have one difference.
+fn allowed(size: usize) -> u32 {
+    u32::try_from(size * 3 / 10).unwrap_or(u32::MAX)
+}
+
+fn allowed_in_copy(size: usize) -> u32 {
+    allowed(size).max(u32::from(size >= 3))
+}
+
+/// Whether the table of an alignment to a motif of `size` bases is small enough.
+fn fits(bases: usize, size: usize) -> bool {
+    bases.saturating_mul(size) <= MOST_CELLS
+}
+
+/// A step of an alignment to a motif that starts again after its last base. A base of the read
+/// pairs with a base of the motif, is extra, or is missing in the read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Pair,
+    Extra,
+    Missing,
+}
+
+/// The place in a motif of `size` bases before a place, where the last base comes before the first.
+fn before(place: usize, size: usize) -> usize {
+    if place == 0 { size - 1 } else { place - 1 }
+}
+
+/// The steps of the alignment of bases to copies of a motif with the least cost. Each step has the
+/// place of its base in the motif. An extra base has the place of the base after it. The alignment
+/// can start and end at each base of the motif.
+fn steps(bases: &[u8], motif: &[u8]) -> Vec<(Step, usize)> {
+    let size = motif.len();
+    let mut table = vec![Step::Pair; (bases.len() + 1) * size];
+    let mut costs: Vec<u32> = (0..size)
+        .map(|place| if place == 0 { 0 } else { INSIDE })
+        .collect();
+    let mut next = vec![0; size];
+    for (row, &base) in bases.iter().enumerate() {
+        let own = &mut table[(row + 1) * size..(row + 2) * size];
+        for place in 0..size {
+            let last = before(place, size);
+            let pair = costs[last] + if motif[last] == upper(base) { 0 } else { EDIT };
+            let extra = costs[place] + if place == 0 { BETWEEN } else { EDIT };
+            (next[place], own[place]) = if pair <= extra {
+                (pair, Step::Pair)
+            } else {
+                (extra, Step::Extra)
+            };
+        }
+        // Missing bases can go on from the end of a copy to the start of the next one. So the
+        // second round takes the costs of the first. A copy without a base goes before a base
+        // between copies at the same cost.
+        for place in (0..size).chain(0..size) {
+            let missing = next[before(place, size)] + EDIT;
+            if missing < next[place] || (missing == next[place] && own[place] == Step::Extra) {
+                (next[place], own[place]) = (missing, Step::Missing);
+            }
+        }
+        std::mem::swap(&mut costs, &mut next);
+    }
+    let mut place = (0..size).min_by_key(|&place| costs[place]).unwrap_or(0);
+    let mut row = bases.len();
+    let mut found = Vec::with_capacity(bases.len());
+    while row > 0 {
+        let step = table[row * size + place];
+        if step != Step::Extra {
+            place = before(place, size);
+        }
+        if step != Step::Missing {
+            row -= 1;
+        }
+        found.push((step, place));
+    }
+    found.reverse();
+    found
+}
+
+/// Adds a part to the parts of a repeat. Bases that are no copy join such bases before them.
+fn add(parts: &mut Vec<Part>, part: Part) {
+    match parts.last_mut() {
+        Some(last) if last.kind == Kind::Other && part.kind == Kind::Other => last.end = part.end,
+        _ => parts.push(part),
+    }
+}
+
+/// The parts of the bases of a repeat, which are the copies of its motif and the bases between
+/// them. A copy can differ from the motif in 3 of 10 bases, and a copy of 3 bases or more in one
+/// base. A copy of 1 or 2 bases must not differ. Lower-case bases count as upper-case bases.
+pub fn parts(bases: &[u8], motif: &[u8]) -> Vec<Part> {
+    let size = motif.len();
+    if bases.is_empty() {
+        return Vec::new();
+    }
+    if size == 0 || !fits(bases.len(), size) {
+        return vec![Part {
+            start: 0,
+            end: bases.len(),
+            place: 0,
+            kind: Kind::Other,
+        }];
+    }
+    let motif: Vec<u8> = motif.iter().map(|&base| upper(base)).collect();
+    let mut found = Vec::new();
+    // The first base of the copy that is open, its bases of the motif and its differences.
+    let mut open: Option<(usize, usize, u32)> = None;
+    let mut at = 0;
+    let close = |(start, used, differences): (usize, usize, u32), end: usize| {
+        let whole = used == size;
+        let most = if whole {
+            allowed_in_copy(size)
+        } else {
+            allowed(used)
+        };
+        let kind = if differences > most {
+            Kind::Other
+        } else if whole {
+            Kind::Copy(differences)
+        } else {
+            Kind::Piece(used)
+        };
+        Part {
+            start,
+            end,
+            place: 0,
+            kind,
+        }
+    };
+    for (step, inside) in steps(bases, &motif) {
+        let start = at;
+        if step != Step::Missing {
+            at += 1;
+        }
+        if step == Step::Extra && inside == 0 {
+            add(
+                &mut found,
+                Part {
+                    start,
+                    end: at,
+                    place: 0,
+                    kind: Kind::Other,
+                },
+            );
+            continue;
+        }
+        let (_, used, differences) = open.get_or_insert((start, 0, 0));
+        if step != Step::Extra {
+            *used += 1;
+        }
+        if step != Step::Pair || motif[inside] != upper(bases[start]) {
+            *differences += 1;
+        }
+        if step != Step::Extra
+            && inside + 1 == size
+            && let Some(copy) = open.take()
+        {
+            add(&mut found, close(copy, at));
+        }
+    }
+    if let Some(copy) = open {
+        add(&mut found, close(copy, at));
+    }
+    let mut place = 0;
+    for part in &mut found {
+        part.place = place;
+        place += u32::try_from(part.taken(size)).unwrap_or(u32::MAX);
+    }
+    found
+}
+
+/// The start and the end of the bases at each place of a repeat with a motif of `size` bases. A
+/// place has a copy and the few bases before it that are no copy. Other bases that take more than
+/// one place are at the first of them, and the places after it are empty.
+pub fn places(parts: &[Part], size: usize) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = Vec::new();
+    let mut start = 0;
+    for part in parts {
+        let taken = part.taken(size);
+        if taken > 0 {
+            found.push(start..part.end);
+            start = part.end;
+        }
+        found.extend((1..taken).map(|_| start..start));
+    }
+    if let (Some(last), Some(part)) = (found.last_mut(), parts.last()) {
+        last.end = part.end;
+    }
+    found
+}
+
+/// The number of copies in the parts of a repeat with a motif of `size` bases. The parts of copies
+/// at the two ends make one more copy when they have the bases of the motif together.
+pub fn count(parts: &[Part], size: usize) -> u32 {
+    let whole = |part: &&Part| matches!(part.kind, Kind::Copy(_));
+    let pieces: usize = parts
+        .iter()
+        .map(|part| match part.kind {
+            Kind::Piece(bases) => bases,
+            _ => 0,
+        })
+        .sum();
+    let copies = parts.iter().filter(whole).count() + usize::from(pieces > 0 && pieces >= size);
+    u32::try_from(copies).unwrap_or(u32::MAX)
+}
+
+/// The copies of a motif in the bases of a repeat, as `parts` finds them.
+pub fn copies(bases: &[u8], motif: &[u8]) -> u32 {
+    count(&parts(bases, motif), motif.len())
+}
+
+/// The bases that two spans share.
+fn shared(from: u64, to: u64, start: u64, end: u64) -> usize {
+    let bases = to.min(end).saturating_sub(from.max(start));
+    usize::try_from(bases).unwrap_or(usize::MAX)
+}
+
+/// The bases of a read in a repeat with a motif of `size` bases. The read must span the repeat
+/// with `FLANK` bases or more on each side.
+///
+/// An aligner can put the extra or the missing copies of a read at each place that gives the same
+/// bases. This place can be before or after the repeat. So an insertion or a deletion in the
+/// flanks belongs to the repeat when it has 3 bases and half of a motif or more. A shorter one is
+/// an error of the read and does not move the ends of the repeat.
+pub fn within(read: &Alignment, span: Region, size: usize) -> Option<&[u8]> {
     let (from, to) = (span.start().checked_sub(FLANK)?, span.end() + FLANK);
     if read.start > from || read.end() < to {
         return None;
     }
-    let first = query_at(read, from)? + FLANK as usize;
-    let last = query_at(read, to - 1)?.checked_sub(FLANK as usize - 1)?;
-    let middle = read.bases.get(first..last.max(first))?;
+    let whole = size.div_ceil(2).max(3);
+    // The bases of the read before the start and before the end of the repeat.
+    let (mut first, mut last) = (0, 0);
+    let mut at = read.start;
+    for &(op, length) in &read.cigar {
+        let own = length as usize;
+        let large = own >= whole;
+        let end = at + u64::from(length);
+        match op {
+            Op::Match | Op::Equal | Op::Diff => {
+                first += shared(at, end, 0, span.start());
+                last += shared(at, end, 0, span.end());
+            }
+            Op::Insertion | Op::SoftClip => {
+                if at < span.start() && !(large && at > from) {
+                    first += own;
+                }
+                if at <= span.end() || (large && at < to) {
+                    last += own;
+                }
+            }
+            Op::Deletion if large => {
+                if shared(at, end, from, from + 1) + shared(at, end, to - 1, to) > 0 {
+                    return None;
+                }
+                first += shared(at, end, from, span.start());
+                last = last.saturating_sub(shared(at, end, span.end(), to));
+            }
+            Op::Skip if shared(at, end, from, to) > 0 => return None,
+            _ => {}
+        }
+        if op.consumes_reference() {
+            at = end;
+        }
+    }
+    read.bases.get(first..last.max(first))
+}
+
+/// The length of a repeat in a read, with the copies of the motif in it. The read must span the
+/// repeat with `FLANK` bases or more on each side.
+pub fn measure(read: &Alignment, span: Region, motif: &[u8]) -> Option<Length> {
+    let middle = within(read, span, motif.len())?;
     Some(Length {
         bases: middle.len() as u64,
         copies: copies(middle, motif),
@@ -250,7 +493,10 @@ pub fn histogram(copies: &[u32], least: u32, most: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Allele, Length, Repeat, alleles, copies, histogram, measure, tandem};
+    use super::{
+        Allele, Kind, Length, MOST_CELLS, Part, Repeat, alleles, copies, fits, histogram, measure,
+        parts, places, tandem, within,
+    };
     use crate::Region;
     use crate::alignment::{Alignment, Op, Tags};
 
@@ -287,8 +533,206 @@ mod tests {
         assert_eq!(tandem(b"", 0), []);
     }
 
-    /// Copies of a rotation of the motif count, with one base that differs for a motif of 3
-    /// bases or more. An extra base or a part of another motif does not stop the count.
+    /// The bases, the place and the kind of each part.
+    fn cut(bases: &str, motif: &str) -> Vec<(String, u32, Kind)> {
+        let found = parts(bases.as_bytes(), motif.as_bytes());
+        let ends: Vec<usize> = found.iter().map(|part| part.end).collect();
+        let starts: Vec<usize> = found.iter().map(|part| part.start).collect();
+        assert_eq!(starts.first(), Some(&0), "the parts start with the bases");
+        assert_eq!(
+            ends.last(),
+            Some(&bases.len()),
+            "the parts end with the bases"
+        );
+        assert_eq!(
+            starts[1..],
+            ends[..ends.len() - 1],
+            "the parts have no gaps"
+        );
+        found
+            .iter()
+            .map(|part| {
+                (
+                    bases[part.start..part.end].to_owned(),
+                    part.place,
+                    part.kind,
+                )
+            })
+            .collect()
+    }
+
+    fn part(bases: &str, place: u32, kind: Kind) -> (String, u32, Kind) {
+        (bases.to_owned(), place, kind)
+    }
+
+    /// A copy can have a base that differs, a missing base or an extra base. An extra base between
+    /// two copies is a part of its own.
+    #[test]
+    fn a_repeat_has_copies_with_the_bases_between_them() {
+        assert_eq!(
+            cut("CAACAGCACAGCAAGTCAGcag", "cag"),
+            [
+                part("CAA", 0, Kind::Copy(1)),
+                part("CAG", 1, Kind::Copy(0)),
+                part("CA", 2, Kind::Copy(1)),
+                part("CAG", 3, Kind::Copy(0)),
+                part("CAAG", 4, Kind::Copy(1)),
+                part("T", 5, Kind::Other),
+                part("CAG", 5, Kind::Copy(0)),
+                part("cag", 6, Kind::Copy(0)),
+            ]
+        );
+        assert_eq!(
+            cut("TAGCAGCAG", "CAG"),
+            [
+                part("TAG", 0, Kind::Copy(1)),
+                part("CAG", 1, Kind::Copy(0)),
+                part("CAG", 2, Kind::Copy(0)),
+            ]
+        );
+        // The first G can be the end of the first copy or the start of the second one.
+        assert_eq!(
+            cut("GACGACGGACG", "GACG"),
+            [
+                part("GAC", 0, Kind::Copy(1)),
+                part("GACG", 1, Kind::Copy(0)),
+                part("GACG", 2, Kind::Copy(0)),
+            ]
+        );
+    }
+
+    /// The first and the last copy of a repeat can start or end inside the motif.
+    #[test]
+    fn a_repeat_can_start_and_end_inside_a_copy() {
+        assert_eq!(
+            cut("AGCAGCAGC", "CAG"),
+            [
+                part("AG", 0, Kind::Piece(2)),
+                part("CAG", 1, Kind::Copy(0)),
+                part("CAG", 2, Kind::Copy(0)),
+                part("C", 3, Kind::Piece(1)),
+            ]
+        );
+        assert_eq!(copies(b"AGCAGCAGC", b"CAG"), 3);
+        assert_eq!(copies(b"CAGCAGCA", b"CAG"), 2);
+    }
+
+    /// Bases with too many differences are no copy. The copies after them keep the places that
+    /// they have in a read without the differences.
+    #[test]
+    fn bases_with_too_many_differences_are_no_copy() {
+        assert_eq!(
+            cut("CAGCAGTTGCAGCAG", "CAG"),
+            [
+                part("CAG", 0, Kind::Copy(0)),
+                part("CAG", 1, Kind::Copy(0)),
+                part("TTG", 2, Kind::Other),
+                part("CAG", 3, Kind::Copy(0)),
+                part("CAG", 4, Kind::Copy(0)),
+            ]
+        );
+        assert_eq!(
+            cut("ATATGTAT", "AT"),
+            [
+                part("AT", 0, Kind::Copy(0)),
+                part("AT", 1, Kind::Copy(0)),
+                part("GT", 2, Kind::Other),
+                part("AT", 3, Kind::Copy(0)),
+            ]
+        );
+        assert_eq!(cut("TTTT", "CAG"), [part("TTTT", 0, Kind::Other)]);
+        // A part of a copy at an end can have a difference in 4 bases or more.
+        assert_eq!(
+            cut("ACGTTACT", "ACGTT"),
+            [part("ACGTT", 0, Kind::Copy(0)), part("ACT", 1, Kind::Other)]
+        );
+        assert_eq!(
+            cut("AAATAAA", "A"),
+            [
+                part("A", 0, Kind::Copy(0)),
+                part("A", 1, Kind::Copy(0)),
+                part("A", 2, Kind::Copy(0)),
+                part("T", 3, Kind::Other),
+                part("A", 4, Kind::Copy(0)),
+                part("A", 5, Kind::Copy(0)),
+                part("A", 6, Kind::Copy(0)),
+            ]
+        );
+    }
+
+    /// Each place has a copy with the few bases before it. Other bases as long as two copies are at
+    /// one place, and the place after it is empty.
+    #[test]
+    fn each_place_of_a_repeat_has_its_bases() {
+        let at = |bases: &str, motif: &str| -> Vec<String> {
+            let found = parts(bases.as_bytes(), motif.as_bytes());
+            let found = places(&found, motif.len());
+            found.into_iter().map(|own| bases[own].to_owned()).collect()
+        };
+        assert_eq!(at("CAGTCAGCAACAG", "CAG"), ["CAG", "TCAG", "CAA", "CAG"]);
+        assert_eq!(at("CAGCAGCAGT", "CAG"), ["CAG", "CAG", "CAGT"]);
+        assert_eq!(at("CAGTTTTTTCAG", "CAG"), ["CAG", "TTTTTT", "", "CAG"]);
+        assert_eq!(at("AGCAGC", "CAG"), ["AG", "CAG", "C"]);
+        assert_eq!(at("T", "CAG"), Vec::<String>::new());
+        assert_eq!(at("", "CAG"), Vec::<String>::new());
+    }
+
+    /// The copies of a long motif differ in more bases, and each has its own length.
+    #[test]
+    fn copies_of_a_long_motif_can_differ_in_more_bases() {
+        let motif = "GGCTGTGACCTGGGATG";
+        let bases = "GGCTGTGACCTGGGATGGGCTGCGACCTGGGGTGGGCTGTGATCTGGATG";
+        assert_eq!(
+            cut(bases, motif),
+            [
+                part("GGCTGTGACCTGGGATG", 0, Kind::Copy(0)),
+                part("GGCTGCGACCTGGGGTG", 1, Kind::Copy(2)),
+                part("GGCTGTGATCTGGATG", 2, Kind::Copy(2)),
+            ]
+        );
+    }
+
+    /// Another sequence beside a copy or between two copies does not change the copies.
+    #[test]
+    fn another_sequence_does_not_change_the_copies_beside_it() {
+        let motif = "GGCTGTGACCTGGGATG";
+        let noisy = "GGCTGCGACCTGCGGTG";
+        let bases = [motif, noisy, "TTTTTTTTT", noisy, motif, "ACATTACATTCA"].concat();
+        assert_eq!(
+            cut(&bases, motif),
+            [
+                part(motif, 0, Kind::Copy(0)),
+                part(noisy, 1, Kind::Copy(3)),
+                part("TTTTTTTTT", 2, Kind::Other),
+                part(noisy, 3, Kind::Copy(3)),
+                part(motif, 4, Kind::Copy(0)),
+                part("ACATTACATTCA", 5, Kind::Other),
+            ]
+        );
+    }
+
+    #[test]
+    fn bases_without_a_motif_have_one_part() {
+        assert_eq!(parts(b"", b"CAG"), []);
+        let other = |end| Part {
+            start: 0,
+            end,
+            place: 0,
+            kind: Kind::Other,
+        };
+        assert_eq!(parts(b"CAG", b""), [other(3)]);
+        let all: Vec<_> = places(&[other(3)], 0);
+        assert_eq!((all.len(), all[0].clone()), (1, 0..3));
+        let long = vec![b'A'; MOST_CELLS / 4 + 1];
+        assert_eq!(parts(&long, b"AAAT"), [other(long.len())]);
+        assert!(fits(MOST_CELLS / 4, 4) && !fits(MOST_CELLS / 4 + 1, 4));
+        assert!(!fits(usize::MAX, 2));
+        assert_eq!(copies(b"CAG", b""), 0);
+    }
+
+    /// Copies count with one base that differs for a motif of 3 bases or more. A repeat that starts
+    /// inside its motif has its bases in as many copies. An extra base or a part of another motif
+    /// does not stop the count.
     #[test]
     fn reads_count_the_copies_of_the_motif() {
         assert_eq!(copies(b"CAGCAGCAGCAG", b"CAG"), 4);
@@ -345,8 +789,127 @@ mod tests {
                 copies: 6,
             })
         );
+        let six = b"CAG".repeat(6);
+        assert_eq!(within(&spanning(2, 100), span, 3), Some(&six[..]));
         assert_eq!(measure(&spanning(0, 101), span, b"CAG"), None);
         assert_eq!(measure(&spanning(0, 100), region(10, 20), b"CAG"), None);
+    }
+
+    /// A read from 100 with its steps and its bases.
+    fn aligned(cigar: &[(Op, u32)], bases: &[&str]) -> Alignment {
+        Alignment {
+            cigar: cigar.to_vec(),
+            bases: bases.concat().into_bytes(),
+            ..spanning(0, 100)
+        }
+    }
+
+    /// Errors of a read beside a repeat do not move its ends.
+    #[test]
+    fn errors_beside_a_repeat_do_not_move_its_ends() {
+        let span = region(120, 132);
+        let own = |read: &Alignment| {
+            within(read, span, 3).map(|bases| String::from_utf8(bases.to_vec()).unwrap())
+        };
+        let errors = aligned(
+            &[
+                (Op::Match, 5),
+                (Op::Insertion, 1),
+                (Op::Match, 37),
+                (Op::Deletion, 1),
+                (Op::Match, 9),
+            ],
+            &[
+                "TTGACG",
+                "TTGACTTGACTTGAC",
+                "CAGCAGCAGCAG",
+                "GTTCAGTTCA",
+                "TTCAGTTCA",
+            ],
+        );
+        assert_eq!(own(&errors).unwrap(), "CAGCAGCAGCAG");
+        let clipped = aligned(
+            &[(Op::SoftClip, 4), (Op::Match, 52), (Op::SoftClip, 3)],
+            &[
+                "GGGG",
+                "TTGACTTGACTTGACTTGAC",
+                "CAGCAGCAACAG",
+                "GTTCAGTTCAGTTCAGTTCA",
+                "GGG",
+            ],
+        );
+        assert_eq!(own(&clipped).unwrap(), "CAGCAGCAACAG");
+        let missing = aligned(
+            &[(Op::Match, 19), (Op::Deletion, 2), (Op::Match, 31)],
+            &["TTGACTTGACTTGACTTGA", "AGCAGCAGCAG", "GTTCAGTTCAGTTCAGTTCA"],
+        );
+        assert_eq!(own(&missing).unwrap(), "AGCAGCAGCAG");
+        let extra = aligned(
+            &[
+                (Op::Match, 20),
+                (Op::Insertion, 1),
+                (Op::Match, 12),
+                (Op::Insertion, 2),
+                (Op::Match, 20),
+            ],
+            &[
+                "TTGACTTGACTTGACTTGAC",
+                "GCAGCAGCAGCAGCA",
+                "GTTCAGTTCAGTTCAGTTCA",
+            ],
+        );
+        assert_eq!(own(&extra).unwrap(), "GCAGCAGCAGCAGCA");
+    }
+
+    /// The copies that a read has more or less can be beside the repeat in its alignment. The
+    /// first two bases after the repeat are those of a copy, and so is the last base before it.
+    #[test]
+    fn copies_beside_a_repeat_belong_to_it() {
+        let span = region(120, 132);
+        let (left, right) = ("TTGACTTGACTTGACTTGAG", "CATCAGTTCAGTTCAGTTCA");
+        let six = "CAG".repeat(6);
+        for cigar in [
+            [(Op::Match, 19), (Op::Insertion, 6), (Op::Match, 33)],
+            [(Op::Match, 34), (Op::Insertion, 6), (Op::Match, 18)],
+        ] {
+            let read = aligned(&cigar, &[left, &six, right]);
+            assert_eq!(within(&read, span, 3), Some(six.as_bytes()), "{cigar:?}");
+        }
+        for cigar in [
+            [(Op::Match, 19), (Op::Deletion, 6), (Op::Match, 27)],
+            [(Op::Match, 28), (Op::Deletion, 6), (Op::Match, 18)],
+        ] {
+            let read = aligned(&cigar, &[left, "CAGCAG", right]);
+            assert_eq!(within(&read, span, 3), Some(&b"CAGCAG"[..]), "{cigar:?}");
+        }
+        // With a motif of 13 bases, 6 bases are an error of the read.
+        let read = aligned(
+            &[(Op::Match, 19), (Op::Insertion, 6), (Op::Match, 33)],
+            &[left, &six, right],
+        );
+        assert_eq!(within(&read, span, 13), Some(&six.as_bytes()[6..]));
+    }
+
+    /// A read without the bases beside a repeat does not span it, so it has no length there.
+    #[test]
+    fn reads_without_the_flanks_have_no_length() {
+        let span = region(120, 132);
+        for (cigar, whole) in [
+            ([(Op::Match, 5), (Op::Skip, 10), (Op::Match, 45)], false),
+            ([(Op::Match, 5), (Op::Skip, 42), (Op::Match, 10)], false),
+            ([(Op::Match, 45), (Op::Skip, 6), (Op::Match, 10)], false),
+            ([(Op::Match, 2), (Op::Skip, 3), (Op::Match, 60)], true),
+            ([(Op::Match, 5), (Op::Deletion, 3), (Op::Match, 60)], false),
+            ([(Op::Match, 5), (Op::Deletion, 2), (Op::Match, 60)], true),
+            ([(Op::Match, 54), (Op::Deletion, 3), (Op::Match, 9)], false),
+            ([(Op::Match, 57), (Op::Deletion, 3), (Op::Match, 9)], true),
+        ] {
+            let read = Alignment {
+                start: 95,
+                ..aligned(&cigar, &["ACGTT"; 14])
+            };
+            assert_eq!(within(&read, span, 3).is_some(), whole, "{cigar:?}");
+        }
     }
 
     #[test]

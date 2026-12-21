@@ -1276,7 +1276,7 @@ pub(super) fn repeat_fields(
         .collect();
     let named = piles.len() > 1;
     for (track, pile) in piles {
-        let found = track::repeat_alleles(&pile.reads, span, motif);
+        let found = pile.alleles(span, motif);
         for allele in &found.alleles {
             let label = if named {
                 format!("{} · {}", track.name, allele.label)

@@ -78,6 +78,11 @@ pub enum Paint {
     /// The color of the value of a field that colors the sites of variants, with the shade of the
     /// site. The place picks one of the colors of sample values. A site without a value is muted.
     Value(Option<u8>, Shade),
+    /// A form of the copies of a tandem repeat, from 0 for the first one. A copy that differs from
+    /// the form is pale, with `false`.
+    Form(u8, bool),
+    /// Text on the color of a form.
+    OnForm(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
