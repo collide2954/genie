@@ -6,16 +6,23 @@
 -- without a server. For a page with reads or signals, genie-cli puts the parts of their files at
 -- the reference of the page in it. Other formats, such as PDF, get a PNG image of the same page
 -- from genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to
--- the document, and the paths in the options are relative to the JSON file.
+-- the document, and the paths in the options are relative to the JSON file. The same is true for the
+-- addresses of tracks that name no server.
 
 local VERSION = "0.4.0"
 local count = 0
+
+-- Stops the document with a message. In Quarto, the function error only writes its message, so the
+-- document would go on without the figure or with an old image.
+local function stop(message)
+  assert(false, message)
+end
 
 -- Gives the bytes of a file.
 local function read(path)
   local file, problem = io.open(path, "rb")
   if not file then
-    error("genie cannot read " .. path .. ". " .. tostring(problem))
+    stop("genie cannot read " .. path .. ". " .. tostring(problem))
   end
   local bytes = file:read("a")
   file:close()
@@ -73,14 +80,23 @@ local function page(file)
     local output = pandoc.path.join({ folder, "page.json" })
     local ok, problem = pcall(pandoc.pipe, "genie-cli", { "page", file, output }, "")
     if not ok then
-      error("genie-cli cannot make the page of " .. file .. ". " .. tostring(problem))
+      stop("genie-cli cannot make the page of " .. file .. ". " .. tostring(problem))
     end
     return quarto.json.decode(read(output))
   end)
 end
 
+-- Gives an address of a track as the page needs it. An address without a server is relative to the
+-- JSON file in the options, and to the document in the page. The folder is that of the JSON file.
+local function address(url, folder)
+  if type(url) ~= "string" or folder == "." or url:match("^%a[%w+.-]*:") or url:match("^/") then
+    return url
+  end
+  return folder:gsub("\\", "/") .. "/" .. url
+end
+
 -- The viewer for an HTML page. The script genie-quarto.js opens it when it comes into view.
-local function viewer(file)
+local function viewer(file, folder)
   quarto.doc.add_html_dependency({
     name = "genie",
     version = VERSION,
@@ -95,6 +111,12 @@ local function viewer(file)
     options = page(file)
   else
     options = embed(options, pandoc.path.directory(file))
+  end
+  for _, track in ipairs(options.tracks or {}) do
+    if type(track) == "table" then
+      track.url = address(track.url, folder)
+      track.index = address(track.index, folder)
+    end
   end
   count = count + 1
   local id = "genie-" .. count
@@ -119,7 +141,7 @@ local function image(name, file, folder)
   local output = pandoc.path.join({ images, stem .. ".png" })
   local ok, problem = pcall(pandoc.pipe, "genie-cli", { "image", file, output }, "")
   if not ok then
-    error("genie-cli cannot draw the image of " .. name .. ". " .. tostring(problem))
+    stop("genie-cli cannot draw the image of " .. name .. ". " .. tostring(problem))
   end
   return pandoc.Para({ pandoc.Image({}, "genie-images/" .. stem .. ".png") })
 end
@@ -128,12 +150,12 @@ return {
   ["genie"] = function(args)
     local name = pandoc.utils.stringify(args[1] or "")
     if name == "" then
-      error("The genie shortcode needs a JSON file of options, as in {{< genie brca1.json >}}.")
+      stop("The genie shortcode needs a JSON file of options, as in {{< genie brca1.json >}}.")
     end
     local folder = pandoc.path.directory(quarto.doc.input_file)
     local file = pandoc.path.join({ folder, name })
     if quarto.doc.is_format("html:js") then
-      return viewer(file)
+      return viewer(file, pandoc.path.directory(name))
     end
     return image(name, file, folder)
   end,

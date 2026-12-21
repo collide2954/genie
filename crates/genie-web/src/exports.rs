@@ -9,8 +9,10 @@
 use std::cell::RefCell;
 
 use genie_formats::fields;
+use genie_formats::json::Json;
 use genie_render::svg::Face;
 
+use crate::remote::{Answer, Request};
 use crate::viewer::Viewer;
 use crate::{fonts, menu};
 
@@ -96,6 +98,70 @@ pub extern "C" fn genie_samples(viewer: u32) -> bool {
             let (options, bytes) = split(inbox)?;
             viewer.samples(options, bytes.unwrap_or_default())
         })
+    })
+}
+
+/// Goes on with the files on servers for the view of a viewer. The outbox gets JSON. Its `changed`
+/// is true when the page has new data or new words to draw. Its `requests` are those that the
+/// files need now.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_load(viewer: u32) -> bool {
+    step(viewer, |viewer| {
+        let changed = viewer.load();
+        let requests = viewer.requests().into_iter().map(asked).collect();
+        let found = object([
+            ("changed", Json::Bool(changed)),
+            ("requests", Json::List(requests)),
+        ]);
+        answer(found.write().as_bytes());
+        Ok(())
+    })
+}
+
+/// A request as JSON. Its answer can have up to `most` bytes. For a part of a file, it also has the
+/// first byte as `from` and the byte after the last one as `to`.
+fn asked((number, request): (u32, Request)) -> Json {
+    let count = |count: u64| Json::Number(count as f64);
+    let place = request
+        .part
+        .map(|(from, to)| [("from", count(from)), ("to", count(to))]);
+    let keys = [
+        ("number", Json::Number(f64::from(number))),
+        ("url", Json::Text(request.url)),
+        ("most", count(request.most)),
+    ];
+    object(keys.into_iter().chain(place.into_iter().flatten()))
+}
+
+fn object(keys: impl IntoIterator<Item = (&'static str, Json)>) -> Json {
+    let keys = keys.into_iter().map(|(key, value)| (key.to_owned(), value));
+    Json::Object(keys.collect())
+}
+
+/// True when the page still needs the answer to a request that waits for its turn. If not, the
+/// viewer drops the request, and the script does not send it.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_wanted(viewer: u32, number: u32) -> bool {
+    let mut wanted = false;
+    step(viewer, |viewer| {
+        wanted = viewer.wanted(number);
+        Ok(())
+    }) && wanted
+}
+
+/// Takes the answer to a request of a viewer. The inbox holds its bytes. The status is that of the
+/// server. It is 0 when no answer came, and 413 when the answer has too many bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_give(viewer: u32, number: u32, status: u32) -> bool {
+    step(viewer, |viewer| {
+        let bytes = INBOX.with_borrow_mut(std::mem::take);
+        let answer = match status {
+            200 => Answer::Whole(bytes),
+            206 => Answer::Part(bytes),
+            _ => Answer::Status(u16::try_from(status).unwrap_or(0)),
+        };
+        viewer.give(number, answer);
+        Ok(())
     })
 }
 
@@ -385,11 +451,13 @@ fn answer(bytes: &[u8]) {
 
 #[cfg(test)]
 mod tests {
+    use genie_formats::json;
+
     use super::{
         INBOX, OUTBOX, genie_act, genie_add, genie_card, genie_close, genie_draw, genie_field,
-        genie_font, genie_goto, genie_inbox, genie_lane, genie_locus, genie_look, genie_menu,
-        genie_name, genie_number, genie_open, genie_outbox_length, genie_pan, genie_size,
-        genie_svg, genie_version, genie_zoom,
+        genie_font, genie_give, genie_goto, genie_inbox, genie_lane, genie_load, genie_locus,
+        genie_look, genie_menu, genie_name, genie_number, genie_open, genie_outbox_length,
+        genie_pan, genie_size, genie_svg, genie_version, genie_wanted, genie_zoom,
     };
 
     const OPTIONS: &str = r#"{"reference": {"name": "chr17", "start": 1001}, "width": 400}"#;
@@ -464,6 +532,52 @@ mod tests {
         send(&[br#"{"name": "a.cram"}"#, b""]);
         assert!(!genie_add(viewer));
         assert!(outbox().starts_with("genie cannot show tracks of type \"cram\""));
+    }
+
+    /// The script sends the requests that the files of tracks need, and it gives their answers by
+    /// their numbers.
+    #[test]
+    fn files_on_servers_come_through_requests() {
+        let viewer = open();
+        let load = || {
+            assert!(genie_load(viewer), "{}", outbox());
+            json::parse(&outbox()).unwrap()
+        };
+        let found = |changed: bool, requests: &str| {
+            let found = format!(r#"{{"changed": {changed}, "requests": [{requests}]}}"#);
+            json::parse(&found).unwrap()
+        };
+        assert_eq!(load(), found(false, ""));
+        send(&[br#"{"url": "https://example.org/genes.bed?v=2"}"#, b""]);
+        assert!(genie_add(viewer), "{}", outbox());
+        let bed = r#"{"number": 1, "url": "https://example.org/genes.bed?v=2", "most": 33554432}"#;
+        assert_eq!(load(), found(false, bed));
+        assert_eq!(load(), found(false, ""));
+        assert!(genie_wanted(viewer, 1));
+        assert!(!genie_wanted(viewer, 2));
+        send(&[b"chr17\t1010\t1100\tBRCA1-201\n"]);
+        assert!(genie_give(viewer, 1, 200), "{}", outbox());
+        assert!(!genie_wanted(viewer, 1));
+        assert_eq!(load(), found(true, ""));
+        assert!(genie_draw(viewer, false));
+        assert!(outbox().contains(">BRCA1-201<"), "{}", outbox());
+
+        send(&[br#"{"url": "reads.bam", "index": "reads.csi"}"#, b""]);
+        assert!(genie_add(viewer), "{}", outbox());
+        let part = r#"{"number": 2, "url": "reads.bam", "most": 4194304, "from": 0, "to": 65536}"#;
+        let index = r#"{"number": 3, "url": "reads.csi", "most": 33554432}"#;
+        assert_eq!(load(), found(false, &format!("{part}, {index}")));
+        send(&[b""]);
+        assert!(genie_give(viewer, 3, 404), "{}", outbox());
+        assert_eq!(load(), found(true, ""));
+        assert!(genie_draw(viewer, false));
+        let words = "The server answered 404 for reads.csi.";
+        assert!(outbox().contains(words), "{}", outbox());
+
+        assert!(!genie_load(9));
+        assert_eq!(outbox(), "No viewer has the number 9.");
+        assert!(!genie_wanted(9, 1));
+        assert!(!genie_give(9, 1, 200));
     }
 
     #[test]

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tracks show the files of servers, and the page asks only for the parts that it needs</title>
+</head>
+<body style="margin: 0">
+<div id="view" style="width: 600px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const element = document.getElementById('view');
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const root = () => element.firstElementChild.shadowRoot;
+  const texts = () => Array.from(root().querySelectorAll('svg text'));
+  const shows = (words) => texts().some((text) => text.textContent === words);
+  const bytes = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+
+  // A BAM file with its header in one block and three reads in another. Many empty blocks between
+  // them put the reads far from the header.
+  const READS = 210098;
+  const empty = bytes('H4sIBAAAAAAA/wYAQkMCABsAAwAAAAAAAAAAAA==');
+  const bam = new Uint8Array(210220);
+  bam.set(bytes('H4sIBAAAAAAA/wYAQkMCAGEAc3L0ZTRiYGBw8HDhDPOzMtQz4wz2t0rOzy9KycxLLEnlcggO5Az2s0rOKDI05/Txs7IwNjI1NzEx5GIE6mIDYrAMQ2LGNxYA5MumTUwAAAA='));
+  for (let at = 98; at < READS; at += empty.length) {
+    bam.set(empty, at);
+  }
+  bam.set(bytes('H4sIBAAAAAAA/wYAQkMCAF0Aa2GAgE/MDAxsNp5CjEC2DRD/hwKQXFFqYoohwwGgCg8hfFCOAtACdQcbC8wdAljdYUQnd/iw4A8PY7A78DrDgxJ3AAC2XtvwmAEAAA=='), READS);
+  bam.set(empty, READS + 94);
+  const index = bytes('QkFJAQEAAAABAAAASRIAAAEAAAAAALI0AwAAAAAAEDUDAAAAAQAAAAAAsjQDAAAA');
+
+  // The files of the server by their addresses. A function gives an answer of its own. The page
+  // gets 404 for other addresses.
+  const gene = (name) => 'chr17\t1010\t1150\t' + name + '\t0\t-\n';
+  let late = null;
+  const files = {
+    'data/reads.bam': bam,
+    'data/reads.bai': index,
+    'https://example.org/first.bed': gene('first'),
+    'https://example.org/late.bed': () => new Promise((resolve) => {
+      late = () => resolve(new Response(gene('late')));
+    }),
+    'https://example.org/lost.bed': () => Promise.reject(new TypeError('Failed to fetch')),
+    'https://example.org/large.bed': () => new Response('', { headers: { 'Content-Length': '40000000' } }),
+    'https://example.org/busy.bed': (tries) => tries < 3
+      ? new Response('', { status: 503, headers: { 'Retry-After': '0' } }) : new Response(gene('busy')),
+    'https://example.org/later.bed': () => new Response('', { status: 429, headers: { 'Retry-After': '3600' } }),
+  };
+  for (let number = 1; number <= 6; number += 1) {
+    files['https://example.org/gene' + number + '.bed'] = gene('gene' + number);
+  }
+
+  // The requests that the server got, the number of requests in work and their most at one time.
+  let asked = [];
+  let [working, most] = [0, 0];
+  let signal = null;
+  window.fetch = async (address, options) => {
+    const range = options.headers.Range;
+    asked.push(range ? address + ' ' + range : address);
+    working += 1;
+    most = Math.max(most, working);
+    signal = options.signal;
+    // A request ends when its signal stops, as in the fetch of a browser.
+    const stopped = new Promise((_, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason));
+    });
+    try {
+      await frame();
+      const file = files[address];
+      if (typeof file === 'function') {
+        return await Promise.race([file(asked.filter((each) => each === address).length), stopped]);
+      }
+      if (file === undefined) {
+        return new Response('', { status: 404 });
+      }
+      if (!range) {
+        return new Response(file);
+      }
+      const [from, to] = /^bytes=(\d+)-(\d+)$/.exec(range).slice(1).map(Number);
+      return new Response(file.slice(from, to + 1), { status: 206 });
+    } finally {
+      working -= 1;
+    }
+  };
+
+  // Mounts a viewer with tracks and gives it after its data is here.
+  async function mount(tracks) {
+    asked = [];
+    most = 0;
+    const viewer = genie.mount(element, {
+      reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+      tracks: tracks,
+    });
+    await viewer.ready;
+    return viewer;
+  }
+
+  // Sends a pointer event at a point of the window.
+  function pointer(type, x, y) {
+    element.firstElementChild.dispatchEvent(new PointerEvent(type, {
+      pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y,
+      button: 0, bubbles: true, isPrimary: true,
+    }));
+  }
+
+  // The middle of the text with some words in the page.
+  function middle(words) {
+    const box = texts().find((each) => each.textContent === words).getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  async function reads() {
+    const viewer = await mount([{ url: 'data/reads.bam' }]);
+    check.truthy('the name of the file names the track', shows('reads.bam'), 'no name');
+    check.truthy('the viewer is ready before its data', !shows('0-2'), 'the data is here');
+    const svg = await viewer.toSvg();
+    check.truthy('a picture waits for the data', svg.includes('>0-2<'), 'no depth in the picture');
+    await frame();
+    check.truthy('the page shows the data', shows('0-2'), 'no depth in the page');
+    check.equal('the page asks for the header, the index and the part with the reads', asked.join('\n'), [
+      'data/reads.bam bytes=0-65535',
+      'data/reads.bam.bai',
+      'data/reads.bai',
+      'data/reads.bam bytes=196608-262143',
+    ].join('\n'));
+    const at = middle('0-2');
+    pointer('pointermove', 60, at.y + 36);
+    const card = root().querySelector('.card .heading span');
+    check.equal('a read has its card', card && card.textContent, 'read1');
+    await viewer.goto('chr17:1,101-1,150');
+    await viewer.toSvg();
+    check.equal('a move inside the data needs no request', asked.length, 4);
+    viewer.destroy();
+  }
+
+  async function faults() {
+    const site = 'https://example.org/';
+    const names = ['none.bed', 'lost.bed', 'large.bed', 'busy.bed', 'later.bed'];
+    const viewer = await mount(names.map((name) => ({ url: site + name })));
+    await viewer.toSvg();
+    await frame();
+    check.truthy('a lane tells the fault of the server', shows('The server answered 404 for none.bed.'), 'no fault');
+    check.truthy('a lane names a server that does not answer', shows('This page cannot read lost.bed from example.org.'), 'no fault');
+    check.truthy('a lane tells that a file is too large', shows('large.bed is too large for a page.'), 'no fault');
+    check.truthy('a busy server gets the request again', shows('busy'), 'no feature');
+    check.equal('the page asks a busy server three times', asked.filter((each) => each.endsWith('busy.bed')).length, 3);
+    check.truthy('a long wait is a fault', shows('The server of later.bed is busy. Try again later.'), 'no fault');
+    check.equal('the page does not ask again before a long wait ends', asked.filter((each) => each.endsWith('later.bed')).length, 1);
+    viewer.destroy();
+  }
+
+  async function turns() {
+    const tracks = [1, 2, 3, 4, 5, 6].map((number) => ({ url: 'https://example.org/gene' + number + '.bed' }));
+    const viewer = await mount(tracks);
+    await viewer.toSvg();
+    await frame();
+    check.truthy('all tracks show their files', shows('gene1') && shows('gene6'), 'no features');
+    check.equal('a server gets four requests at one time', most, 4);
+    check.equal('each file comes one time', asked.length, 6);
+    viewer.destroy();
+  }
+
+  async function arrivals() {
+    const viewer = await mount([{ url: 'https://example.org/first.bed' }, { url: 'https://example.org/late.bed' }]);
+    while (!shows('first') || !late) {
+      await frame();
+    }
+    const at = middle('first');
+    pointer('pointermove', at.x, at.y);
+    const heading = () => (root().querySelector('.card .heading span') || {}).textContent;
+    check.equal('a feature of the first file has a card', heading(), 'first');
+    late();
+    while (!shows('late')) {
+      await frame();
+    }
+    check.equal('the card stays when more data comes', heading(), 'first');
+    viewer.destroy();
+  }
+
+  async function closing() {
+    const viewer = await mount([{ url: 'https://example.org/late.bed' }]);
+    await frame();
+    const picture = viewer.toSvg().then(() => 'no fault', (fault) => fault.message);
+    check.truthy('a request is in work', signal && !signal.aborted, 'no request');
+    viewer.destroy();
+    check.truthy('a viewer that closes stops its requests', signal.aborted, 'the request goes on');
+    check.equal('a closed viewer has no picture', await picture, 'The viewer is closed.');
+  }
+
+  reads().then(faults).then(turns).then(arrivals).then(closing).catch((error) => {
+    check.fail('the files of servers show', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

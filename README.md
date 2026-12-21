@@ -774,7 +774,7 @@ The command to use depends on how you got genie:
 
 ## Web viewer
 
-The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the title line, the ruler, the sequence and the tracks, in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.
+The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the title line, the ruler, the sequence and the tracks, in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file. For large files, a track can read [files on a server](#files-on-a-server).
 
 The viewer has two scripts. `genie-wasm.js` holds the WebAssembly (WASM) module of genie, and `genie.js` loads it and gives the `genie` object. Put both in the page, before your own script:
 
@@ -802,7 +802,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
-| `tracks` | The tracks, with the options in the next table. The viewer shows BED, VCF, BAM, bigWig and bedGraph files. `genie page` and the export dialog give the reads of a CRAM file as BAM data. |
+| `tracks` | The tracks, with the options in the next table. The viewer shows BED, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
 | `regions` | The regions, which show as bands under the ruler. Each has a `locus`, and can have a `name`, a `color` and a `note`. A region with a color shows through all tracks. The card of its band shows the note. |
 | `width`, `height` | A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than `height` scrolls. |
@@ -813,6 +813,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | Track option | Use |
 | --- | --- |
 | `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` is `bed`, `vcf`, `bam`, `bigwig` or `bedgraph`. Give it when the name does not end in such an extension, or in `.bw` or `.bdg`. |
+| `url`, `index` | The address of the file on a server, in place of `data`. `index` is the address of the index of a BAM or CRAM file. See [Files on a server](#files-on-a-server). |
 | `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
 | `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. |
@@ -835,7 +836,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 - `ready`: a promise that resolves when the viewer shows its page, or rejects with the fault.
 - `goto(locus)` goes to a locus, and `locus()` gives the locus that shows.
 - `setTheme('dark')` and `setTheme('light')` change the theme.
-- `toSvg()` gives the page as SVG, with the fonts of genie in it. `toPng({ scale: 2 })` gives a PNG. Both take a `theme`.
+- `toSvg()` gives the page as SVG, with the fonts of genie in it. `toPng({ scale: 2 })` gives a PNG. Both take a `theme`, and both wait for the data of files on a server.
 - `destroy()` removes the viewer from the page.
 
 Drag the page, or use the arrow keys, to move along the reference. Shift and an arrow key move one page. To zoom, use Ctrl and the wheel (Cmd on a Mac), double-click, or the + and - keys. The wheel alone scrolls the web page. To move with the wheel, turn it to the side or hold Shift. On a phone, move with one finger and zoom with two.
@@ -854,6 +855,25 @@ A right click on the viewer opens only the menus of genie, and the browser shows
 
 Make the scripts with `tools/web.ps1`. The script writes them to `target/web` with their SHA-256 checksums in `SHA256SUMS`. The version of the two scripts must be the same. Each release of genie has these files.
 
+### Files on a server
+
+A track can have the address of its file in `url`, in place of its data. The page then reads the file from the server, as the app does with [files on the web](#files-on-the-web).
+
+```js
+tracks: [
+  { name: 'HG002', url: 'https://example.org/data/hg002.bam' },
+  { url: 'signals/depth.bw', style: 'line' },
+]
+```
+
+- For a BAM, CRAM or bigWig file, the page reads only the parts that the view needs. It also reads the bases beside the view, so that a short move needs no request. The server must send parts of files (HTTP range requests). If the server sends only full files, the page shows only files of 4 MB or less.
+- BED, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.
+- The page finds the index of a BAM or CRAM file as the app does, for example `hg002.bam.bai` beside `hg002.bam`. For an index at another address, use `index`.
+- An address without a server, such as `signals/depth.bw`, is relative to the page. If the file is on another server than the page, that server must let the page read it, with the header `Access-Control-Allow-Origin` (CORS). A page that opens from your computer can read files only from servers.
+- The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view tells you to zoom in.
+- The bases of the reads of a CRAM file come from the reference of the page. The reference must be a piece of the genome of the file. If it is not, the lane tells you. The page can check this only where the reference covers a full slice of the file.
+- If the page cannot read a file, the lane of the track tells you why. The page sends at most 4 requests at one time to one server, and it asks a busy server again, as the app does.
+
 ### Images of a web page
 
 `genie image` draws the page of a viewer in an SVG or PNG file, without a window. Use it for the PDF of a book, so that the print image and the web page look the same.
@@ -864,6 +884,7 @@ genie image brca1.json brca1.png
 
 - The JSON file has the options of `genie.mount`. The export dialog of the app writes such a file. In it, a reference, a sample table or a track can have a `path` in place of its data. A path is relative to the JSON file.
 - For a track of reads or signals with a `path`, the image shows the part of the file at the reference, as `genie page` cuts it. A CRAM track needs the genome of its reads (see [Pages with their data](#pages-with-their-data)).
+- For a track with a `url`, genie reads the parts of the file from the server. An address without a server is relative to the JSON file. If genie cannot read a file, it makes no image.
 - `--width POINTS` sets the width, from 200 to 4,096, in place of the `width` of the options. Without it, the width is the `width` of the options, else 800 points. A PNG image has two pixels for each point.
 - `--theme dark` uses the dark theme. The default is light.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.
@@ -881,6 +902,7 @@ genie page brca1.json page.json
 - The cut has the reads that a new track shows with the first values of the settings. The cut of a CRAM file is a BAM file.
 - The reads of a CRAM file need the bases of the genome that they were aligned to. Name the FASTA file of the genome with `genome` in the reference, as in the example below. The page does not keep the genome.
 - For a bigWig or bedGraph track, the page has the values of the file at the reference. The reference can have any length. With more than 100,000 values, the page has the lowest, the highest and the mean value of longer spans. So a signal takes less than 1 MB of the page.
+- A track with a `url` stays as it is. The browser reads its file from the server.
 - Without the second file, genie writes the page to the output.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.
 
@@ -900,6 +922,8 @@ The genie extension for Quarto shows a web viewer in a Quarto document with one 
 ```
 
 The JSON file has the options of the viewer, as for `genie image`. To make it from a view of the app, use the export dialog (see [Files for the web viewer](#files-for-the-web-viewer)). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. For a page with reads or signals, the extension gets the page from `genie-cli page`, which puts the parts of their files at the reference in it.
+
+A track can also have the `url` of a file on a server (see [Files on a server](#files-on-a-server)). The file stays there, and the page reads it while it is open. An address without a server is relative to the JSON file, as a `path` is. Add such a file to the `resources` of the Quarto project, so that Quarto puts it beside the page.
 
 The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For images and for pages with reads or signals, `genie-cli` must be on the PATH.
 

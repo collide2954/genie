@@ -31,6 +31,12 @@
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   // A press that moves fewer pixels than this is a click.
   const CLICK = 4;
+  // The most requests that a page has in work with one server at one time, as in the app.
+  const AT_ONCE = 4;
+  // The most times that a page sends a request to a busy server.
+  const TRIES = 3;
+  // The longest wait in seconds that a page takes when a busy server asks for a wait.
+  const LONGEST_WAIT = 30;
   // The close icon of the app. It has lines on a grid of 24, and it shows 10 pixels wide.
   const CLOSE =
     '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path ' +
@@ -121,6 +127,8 @@
     .menu .wrong:empty { display: none; }
   `;
   let loading = null;
+  // The number of requests in work with each server, and the requests that wait for a place.
+  const servers = new Map();
 
   // Gives the bytes of base64 text.
   function decode(text) {
@@ -468,6 +476,24 @@
       this.step('genie_add', viewer);
     }
 
+    // Goes on with the files on servers for the view of a viewer. Gives the requests that they
+    // need now, and tells if the page has something new to draw.
+    load(viewer) {
+      this.step('genie_load', viewer);
+      return JSON.parse(this.message());
+    }
+
+    // Tells if a viewer still needs the answer to a request.
+    wanted(viewer, request) {
+      return Boolean(this.calls.genie_wanted(viewer, request));
+    }
+
+    // Gives a viewer the answer to a request.
+    give(viewer, request, answer) {
+      this.send(answer.bytes);
+      this.step('genie_give', viewer, request, answer.status);
+    }
+
     // Sets the sample table of a viewer.
     samples(viewer, options, data) {
       this.send(join([encoder.encode(JSON.stringify(options)), ZERO, data]));
@@ -584,6 +610,87 @@
     return loading;
   }
 
+  // Waits for a place among the requests in work with the server of an address. Gives the
+  // function that frees the place.
+  function turn(address) {
+    let name = '';
+    try {
+      name = new URL(address, document.baseURI).origin;
+    } catch (_) {
+      // The browser cannot read the address. The fetch then fails and tells the same.
+    }
+    const server = servers.get(name) || { busy: 0, queue: [] };
+    servers.set(name, server);
+    const free = () => {
+      const next = server.queue.shift();
+      if (next) {
+        next(free);
+      } else {
+        server.busy -= 1;
+      }
+    };
+    if (server.busy < AT_ONCE) {
+      server.busy += 1;
+      return Promise.resolve(free);
+    }
+    return new Promise((resolve) => server.queue.push(resolve));
+  }
+
+  // Waits for a time in seconds, or until the signal stops the wait.
+  function pause(seconds, signal) {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, signal.aborted ? 0 : seconds * 1000);
+      signal.addEventListener('abort', done);
+    });
+  }
+
+  // Gives the bytes of a response, or null when it has more bytes than `most`.
+  async function contents(response, most) {
+    const reader = response.body.getReader();
+    const parts = [];
+    let length = Number(response.headers.get('Content-Length')) > most ? Infinity : 0;
+    while (length <= most) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return join(parts);
+      }
+      parts.push(value);
+      length += value.length;
+    }
+    reader.cancel().catch(() => {});
+    return null;
+  }
+
+  // Sends a request of the module to a server. Gives the status and the bytes of the answer, and
+  // the wait in seconds that a busy server asks for. The status is 0 when no answer came, and 413
+  // when the answer has too many bytes.
+  async function exchange(request, signal) {
+    const none = new Uint8Array(0);
+    const headers = {};
+    if (request.to !== undefined) {
+      headers.Range = 'bytes=' + request.from + '-' + (request.to - 1);
+    }
+    try {
+      const response = await fetch(request.url, { headers: headers, signal: signal });
+      if (response.status === 200 || response.status === 206) {
+        const bytes = await contents(response, request.most);
+        return { status: bytes ? response.status : 413, bytes: bytes || none };
+      }
+      if (response.body) {
+        response.body.cancel().catch(() => {});
+      }
+      const wait = response.headers.get('Retry-After');
+      return { status: response.status, bytes: none, wait: wait === null ? NaN : Number(wait) };
+    } catch (_) {
+      return { status: 0, bytes: none };
+    }
+  }
+
   // Tells the page about a fault of its own code, and goes on.
   function report(fault) {
     if (typeof window.reportError === 'function') {
@@ -652,6 +759,11 @@
       this.shown = 'null';
       this.kept = null;
       this.keptKey = '';
+      // The last point of the pointer over the page.
+      this.point = null;
+      // The requests to servers in work, and what stops them when the viewer closes.
+      this.asked = new Set();
+      this.stop = new AbortController();
       // The open menu, and the function that puts it at its point. A press outside it closes it.
       this.menu = null;
       this.settle = null;
@@ -871,6 +983,7 @@
     // card of the same feature or variant shows in its place. The name of a track shows no card,
     // and the pointer is a hand there.
     hover(event) {
+      this.point = event;
       const named = Boolean(this.number) && this.nameAt(event) !== null;
       this.host.classList.toggle('genie-name', named);
       const text = this.number && !named ? this.cardAt(event, false) : 'null';
@@ -1114,25 +1227,78 @@
       this.draw();
     }
 
-    // Gives the SVG of the page with the fonts that it uses. The options can name a theme for
-    // the picture, and the viewer keeps its own theme.
-    svg(options) {
+    // Goes on with the files on servers for the view, and sends the requests that they need now.
+    // Tells if the page has something new to draw.
+    load() {
+      const found = this.module.load(this.number);
+      for (const request of found.requests) {
+        const asked = this.ask(request).catch(report).finally(() => this.asked.delete(asked));
+        this.asked.add(asked);
+      }
+      return found.changed;
+    }
+
+    // Sends a request and gives the answer to the module. A request that the page no longer needs
+    // when its turn comes is not sent. A busy server gets the request again after a wait.
+    async ask(request) {
+      let answer = null;
+      for (let tries = 1; !answer; tries += 1) {
+        const free = await turn(request.url);
+        try {
+          if (!this.number || !this.module.wanted(this.number, request.number)) {
+            return;
+          }
+          answer = await exchange(request, this.stop.signal);
+        } finally {
+          free();
+        }
+        if ((answer.status === 429 || answer.status === 503) && tries < TRIES) {
+          const wait = answer.wait >= 0 ? answer.wait : 2 ** tries;
+          if (wait <= LONGEST_WAIT) {
+            answer = null;
+            await pause(wait, this.stop.signal);
+          }
+        }
+      }
+      if (this.number) {
+        this.module.give(this.number, request.number, answer);
+        this.update();
+      }
+    }
+
+    // Goes on with the files on servers, and draws what is new.
+    update() {
+      if (this.load()) {
+        this.refresh();
+      }
+    }
+
+    // Gives the SVG of the page with the fonts that it uses. It has the data of the view that
+    // comes from servers. The options can name a theme for the picture, and the viewer keeps its
+    // own theme.
+    async svg(options) {
+      const dark = options.theme === undefined ? null : darkTheme(options.theme);
+      if (this.number) {
+        this.update();
+      }
+      while (this.asked.size > 0) {
+        await Promise.all(this.asked);
+      }
       if (!this.number) {
         throw new Error('The viewer is closed.');
       }
-      const dark = options.theme === undefined ? this.dark : darkTheme(options.theme);
-      this.module.step('genie_svg', this.number, dark);
+      this.module.step('genie_svg', this.number, dark === null ? this.dark : dark);
       return this.module.message();
     }
 
     // Gives a PNG of the page. The scale is the number of pixels of the PNG for a pixel of the
     // page.
-    png(options) {
+    async png(options) {
       const scale = options.scale === undefined ? SCALE : Number(options.scale);
       if (!(scale > 0) || !Number.isFinite(scale)) {
         throw new Error('The scale must be a number above 0.');
       }
-      const svg = this.svg(options);
+      const svg = await this.svg(options);
       const size = /width="([\d.]+)" height="([\d.]+)"/.exec(svg);
       const width = Math.max(1, Math.round(Number(size[1]) * scale));
       const height = Math.max(1, Math.round(Number(size[2]) * scale));
@@ -1143,12 +1309,17 @@
       this.host.classList.toggle('genie-dark', this.dark);
     }
 
-    // Draws the page when the current event ends. Many changes in one event draw once. Browsers
-    // send moves of the pointer and of the wheel once a frame, so a drag draws once a frame. The
-    // hover card goes until the pointer moves again.
+    // Draws the page after a change of the view or of a track. The hover card goes until the
+    // pointer moves again.
     draw() {
       this.unhover();
       this.unmenu();
+      this.refresh();
+    }
+
+    // Draws the page when the current event ends. Many changes in one event draw once. Browsers
+    // send moves of the pointer and of the wheel once a frame, so a drag draws once a frame.
+    refresh() {
       if (!this.waiting && this.number) {
         this.waiting = true;
         queueMicrotask(() => this.paint());
@@ -1161,8 +1332,13 @@
         return;
       }
       try {
+        this.load();
         this.module.step('genie_draw', this.number, this.dark);
         this.page.innerHTML = this.module.message();
+        // New data can move the lanes under the pointer. The hover card then follows.
+        if (this.hovered) {
+          this.hover(this.point);
+        }
       } catch (fault) {
         this.show(fault);
         return;
@@ -1196,6 +1372,7 @@
         return;
       }
       this.closed = true;
+      this.stop.abort();
       clearTimeout(this.timer);
       this.unmenu();
       if (this.observer) {
