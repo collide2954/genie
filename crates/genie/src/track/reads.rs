@@ -193,11 +193,12 @@ impl ReadFile {
     /// and the rules, as `load` gives them. As `load` does, it keeps up to `limit` of the reads
     /// that start in each window. A read at an edge of the region is in the cut, as in a view of
     /// the app. The counts have the depth of all the reads that pass. The reads of a CRAM file go
-    /// in the cut as BAM records, built with the bases of `reference`.
+    /// in the cut as BAM records, built with the bases of `reference`. The contig comes with its
+    /// name in the file and its name in the cut.
     pub fn cut(
         &self,
         location: &Location,
-        (contig, region, limit): (&str, Region, usize),
+        ((contig, name), region, limit): ((&str, &str), Region, usize),
         (options, rules): (Options, &[Rule]),
         mut reference: impl FnMut(Region) -> Result<Vec<u8>, String>,
     ) -> Result<Cut, String> {
@@ -248,7 +249,7 @@ impl ReadFile {
         };
         let (kept, left) = sampler.finish_with_left();
         Ok(Cut {
-            bam: written(kept, id, &contigs)
+            bam: written(kept, (id, name), &contigs)
                 .map_err(|error| format!("The cut of the reads failed. {error}"))?,
             counts: counts::write(&coverage, &left),
         })
@@ -257,10 +258,11 @@ impl ReadFile {
 
 /// A BAM file with records of reads of one contig, each with the contig of its mate. `id` is the
 /// number of the contig in `contigs`, which are the names and lengths of the contigs of the file
-/// of the reads. The contig comes first in the header, then the contigs of the mates.
+/// of the reads. The contig comes first in the header with its new name, then the contigs of the
+/// mates.
 fn written(
     kept: Vec<(Vec<u8>, Option<usize>)>,
-    id: usize,
+    (id, name): (usize, &str),
     contigs: &[(String, u64)],
 ) -> io::Result<Vec<u8>> {
     let mut mates: Vec<usize> = kept.iter().filter_map(|(_, mate)| *mate).collect();
@@ -271,9 +273,13 @@ fn written(
         contig if contig == id => Some(0),
         contig => mates.binary_search(&contig).ok().map(|at| at + 1),
     };
-    let references: Vec<(String, u64)> = std::iter::once(id)
-        .chain(mates.iter().copied())
-        .map(|at| contigs.get(at).cloned().unwrap_or_default())
+    let length = contigs.get(id).map_or(0, |(_, length)| *length);
+    let references: Vec<(String, u64)> = std::iter::once((name.to_owned(), length))
+        .chain(
+            mates
+                .iter()
+                .map(|&at| contigs.get(at).cloned().unwrap_or_default()),
+        )
         .collect();
     let mut lines = vec!["@HD\tVN:1.6\tSO:coordinate".to_owned()];
     lines.extend(

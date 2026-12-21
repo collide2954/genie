@@ -9,15 +9,16 @@ use genie_core::variant::Variant;
 use genie_core::{Counting, Feature, Form, Hue, Item, Locus, Mark, Place, Region, Span};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::Json;
-use genie_formats::{bed, vcf};
+use genie_formats::{bed, signals, vcf};
 use genie_render::features::MODES;
+use genie_render::signal::Style;
 use iced::Task;
 
 use crate::page::data_url;
 use crate::paths::file_name;
 use crate::reference::Reference;
 use crate::saved::HUES;
-use crate::track::{self, Content, Format, Loaded, Source, Track, feature_fields};
+use crate::track::{self, Content, Format, Lift, Loaded, Source, Track, feature_fields};
 
 use super::{Genie, Message, Session};
 
@@ -25,40 +26,80 @@ use super::{Genie, Message, Session};
 const MOST: u64 = 1_000_000;
 const TOO_WIDE: &str = "The web viewer shows 1 Mb or less. Zoom in, then export again.";
 const FIRST: &str = "The file has only the first locus.";
+const OVERLAID: &str = "The overlaid tracks have lanes of their own in the file, because the web \
+    viewer has no overlays.";
+const COMPARED: &str = "The tracks with a comparison show their own values in the file, because the \
+    web viewer has no comparisons.";
 
 /// The keys and the values of an object of the file.
 type Options = Vec<(&'static str, Json)>;
 
-/// A page of the web viewer, still without the bases of its reference and the reads of its read
-/// tracks.
+/// A page of the web viewer, still without the bases of its reference, the reads of its read
+/// tracks and the values of its signals.
 #[derive(Debug)]
 pub(super) struct Page {
     contig: usize,
     name: String,
     region: Region,
     options: Options,
-    /// The options of each track, with the reads that a read track still needs.
-    tracks: Vec<(Options, Option<Pending>)>,
+    /// The options of each track, with the data that a track still needs from its file.
+    pub(super) tracks: Vec<(Options, Option<Pending>)>,
     /// What the page does not have, in sentences for the user.
     pub(super) note: String,
 }
 
-/// The reads of a read track that a page cuts from the file of the track, with the options and
-/// the rules of the track.
+/// The data that a page cuts from the file of a track, with the options of the track.
 #[derive(Debug)]
-struct Pending {
+pub(super) struct Pending {
     source: Arc<Source>,
     /// The name of the contig of the page in the file.
     contig: String,
-    /// The region of the reads that the app loaded, which sets how many reads it keeps.
-    loaded: Region,
     options: track::Options,
-    rules: Vec<Rule>,
+    kind: Kind,
+}
+
+#[derive(Debug)]
+enum Kind {
+    /// The reads that pass the rules of a read track. The region of the reads that the app loaded
+    /// sets how many reads it keeps.
+    Reads { loaded: Region, rules: Vec<Rule> },
+    /// The values of a signal, through the lift of the track.
+    Signal(Option<Arc<Lift>>),
+}
+
+impl Pending {
+    /// The options with the data of the track in a region of the contig of a page. The contig has
+    /// its name in the page. `bases` gives the bases of a region, which a CRAM file needs.
+    fn cut(
+        &self,
+        (name, region): (&str, Region),
+        bases: impl FnMut(Region) -> Result<Vec<u8>, String>,
+    ) -> Result<Options, String> {
+        let (source, contig) = (&self.source, self.contig.as_str());
+        let found = match &self.kind {
+            Kind::Reads { loaded, rules } => {
+                let kept = (self.options, &rules[..]);
+                let cut = track::cut(source, (contig, name), (region, *loaded), kept, bases);
+                cut.map(|cut| {
+                    vec![
+                        ("coverage", data_url(&cut.counts)),
+                        ("data", data_url(&cut.bam)),
+                    ]
+                })
+            }
+            Kind::Signal(lift) => {
+                let place = (contig, region);
+                let found = track::cut_signal(source, lift.as_deref(), place, self.options);
+                found.map(|found| vec![("data", data_url(&signals::write(name, &found)))])
+            }
+        };
+        found.map_err(|error| format!("{}: {error}", source.name))
+    }
 }
 
 impl Page {
-    /// The text of the file, with the bases from the reference and the reads from the files of
-    /// the read tracks.
+    /// The text of the file, with the bases from the reference, and the reads and the values from
+    /// the files of the tracks.
     pub(super) fn text(self, reference: &Reference) -> Result<String, String> {
         let bases = reference.fetch(self.contig, self.region)?;
         let piece = object(vec![
@@ -73,12 +114,7 @@ impl Page {
         let mut tracks = Vec::with_capacity(self.tracks.len());
         for (mut track, pending) in self.tracks {
             if let Some(pending) = pending {
-                let kept = (pending.options, &pending.rules[..]);
-                let regions = (self.region, pending.loaded);
-                let cut = track::cut(&pending.source, &pending.contig, regions, kept, bases)
-                    .map_err(|error| format!("{}: {error}", pending.source.name))?;
-                track.push(("coverage", data_url(&cut.counts)));
-                track.push(("data", data_url(&cut.bam)));
+                track.extend(pending.cut((&self.name, self.region), bases)?);
             }
             tracks.push(object(track));
         }
@@ -144,11 +180,21 @@ impl Session {
         if self.genome || view.region.len() > MOST {
             return Err(TOO_WIDE.to_owned());
         }
-        let shown = || self.tracks.iter().filter(|track| !track.hidden);
+        // An overlay on a hidden track does not show.
+        let hidden = |id: u64| {
+            let mut tracks = self.tracks.iter();
+            tracks.any(|track| track.id == id && track.hidden)
+        };
+        let shown = || {
+            let tracks = self.tracks.iter();
+            tracks.filter(|track| !track.hidden && !track.over.is_some_and(hidden))
+        };
         let samples = view.samples(shown());
         let (mut tracks, mut wide) = (Vec::new(), 0);
         for track in shown() {
-            if !track.source.has_reads() {
+            if is_signal(track) {
+                tracks.push(view.signal(track)?);
+            } else if !track.source.has_reads() {
                 let options = view.track(track, samples.is_some())?;
                 tracks.extend(options.map(|options| (options, None)));
             } else if view.region.len() > self.drawing.span(track) {
@@ -158,15 +204,23 @@ impl Session {
             }
         }
         let mut notes = Vec::new();
-        notes.extend(left_out(shown().count() - tracks.len() - wide, "track").map(|left| {
-            format!(
-                "{left} not in the file, because the web viewer shows only features, variants and \
-                 reads."
-            )
-        }));
+        notes.extend(
+            left_out(shown().count() - tracks.len() - wide, "track").map(|left| {
+                format!(
+                    "{left} not in the file, because the web viewer shows only features, variants, \
+                 reads and signals."
+                )
+            }),
+        );
         notes.extend(left_out(wide, "read track").map(|left| {
             format!("{left} not in the file, because the view is too wide for reads.")
         }));
+        let (overlaid, compared) = (
+            shown().any(|track| track.over.is_some()),
+            shown().any(|track| track.plot.math.is_some()),
+        );
+        notes.extend(overlaid.then(|| OVERLAID.to_owned()));
+        notes.extend(compared.then(|| COMPARED.to_owned()));
         notes.extend((self.count() > 1).then(|| FIRST.to_owned()));
         let mut options = Vec::new();
         options.extend(self.figure.title().map(|title| ("title", words(title))));
@@ -191,6 +245,16 @@ fn left_out(count: usize, kind: &str) -> Option<String> {
         0 => None,
         1 => Some(format!("1 {kind} is")),
         count => Some(format!("{count} {kind}s are")),
+    }
+}
+
+/// True for a track of a signal. It is a file of values, or a table that shows a column of
+/// numbers.
+fn is_signal(track: &Track) -> bool {
+    match &track.source.format {
+        Format::Signal(_) => true,
+        Format::Columns(file) => file.shown(track.options.table).is_some(),
+        _ => false,
     }
 }
 
@@ -326,11 +390,44 @@ impl View<'_> {
         let pending = Pending {
             source: Arc::clone(&track.source),
             contig,
-            loaded,
             options: track.options,
-            rules: track.filter.rules.clone(),
+            kind: Kind::Reads {
+                loaded,
+                rules: track.filter.rules.clone(),
+            },
         };
         Ok(Some((options, Some(pending))))
+    }
+
+    /// The options of a track of a signal, with the values that the page cuts from the file of the
+    /// track. The page gets the data of a bigWig track, also for other files. A file without the
+    /// contig of the page gives an empty lane, as in the app.
+    fn signal(&self, track: &Track) -> Result<(Options, Option<Pending>), String> {
+        let contig = track.contigs.get(self.contig).cloned().flatten();
+        if contig.is_some() || track.lifting.is_some() {
+            self.data(track)?;
+        }
+        let plot = &track.plot;
+        let mut options = vec![
+            ("name", words(&track.name)),
+            ("type", words("bigwig")),
+            color(track.hue),
+        ];
+        options.extend((plot.style == Style::Line).then(|| ("style", words("line"))));
+        options.extend(plot.linked.then(|| ("scale", words("shared"))));
+        options.extend(plot.range.map(|range| {
+            let ends = [range.min, range.max].map(shortest);
+            ("range", Json::List(ends.to_vec()))
+        }));
+        options.extend(track.height.map(|height| ("height", pixels(height))));
+        options.extend(self.labels(track));
+        let pending = Pending {
+            source: Arc::clone(&track.source),
+            contig: contig.unwrap_or_else(|| self.name.to_owned()),
+            options: track.options,
+            kind: Kind::Signal(track.lift.clone()),
+        };
+        Ok((options, Some(pending)))
     }
 
     /// The options of a track of features, with the features in view as BED lines. The columns
@@ -452,6 +549,12 @@ fn object(options: Options) -> Json {
 /// A number of pixels, to a tenth of a pixel.
 fn pixels(value: f32) -> Json {
     Json::Number((f64::from(value) * 10.0).round() / 10.0)
+}
+
+/// A number with the fewest digits that give it back, such as 0.1.
+fn shortest(value: f32) -> Json {
+    let digits = value.to_string().parse();
+    Json::Number(digits.unwrap_or_else(|_| f64::from(value)))
 }
 
 fn color(hue: Hue) -> (&'static str, Json) {

@@ -2,11 +2,11 @@ use genie_core::{Counting, grouped};
 use genie_formats::fields::{self, Rule, Test};
 use genie_render::features::Mode;
 use genie_render::menu::{
-    self as shared, Act, EDGE, HEADING_HEIGHT, Item, LINK_HEIGHT, SEPARATOR_HEIGHT, SWATCHES_HEIGHT,
+    self as shared, Act, EDGE, HEADING_HEIGHT, Item, LINK_HEIGHT, RANGE_HEIGHT, SEPARATOR_HEIGHT,
+    SWATCHES_HEIGHT,
 };
-pub use genie_render::menu::{FILTER_WIDTH, MODES, WIDTH};
+pub use genie_render::menu::{FILTER_WIDTH, MODES, STYLES, WIDTH};
 use genie_render::scene::Hue;
-use genie_render::signal::Style;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
     Column, button, column, container, opaque, pin, row, scrollable, space, text, text_input,
@@ -44,9 +44,6 @@ const SWATCH_ROW: f32 = SWATCHES_HEIGHT + 1.0;
 const COLORS_HEIGHT: f32 = SWATCH_ROW + SEPARATOR_HEIGHT;
 /// The three modes and their separator.
 const MODES_HEIGHT: f32 = 3.0 * LINK_HEIGHT + SEPARATOR_HEIGHT;
-/// The row of the fields of a range, with the space of the menu under it.
-const RANGE_ROW: f32 = 25.6;
-pub const STYLES: [(&str, Style); 2] = [("Bars", Style::Bars), ("Line", Style::Line)];
 pub const GROUPS: [(&str, Grouping); 2] = [
     ("Group by phase", Grouping::Phase),
     ("Group by strand", Grouping::Strand),
@@ -515,7 +512,7 @@ fn kind_height(track: &Track) -> f32 {
         let range = if track.options.contacts.ratio {
             0.0
         } else {
-            SEPARATOR_HEIGHT + RANGE_ROW + LINK_HEIGHT + 1.0
+            SEPARATOR_HEIGHT + RANGE_HEIGHT + LINK_HEIGHT + 1.0
         };
         PLAIN_HEIGHT + choices * LINK_HEIGHT + SEPARATOR_HEIGHT - 1.0 + range
     } else if track.source.has_columns() {
@@ -525,14 +522,14 @@ fn kind_height(track: &Track) -> f32 {
         PLAIN_HEIGHT + choices + MODES_HEIGHT + COLORS_HEIGHT
     } else if track.source.has_segments() {
         // The range and the default range, with their separator.
-        let range = RANGE_ROW + LINK_HEIGHT + SEPARATOR_HEIGHT;
+        let range = RANGE_HEIGHT + LINK_HEIGHT + SEPARATOR_HEIGHT;
         PLAIN_HEIGHT + MODES_HEIGHT + range + COLORS_HEIGHT
     } else if track.source.has_species() {
         // The modes, in a column of their own that has one space less.
         PLAIN_HEIGHT + MODES_HEIGHT - 1.0
     } else if track.source.has_ratio() {
         // The typed range and the default range, with their separator.
-        PLAIN_HEIGHT + RANGE_ROW + LINK_HEIGHT + SEPARATOR_HEIGHT
+        PLAIN_HEIGHT + RANGE_HEIGHT + LINK_HEIGHT + SEPARATOR_HEIGHT
     } else if track.source.has_domains() {
         // A feature track without the jumps, which domain tracks do not have.
         let features = if track.source.has_colors() {
@@ -654,43 +651,30 @@ pub fn range_fields<'a>(id: u64, range: Option<&(String, String)>) -> Element<'a
     let (min, max) = range.map_or(("", ""), |(min, max)| (min.as_str(), max.as_str()));
     let field = |placeholder: &str, value: &str, edit: fn(String) -> Ranging| {
         text_input(placeholder, value)
-            .size(12)
-            .padding([2, 4])
+            .size(shared::TEXT_SIZE)
+            .padding(shared::RANGE_FIELD_PADDING)
             .style(style::locus)
             .on_input(move |text| Message::Range(id, edit(text)))
             .on_submit(Message::Range(id, Ranging::Fix))
     };
     container(
         row![
-            field("Min", min, Ranging::Min),
-            text("to").size(12).style(style::muted),
-            field("Max", max, Ranging::Max),
+            field(shared::MIN, min, Ranging::Min),
+            text(shared::TO).size(shared::TEXT_SIZE).style(style::muted),
+            field(shared::MAX, max, Ranging::Max),
         ]
-        .spacing(6)
+        .spacing(shared::RANGE_GAP)
         .align_y(Alignment::Center),
     )
-    .padding([3, 8])
+    .padding(shared::ITEM_PADDING)
     .into()
 }
 
 fn signal_items<'a>(track: &Track, range: Option<&(String, String)>) -> Column<'a, Message> {
-    let (id, plot) = (track.id, track.plot);
-    let item = |label: &'a str, change: Change, chosen: bool| {
-        item(label, Message::TrackChanged(id, change), chosen, true)
-    };
-    column![]
-        .spacing(1)
-        .extend(STYLES.map(|(label, style)| item(label, Change::Style(style), plot.style == style)))
-        .push(separator())
-        .push(item("Shared scale", Change::Link, plot.linked))
-        .push(range_fields(id, range))
-        .push(self::item(
-            "Auto range",
-            Message::Range(id, Ranging::Auto),
-            plot.range.is_none(),
-            true,
-        ))
-        .push(separator())
+    let plot = track.plot;
+    let range = (range.cloned().unwrap_or_default(), plot.range.is_some());
+    let items = shared::signal(plot.style, plot.linked, range);
+    column(shown(track.id, items, plain)).spacing(shared::GAP)
 }
 
 /// The sizes of the windows of a GC track, with the size that it shows.
@@ -1266,6 +1250,7 @@ pub(crate) fn element<'a>(
         Item::Heading(words) => heading(words),
         Item::Rule { words, index } => rule_row(id, index, words),
         Item::Bounds { label, value } => bounds(id, &label, draft.unwrap_or(&value)),
+        Item::Range { min, max } => range_fields(id, Some(&(min, max))),
         Item::Separator => separator(),
     }
 }
@@ -1280,6 +1265,9 @@ fn message(id: u64, act: Act) -> Message {
         Act::Remove(index) => Message::Filter(id, Filtering::Remove(index)),
         Act::Label(label) => Message::Filter(id, Filtering::Label(label)),
         Act::Arrange(arranging) => Message::Samples(Sampling::Arrange(id, arranging)),
+        Act::Style(style) => Message::TrackChanged(id, Change::Style(style)),
+        Act::Link => Message::TrackChanged(id, Change::Link),
+        Act::Range(range) => Message::Range(id, range.map_or(Ranging::Auto, Ranging::Set)),
     }
 }
 

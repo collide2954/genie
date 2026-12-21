@@ -52,13 +52,25 @@ pub fn query<R: Read + Seek>(
     region: Region,
 ) -> Result<Vec<Summary>, Error> {
     let mut found = Vec::new();
+    each(index, reader, contig, region, |summary| found.push(summary))?;
+    Ok(found)
+}
+
+/// Gives the records of a region one at a time, so a long region does not need the memory for
+/// all of them.
+pub fn each<R: Read + Seek>(
+    index: &Index,
+    reader: &mut Bgzf<R>,
+    contig: &str,
+    region: Region,
+    mut give: impl FnMut(Summary),
+) -> Result<(), Error> {
     index.query(reader, contig, region, |line| {
         if let Some((_, summary)) = parse(line).map_err(Error::Invalid)? {
-            found.push(summary);
+            give(summary);
         }
         Ok(())
-    })?;
-    Ok(found)
+    })
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ use genie_formats::json::{self, Json};
 use genie_render::features;
 use genie_render::menu::{self, Act, Item};
 use genie_render::scene::Hue;
+use genie_render::signal::{self, Scale};
 
 use crate::card::quoted;
 
@@ -83,6 +84,20 @@ fn item_json(out: &mut String, item: &Item) {
             }
             out.push('}');
         }
+        Item::Range { min, max } => {
+            out.push_str("{\"kind\":\"range\",\"min\":");
+            quoted(out, min);
+            for (key, words) in [
+                ("max", max.as_str()),
+                ("lowest", menu::MIN),
+                ("highest", menu::MAX),
+                ("to", menu::TO),
+            ] {
+                let _ = write!(out, ",\"{key}\":");
+                quoted(out, words);
+            }
+            out.push('}');
+        }
         Item::Separator => out.push_str("{\"kind\":\"separator\"}"),
     }
 }
@@ -146,11 +161,25 @@ fn act_json(out: &mut String, act: &Act) {
             quoted(out, field);
             out.push('}');
         }
+        Act::Style(style) => {
+            let name = signal::STYLES
+                .iter()
+                .find(|(_, each)| each == style)
+                .map_or("", |(name, _)| name);
+            out.push_str("{\"style\":");
+            quoted(out, name);
+            out.push('}');
+        }
+        Act::Link => out.push_str("{\"link\":true}"),
+        Act::Range(None) => out.push_str("{\"range\":null}"),
+        Act::Range(Some(range)) => {
+            let _ = write!(out, "{{\"range\":[{},{}]}}", range.min, range.max);
+        }
     }
 }
 
-/// The act that the script gives back, from its JSON. A bound can be the text that somebody typed
-/// in the number field.
+/// The act that the script gives back, from its JSON. A bound and the numbers of a range can be the
+/// text that somebody typed in a field.
 pub fn act(text: &str) -> Result<Act, String> {
     let value = json::parse(text).map_err(|error| format!("The act is not JSON. {error}"))?;
     let unknown = || format!("genie does not know the act {text}.");
@@ -165,8 +194,26 @@ pub fn act(text: &str) -> Result<Act, String> {
             .map(|&(_, mode)| Act::Mode(mode))
             .ok_or_else(unknown);
     }
+    if let Some(Json::Text(name)) = value.get("style") {
+        return signal::STYLES
+            .iter()
+            .find(|(known, _)| *known == name.as_str())
+            .map(|&(_, style)| Act::Style(style))
+            .ok_or_else(unknown);
+    }
     if value.get("colors").is_some() {
         return Ok(Act::Colors);
+    }
+    if value.get("link").is_some() {
+        return Ok(Act::Link);
+    }
+    if let Some(range) = value.get("range") {
+        return match range {
+            Json::Null => Ok(Act::Range(None)),
+            _ => range_of(range)
+                .map(|range| Act::Range(Some(range)))
+                .ok_or_else(|| menu::BAD_RANGE.to_owned()),
+        };
     }
     if value.get("hue").is_some() {
         let hue = Hue::ALL.get(place("hue")?).copied().ok_or_else(unknown)?;
@@ -219,6 +266,19 @@ fn test(add: &Json) -> Option<Test> {
     }
 }
 
+/// The range of a list of two numbers. Each is a number, or the text of a field.
+fn range_of(range: &Json) -> Option<Scale> {
+    let number = |value: &Json| match value {
+        Json::Number(number) => Some(*number as f32),
+        Json::Text(text) => signal::typed(text),
+        _ => None,
+    };
+    let [min, max] = range.list()? else {
+        return None;
+    };
+    Scale::between(number(min)?, number(max)?)
+}
+
 /// A whole number from 0 as a place, or nothing for another number.
 fn whole(number: f64) -> Option<usize> {
     (number >= 0.0 && number.fract() == 0.0 && number < 1e9).then_some(number as usize)
@@ -244,6 +304,7 @@ mod tests {
     use genie_render::features::Mode;
     use genie_render::menu::{self as shared, Act};
     use genie_render::scene::Hue;
+    use genie_render::signal::{Scale, Style};
 
     use super::{Menu, act, act_json, field};
 
@@ -304,6 +365,25 @@ mod tests {
             bounds.starts_with(r#"{"width":240,"clip":true,"#),
             "{bounds}"
         );
+        let texts = ("0".to_owned(), "12.5".to_owned());
+        let signal = Menu {
+            width: shared::WIDTH,
+            items: shared::signal(Style::Line, false, (texts, true)),
+            clip: false,
+        };
+        assert_eq!(
+            signal.json(),
+            concat!(
+                r#"{"width":168,"clip":false,"items":["#,
+                r#"{"kind":"choice","words":"Bars","chosen":false,"act":{"style":"bars"}},"#,
+                r#"{"kind":"choice","words":"Line","chosen":true,"act":{"style":"line"}},"#,
+                r#"{"kind":"separator"},"#,
+                r#"{"kind":"choice","words":"Shared scale","chosen":false,"act":{"link":true}},"#,
+                r#"{"kind":"range","min":"0","max":"12.5","lowest":"Min","highest":"Max","to":"to"},"#,
+                r#"{"kind":"choice","words":"Auto range","chosen":false,"act":{"range":null}},"#,
+                r#"{"kind":"separator"}]}"#
+            )
+        );
     }
 
     /// The script gives back the acts of items as they were. A number field gives its bound as
@@ -324,6 +404,11 @@ mod tests {
             Act::Arrange(Arranging::Group("pop".to_owned())),
             Act::Arrange(Arranging::Sort("age".to_owned())),
             Act::Arrange(Arranging::Color("pop".to_owned())),
+            Act::Style(Style::Bars),
+            Act::Style(Style::Line),
+            Act::Link,
+            Act::Range(None),
+            Act::Range(Scale::between(-1.5, 1e-3)),
         ];
         for each in acts {
             let mut text = String::new();
@@ -333,11 +418,23 @@ mod tests {
         let typed = r#"{"add": {"label": "AF", "least": " 12.5 "}}"#;
         let least = Act::Add(rule("AF", Test::AtLeast(12.5)));
         assert_eq!(act(typed), Ok(least));
+        let typed = r#"{"range": [" -2", "1,250.5"]}"#;
+        assert_eq!(act(typed), Ok(Act::Range(Scale::between(-2.0, 1250.5))));
+        for wrong in [
+            r#"{"range": ["4", "4"]}"#,
+            r#"{"range": ["", "4"]}"#,
+            r#"{"range": [0]}"#,
+            r#"{"range": [0, 1, 2]}"#,
+            r#"{"range": 4}"#,
+        ] {
+            assert_eq!(act(wrong), Err(shared::BAD_RANGE.to_owned()), "{wrong}");
+        }
         for wrong in [
             r#"{"hue": 9}"#,
             r#"{"remove": -1}"#,
             r#"{"add": {"label": "AF", "least": "many"}}"#,
             r#"{"mode": "tall"}"#,
+            r#"{"style": "dots"}"#,
             "{}",
         ] {
             let fault = format!("genie does not know the act {wrong}.");

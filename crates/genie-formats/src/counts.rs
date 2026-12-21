@@ -14,6 +14,7 @@
 use genie_core::Region;
 use genie_core::pileup::Coverage;
 
+use crate::leb128::{self, push};
 use crate::{Error, Reason, gzip};
 
 const MAGIC: &[u8; 4] = b"GNC\x01";
@@ -88,25 +89,8 @@ fn span(bytes: &mut &[u8]) -> Result<Region, Error> {
     Region::new(start, end).ok_or_else(bad)
 }
 
-fn push(out: &mut Vec<u8>, mut value: u64) {
-    while value >= 0x80 {
-        out.push((value & 0x7F) as u8 | 0x80);
-        value >>= 7;
-    }
-    out.push(value as u8);
-}
-
 fn take(bytes: &mut &[u8]) -> Result<u64, Error> {
-    let mut value = 0_u64;
-    for shift in (0..64).step_by(7) {
-        let (&byte, rest) = bytes.split_first().ok_or_else(bad)?;
-        *bytes = rest;
-        value |= u64::from(byte & 0x7F) << shift;
-        if byte & 0x80 == 0 {
-            return Ok(value);
-        }
-    }
-    Err(bad())
+    leb128::take(bytes).ok_or_else(bad)
 }
 
 fn bad() -> Error {

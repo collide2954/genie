@@ -6,6 +6,7 @@ use genie_formats::fields::{self, Rule, Test};
 
 use crate::features::Mode;
 use crate::scene::Hue;
+use crate::signal::{Scale, Style};
 
 /// The width of a track menu.
 pub const WIDTH: f32 = 168.0;
@@ -19,6 +20,8 @@ pub const HEADING_HEIGHT: f32 = 21.0;
 pub const LINK_HEIGHT: f32 = 22.6;
 /// The height of a separator, with the space under it.
 pub const SEPARATOR_HEIGHT: f32 = 8.0;
+/// The height of the row of the two fields of a range, with the space under it.
+pub const RANGE_HEIGHT: f32 = 25.6;
 /// The height of the row of swatches.
 pub const SWATCHES_HEIGHT: f32 = 24.0;
 /// The space between a menu and the edges of the window.
@@ -52,6 +55,10 @@ pub const REMOVE: f32 = 16.0;
 /// The space between the number field and the buttons of the bounds, and the space around them.
 pub const BOUNDS_GAP: f32 = 2.0;
 pub const BOUNDS_PADDING: [f32; 2] = [0.0, 4.0];
+/// The space between the fields of a range and the word between them, and the space around the
+/// text of the fields.
+pub const RANGE_GAP: f32 = 6.0;
+pub const RANGE_FIELD_PADDING: [f32; 2] = [2.0, 4.0];
 /// The space around the text of a text field, and its corners.
 pub const FIELD_PADDING: [f32; 2] = [3.0, 6.0];
 pub const FIELD_RADIUS: f32 = 6.0;
@@ -62,6 +69,17 @@ pub const MODES: [(&str, Mode); 3] = [
     ("Squished", Mode::Squished),
     ("Collapsed", Mode::Collapsed),
 ];
+/// The styles of a signal track, with their words.
+pub const STYLES: [(&str, Style); 2] = [("Bars", Style::Bars), ("Line", Style::Line)];
+/// The words of the items of the range of a signal track.
+pub const SHARED_SCALE: &str = "Shared scale";
+pub const AUTO_RANGE: &str = "Auto range";
+/// The hints of the fields of a range, and the word between them.
+pub const MIN: &str = "Min";
+pub const MAX: &str = "Max";
+pub const TO: &str = "to";
+/// The words about typed numbers that do not make a range.
+pub const BAD_RANGE: &str = "Type two numbers, with the maximum larger than the minimum.";
 /// The words of the item that shows the colors of the file of a track.
 pub const FILE_COLORS: &str = "Use file colors";
 /// The heading of the rules of a filter.
@@ -99,6 +117,12 @@ pub enum Item {
         label: String,
         value: String,
     },
+    /// Two fields for the lowest and the highest value that a signal track shows. They start with
+    /// the range in view, and Enter fixes the typed range.
+    Range {
+        min: String,
+        max: String,
+    },
     Separator,
 }
 
@@ -115,9 +139,14 @@ pub enum Act {
     Remove(usize),
     /// Names the features by the values of a field, or by their names.
     Label(Option<String>),
-    /// Groups, sorts or colors the samples of the track by a field. A field that already does it
-    /// stops.
+    /// Groups, sorts or colors the samples of the track by a field. The same act again stops it.
     Arrange(Arranging),
+    /// Shows a signal as bars or as a line.
+    Style(Style),
+    /// Gives a signal track the range of all tracks with a shared scale, or stops.
+    Link,
+    /// Fixes the range of a signal track. Without a range, the track takes the range in view.
+    Range(Option<Scale>),
 }
 
 /// The modes of a track with its mode chosen, and a separator.
@@ -131,6 +160,30 @@ pub fn modes(mode: Mode) -> Vec<Item> {
         })
         .collect();
     items.push(Item::Separator);
+    items
+}
+
+/// The styles of a signal track, the shared scale and the range, and a separator. The fields of the
+/// range start with two texts, and `fixed` tells if somebody set the range.
+pub fn signal(
+    style: Style,
+    linked: bool,
+    ((min, max), fixed): ((String, String), bool),
+) -> Vec<Item> {
+    let choice = |words: &str, act, chosen| Item::Choice {
+        words: words.to_owned(),
+        act,
+        chosen,
+    };
+    let styles = STYLES.map(|(words, each)| choice(words, Act::Style(each), each == style));
+    let mut items = styles.to_vec();
+    items.extend([
+        Item::Separator,
+        choice(SHARED_SCALE, Act::Link, linked),
+        Item::Range { min, max },
+        choice(AUTO_RANGE, Act::Range(None), !fixed),
+        Item::Separator,
+    ]);
     items
 }
 
@@ -233,7 +286,7 @@ pub fn field(label: &str, item: &str, features: bool, named_by: Option<&str>) ->
 }
 
 /// The menu of a field of the sample table in a card. It groups, sorts or colors the samples of
-/// the track by the field. A field that already does it stops.
+/// the track by the field. The same item again stops it.
 pub fn sample_field(field: &str, choice: &Choice) -> Vec<Item> {
     let is = |slot: &Option<String>| slot.as_deref() == Some(field);
     let rows = [
@@ -273,6 +326,7 @@ pub fn height(items: &[Item]) -> f32 {
             Item::Heading(_) => HEADING_HEIGHT,
             Item::Choice { .. } | Item::Rule { .. } | Item::Bounds { .. } => LINK_HEIGHT,
             Item::Swatches(_) => SWATCHES_HEIGHT + GAP,
+            Item::Range { .. } => RANGE_HEIGHT,
             Item::Separator => SEPARATOR_HEIGHT,
         })
         .sum();
@@ -305,10 +359,11 @@ mod tests {
     use genie_formats::fields::{Rule, Test};
 
     use super::{
-        Act, Item, arranged, colors, describe, field, filter, height, modes, sample_field,
+        Act, Item, arranged, colors, describe, field, filter, height, modes, sample_field, signal,
     };
     use crate::features::Mode;
     use crate::scene::Hue;
+    use crate::signal::Style;
 
     /// The words of the items, with a star on chosen items, a dash for a separator and marks for
     /// the other kinds of items.
@@ -326,6 +381,7 @@ mod tests {
                 Item::Heading(words) => format!("# {words}"),
                 Item::Rule { words, index } => format!("{words} x{index}"),
                 Item::Bounds { label, value } => format!("{label} {value} bounds"),
+                Item::Range { min, max } => format!("{min} to {max} range"),
                 Item::Separator => "-".to_owned(),
             })
             .collect()
@@ -376,6 +432,41 @@ mod tests {
             words(&filter(&[], Some("Column 13"))),
             ["# Filter", "Label with name", "-"]
         );
+    }
+
+    /// A signal track shows bars or a line. The range is its own, a typed one, or that of all
+    /// tracks with a shared scale.
+    #[test]
+    fn signal_menus_have_the_styles_and_the_range_of_a_track() {
+        let texts = |min: &str, max: &str| (min.to_owned(), max.to_owned());
+        assert_eq!(
+            words(&signal(Style::Line, false, (texts("0", "12.5"), false))),
+            [
+                "Bars",
+                "Line *",
+                "-",
+                "Shared scale",
+                "0 to 12.5 range",
+                "Auto range *",
+                "-"
+            ]
+        );
+        let fixed = signal(Style::Bars, true, (texts("-1", "4"), true));
+        assert_eq!(
+            words(&fixed),
+            [
+                "Bars *",
+                "Line",
+                "-",
+                "Shared scale *",
+                "-1 to 4 range",
+                "Auto range",
+                "-"
+            ]
+        );
+        // Four rows, the row of the range, two separators, and the padding of the menu.
+        let expected = 4.0 * 22.6 + 25.6 + 2.0 * 8.0 + 8.0;
+        assert!((height(&fixed) - expected).abs() < 1e-3);
     }
 
     #[test]

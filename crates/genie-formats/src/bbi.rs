@@ -7,6 +7,7 @@ use genie_core::{Feature, Region};
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 use crate::fields::{self, Field};
+use crate::signals::Fit;
 use crate::{Error, Reason, bed, maf};
 
 const MAGIC: u32 = 0x888F_FC26;
@@ -61,6 +62,9 @@ const BED_FIELDS: [&[&str]; 12] = [
     &["blockSizes"],
     &["chromStarts"],
 ];
+
+/// Reads the summaries of a contig and a region from the bytes of a block.
+type Decode = fn(&[u8], bool, u32, Region) -> Result<Vec<Summary>, Error>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Zoom {
@@ -1017,6 +1021,64 @@ impl Index {
             }
         }
         Ok(found)
+    }
+
+    /// The signal of a region for a page. It has each value of the region when there are at most
+    /// `most.0`. Else it has the finest summaries of the file of which there are at most `most.1`.
+    /// When all summaries of the file are too many, the coarsest ones join their neighbors.
+    pub fn cut(
+        &self,
+        reader: &mut (impl Read + Seek),
+        contig: &str,
+        region: Region,
+        most: (usize, usize),
+    ) -> Result<Vec<Summary>, Error> {
+        if self.bed {
+            return Err(Error::Invalid(Reason::BigBed));
+        }
+        let Some(id) = self.id(contig) else {
+            return Ok(Vec::new());
+        };
+        let place = (id, region);
+        let mut coarsest: (u64, Decode) = (self.full, section);
+        if let Some(found) = self.within(reader, coarsest, place, most.0)? {
+            return Ok(found);
+        }
+        let mut zooms = self.zooms.clone();
+        zooms.sort_by_key(|zoom| zoom.reduction);
+        for zoom in zooms {
+            coarsest = (zoom.index, records);
+            if let Some(found) = self.within(reader, coarsest, place, most.1)? {
+                return Ok(found);
+            }
+        }
+        let (tree, decode) = coarsest;
+        let mut fit = Fit::new(most);
+        for (offset, size) in blocks(reader, tree, self.big, id, region)? {
+            let block = self.block(reader, offset, size)?;
+            fit.extend(decode(&block, self.big, id, region)?);
+        }
+        Ok(fit.finish())
+    }
+
+    /// The summaries of a region from the blocks of a tree, or nothing when there are more than
+    /// `most`. It then stops at the block that has one too many.
+    fn within(
+        &self,
+        reader: &mut (impl Read + Seek),
+        (tree, decode): (u64, Decode),
+        (id, region): (u32, Region),
+        most: usize,
+    ) -> Result<Option<Vec<Summary>>, Error> {
+        let mut found = Vec::new();
+        for (offset, size) in blocks(reader, tree, self.big, id, region)? {
+            let block = self.block(reader, offset, size)?;
+            found.extend(decode(&block, self.big, id, region)?);
+            if found.len() > most {
+                return Ok(None);
+            }
+        }
+        Ok(Some(found))
     }
 
     fn id(&self, contig: &str) -> Option<u32> {

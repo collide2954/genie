@@ -16,6 +16,9 @@ pub enum Style {
     Line,
 }
 
+/// The names of the styles in sessions and in the options of web pages.
+pub const STYLES: [(&str, Style); 2] = [("bars", Style::Bars), ("line", Style::Line)];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scale {
     pub min: f32,
@@ -23,6 +26,16 @@ pub struct Scale {
 }
 
 impl Scale {
+    /// The range from one number to a higher one, or nothing for other numbers.
+    pub fn between(min: f32, max: f32) -> Option<Self> {
+        (min.is_finite() && max.is_finite() && max > min).then_some(Self { min, max })
+    }
+
+    /// The two numbers of the range as text, for the fields of a menu.
+    pub fn texts(self) -> (String, String) {
+        (number(self.min), number(self.max))
+    }
+
     #[must_use]
     pub fn union(self, other: Self) -> Self {
         Self {
@@ -255,6 +268,12 @@ pub fn number(value: f32) -> String {
     }
 }
 
+/// The number that somebody typed in a field of a range. It can have commas.
+pub fn typed(text: &str) -> Option<f32> {
+    let number = text.trim().replace(',', "").parse::<f32>().ok()?;
+    number.is_finite().then_some(number)
+}
+
 /// The range of a scale as text, for example "0-30.9".
 pub fn label(scale: Scale) -> String {
     if scale.min == 0.0 {
@@ -385,6 +404,7 @@ mod tests {
 
     use super::{
         Column, Operation, Scale, Style, columns, compare, density, hit, range, scene, traces,
+        typed,
     };
     use crate::scene::{Hue, Paint, Primitive};
 
@@ -646,6 +666,30 @@ mod tests {
                 max: 5.0
             }
         );
+    }
+
+    /// The fields of a range show its two numbers. Typed numbers can have commas.
+    #[test]
+    fn typed_ranges_need_two_numbers_with_the_higher_last() {
+        assert_eq!(typed(" 1,250.5 "), Some(1250.5));
+        assert_eq!(typed("-2"), Some(-2.0));
+        for wrong in ["", "many", "inf", "NaN"] {
+            assert_eq!(typed(wrong), None, "{wrong}");
+        }
+        let scale = Scale {
+            min: -3.25,
+            max: 1250.0,
+        };
+        assert_eq!(Scale::between(-3.25, 1250.0), Some(scale));
+        assert_eq!(scale.texts(), ("-3.25".to_owned(), "1250".to_owned()));
+        for (min, max) in [
+            (4.0, 4.0),
+            (4.0, 2.0),
+            (0.0, f32::INFINITY),
+            (f32::NAN, 1.0),
+        ] {
+            assert_eq!(Scale::between(min, max), None, "{min} {max}");
+        }
     }
 
     #[test]

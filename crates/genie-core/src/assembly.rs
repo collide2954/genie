@@ -152,6 +152,12 @@ impl Assembly {
     }
 }
 
+/// True when two names can be names of one contig, as when an assembly finds a contig by its
+/// name. The names can differ in their case and by `chr` at their start, and `chrM` is also `MT`.
+pub fn same_contig(a: &str, b: &str) -> bool {
+    a == b || alias(a) == alias(b)
+}
+
 fn alias(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     let bare = lower
@@ -167,7 +173,7 @@ fn alias(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Assembly, Contig, Target};
+    use super::{Assembly, Contig, Target, same_contig};
     use crate::{Counting, LocusError, Region, Span};
 
     fn assembly(names: &[&str]) -> Assembly {
@@ -200,6 +206,23 @@ mod tests {
     fn mitochondrion_names_match() {
         for (contig, query) in [("chrM", "MT"), ("MT", "chrM"), ("MT", "M")] {
             assert_eq!(assembly(&[contig]).find(query), Some(0), "{query}");
+        }
+    }
+
+    /// Two names are names of one contig when an assembly with one of them finds the other.
+    #[test]
+    fn names_of_one_contig_can_differ() {
+        for (a, b, same) in [
+            ("chr17", "chr17", true),
+            ("17", "chr17", true),
+            ("chrM", "MT", true),
+            ("CHRX", "x", true),
+            ("chr1", "chr17", false),
+            ("chr", "", false),
+        ] {
+            assert_eq!(same_contig(a, b), same, "{a} {b}");
+            assert_eq!(same_contig(b, a), same, "{b} {a}");
+            assert_eq!(assembly(&[a]).find(b).is_some(), same, "{a} {b}");
         }
     }
 

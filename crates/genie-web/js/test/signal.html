@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Signal tracks show their values, and their menus set the style and the range</title>
+</head>
+<body style="margin: 0">
+<div id="view" style="width: 600px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const element = document.getElementById('view');
+  // Waits until the viewer has drawn the changes of the last step.
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const host = () => element.firstElementChild;
+  const root = () => host().shadowRoot;
+  const menu = () => root().querySelector('.menu');
+  const card = () => root().querySelector('.card');
+  const texts = () => Array.from(root().querySelectorAll('svg text'));
+  // The words of the items of the menu, with a star on chosen items.
+  const items = () => Array.from(menu().querySelectorAll('.item')).map((item) =>
+    item.textContent + (item.classList.contains('chosen') ? ' *' : '')).join(', ');
+  const item = (words) => Array.from(menu().querySelectorAll('.item')).find((each) => each.textContent === words);
+  const fields = () => Array.from(menu().querySelectorAll('.range input'));
+  const typed = () => fields().map((field) => field.value).join(' to ');
+  // The ranges that the lanes show at their right ends.
+  const ranges = () => texts().map((text) => text.textContent).filter((text) => /^-?\d[\d.]*( to |-)\d/.test(text)).join(', ');
+  const depth = 'track type=bedGraph\nchr17\t1000\t1050\t2\nchr17\t1050\t1100\t4\n';
+  const high = 'chr17\t1000\t1200\t12.5\n';
+
+  // Sends a pointer event at a point of the window.
+  function pointer(type, x, y) {
+    host().dispatchEvent(new PointerEvent(type, {
+      pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y,
+      button: 0, bubbles: true, isPrimary: true,
+    }));
+  }
+
+  // The middle of the label of a track, from the text of its name in the page.
+  function label(name) {
+    const box = texts().find((each) => each.textContent === name).getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  // Opens the menu of a track with a click on its name.
+  function open(name) {
+    const at = label(name);
+    pointer('pointerdown', at.x, at.y);
+    pointer('pointerup', at.x, at.y);
+  }
+
+  function press(target, key) {
+    target.dispatchEvent(new KeyboardEvent('keydown', {
+      key: key, bubbles: true, composed: true, cancelable: true,
+    }));
+  }
+
+  // Types the two numbers of a range and presses Enter in the last field.
+  function range(min, max) {
+    const [lowest, highest] = fields();
+    lowest.value = min;
+    highest.value = max;
+    press(highest, 'Enter');
+  }
+
+  // The reference has 200 bases in 600 pixels, so a base is 3 pixels wide.
+  const viewer = genie.mount(element, {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+    tracks: [
+      { name: 'depth.bedGraph', data: depth },
+      { name: 'high.bdg', data: high, color: 'green' },
+    ],
+  });
+  viewer.ready.then(() => {
+    check.equal('each lane shows the range of its values', ranges(), '0-4, 0-12.5');
+    const at = label('depth.bedGraph');
+    pointer('pointermove', 60, at.y + 40);
+    check.truthy('the pointer over a bar shows a card', card(), 'no card');
+    check.equal('the card has the value', card().querySelector('.heading span').textContent, 'Value 2');
+    check.equal('the card has the place of the value', card().querySelector('.locus').textContent, 'chr17:1,001-1,050');
+    pointer('pointerdown', 60, at.y + 40);
+    pointer('pointerup', 60, at.y + 40);
+    check.truthy('a click keeps the card of a value', root().querySelector('.card.kept'), 'no card');
+    open('depth.bedGraph');
+    check.equal('the menu has the items of the app', items(), 'Bars *, Line, Shared scale, Auto range *');
+    check.equal('the menu has a swatch for each color', menu().querySelectorAll('.swatch').length, 5);
+    check.equal('the menu is 168 pixels wide', menu().style.width, '168px');
+    check.equal('the fields start with the range in view', typed(), '0 to 4');
+    check.equal('the fields have the hints of the app', fields().map((field) => field.placeholder).join(' '), 'Min Max');
+    check.equal('the fields have the text size of the app', getComputedStyle(fields()[0]).fontSize, '12px');
+    const row = menu().querySelector('.range').getBoundingClientRect();
+    check.truthy('the row of the fields is as high as in the app', Math.abs(row.height - 25.6) < 0.5, String(row.height));
+    press(fields()[0], '-');
+    check.equal('keys in the fields do not zoom the view', viewer.locus(), 'chr17:1,001-1,200');
+    range('4', 'many');
+    check.truthy('wrong numbers keep the menu open', menu(), 'no menu');
+    check.equal('the menu tells what the fields need', menu().querySelector('.wrong').textContent,
+      'Type two numbers, with the maximum larger than the minimum.');
+    check.equal('wrong numbers leave the range', ranges(), '0-4, 0-12.5');
+    range('0.5', '1,000');
+    check.equal('Enter closes the menu', menu(), null);
+    return frame();
+  }).then(() => {
+    check.equal('Enter sets the range of the track', ranges(), '0.5 to 1000, 0-12.5');
+    open('depth.bedGraph');
+    check.equal('a track with a range has no auto range', items(), 'Bars *, Line, Shared scale, Auto range');
+    check.equal('a new menu shows no words about wrong numbers', menu().querySelector('.wrong').offsetHeight, 0);
+    item('Shared scale').click();
+    open('high.bdg');
+    item('Shared scale').click();
+    return frame();
+  }).then(() => {
+    check.equal('tracks with a shared scale show the range of them all', ranges(), '0-12.5, 0-12.5');
+    open('depth.bedGraph');
+    item('Line').click();
+    return frame();
+  }).then(() => {
+    open('depth.bedGraph');
+    check.equal('the track takes the style of the item', items(), 'Bars, Line *, Shared scale *, Auto range *');
+    press(host(), 'Escape');
+    return viewer.toSvg();
+  }).then((svg) => {
+    check.truthy('the picture of the page has the range', svg.includes('>0-12.5<'), 'no range');
+    viewer.destroy();
+  }).catch((error) => {
+    check.fail('the signals work', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

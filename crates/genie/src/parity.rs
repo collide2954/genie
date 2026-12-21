@@ -16,8 +16,8 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
         Format::Features(_) => &["bed"],
         Format::Variants(_) => &["vcf"],
         Format::Reads(_) => &["bam"],
-        Format::Signal(_)
-        | Format::Links(_)
+        Format::Signal(_) => &["bigwig", "bedgraph"],
+        Format::Links(_)
         | Format::Segments(_)
         | Format::Contacts(_)
         | Format::Columns(_)
@@ -30,7 +30,7 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
 }
 
 /// A small file of each type that the web viewer shows, in the order of its types.
-const SAMPLES: [&str; 3] = ["bed", "vcf", "bam"];
+const SAMPLES: [&str; 5] = ["bed", "vcf", "bam", "bigwig", "bedgraph"];
 
 /// Writes the small file of a type.
 fn sample(scratch: &Scratch, kind: &str) -> PathBuf {
@@ -43,6 +43,11 @@ fn sample(scratch: &Scratch, kind: &str) -> PathBuf {
              chr1\t150\trs1\tA\tG\t.\tPASS\t.\n",
         ),
         "bam" => scratch.bam(&name, ("chr1", 1_000), &[read("r1", 100, 50, 0)]),
+        "bigwig" => scratch.file(
+            &name,
+            include_bytes!("../../genie-formats/tests/data/signal.bw"),
+        ),
+        "bedgraph" => scratch.file(&name, "chr1\t100\t400\t2.5\n"),
         _ => panic!("no sample of type {kind}"),
     }
 }

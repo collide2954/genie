@@ -3,7 +3,7 @@
 --   {{< genie brca1.json >}}
 --
 -- An HTML page gets the viewer with the data of its files in the page, so the page works
--- without a server. For a page with the reads of a BAM or CRAM file, genie-cli puts the reads of
+-- without a server. For a page with reads or signals, genie-cli puts the parts of their files at
 -- the reference of the page in it. Other formats, such as PDF, get a PNG image of the same page
 -- from genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to
 -- the document, and the paths in the options are relative to the JSON file.
@@ -52,18 +52,22 @@ local function embed(options, folder)
   return options
 end
 
--- True for a track of the reads of a BAM or CRAM file. The type of the track gives its type, else
--- the name of the track does, as in the viewer.
-local function has_reads(track)
+-- The types of tracks that get a part of their file. They are the reads of BAM and CRAM files, and
+-- the signals of bigWig and bedGraph files.
+local CUT = { bam = true, cram = true, bigwig = true, bw = true, bedgraph = true, bdg = true }
+
+-- True for a track that gets a part of the file at its path. The type of the track gives its type,
+-- else the name of the track does, as in the viewer.
+local function is_cut(track)
   local kind = track.type
   if kind == nil and type(track.name) == "string" then
     kind = track.name:lower():gsub("%.gz$", ""):match("%.([^.]+)$")
   end
-  return type(kind) == "string" and (kind:lower() == "bam" or kind:lower() == "cram")
+  return track.path ~= nil and type(kind) == "string" and CUT[kind:lower()] == true
 end
 
--- The options of a page with the data of its files, from genie-cli. genie-cli cuts the reads of
--- BAM and CRAM files for the reference of the page.
+-- The options of a page with the data of its files, from genie-cli. genie-cli cuts the files of
+-- reads and signals for the reference of the page.
 local function page(file)
   return pandoc.system.with_temporary_directory("genie", function(folder)
     local output = pandoc.path.join({ folder, "page.json" })
@@ -83,11 +87,11 @@ local function viewer(file)
     scripts = { "genie-wasm.js", "genie.js", "genie-quarto.js" },
   })
   local options = quarto.json.decode(read(file))
-  local reads = false
+  local cuts = false
   for _, track in ipairs(options.tracks or {}) do
-    reads = reads or (type(track) == "table" and has_reads(track))
+    cuts = cuts or (type(track) == "table" and is_cut(track))
   end
-  if reads then
+  if cuts then
     options = page(file)
   else
     options = embed(options, pandoc.path.directory(file))

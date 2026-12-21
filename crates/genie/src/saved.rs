@@ -590,8 +590,8 @@ fn read_track(section: &Section, base: &Path, location: Location) -> SavedTrack 
     }
 }
 
-/// The grouping by the alleles of a tandem repeat, with its start from 0, its end and its motif,
-/// as `group = repeat 3074876 3074933 CAG`.
+/// The grouping by the alleles of a tandem repeat, with its start from 0, end and motif, as
+/// `group = repeat 3074876 3074933 CAG`.
 fn repeat_group(name: &str) -> Option<Grouping> {
     let mut words = name.strip_prefix("repeat ")?.split_whitespace();
     let start: u64 = words.next()?.parse().ok()?;
@@ -1081,14 +1081,12 @@ fn option_entries(options: Options) -> Vec<(&'static str, String)> {
 }
 
 fn range(text: &str) -> Option<Scale> {
-    let mut numbers = text
-        .split_whitespace()
-        .map(|word| word.parse::<f32>().ok().filter(|value| value.is_finite()));
+    let mut numbers = text.split_whitespace().map(|word| word.parse::<f32>().ok());
     let (Some(Some(min)), Some(Some(max)), None) = (numbers.next(), numbers.next(), numbers.next())
     else {
         return None;
     };
-    (max > min).then_some(Scale { min, max })
+    Scale::between(min, max)
 }
 
 #[cfg(test)]

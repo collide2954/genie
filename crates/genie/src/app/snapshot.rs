@@ -428,6 +428,7 @@ mod tests {
     use std::ffi::OsString;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use genie_core::Region;
     use genie_formats::features::Entry;
@@ -438,7 +439,7 @@ mod tests {
     use crate::saved::Saved;
     use crate::scratch::{Scratch, read};
     use crate::theme::Appearance;
-    use crate::{export, font, paths, svg};
+    use crate::{export, font, paths, reference, svg, track};
 
     /// The index of the 1,000 bases of the test reference, so that the tests make no index in
     /// the cache folder of this computer.
@@ -994,6 +995,110 @@ mod tests {
             let none = |name: &str| Err(format!("{name} is not in the page"));
             let mut viewer = Viewer::from_page(&text, &none).unwrap();
             same_pages(&genie, &mut viewer, dark);
+        }
+    }
+
+    /// The file for the web viewer has the values of the signals in view, and the web viewer draws
+    /// them as the app does. Two tracks share a scale. A bigWig track is a line in a fixed range,
+    /// and a bedMethyl track has the range of its percentages.
+    #[test]
+    fn written_pages_draw_the_signals_of_the_app() {
+        font::load();
+        let scratch = Scratch::new("signal-page");
+        let data = |name: &str| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../genie-formats/tests/data")
+                .join(name)
+        };
+        let depth: Vec<String> = (0..200)
+            .map(|place| {
+                let start = 10_000 + place * 25;
+                let value = f64::from((place * 37) % 90 - 20) / 4.0;
+                format!("chr1\t{start}\t{}\t{value}\n", start + 20)
+            })
+            .collect();
+        scratch.file("depth.bedGraph", depth.concat());
+        scratch.file(
+            "high.bedGraph",
+            "chr1\t9000\t12000\t30.5\nchr1\t13000\t13001\t44\n",
+        );
+        let sites: Vec<String> = (0..60)
+            .map(|place| {
+                let start = 10_010 + place * 61;
+                let share = (place * 29) % 101;
+                format!(
+                    "chr1\t{start}\t{}\tm\t20\t+\t{start}\t{}\t255,0,0\t20\t{share}.00\t{}\t{}\t0\t0\t\
+                     0\t0\t0\n",
+                    start + 1,
+                    start + 1,
+                    share / 5,
+                    20 - share / 5
+                )
+            })
+            .collect();
+        scratch.file("calls.bedMethyl", sites.concat());
+        let session = format!(
+            "[session]\nreference = {}\nlocus = chr1:10001-14000\n\
+             [track]\nfile = depth.bedGraph\nscale = shared\ncolor = green\n\
+             [track]\nfile = high.bedGraph\nscale = shared\nheight = 30\n\
+             [track]\nfile = {}\nstyle = line\nrange = 0.1 3.5\ncolor = purple\n\
+             [track]\nfile = calls.bedMethyl\nrange = 0 100\n\
+             [label]\ntrack = 1\nlocus = chr1:11000-11200\nshape = bracket\ntop = 2\ntext = Peak\n",
+            data("reference.fa.gz").display(),
+            data("signal.bw").display()
+        );
+        let session = scratch.file("work.genie", session);
+        for dark in [false, true] {
+            let genie = view_of(&session, dark, (10_000, 14_000));
+            let shown = genie.session.as_ref().unwrap();
+            let page = shown.page().unwrap();
+            assert_eq!(page.note, "");
+            let text = page.text(&shown.reference).unwrap();
+            for part in [
+                "\"type\": \"bigwig\"",
+                "\"scale\": \"shared\"",
+                "\"style\": \"line\"",
+                "\"range\": [0.1, 3.5]",
+                "\"range\": [0, 100]",
+            ] {
+                assert!(text.contains(part), "{part} is not in\n{text}");
+            }
+            let text = text.replacen('{', "{\"width\": 800,", 1);
+            let none = |name: &str| Err(format!("{name} is not in the page"));
+            let mut viewer = Viewer::from_page(&text, &none).unwrap();
+            same_pages(&genie, &mut viewer, dark);
+        }
+    }
+
+    /// The names of contigs in a file can come from a table of other names. The cuts of a page
+    /// have the names of the reference, so the web viewer finds the reads and the signals.
+    #[test]
+    fn pages_name_the_contigs_of_their_cuts_as_the_reference_does() {
+        let scratch = Scratch::new("alias-page");
+        let bases = scratch.file("ref.fa", format!(">chr1\n{}\n", "ACGT".repeat(250)));
+        scratch.file("ref.fa.fai", FAI);
+        let names = vec![vec!["chr1".to_owned(), "NC_1".to_owned()]];
+        let reference = reference::open(bases, None, &mut |_| {}).unwrap();
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::Opened(Ok(Arc::new(
+            reference.with_aliases(&names),
+        ))));
+        for path in [
+            scratch.bam("reads.bam", ("NC_1", 1_000), &[read("a", 100, 60, 0)]),
+            scratch.file("depth.bedGraph", "NC_1\t100\t200\t3\n"),
+        ] {
+            let source = track::open(path).unwrap();
+            let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        }
+        let _ = genie.update(Message::Resized(800.0));
+        genie.visit(&entry("geneA", "chr1", 50, 450)).unwrap();
+        let shown = genie.session.as_ref().unwrap();
+        let text = shown.page().unwrap().text(&shown.reference).unwrap();
+        let none = |name: &str| Err(format!("{name} is not in the page"));
+        let mut viewer = Viewer::from_page(&text, &none).unwrap();
+        let drawn = viewer.page(false, svg::width);
+        for part in [">0-1<", ">0-3<"] {
+            assert!(drawn.contains(part), "{part} is not in\n{drawn}");
         }
     }
 }

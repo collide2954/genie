@@ -11,6 +11,7 @@ use genie_core::{Region, Span, Target, Viewport};
 use genie_formats::fields::Field;
 use genie_render::features::Mode;
 use genie_render::figure::MIN_HEIGHT;
+use genie_render::menu::BAD_RANGE;
 use genie_render::{
     alignments, contacts, features, fractions, links, manhattan, sashimi, segments, signal,
     variants,
@@ -46,7 +47,6 @@ use super::{
 };
 
 pub(super) const TRACK_NAME: &str = "track-name";
-const BAD_RANGE: &str = "Type two numbers, with the maximum larger than the minimum.";
 const BAD_RATIO_RANGE: &str = "Type a number larger than 0.";
 const GRAB: f32 = 8.0;
 pub(super) const NO_REFERENCE: &str = "Open a reference sequence before you add tracks.";
@@ -360,9 +360,7 @@ impl Genie {
     pub(super) fn open_menu(&mut self, id: u64, at: Point) {
         self.pointed = Some(id);
         self.menu = Some((id, Point::new(at.x, at.y - self.scroll)));
-        self.range_draft = self
-            .shown_range(id)
-            .map(|scale| (signal::number(scale.min), signal::number(scale.max)));
+        self.range_draft = self.shown_range(id).map(signal::Scale::texts);
     }
 
     pub(super) fn shown_range(&self, id: u64) -> Option<signal::Scale> {
@@ -408,33 +406,24 @@ impl Genie {
                 return;
             }
             Ranging::Auto => None,
+            Ranging::Set(range) => Some(range),
             Ranging::Fix => {
-                let number = |text: &str| {
-                    text.trim()
-                        .replace(',', "")
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|value| value.is_finite())
-                };
-                let draft = self.range_draft.as_ref();
-                let mut parsed = draft.map(|(min, max)| (number(min), number(max)));
                 // The range of a depth ratio goes from minus its number to its number.
                 let ratio = self.session.as_ref().is_some_and(|session| {
                     let mut tracks = session.tracks.iter();
                     tracks.any(|track| track.id == id && track.source.has_ratio())
                 });
-                if ratio {
-                    parsed = parsed.map(|(_, max)| (max.map(|max| -max), max));
-                }
-                let Some((Some(min), Some(max))) = parsed.filter(|pair| match pair {
-                    (Some(min), Some(max)) => max > min,
-                    _ => false,
-                }) else {
+                let range = self.range_draft.as_ref().and_then(|(min, max)| {
+                    let max = signal::typed(max)?;
+                    let min = if ratio { -max } else { signal::typed(min)? };
+                    signal::Scale::between(min, max)
+                });
+                if range.is_none() {
                     let words = if ratio { BAD_RATIO_RANGE } else { BAD_RANGE };
                     self.warn(words.to_owned());
                     return;
-                };
-                Some(signal::Scale { min, max })
+                }
+                range
             }
         };
         let dialog = matches!(self.popup, Some(Popup::Track(_)));
@@ -450,9 +439,7 @@ impl Genie {
             }
         });
         if dialog {
-            self.range_draft = self
-                .shown_range(id)
-                .map(|scale| (signal::number(scale.min), signal::number(scale.max)));
+            self.range_draft = self.shown_range(id).map(signal::Scale::texts);
         }
     }
 

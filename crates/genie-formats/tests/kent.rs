@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::io::Cursor;
 use std::path::PathBuf;
 
 use genie_core::signal::Summary;
@@ -130,6 +131,78 @@ fn zoom_levels_give_fewer_records() {
     let bases: u64 = raw.iter().map(|record| u64::from(record.count)).sum();
     let counted: u64 = zoomed.iter().map(|summary| u64::from(summary.count)).sum();
     assert_eq!(counted, bases);
+}
+
+/// A cut has each value of a region when there are few enough. Else it has the finest summaries of
+/// the file that are few enough.
+#[test]
+fn cuts_have_the_values_or_the_finest_summaries_that_fit() {
+    let mut reader = File::open(data("signal.bw")).unwrap();
+    let index = Index::read(&mut reader).unwrap();
+    let whole = Region::new(0, 3_000_000).unwrap();
+    let raw = index.records(&mut reader, "chr1", whole).unwrap();
+    let mut levels: Vec<Vec<Summary>> = Vec::new();
+    for shift in 1..32 {
+        let level = index
+            .summaries(&mut reader, "chr1", whole, 1 << shift)
+            .unwrap();
+        if level != raw && levels.last() != Some(&level) {
+            levels.push(level);
+        }
+    }
+    assert!(levels.len() >= 3, "{}", levels.len());
+    let mut cut = |values, summaries| {
+        index
+            .cut(&mut reader, "chr1", whole, (values, summaries))
+            .unwrap()
+    };
+    assert_eq!(cut(raw.len(), 1), raw);
+    assert_eq!(cut(raw.len() - 1, levels[0].len()), levels[0]);
+    for pair in levels.windows(2) {
+        assert_eq!(cut(1, pair[0].len() - 1), pair[1]);
+    }
+    let part = Region::new(1_000_000, 1_010_000).unwrap();
+    let near = index.records(&mut reader, "chr1", part).unwrap();
+    assert_ne!(near, []);
+    let mut cut = |contig| {
+        index
+            .cut(&mut reader, contig, part, (raw.len(), 1))
+            .unwrap()
+    };
+    assert_eq!(cut("chr1"), near);
+    assert_eq!(cut("no such contig"), []);
+}
+
+/// The values of a file without summaries join their neighbors in a cut.
+#[test]
+fn cuts_of_files_without_summaries_join_the_values() {
+    let mut bytes = fs::read(data("signal.bw")).unwrap();
+    // The number of zoom levels in the header.
+    bytes[6..8].fill(0);
+    let mut reader = Cursor::new(bytes);
+    let index = Index::read(&mut reader).unwrap();
+    let whole = Region::new(0, 3_000_000).unwrap();
+    let raw = index.records(&mut reader, "chr1", whole).unwrap();
+    let most = (raw.len() - 1, 500);
+    let joined = index.cut(&mut reader, "chr1", whole, most).unwrap();
+    assert!((100..=500).contains(&joined.len()), "{}", joined.len());
+    let bases = |found: &[Summary]| -> u64 { found.iter().map(|one| u64::from(one.count)).sum() };
+    assert_eq!(bases(&joined), bases(&raw));
+}
+
+/// The values of a bigBed file are features, so a cut of a signal does not read them.
+#[test]
+fn cuts_of_a_signal_need_a_bigwig_file() {
+    let mut reader = File::open(data("genes.bb")).unwrap();
+    let index = Index::read(&mut reader).unwrap();
+    let region = Region::new(0, 100_000).unwrap();
+    let error = index
+        .cut(&mut reader, "chr1", region, (10, 10))
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The file is a bigBed file, which has features and no signal."
+    );
 }
 
 #[test]

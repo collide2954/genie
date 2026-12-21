@@ -13,6 +13,7 @@ use genie_render::card::{
     EDGE, FIELD_GAP, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE,
     TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
+use genie_render::card::{amount, signal_facts};
 pub use genie_render::card::{cigar, insertion_words, modification_line, pair_lines, read_facts};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, pin, row, scrollable, space, text};
@@ -528,14 +529,6 @@ fn annotations(detail: &Detail) -> (Vec<String>, Option<String>) {
     genie_render::card::annotations(variant)
 }
 
-fn amount(value: f64) -> String {
-    if value != 0.0 && value.abs() < 0.001 {
-        return format!("{value:.2e}");
-    }
-    let text = format!("{value:.3}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 /// The title of a density, for example "About 520 variants per Mb".
 fn density_title(per_megabase: f64, unit: &str) -> String {
     let number = if per_megabase >= 10.0 {
@@ -544,18 +537,6 @@ fn density_title(per_megabase: f64, unit: &str) -> String {
         amount(per_megabase)
     };
     format!("About {number} {unit} per Mb")
-}
-
-pub fn signal_facts(bin: Bin) -> (String, Option<String>) {
-    if bin.max - bin.min <= f32::EPSILON * bin.max.abs().max(1.0) {
-        return (format!("Value {}", amount(f64::from(bin.max))), None);
-    }
-    let range = format!(
-        "Min {} · Max {}",
-        amount(f64::from(bin.min)),
-        amount(f64::from(bin.max))
-    );
-    (format!("Mean {}", amount(bin.mean())), Some(range))
 }
 
 /// The title, the span and the lines of the card of a read. The lines give its facts, its CIGAR,
@@ -658,7 +639,7 @@ fn difference_content(
     )
 }
 
-/// The card of a splice junction, with its reads, its strand and its intron.
+/// The card of a splice junction, with its reads, strand and intron.
 fn junction_content(junction: &Junction) -> (String, Region, Vec<String>) {
     let lines = vec![
         junction_facts(junction),
@@ -787,7 +768,7 @@ fn ratio_content(bin: &genie_core::depth::Bin, reads: bool) -> (String, Region, 
     ("Depth ratio".to_owned(), bin.span, lines)
 }
 
-/// The card of a segment of a depth ratio, with its mean log2 ratio, its bins and its length.
+/// The card of a segment of a depth ratio, with its mean log2 ratio, bins and length.
 fn segment_ratio_content(segment: &genie_core::depth::Segment) -> (String, Region, Vec<String>) {
     let count = u32::try_from(segment.bins).unwrap_or(u32::MAX);
     let lines = vec![
@@ -802,7 +783,7 @@ fn segment_ratio_content(segment: &genie_core::depth::Segment) -> (String, Regio
     ("Segment".to_owned(), segment.span, lines)
 }
 
-/// The card of a PCR product, with its size, its strand, its mismatches and its primers.
+/// The card of a PCR product, with its size, strand, mismatches and primers.
 fn product_content(
     (forward, reverse): (&str, &str),
     span: Region,
@@ -1443,10 +1424,7 @@ mod tests {
 
     use crate::app::Message;
 
-    use super::{
-        Card, Changes, Detail, Showing, cigar, insertion_words, read_facts, shown_fields,
-        signal_facts,
-    };
+    use super::{Card, Changes, Detail, Showing, cigar, insertion_words, read_facts, shown_fields};
 
     fn change(variant: &Variant) -> String {
         super::change(variant, Counting::One)
@@ -1603,37 +1581,6 @@ mod tests {
         let mut copies = site("A", &["<CN0>"], None, ".");
         copies.structure = Some(structure(Sv::CopyNumber, None, None, true));
         assert_eq!(change(&copies), "Copy number change");
-    }
-
-    #[test]
-    fn signal_cards_show_the_value_or_the_range() {
-        let one = Bin {
-            count: 10.0,
-            min: 2.5,
-            max: 2.5,
-            sum: 25.0,
-        };
-        assert_eq!(signal_facts(one), ("Value 2.5".to_owned(), None));
-        let many = Bin {
-            count: 4.0,
-            min: -1.0,
-            max: 7.125,
-            sum: 13.0,
-        };
-        assert_eq!(
-            signal_facts(many),
-            (
-                "Mean 3.25".to_owned(),
-                Some("Min -1 · Max 7.125".to_owned())
-            )
-        );
-        let tiny = Bin {
-            count: 1.0,
-            min: 0.000_25,
-            max: 0.000_25,
-            sum: 0.000_25,
-        };
-        assert_eq!(signal_facts(tiny).0, "Value 2.50e-4");
     }
 
     #[test]

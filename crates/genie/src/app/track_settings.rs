@@ -18,9 +18,7 @@ impl Genie {
         self.close_menus();
         self.popup = Some(Popup::Track(id));
         self.track_draft = Some(draft);
-        self.range_draft = self
-            .shown_range(id)
-            .map(|scale| (signal::number(scale.min), signal::number(scale.max)));
+        self.range_draft = self.shown_range(id).map(signal::Scale::texts);
     }
 
     pub(super) fn draft_track(&mut self, drafting: Drafting) {

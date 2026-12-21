@@ -5,10 +5,11 @@ use genie_core::methylation::Site;
 use genie_core::signal::{self, Summary};
 use genie_formats::bedmethyl::{self, Record};
 use genie_formats::bgzf::Bgzf;
+use genie_formats::signals::{Fit, MOST};
 use genie_formats::table::Table;
 use genie_formats::{bbi, bedgraph, tabix};
 
-use super::{FEATURE_SPAN, Loaded, MadeFile, Methyl, is_compressed, plain, tabix_index};
+use super::{Content, FEATURE_SPAN, Loaded, MadeFile, Methyl, is_compressed, plain, tabix_index};
 use crate::location::Location;
 
 const CODE_LINES: usize = 2_000;
@@ -149,6 +150,45 @@ impl SignalFile {
             step,
         ))
     }
+
+    /// The signal of a region for a page of the web viewer. It has each value when there are few
+    /// enough of them. Else it has the summaries of a bigWig file, or joined values.
+    pub fn cut(
+        &self,
+        location: &Location,
+        (contig, region): (&str, Region),
+        methyl: Methyl,
+    ) -> Result<Vec<Summary>, String> {
+        let fault = |error: genie_formats::Error| error.to_string();
+        match self {
+            Self::BigWig { index } => {
+                let mut reader = BufReader::new(location.open()?);
+                let found = index.cut(&mut reader, contig, region, MOST);
+                found.map_err(fault)
+            }
+            Self::BedGraph { index } => {
+                let mut fit = Fit::new(MOST);
+                let mut reader = Bgzf::new(location.open()?);
+                let give = |summary| fit.push(summary);
+                bedgraph::each(index, &mut reader, contig, region, give).map_err(fault)?;
+                Ok(fit.finish())
+            }
+            _ => {
+                let loaded = self.load(location, contig, region, 1, methyl)?;
+                Ok(fitted(loaded).unwrap_or_default())
+            }
+        }
+    }
+}
+
+/// The signal of loaded data for a page of the web viewer, or nothing for data of another kind.
+pub fn fitted(loaded: Loaded) -> Option<Vec<Summary>> {
+    let Content::Signal(signal) = loaded.content else {
+        return None;
+    };
+    let mut fit = Fit::new(MOST);
+    fit.extend(signal.summaries);
+    Some(fit.finish())
 }
 
 fn sites(records: &[Record], codes: &[String], methyl: Methyl) -> Vec<Site> {
@@ -159,4 +199,95 @@ fn sites(records: &[Record], codes: &[String], methyl: Methyl) -> Vec<Site> {
         return Vec::new();
     };
     bedmethyl::sites(records, name, !methyl.separate)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use genie_core::Region;
+    use genie_core::signal::Summary;
+    use genie_formats::chain::Chains;
+
+    use crate::location::Location;
+    use crate::scratch::Scratch;
+    use crate::track::{Content, Lift, Options, Source, cut_signal, load, open};
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../genie-formats/tests/data")
+            .join(name)
+    }
+
+    /// The values that the app loads up close.
+    fn values(source: &Source, contig: &str, region: Region, options: Options) -> Vec<Summary> {
+        let none = |_: Region| Err(String::new());
+        let loaded = load(source, contig, region, options, 1, true, none).unwrap();
+        let Content::Signal(signal) = loaded.content else {
+            panic!("expected a signal");
+        };
+        signal.summaries
+    }
+
+    /// A cut for a page has the values that the app shows up close, for each kind of file.
+    #[test]
+    fn cuts_have_the_values_of_each_kind_of_signal_file() {
+        let scratch = Scratch::new("signal-cuts");
+        let graph = scratch.file("depth.bedGraph", "chr1\t0\t10\t1.5\nchr1\t10\t30\t2\n");
+        let calls = "chr1\t100\t101\tm\t20\t+\t100\t101\t255,0,0\t20\t25.00\t5\t15\t0\t0\t0\t0\t0\n\
+            chr1\t100\t101\th\t20\t+\t100\t101\t255,0,0\t20\t10.00\t2\t18\t0\t0\t0\t0\t0\n";
+        let methyl = scratch.file("calls.bedMethyl", calls);
+        let mut second = Options::default();
+        second.methyl.code = 1;
+        let first = Options::default();
+        for (path, contig, region, options) in [
+            (fixture("signal.bw"), "chr1", (1_000_000, 1_200_000), first),
+            (fixture("plain.bedGraph.gz"), "chr2", (5_000, 90_000), first),
+            (graph, "chr1", (5, 100), first),
+            (methyl.clone(), "chr1", (0, 1_000), first),
+            (methyl, "chr1", (0, 1_000), second),
+        ] {
+            let source = open(path).unwrap();
+            let region = Region::between(region.0, region.1);
+            let expected = values(&source, contig, region, options);
+            assert!(!expected.is_empty(), "{}", source.name);
+            let cut = cut_signal(&source, None, (contig, region), options).unwrap();
+            assert_eq!(cut, expected, "{}", source.name);
+            let none = cut_signal(&source, None, ("no such contig", region), options);
+            assert_eq!(none.unwrap(), [], "{}", source.name);
+        }
+        let genes = open(fixture("genes.bed.gz")).unwrap();
+        let region = Region::between(0, 60_000);
+        let fault = cut_signal(&genes, None, ("chr1", region), first).unwrap_err();
+        assert_eq!(fault, "genes.bed.gz has no signal.");
+    }
+
+    /// A lifted track has its values at their places on the assembly in view.
+    #[test]
+    fn cuts_move_the_values_of_lifted_tracks() {
+        let source = open(fixture("signal.bw")).unwrap();
+        let text = "chain 1 chr1 248956422 + 0 100000 chrA 300000 + 10000 110000 1\n100000\n";
+        let chains = Arc::new(Chains::read(Cursor::new(text)).unwrap());
+        let location = Location::from(PathBuf::from("a.chain"));
+        let lift = Lift::new(location, chains, source.contigs());
+        let options = Options::default();
+        let place = |start, end| Region::between(start, end);
+        let moved: Vec<Summary> = values(&source, "chr1", place(2_000, 9_000), options)
+            .into_iter()
+            .map(|summary| {
+                let span = summary.span;
+                Summary::single(
+                    place(span.start() + 10_000, span.end() + 10_000),
+                    summary.min,
+                )
+            })
+            .collect();
+        assert_ne!(moved, []);
+        let cut = |region| cut_signal(&source, Some(&lift), ("chrA", region), options).unwrap();
+        assert_eq!(cut(place(12_000, 19_000)), moved);
+        // No chain goes to this region.
+        assert_eq!(cut(place(200_000, 201_000)), []);
+    }
 }

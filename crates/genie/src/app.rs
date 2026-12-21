@@ -12,6 +12,7 @@ use genie_formats::fields::Rule;
 use genie_formats::http::{self, Url};
 use genie_render::figure::PANEL_GAP;
 use genie_render::scene::Hue;
+use genie_render::signal::Scale;
 use iced::theme::Mode;
 use iced::time::Instant;
 use iced::{
@@ -991,7 +992,9 @@ pub enum Paneling {
 pub enum Ranging {
     Min(String),
     Max(String),
+    /// Fixes the range that the fields have.
     Fix,
+    Set(Scale),
     Auto,
 }
 
@@ -10891,12 +10894,12 @@ ORIGIN
 
     #[test]
     fn the_export_dialog_writes_the_file_of_the_web_viewer() {
-        let mut genie = with_signal();
+        let mut genie = with_links();
         let _ = genie.update(Message::Command(Command::Export));
         let _ = genie.update(Message::Figure(Figuring::Web(true)));
         assert!(genie.web);
         let note = "1 track is not in the file, because the web viewer shows only features, \
-                    variants and reads.";
+                    variants, reads and signals.";
         let page = genie.session.as_ref().unwrap().page().unwrap();
         assert_eq!(page.note, note);
         let path = PathBuf::from("/data/view.json");
@@ -10909,6 +10912,32 @@ ORIGIN
         let _ = genie.update(Message::PagePicked(Some(path)));
         let fault = "The web viewer shows 1 Mb or less. Zoom in, then export again.";
         assert!(shows(&genie, fault));
+    }
+
+    /// The web viewer has no overlays and no comparisons. Each signal that shows in the app gets a
+    /// lane with its own values there, and a note says so. An overlay on a hidden track does not
+    /// show in the app, so it is not in the file.
+    #[test]
+    fn pages_give_each_signal_a_lane_with_its_own_values() {
+        let page = |genie: &Genie| genie.session.as_ref().unwrap().page().unwrap();
+        let overlaid = "The overlaid tracks have lanes of their own in the file, because the web \
+                        viewer has no overlays.";
+        let compared = "The tracks with a comparison show their own values in the file, because \
+                        the web viewer has no comparisons.";
+        let mut genie = with_two_signals();
+        assert_eq!((page(&genie).tracks.len(), &*page(&genie).note), (2, ""));
+        let _ = genie.update(Message::TrackChanged(1, Change::Overlay(0)));
+        assert_eq!(
+            (page(&genie).tracks.len(), &*page(&genie).note),
+            (2, overlaid)
+        );
+        genie.session.as_mut().unwrap().tracks[0].hidden = true;
+        assert_eq!((page(&genie).tracks.len(), &*page(&genie).note), (0, ""));
+        let genie = with_compared();
+        assert_eq!(
+            (page(&genie).tracks.len(), &*page(&genie).note),
+            (2, compared)
+        );
     }
 
     /// A genie with a track and a region in view that exports a figure with a title.

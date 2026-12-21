@@ -5,15 +5,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use genie_core::samples::{Arrangement, Choice, Table};
+use genie_core::signal::Summary;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::Variant;
-use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport};
+use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport, same_contig};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
 use genie_formats::{bed, counts, fields};
 use genie_render::card::{
-    annotations, feature_words, genotype, group_lines, row_call, trio_lines, variant_words,
+    annotations, feature_words, genotype, group_lines, row_call, signal_facts, trio_lines,
+    variant_words,
 };
 use genie_render::features::{self, Mode};
 use genie_render::figure::{
@@ -24,17 +26,19 @@ use genie_render::menu::{self as shared, Act, Item};
 use genie_render::palette;
 use genie_render::samples::Rows;
 use genie_render::scene::{Hue, LABEL_SIZE, Primitive};
+use genie_render::signal::{self, Column, Scale};
 use genie_render::svg::{Measure, Picture};
 use genie_render::{bands, guides, labels, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
 use crate::pile::{Hit, Pile};
+use crate::plot::Plot;
 use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
 /// format of track there.
-pub const TYPES: [&str; 3] = ["bed", "vcf", "bam"];
+pub const TYPES: [&str; 5] = ["bed", "vcf", "bam", "bigwig", "bedgraph"];
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
@@ -75,6 +79,8 @@ pub enum Data {
         variants: Vec<Variant>,
     },
     Reads(Arc<Pile>),
+    /// The values of a signal, in the order of their places.
+    Signal(Arc<Vec<Summary>>),
 }
 
 pub struct Track {
@@ -112,6 +118,8 @@ pub struct Track {
     /// The trios of the samples of a VCF track that the contig of the reference checks. They come
     /// from the parents in the sample table.
     pub trios: Vec<Trio>,
+    /// How the track shows the values of a signal.
+    pub plot: Plot,
 }
 
 impl Track {
@@ -144,6 +152,7 @@ impl Track {
                 }
             }
             Data::Reads(pile) => Data::Reads(Arc::clone(pile)),
+            Data::Signal(values) => Data::Signal(Arc::clone(values)),
         };
         self.values = match (&self.coloring, &self.data) {
             (Some((key, table)), Data::Variants { variants, .. }) => {
@@ -368,10 +377,8 @@ impl Viewer {
 
     fn add_track(&mut self, options: &Json, bytes: &[u8]) -> Result<(), String> {
         let name = options.get("name").and_then(Json::text).unwrap_or_default();
-        let kind = options
-            .get("type")
-            .and_then(Json::text)
-            .unwrap_or_else(|| kind_of(&name));
+        let kind = kind_of(options);
+        let signal = matches!(&*kind, "bigwig" | "bedgraph");
         if kind.is_empty() {
             return Err(format!("The track needs a type, {}.", listed(&TYPES, "or")));
         }
@@ -379,17 +386,21 @@ impl Viewer {
         let fields = named(options, "fields", wrong)?;
         let wrong = "The columns of a track must be a list of names.";
         let columns = named(options, "columns", wrong)?.unwrap_or_default();
-        if !columns.is_empty() && !kind.eq_ignore_ascii_case("bed") {
+        if !columns.is_empty() && kind != "bed" {
             return Err("Only BED tracks take columns.".to_owned());
         }
-        if fields.is_some() && !kind.eq_ignore_ascii_case("vcf") {
+        if fields.is_some() && kind != "vcf" {
             return Err("Only VCF tracks take fields.".to_owned());
         }
         let coloring = coloring(options)?;
-        let (mode, height) = (mode_of(options)?, height_of(options)?);
+        let mode = choice(options, "mode", &features::MODES)?;
+        if mode.is_some() && signal {
+            return Err("Only BED, VCF and BAM tracks take mode.".to_owned());
+        }
+        let (height, plot) = (height_of(options)?, Plot::of(options, signal)?);
         let colors = match options.get("colors") {
             None => true,
-            Some(Json::Bool(colors)) if kind.eq_ignore_ascii_case("bed") => *colors,
+            Some(Json::Bool(colors)) if kind == "bed" => *colors,
             Some(Json::Bool(_)) => return Err("Only BED tracks take colors.".to_owned()),
             Some(_) => return Err("The colors of a track must be true or false.".to_owned()),
         };
@@ -397,35 +408,17 @@ impl Viewer {
         let choice = self.choice_of(options, &kind)?;
         let label = match options.get("label") {
             None => None,
-            Some(Json::Text(label)) if kind.eq_ignore_ascii_case("bed") => Some(label.clone()),
+            Some(Json::Text(label)) if kind == "bed" => Some(label.clone()),
             Some(Json::Text(_)) => return Err("Only BED tracks take label.".to_owned()),
             Some(_) => return Err("The label of a track must be the name of a field.".to_owned()),
         };
-        if coloring.is_some() && !kind.eq_ignore_ascii_case("vcf") {
+        if coloring.is_some() && kind != "vcf" {
             return Err("Only VCF tracks take colorBy.".to_owned());
         }
-        let counts = counts_of(options, kind.eq_ignore_ascii_case("bam"))?;
+        let counts = counts_of(options, &kind)?;
         let place = self.tracks.len() as u64;
         let found = marks::of_track(options, (place, &kind), &|locus| self.span_of(locus))?;
-        let contig = &self.reference.name;
-        let data = match kind.to_ascii_lowercase().as_str() {
-            "bed" => Data::Features(data::bed_features(&data::text(bytes)?, contig)?),
-            "vcf" => {
-                let (header, variants) = data::vcf_variants(&data::text(bytes)?, contig)?;
-                Data::Variants { header, variants }
-            }
-            "bam" => {
-                let found = data::bam_reads(bytes, contig, self.reference.part())?;
-                let piece = (&self.reference.bases[..], self.reference.start);
-                Data::Reads(Arc::new(Pile::new(found, counts, piece)))
-            }
-            _ => {
-                return Err(format!(
-                    "genie cannot show tracks of type \"{kind}\". It shows {}.",
-                    listed(&TYPES, "and")
-                ));
-            }
-        };
+        let data = self.read(&kind, bytes, counts)?;
         let hue = match options.get("color").and_then(Json::text) {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
@@ -448,6 +441,7 @@ impl Viewer {
             arrangement: Arrangement::default(),
             rows: Rows::default(),
             trios: Vec::new(),
+            plot,
         };
         track.arrange(self.table.as_ref(), &self.reference.name);
         track.derive();
@@ -458,6 +452,40 @@ impl Viewer {
         Ok(())
     }
 
+    /// The data of a track of a type, from the bytes of its file. The counts are of all the reads
+    /// of a BAM track.
+    fn read(
+        &self,
+        kind: &str,
+        bytes: &[u8],
+        counts: Option<counts::Counts>,
+    ) -> Result<Data, String> {
+        let (contig, part) = (&self.reference.name, self.reference.part());
+        Ok(match kind {
+            "bed" => Data::Features(data::bed_features(&data::text(bytes)?, contig)?),
+            "vcf" => {
+                let (header, variants) = data::vcf_variants(&data::text(bytes)?, contig)?;
+                Data::Variants { header, variants }
+            }
+            "bam" => {
+                let found = data::bam_reads(bytes, contig, part)?;
+                let piece = (&self.reference.bases[..], self.reference.start);
+                Data::Reads(Arc::new(Pile::new(found, counts, piece)))
+            }
+            "bigwig" => Data::Signal(Arc::new(data::bigwig_signal(bytes, contig, part)?)),
+            "bedgraph" => {
+                let text = data::text(bytes)?;
+                Data::Signal(Arc::new(data::bedgraph_signal(&text, contig, part)?))
+            }
+            _ => {
+                return Err(format!(
+                    "genie cannot show tracks of type \"{kind}\". It shows {}.",
+                    listed(&TYPES, "and")
+                ));
+            }
+        })
+    }
+
     /// The fields of the sample table that the options of a track name to group, sort and color
     /// its samples. Each must be a field of the sample table of the viewer.
     fn choice_of(&self, options: &Json, kind: &str) -> Result<Choice, String> {
@@ -466,7 +494,7 @@ impl Viewer {
             let Some(value) = options.get(key) else {
                 continue;
             };
-            if !kind.eq_ignore_ascii_case("vcf") {
+            if kind != "vcf" {
                 return Err(format!("Only VCF tracks take {key}."));
             }
             let Json::Text(field) = value else {
@@ -504,7 +532,7 @@ impl Viewer {
     /// The place of a locus on the contig of the reference.
     fn place_of(&self, locus: &str) -> Result<Span, String> {
         let locus: Locus = locus.parse().map_err(|error| format!("{error}"))?;
-        if !data::same_contig(&locus.name, &self.reference.name) {
+        if !same_contig(&locus.name, &self.reference.name) {
             return Err(format!("The reference has only {}.", self.reference.name));
         }
         Ok(locus.span)
@@ -592,8 +620,9 @@ impl Viewer {
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
         let mut names = Vec::with_capacity(self.tracks.len());
+        let shared = self.shared_range();
         for (place, track) in self.tracks.iter().enumerate() {
-            let (shape, body) = self.lane(track);
+            let (shape, body) = self.lane(track, shared);
             let height = track.height.unwrap_or(shape.height);
             lanes.push((y + PADDING, height));
             let lane = Lane {
@@ -629,6 +658,7 @@ impl Viewer {
 
     /// The menu of a track, with the items of the menu of the app that a page can use. They set
     /// the mode, the colors and the filter of the track, and the fields that arrange its samples.
+    /// For a signal, they set the style and the range.
     pub fn menu(&self, place: usize) -> Option<Menu> {
         let track = self.tracks.get(place)?;
         let mut items = match &track.data {
@@ -646,6 +676,17 @@ impl Viewer {
                 [shared::modes(mode), shared::arranged(&track.choice)].concat()
             }
             Data::Reads(pile) => shared::modes(pile.mode(track.mode)),
+            Data::Signal(values) => {
+                let columns = signal::columns(self.viewport, values);
+                let range = range_of(track, &columns, self.shared_range());
+                let texts = range.map(Scale::texts).unwrap_or_default();
+                let range = (texts, track.plot.range.is_some());
+                [
+                    shared::signal(track.plot.style, track.plot.linked, range),
+                    shared::colors(None, track.hue),
+                ]
+                .concat()
+            }
         };
         let filter = shared::filter(&track.rules, track.label.as_deref());
         let width = if filter.is_empty() {
@@ -666,10 +707,10 @@ impl Viewer {
 
     /// The menu of an item of the value of a field in a kept card of a track, as in the app. A
     /// field of the sample table arranges the samples, and another field filters the track. The
-    /// fields of reads have no menu.
+    /// fields of reads have no menu, and the cards of signals have no fields.
     pub fn field_menu(&self, place: usize, label: &str, item: &str, sample: bool) -> Option<Menu> {
         let track = self.tracks.get(place)?;
-        if matches!(track.data, Data::Reads(_)) {
+        if matches!(track.data, Data::Reads(_) | Data::Signal(_)) {
             return None;
         }
         let items = if sample {
@@ -715,6 +756,9 @@ impl Viewer {
                 track.arrange(self.table.as_ref(), &self.reference.name);
                 track.derive();
             }
+            Act::Style(style) => track.plot.style = style,
+            Act::Link => track.plot.link(),
+            Act::Range(range) => track.plot.fix(range),
         }
         Ok(())
     }
@@ -786,8 +830,19 @@ impl Viewer {
         })
     }
 
-    /// The shape of the data of a track, and what the data shows.
-    fn lane(&self, track: &Track) -> (Shape, Body) {
+    /// The range of the values in view of all tracks with a shared scale.
+    fn shared_range(&self) -> Option<Scale> {
+        let linked = self.tracks.iter().filter(|track| track.plot.linked);
+        let ranges = linked.filter_map(|track| match &track.data {
+            Data::Signal(values) => signal::range(&signal::columns(self.viewport, values)),
+            _ => None,
+        });
+        ranges.reduce(Scale::union)
+    }
+
+    /// The shape of the data of a track, and what the data shows. A signal can have the shared
+    /// range.
+    fn lane(&self, track: &Track, shared: Option<Scale>) -> (Shape, Body) {
         let viewport = self.viewport;
         match &track.data {
             Data::Features(found) => {
@@ -825,11 +880,23 @@ impl Viewer {
                 let base = |position| self.reference.base(position);
                 (pile.shape(mode), pile.body(viewport, mode, base))
             }
+            Data::Signal(values) => {
+                let columns = signal::columns(viewport, values);
+                let (height, width) = (
+                    track.height.unwrap_or(signal::HEIGHT),
+                    viewport.width() as f32,
+                );
+                let (style, hue) = (track.plot.style, track.hue);
+                let body = range_of(track, &columns, shared).map_or(Body::Space, |range| {
+                    Body::Scene(signal::scene(&columns, range, style, hue, height, width))
+                });
+                (Shape::plain(signal::HEIGHT), body)
+            }
         }
     }
 
-    /// The card of the feature, the variant, the read or the range at a point of the page, as the
-    /// page was last drawn. The point is in pixels from the top left corner of the page.
+    /// The card of the feature, variant, read, value or range at a point of the page. The page is
+    /// as it was last drawn, and the point is in pixels from its top left corner.
     pub fn card_at(&self, x: f32, y: f32) -> Option<Card> {
         if let Some(card) = self.range_at(x, y) {
             return Some(card);
@@ -917,6 +984,20 @@ impl Viewer {
                 })
             }
             Data::Reads(pile) => self.read_card(pile, track, place, (x, y - top)),
+            Data::Signal(values) => {
+                let column = signal::hit(&signal::columns(viewport, values), x)?;
+                let (title, range) = signal_facts(column.bin);
+                Some(Card {
+                    title,
+                    locus: locus(contig, column.span),
+                    lines: range.into_iter().collect(),
+                    notes: Vec::new(),
+                    others: None,
+                    fields: Vec::new(),
+                    samples: 0,
+                    track: place,
+                })
+            }
         }
     }
 
@@ -948,6 +1029,18 @@ impl Viewer {
             track: place,
         })
     }
+}
+
+/// The range that a signal track shows. A range that somebody set comes first. Then comes the range
+/// of all tracks with a shared scale, and last the range of the values of the track in view.
+fn range_of(track: &Track, columns: &[Column], shared: Option<Scale>) -> Option<Scale> {
+    track.plot.range.or_else(|| {
+        if track.plot.linked {
+            shared
+        } else {
+            signal::range(columns)
+        }
+    })
 }
 
 /// A region of a contig as a locus, such as chr17:43,044,295-43,125,483.
@@ -1041,8 +1134,8 @@ fn values_of(variants: &[Variant], key: &str, table: Option<&[(String, u8)]>) ->
         .collect()
 }
 
-/// The value of an INFO key, or nothing when the key is not there or has no value. A flag has
-/// the value yes, as in cards.
+/// The value of an INFO key. It is nothing for a missing key and for a key without a value. A flag
+/// has the value yes, as in cards.
 fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
     info.split(';')
         .map(|entry| entry.split_once('=').unwrap_or((entry, "yes")))
@@ -1093,7 +1186,7 @@ fn bases(text: &str) -> Result<Vec<u8>, String> {
     Ok(bases)
 }
 
-/// Names in a list, as "bed or vcf" with the word "or".
+/// Names in a list, as `bed or vcf` with the word `or`.
 fn listed(names: &[&str], word: &str) -> String {
     match names.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} {word} {last}", rest.join(", ")),
@@ -1132,9 +1225,9 @@ fn rules_of(options: &Json) -> Result<Vec<Rule>, String> {
 }
 
 /// The counts of the reads of a BAM track, from its option `coverage`. Only BED and VCF tracks
-/// take the rules of the filter, so a BAM track with a rule is an error.
-fn counts_of(options: &Json, reads: bool) -> Result<Option<counts::Counts>, String> {
-    if reads
+/// take the rules of the filter, so a rule of another track is an error.
+fn counts_of(options: &Json, kind: &str) -> Result<Option<counts::Counts>, String> {
+    if matches!(kind, "bam" | "bigwig" | "bedgraph")
         && let Some(key) = fields::RULE_KEYS
             .iter()
             .find(|key| options.get(key).is_some())
@@ -1143,7 +1236,7 @@ fn counts_of(options: &Json, reads: bool) -> Result<Option<counts::Counts>, Stri
     }
     match options.get("coverage") {
         None => Ok(None),
-        Some(_) if !reads => Err("Only BAM tracks take coverage.".to_owned()),
+        Some(_) if kind != "bam" => Err("Only BAM tracks take coverage.".to_owned()),
         Some(Json::Text(coverage)) => {
             let bytes = data::bytes_of(coverage, "the coverage")?;
             counts::read(&bytes)
@@ -1154,22 +1247,25 @@ fn counts_of(options: &Json, reads: bool) -> Result<Option<counts::Counts>, Stri
     }
 }
 
-/// The mode of a track from its options, by the names of the modes in sessions.
-fn mode_of(options: &Json) -> Result<Option<Mode>, String> {
-    let Some(value) = options.get("mode") else {
+/// The value of an option of a track that has a name for each of its values. The names are those
+/// of sessions.
+pub(crate) fn choice<T: Copy>(
+    options: &Json,
+    key: &str,
+    choices: &[(&str, T)],
+) -> Result<Option<T>, String> {
+    let Some(value) = options.get(key) else {
         return Ok(None);
     };
     let name = value.text().unwrap_or_default();
-    features::MODES
+    choices
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(&name))
-        .map(|&(_, mode)| Some(mode))
+        .map(|&(_, value)| Some(value))
         .ok_or_else(|| {
-            let names: Vec<&str> = features::MODES.iter().map(|&(known, _)| known).collect();
-            format!(
-                "\"{name}\" is not a mode. The modes are {}.",
-                listed(&names, "and")
-            )
+            let names: Vec<&str> = choices.iter().map(|&(known, _)| known).collect();
+            let names = listed(&names, "and");
+            format!("\"{name}\" is not a {key}. The {key}s are {names}.")
         })
 }
 
@@ -1185,12 +1281,22 @@ fn height_of(options: &Json) -> Result<Option<f32>, String> {
     }
 }
 
-/// The type of a track from the name of its file, such as genes.bed.gz.
-pub fn kind_of(name: &str) -> String {
-    let name = name.to_ascii_lowercase();
-    let name = name.strip_suffix(".gz").unwrap_or(&name);
-    name.rsplit_once('.')
-        .map_or_else(String::new, |(_, extension)| extension.to_owned())
+/// The type of a track in lower case. Its options give the type, or a name with the extension of
+/// a file, such as genes.bed.gz. The short extensions of signal files are names of their types,
+/// as in the app.
+pub fn kind_of(options: &Json) -> String {
+    let text = |key| options.get(key).and_then(Json::text);
+    let kind = text("type").unwrap_or_else(|| {
+        let name = text("name").unwrap_or_default().to_ascii_lowercase();
+        let name = name.strip_suffix(".gz").unwrap_or(&name);
+        let extension = name.rsplit_once('.').map(|(_, extension)| extension);
+        extension.unwrap_or_default().to_owned()
+    });
+    match kind.to_ascii_lowercase().as_str() {
+        "bw" => "bigwig".to_owned(),
+        "bdg" => "bedgraph".to_owned(),
+        kind => kind.to_owned(),
+    }
 }
 
 pub(crate) fn hue(name: &str) -> Option<Hue> {
@@ -1212,18 +1318,20 @@ mod tests {
     };
     use genie_core::pileup::Coverage;
     use genie_core::samples::Arranging;
-    use genie_formats::counts;
     use genie_formats::fields::{Rule, Test};
+    use genie_formats::{counts, gzip, signals};
     use genie_render::features::Mode;
     use genie_render::figure::Body;
     use genie_render::menu::{Act, Item};
     use genie_render::samples::GROUP_GAP;
     use genie_render::scene::{Hue, Paint, Primitive, Shade};
+    use genie_render::signal::{Scale, Style};
     use genie_render::svg::{Face, Mark};
     use genie_render::variants::{BREAKEND_HEIGHT, SITE_HEIGHT};
 
     use super::{Data, PADDING, TYPES, Viewer};
     use crate::card::Card;
+    use crate::data;
     use crate::data::tests::{bam_data, read};
     use crate::menu::Menu;
 
@@ -1464,7 +1572,7 @@ mod tests {
             .add(r#"{"name": "calls.vcf"}"#, BREAKENDS.as_bytes())
             .unwrap();
         assert_eq!(lane_height(&mut viewer), BREAKEND_HEIGHT + SITE_HEIGHT);
-        let (_, Body::Scene(primitives)) = viewer.lane(&viewer.tracks[0]) else {
+        let (_, Body::Scene(primitives)) = viewer.lane(&viewer.tracks[0], None) else {
             panic!("a VCF track draws a scene");
         };
         let arcs = primitives
@@ -1499,7 +1607,7 @@ mod tests {
         calls
             .add(r#"{"name": "calls.vcf"}"#, SAMPLES.as_bytes())
             .unwrap();
-        let (shape, _) = calls.lane(&calls.tracks[0]);
+        let (shape, _) = calls.lane(&calls.tracks[0], None);
         assert_eq!((shape.height, shape.rows), (SITE_HEIGHT + 31.0, 3));
         let paints = site_paints(&calls, 0);
         assert_eq!(paints.len(), 7, "{paints:?}");
@@ -1518,7 +1626,8 @@ mod tests {
             let mut moded = viewer();
             let options = format!(r#"{{"name": "calls.vcf", "mode": "{mode}"}}"#);
             moded.add(&options, SAMPLES.as_bytes()).unwrap();
-            assert_eq!(moded.lane(&moded.tracks[0]).0.height, height, "{mode}");
+            let (shape, _) = moded.lane(&moded.tracks[0], None);
+            assert_eq!(shape.height, height, "{mode}");
         }
     }
 
@@ -1547,7 +1656,7 @@ mod tests {
         assert_eq!(labels, ["AFR · 1 sample", "EUR · 2 samples"]);
         assert_eq!(track.rows.members, [[1], [2], [0]]);
         assert_eq!(track.rows.strip.len(), 3);
-        let (shape, _) = calls.lane(track);
+        let (shape, _) = calls.lane(track, None);
         assert_eq!(shape.height, SITE_HEIGHT + 1.0 + 2.0 * GROUP_GAP + 30.0);
         calls.page(false, estimate);
         let top = calls.lanes[0].0;
@@ -1685,7 +1794,7 @@ mod tests {
 
     /// The paints of the sites in the lane of a track.
     fn site_paints(viewer: &Viewer, track: usize) -> Vec<Paint> {
-        let (_, body) = viewer.lane(&viewer.tracks[track]);
+        let (_, body) = viewer.lane(&viewer.tracks[track], None);
         let Body::Scene(primitives) = body else {
             return Vec::new();
         };
@@ -1773,10 +1882,13 @@ mod tests {
     #[test]
     fn the_viewer_shows_each_of_its_types() {
         let bam = bam_data(&[(1, read("r1", 1_008))]);
-        let samples: [(&str, &[u8]); 3] = [
+        let cut = signals::write("chr17", &[]);
+        let samples: [(&str, &[u8]); 5] = [
             ("bed", b"chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
             ("vcf", VCF.as_bytes()),
             ("bam", &bam),
+            ("bigwig", &cut),
+            ("bedgraph", SIGNAL.as_bytes()),
         ];
         assert_eq!(samples.map(|(kind, _)| kind), TYPES);
         for (kind, bytes) in samples {
@@ -1957,6 +2069,247 @@ mod tests {
         }
     }
 
+    /// The values of three stretches of 50 bases. The third is negative, after a gap.
+    const SIGNAL: &str = "track type=bedGraph\nchr17\t1000\t1050\t2\nchr17\t1050\t1100\t4\n\
+        chr17\t1150\t1200\t-1\nchr1\t1000\t1200\t90\n";
+
+    /// The bars of the means in the lane of a track. Each has its left edge, top, width and height
+    /// in tenths of a pixel.
+    fn bars(viewer: &Viewer, track: usize) -> Vec<[i32; 4]> {
+        let (_, body) = viewer.lane(&viewer.tracks[track], viewer.shared_range());
+        let Body::Scene(primitives) = body else {
+            return Vec::new();
+        };
+        let bar = |primitive: &Primitive| match primitive {
+            Primitive::Rect {
+                x,
+                y,
+                width,
+                height,
+                paint: Paint::Hue(_),
+            } => Some([*x, *y, *width, *height].map(|side| (side * 10.0).round() as i32)),
+            _ => None,
+        };
+        primitives.iter().filter_map(bar).collect()
+    }
+
+    /// The range that a page shows in the lane of a track, such as "0-4".
+    fn range_text(viewer: &Viewer, track: usize) -> Option<String> {
+        let (_, body) = viewer.lane(&viewer.tracks[track], viewer.shared_range());
+        let Body::Scene(primitives) = body else {
+            return None;
+        };
+        primitives.iter().find_map(|primitive| match primitive {
+            Primitive::Label { content, .. } => Some(content.to_string()),
+            _ => None,
+        })
+    }
+
+    /// A signal track shows its values as bars, in the range of the values in view, as the app
+    /// does. Text of a bedGraph file and a cut of genie give the same lane. The card of a bar has
+    /// its value.
+    #[test]
+    fn signal_tracks_show_the_values_in_view() {
+        let part = Region::between(1_000, 1_200);
+        let values = data::bedgraph_signal(SIGNAL, "chr17", part).unwrap();
+        let cut = signals::write("17", &values);
+        let packed = gzip::compress(SIGNAL.as_bytes());
+        let tracks: [(&str, &[u8]); 5] = [
+            (r#"{"name": "a.bedGraph"}"#, SIGNAL.as_bytes()),
+            (r#"{"name": "a.bdg.gz"}"#, &packed),
+            (
+                r#"{"name": "a.txt", "type": "bedGraph"}"#,
+                SIGNAL.as_bytes(),
+            ),
+            (r#"{"name": "a.bw"}"#, &cut),
+            (r#"{"name": "a.txt", "type": "bigWig"}"#, &cut),
+        ];
+        for (options, bytes) in tracks {
+            let mut viewer = viewer();
+            viewer.add(options, bytes).unwrap();
+            assert_eq!(lane_height(&mut viewer), 48.0, "{options}");
+            // The range of 5 has 47 pixels, and the view has 2 pixels for each base.
+            let expected = [
+                [0, 188, 1_000, 188],
+                [1_000, 0, 1_000, 376],
+                [3_000, 376, 1_000, 94],
+            ];
+            assert_eq!(bars(&viewer, 0), expected, "{options}");
+            assert_eq!(range_text(&viewer, 0).as_deref(), Some("-1 to 4"));
+            let top = viewer.lanes[0].0;
+            let card = viewer.card_at(50.0, top + 40.0).unwrap();
+            assert_eq!(
+                (&*card.title, &*card.locus),
+                ("Value 2", "chr17:1,001-1,050")
+            );
+            assert_eq!((card.lines, card.fields), (Vec::new(), Vec::new()));
+            assert_eq!(viewer.card_at(250.0, top + 40.0), None);
+            viewer.goto("chr17:1,051-1,100").unwrap();
+            assert_eq!(range_text(&viewer, 0).as_deref(), Some("0-4"));
+            viewer.goto("chr17:1,101-1,150").unwrap();
+            assert_eq!(range_text(&viewer, 0), None, "no values are in view");
+        }
+    }
+
+    /// A pixel with more than one value has a bar for their mean and a paler one for the highest.
+    /// Its card gives the mean, the lowest and the highest value.
+    #[test]
+    fn cards_of_signals_give_the_range_of_a_pixel_with_many_values() {
+        let mut viewer = viewer();
+        viewer.resize(100.0);
+        viewer.goto("chr17:1,001-1,200").unwrap();
+        let lines = "chr17\t1000\t1001\t2\nchr17\t1001\t1002\t4.5\n";
+        viewer
+            .add(r#"{"name": "a.bdg"}"#, lines.as_bytes())
+            .unwrap();
+        viewer.page(false, estimate);
+        let card = viewer.card_at(0.5, viewer.lanes[0].0 + 5.0).unwrap();
+        assert_eq!(card.title, "Mean 3.25");
+        assert_eq!(card.lines, ["Min 2 · Max 4.5"]);
+        assert_eq!(card.locus, "chr17:1,001-1,002");
+    }
+
+    /// The options of a signal track have the names of sessions. A fixed range comes before the
+    /// range of the values, and tracks with a shared scale show the range of them all.
+    #[test]
+    fn signal_tracks_take_the_style_the_range_and_the_scale_of_their_options() {
+        let high = "chr17\t1000\t1010\t90\n";
+        let mut page = viewer();
+        for (options, bytes) in [
+            (r#"{"name": "a.bdg", "scale": "shared"}"#, SIGNAL),
+            (r#"{"name": "b.bdg", "scale": "Shared"}"#, high),
+            (r#"{"name": "c.bdg", "scale": "own"}"#, high),
+            (r#"{"name": "d.bdg", "range": [-2, 10.5]}"#, high),
+            (
+                r#"{"name": "e.bdg", "range": [0, 5], "scale": "shared"}"#,
+                "chr17\t1000\t1010\t120\n",
+            ),
+        ] {
+            page.add(options, bytes.as_bytes()).unwrap();
+        }
+        let ranges: Vec<Option<String>> = (0..5).map(|track| range_text(&page, track)).collect();
+        let ranges: Vec<&str> = ranges.iter().flatten().map(String::as_str).collect();
+        // The values of a track with a fixed range count for the shared scale, as in the app.
+        assert_eq!(
+            ranges,
+            ["-1 to 120", "-1 to 120", "0-90", "-2 to 10.5", "0-5"]
+        );
+        let mut line = viewer();
+        let options = r#"{"name": "a.bdg", "style": "line", "height": 30, "color": "green"}"#;
+        line.add(options, SIGNAL.as_bytes()).unwrap();
+        assert_eq!(lane_height(&mut line), 30.0);
+        let paints = site_paints(&line, 0);
+        assert!(paints.contains(&Paint::Tint(Hue::Green)), "{paints:?}");
+        assert!(
+            bars(&line, 0).contains(&[1_000, 0, 1_000, 20]),
+            "a line of 2 pixels"
+        );
+    }
+
+    #[test]
+    fn signal_options_need_a_signal_track_and_known_values() {
+        let range =
+            "The range of a track must be a list of two numbers, with the lower number first.";
+        for (options, fault) in [
+            (
+                r#"{"name": "a.bed", "style": "line"}"#,
+                "Only bigWig and bedGraph tracks take style.",
+            ),
+            (
+                r#"{"name": "a.bam", "range": [0, 4]}"#,
+                "Only bigWig and bedGraph tracks take range.",
+            ),
+            (
+                r#"{"name": "a.vcf", "scale": "shared"}"#,
+                "Only bigWig and bedGraph tracks take scale.",
+            ),
+            (
+                r#"{"name": "a.bw", "style": "dots"}"#,
+                "\"dots\" is not a style. The styles are bars and line.",
+            ),
+            (
+                r#"{"name": "a.bw", "scale": "log"}"#,
+                "\"log\" is not a scale. The scales are own and shared.",
+            ),
+            (r#"{"name": "a.bw", "range": [4, 4]}"#, range),
+            (r#"{"name": "a.bw", "range": [0]}"#, range),
+            (r#"{"name": "a.bw", "range": "0-4"}"#, range),
+            (
+                r#"{"name": "a.bw", "mode": "squished"}"#,
+                "Only BED, VCF and BAM tracks take mode.",
+            ),
+            (
+                r#"{"name": "a.bw", "keep": "Score: 1"}"#,
+                "Only BED and VCF tracks take keep.",
+            ),
+            (
+                r#"{"name": "a.bw", "coverage": "data:,"}"#,
+                "Only BAM tracks take coverage.",
+            ),
+        ] {
+            let error = viewer().add(options, b"").err();
+            assert_eq!(error.as_deref(), Some(fault), "{options}");
+        }
+    }
+
+    /// The menu of a signal track is that of the app. Its fields start with the range in view. A
+    /// shared scale ends a fixed range, and a fixed range ends a shared scale.
+    #[test]
+    fn signal_menus_change_the_style_and_the_range_of_a_track() {
+        let mut page = viewer();
+        for name in ["a", "b"] {
+            let options = format!(r#"{{"name": "{name}.bdg"}}"#);
+            page.add(&options, SIGNAL.as_bytes()).unwrap();
+        }
+        let words = [
+            "Bars *",
+            "Line",
+            "-",
+            "Shared scale",
+            "-1 to 4 range",
+            "Auto range *",
+            "-",
+            "Blue swatches",
+        ];
+        assert_eq!(menu_words(&page.menu(0).unwrap()), words);
+        assert_eq!(page.field_menu(0, "Value", "2", false), None);
+        for act in [
+            Act::Style(Style::Line),
+            Act::Hue(Hue::Orange),
+            Act::Link,
+            Act::Range(Scale::between(0.0, 2.5)),
+        ] {
+            page.act(0, act).unwrap();
+        }
+        let words = [
+            "Bars",
+            "Line *",
+            "-",
+            "Shared scale",
+            "0 to 2.5 range",
+            "Auto range",
+            "-",
+            "Orange swatches",
+        ];
+        assert_eq!(menu_words(&page.menu(0).unwrap()), words);
+        page.act(0, Act::Link).unwrap();
+        let shown = menu_words(&page.menu(0).unwrap());
+        assert_eq!(
+            shown[3..6],
+            ["Shared scale *", "-1 to 4 range", "Auto range *"]
+        );
+        page.act(0, Act::Range(Scale::between(0.0, 9.0))).unwrap();
+        page.act(0, Act::Range(None)).unwrap();
+        let shown = menu_words(&page.menu(0).unwrap());
+        assert_eq!(
+            shown[3..6],
+            ["Shared scale", "-1 to 4 range", "Auto range *"]
+        );
+        page.goto("chr17:1,101-1,150").unwrap();
+        let shown = menu_words(&page.menu(0).unwrap());
+        assert_eq!(shown[4], " to  range", "no values are in view");
+    }
+
     /// Three features that overlap, so that they need three rows.
     const STACKED: &str = "chr17\t1010\t1100\tA\nchr17\t1020\t1110\tB\nchr17\t1030\t1120\tC\n";
 
@@ -2071,6 +2424,7 @@ mod tests {
                 .iter()
                 .map(|read| read.alignment.name.clone())
                 .collect(),
+            Data::Signal(_) => Vec::new(),
         }
     }
 
@@ -2165,12 +2519,14 @@ mod tests {
     fn tracks_need_a_known_type_and_color() {
         let mut viewer = viewer();
         let error = viewer.add("{}", b"").err().unwrap_or_default();
-        assert_eq!(error, "The track needs a type, bed, vcf or bam.");
+        let types = "The track needs a type, bed, vcf, bam, bigwig or bedgraph.";
+        assert_eq!(error, types);
         let error = viewer
             .add(r#"{"name": "a.xyz"}"#, b"x")
             .err()
             .unwrap_or_default();
-        let shown = "genie cannot show tracks of type \"xyz\". It shows bed, vcf and bam.";
+        let shown = "genie cannot show tracks of type \"xyz\". It shows bed, vcf, bam, bigwig and \
+             bedgraph.";
         assert_eq!(error, shown);
         let error = viewer
             .add(r#"{"name": "a.bed", "type": "sam"}"#, b"")
@@ -2228,6 +2584,7 @@ mod tests {
                 }
                 Item::Swatches(hue) => format!("{hue:?} swatches"),
                 Item::Bounds { value, .. } => format!("{value} bounds"),
+                Item::Range { min, max } => format!("{min} to {max} range"),
                 Item::Separator => "-".to_owned(),
             })
             .collect()

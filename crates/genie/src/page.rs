@@ -1,6 +1,7 @@
 //! The page command. It writes the options of a page of the web viewer with the data of their
 //! files in them. So the page works from a file and without a server. A BAM or CRAM track gets a
-//! cut of its file, as a BAM file. The cut has the reads of the reference of the page.
+//! cut of its file, as a BAM file. The cut has the reads of the reference of the page. A bigWig or
+//! bedGraph track gets the values of its file there.
 
 use std::ffi::OsString;
 use std::fs;
@@ -8,10 +9,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use genie_core::Region;
+use genie_core::{Region, same_contig};
 use genie_formats::json::{self, Json};
+use genie_formats::signals;
 use genie_render::svg::base64;
-use genie_web::data::same_contig;
 use genie_web::viewer::{Viewer, kind_of};
 
 use crate::reference::{self, Reference};
@@ -83,7 +84,8 @@ fn parse(arguments: &[OsString]) -> Result<(PathBuf, Option<PathBuf>), String> {
 /// The options of a page with the data of the files that they name in them, as data URLs. The
 /// paths of the files are relative to `folder`. A BAM or CRAM track gets a cut of the reads of
 /// its file in the piece of the reference, with their depth. The reads of a CRAM file need the
-/// bases of the genome, which the reference can name with the key "genome".
+/// bases of the genome, which the reference can name with the key "genome". A bigWig or bedGraph
+/// track gets a cut of the values of its file.
 pub fn embedded(options: &str, folder: &Path) -> Result<String, String> {
     let mut options =
         json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
@@ -109,7 +111,7 @@ pub fn embedded(options: &str, folder: &Path) -> Result<String, String> {
         }
     }
     let tracks = options.get("tracks").and_then(Json::list).unwrap_or(&[]);
-    let piece = if tracks.iter().any(has_reads) {
+    let piece = if tracks.iter().any(is_cut) {
         Some(piece_of(&options)?)
     } else {
         None
@@ -121,7 +123,7 @@ pub fn embedded(options: &str, folder: &Path) -> Result<String, String> {
     if let Some((_, Json::List(tracks))) = tracks {
         for track in tracks {
             match &piece {
-                Some(piece) if has_reads(track) => cut(track, folder, piece, &mut genome)?,
+                Some(piece) if is_cut(track) => cut(track, folder, piece, &mut genome)?,
                 _ => embed(track, "data", &read)?,
             }
         }
@@ -129,16 +131,16 @@ pub fn embedded(options: &str, folder: &Path) -> Result<String, String> {
     Ok(options.write())
 }
 
-/// The kind of a track in lower case, which the type of the track or the name of its file gives.
-fn kind(track: &Json) -> String {
-    let name = || kind_of(&track.get("name").and_then(Json::text).unwrap_or_default());
-    let kind = track.get("type").and_then(Json::text).unwrap_or_else(name);
-    kind.to_ascii_lowercase()
+/// True for a type of track with the reads of a file.
+fn has_reads(kind: &str) -> bool {
+    matches!(kind, "bam" | "cram")
 }
 
-/// True for a track of the reads of a BAM or CRAM file.
-fn has_reads(track: &Json) -> bool {
-    matches!(kind(track).as_str(), "bam" | "cram")
+/// True for a track that gets a cut of its file, with reads or with a signal. Other tracks get all
+/// of their file.
+fn is_cut(track: &Json) -> bool {
+    let kind = kind_of(track);
+    has_reads(&kind) || matches!(kind.as_str(), "bigwig" | "bedgraph")
 }
 
 /// The genome of the reads of CRAM files. Some CRAM files hold the bases of their reads or need
@@ -216,16 +218,17 @@ fn embed(object: &mut Json, key: &str, read: Read<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// Puts a cut of the reads of the BAM or CRAM file of a track in the track, with the depth of
-/// all its reads. The cut has the reads that the app shows with the defaults of new tracks. It is
-/// a BAM file, so the track of a CRAM file gets the type of a BAM track.
+/// Puts a cut of the file of a track in the track. A cut of reads has the reads that the app shows
+/// with the defaults of new tracks, and the depth of all reads. It is a BAM file, so the track of
+/// a CRAM file gets the type of a BAM track. A cut of a signal has its values, or summaries when
+/// there are too many values. It is the data of a bigWig track, also for a bedGraph file.
 fn cut(
     track: &mut Json,
     folder: &Path,
     (contig, part): &(String, Region),
     genome: &mut Genome<'_>,
 ) -> Result<(), String> {
-    let is_bam = kind(track) == "bam";
+    let reads = has_reads(&kind_of(track));
     let Json::Object(pairs) = track else {
         return Ok(());
     };
@@ -235,7 +238,7 @@ fn cut(
     let Json::Text(path) = &pairs[at].1 else {
         return Ok(());
     };
-    if part.len() > ReadFile::SPAN {
+    if reads && part.len() > ReadFile::SPAN {
         return Err(format!(
             "A page shows the reads of {path} only with a reference of 30,000 bases or less."
         ));
@@ -246,21 +249,28 @@ fn cut(
         .iter()
         .find(|name| same_contig(name, contig))
         .ok_or_else(|| format!("{path} has no contig {contig}."))?;
-    let bases = |region: Region| genome.bases(contig, region);
-    let cut = track::cut(
-        &source,
-        name,
-        (*part, *part),
-        (Options::default(), &[]),
-        bases,
-    )?;
+    let options = Options::default();
+    let (kind, data) = if reads {
+        let bases = |region: Region| genome.bases(contig, region);
+        let cut = track::cut(
+            &source,
+            (name, contig),
+            (*part, *part),
+            (options, &[]),
+            bases,
+        )?;
+        let coverage = ("coverage", data_url(&cut.counts));
+        ("bam", vec![coverage, ("data", data_url(&cut.bam))])
+    } else {
+        let found = track::cut_signal(&source, None, (name, *part), options)?;
+        let data = data_url(&signals::write(contig, &found));
+        ("bigwig", vec![("data", data)])
+    };
     pairs.remove(at);
-    pairs.retain(|(name, _)| name != "data" && name != "coverage" && (is_bam || name != "type"));
-    if !is_bam {
-        pairs.push(("type".to_owned(), Json::Text("bam".to_owned())));
-    }
-    pairs.push(("coverage".to_owned(), data_url(&cut.counts)));
-    pairs.push(("data".to_owned(), data_url(&cut.bam)));
+    pairs.retain(|(key, _)| !matches!(key.as_str(), "type" | "data" | "coverage"));
+    let kind = ("type", Json::Text(kind.to_owned()));
+    let new = std::iter::once(kind).chain(data);
+    pairs.extend(new.map(|(key, value)| (key.to_owned(), value)));
     Ok(())
 }
 
@@ -278,8 +288,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use genie_core::Region;
+    use genie_core::signal::Summary;
     use genie_formats::json::{self, Json};
-    use genie_web::data::{bam_reads, bytes_of};
+    use genie_web::data::{bam_reads, bigwig_signal, bytes_of};
     use genie_web::viewer::Viewer;
 
     use super::{USAGE, embedded, parse, run};
@@ -413,7 +424,8 @@ mod tests {
         let bam = track::open(fixture("cram.bam")).unwrap();
         let no_bases = |_: Region| Err("A BAM file needs no bases.".to_owned());
         let options_of_reads = (Options::default(), &[][..]);
-        let cut = track::cut(&bam, "chr1", (part, part), options_of_reads, no_bases).unwrap();
+        let place = ("chr1", "chr1");
+        let cut = track::cut(&bam, place, (part, part), options_of_reads, no_bases).unwrap();
         let names = |bytes: &[u8]| -> Vec<String> {
             let found = bam_reads(bytes, "chr1", part).unwrap();
             found
@@ -443,6 +455,54 @@ mod tests {
         for (genome, fault) in faults {
             assert_eq!(embedded(&options(&genome), folder).unwrap_err(), fault);
         }
+    }
+
+    /// The page has the values of a bigWig or a bedGraph file in the piece of the reference, as
+    /// the data of a bigWig track. A page with signals can have a longer reference than a page with
+    /// reads.
+    #[test]
+    fn pages_hold_the_signals_of_their_files() {
+        let scratch = Scratch::new("page-signals");
+        let piece = scratch.file("piece.fa", format!(">chr1\n{}\n", "ACGT".repeat(10_000)));
+        let lines = "chr1\t0\t200\t1\nchr1\t200\t300\t2.5\nchr1\t39000\t41000\t4\n\
+            chr1\t50000\t50010\t9\nchr2\t0\t10\t1\n";
+        scratch.file("depth.bedGraph", lines);
+        let folder = piece.parent().unwrap();
+        let options = format!(
+            r#"{{"reference": {{"name": "chr1", "start": 101, "path": "piece.fa"}},
+            "tracks": [{{"name": "depth.bedGraph", "path": "depth.bedGraph", "style": "line"}},
+                {{"name": "Signal", "type": "bw", "path": {}}}]}}"#,
+            Json::Text(fixture("signal.bw").display().to_string()).write()
+        );
+        let page = json::parse(&embedded(&options, folder).unwrap()).unwrap();
+        let tracks = page.get("tracks").and_then(Json::list).unwrap();
+        for track in tracks {
+            let kind = track.get("type").and_then(Json::text);
+            assert_eq!(kind.as_deref(), Some("bigwig"));
+            assert!(track.get("path").is_none());
+        }
+        let style = tracks[0].get("style").and_then(Json::text);
+        assert_eq!(style.as_deref(), Some("line"));
+        let part = Region::between(100, 40_100);
+        let found = |track: &Json| bigwig_signal(&data(track, "data"), "chr1", part).unwrap();
+        let value = |start, end, value| Summary::single(Region::between(start, end), value);
+        let depth = [
+            value(0, 200, 1.0),
+            value(200, 300, 2.5),
+            value(39_000, 41_000, 4.0),
+        ];
+        assert_eq!(found(&tracks[0]), depth);
+        let file = std::fs::read(fixture("signal.bw")).unwrap();
+        let values = bigwig_signal(&file, "chr1", part).unwrap();
+        assert!(values.len() > 20, "{}", values.len());
+        assert_eq!(found(&tracks[1]), values);
+        let none = |name: &str| Err(format!("{name} is not in the page"));
+        assert!(Viewer::from_page(&page.write(), &none).is_ok());
+
+        let other = options.replace("chr1", "chr3");
+        scratch.file("piece.fa", ">chr3\nACGT\n");
+        let fault = "depth.bedGraph has no contig chr3.";
+        assert_eq!(embedded(&other, folder).unwrap_err(), fault);
     }
 
     #[test]

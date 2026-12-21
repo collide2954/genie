@@ -49,7 +49,7 @@ pub mod trio;
 pub mod variant;
 mod viewport;
 
-pub use assembly::{Assembly, Contig, Target};
+pub use assembly::{Assembly, Contig, Target, same_contig};
 pub use band::{Band, Stain};
 pub use feature::{Feature, Strand};
 pub use history::{History, Visit};

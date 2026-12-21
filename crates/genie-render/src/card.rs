@@ -1,10 +1,11 @@
-//! The words of the cards of genie. The app and the web viewer give a feature, a variant or a
-//! read the same title, lines and fields.
+//! The words of the cards of genie. The app and the web viewer give a feature, a variant, a read
+//! or a signal the same title, lines and fields.
 
 use genie_core::alignment::{
     Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, PAIRED, REVERSE, SECOND,
 };
 use genie_core::samples::Arrangement;
+use genie_core::signal::Bin;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
 use genie_core::{Counting, Feature, Strand, grouped};
@@ -156,7 +157,7 @@ pub fn annotations(variant: &Variant) -> (Vec<String>, Option<String>) {
     (lines, others)
 }
 
-/// The gene, the consequences, the impact and the changes of an annotation, for example
+/// The gene of an annotation with its consequences, impact and changes, for example
 /// `BRCA1 · missense_variant · MODERATE · ENST00000357654.9:c.5095C>T · p.Arg1699Trp`.
 fn annotation_line(annotation: &Annotation, allele: bool) -> String {
     let mut parts = Vec::new();
@@ -430,6 +431,29 @@ pub fn insertion_words(position: u64, length: u32, counting: Counting) -> String
     format!("Insertion of {} bp {place}", grouped(u64::from(length)))
 }
 
+/// A number of a card with three digits after the point, or in powers of ten when it is small.
+pub fn amount(value: f64) -> String {
+    if value != 0.0 && value.abs() < 0.001 {
+        return format!("{value:.2e}");
+    }
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// The title and the line of the card of a signal. They give the value, or the mean with the
+/// lowest and the highest value.
+pub fn signal_facts(bin: Bin) -> (String, Option<String>) {
+    if bin.max - bin.min <= f32::EPSILON * bin.max.abs().max(1.0) {
+        return (format!("Value {}", amount(f64::from(bin.max))), None);
+    }
+    let range = format!(
+        "Min {} · Max {}",
+        amount(f64::from(bin.min)),
+        amount(f64::from(bin.max))
+    );
+    (format!("Mean {}", amount(bin.mean())), Some(range))
+}
+
 /// The fields of a read for its card and its filters. They are MAPQ, the insert size of a pair,
 /// and the small tags.
 pub fn read_fields(read: &Alignment) -> Vec<Field> {
@@ -456,13 +480,14 @@ pub fn read_fields(read: &Alignment) -> Vec<Field> {
 #[cfg(test)]
 mod tests {
     use genie_core::samples::{Arrangement, Group};
+    use genie_core::signal::Bin;
     use genie_core::trio::{Sex, Trio};
     use genie_core::variant::{Annotation, Annotations, Call, Impact, Structure, Sv, Variant};
     use genie_core::{Counting, Feature, Region, Strand};
 
     use super::{
         annotations, call_words, coding, facts, feature_words, genotype, group_lines, more,
-        row_call, short, trio_lines, variant_words,
+        row_call, short, signal_facts, trio_lines, variant_words,
     };
 
     fn region(start: u64, end: u64) -> Region {
@@ -482,6 +507,37 @@ mod tests {
             structure: None,
             calls: Vec::new(),
         }
+    }
+
+    #[test]
+    fn signal_cards_show_the_value_or_the_range() {
+        let one = Bin {
+            count: 10.0,
+            min: 2.5,
+            max: 2.5,
+            sum: 25.0,
+        };
+        assert_eq!(signal_facts(one), ("Value 2.5".to_owned(), None));
+        let many = Bin {
+            count: 4.0,
+            min: -1.0,
+            max: 7.125,
+            sum: 13.0,
+        };
+        assert_eq!(
+            signal_facts(many),
+            (
+                "Mean 3.25".to_owned(),
+                Some("Min -1 · Max 7.125".to_owned())
+            )
+        );
+        let tiny = Bin {
+            count: 1.0,
+            min: 0.000_25,
+            max: 0.000_25,
+            sum: 0.000_25,
+        };
+        assert_eq!(signal_facts(tiny).0, "Value 2.50e-4");
     }
 
     #[test]

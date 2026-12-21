@@ -36,6 +36,7 @@ pub enum Reason {
     NotBam,
     BadRecord,
     NotBigWig,
+    BigBed,
     NotGzip,
     Unsorted,
     Scattered,
@@ -67,6 +68,7 @@ pub enum Reason {
     NoBlocks,
     LargeMaf,
     BadCounts,
+    BadSignals,
 }
 
 impl fmt::Display for Error {
@@ -127,6 +129,7 @@ impl fmt::Display for Reason {
             Self::NotBam => "the file is not a BAM file",
             Self::BadRecord => "a BAM record is not valid",
             Self::NotBigWig => "the file is not a bigWig or bigBed file",
+            Self::BigBed => "the file is a bigBed file, which has features and no signal",
             Self::NotGzip => "the file is not compressed with gzip",
             Self::Unsorted => "the records are not sorted by position",
             Self::Scattered => "the records of one contig are not together",
@@ -178,6 +181,7 @@ impl fmt::Display for Reason {
                  index, so make a bigMaf file of it"
             }
             Self::BadCounts => "the counts of the reads are not valid",
+            Self::BadSignals => "the values of the signal are not valid",
         })
     }
 }

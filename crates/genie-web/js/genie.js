@@ -104,15 +104,21 @@
     .menu .rule { display: flex; flex: none; gap: var(--rule-gap); align-items: center;
       padding: var(--item-y) var(--item-x); }
     .menu .rule span { flex: 1; min-width: 0; }
+    .menu input { flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid var(--line);
+      border-radius: var(--field-radius); color: var(--text); background: var(--field);
+      font: inherit; outline: none; }
+    .menu input:focus { border-color: var(--muted); }
+    .menu input::placeholder { color: var(--muted); }
     .menu .bounds { display: flex; flex: none; gap: var(--bounds-gap); align-items: center;
       padding: var(--bounds-y) var(--bounds-x); }
-    .menu .bounds input { flex: 1; min-width: 0; box-sizing: border-box;
-      padding: var(--field-y) var(--field-x); border: 1px solid var(--line);
-      border-radius: var(--field-radius); color: var(--text); background: var(--field);
-      font: var(--menu-text)/1.3 "genie JetBrains Mono", "JetBrains Mono", monospace; outline: none; }
-    .menu .bounds input:focus { border-color: var(--muted); }
-    .menu .bounds input::placeholder { color: var(--muted); }
+    .menu .bounds input { padding: calc(var(--field-y) - 1px) calc(var(--field-x) - 1px);
+      font-family: "genie JetBrains Mono", "JetBrains Mono", monospace; }
     .menu .bounds .item { width: auto; }
+    .menu .range { display: flex; flex: none; gap: var(--range-gap); align-items: center;
+      padding: var(--item-y) var(--item-x); color: var(--muted); }
+    .menu .range input { padding: calc(var(--range-y) - 1px) calc(var(--range-x) - 1px); }
+    .menu .wrong { flex: none; padding: var(--item-y) var(--item-x); color: var(--muted); }
+    .menu .wrong:empty { display: none; }
   `;
   let loading = null;
 
@@ -286,6 +292,10 @@
         menu.append(row);
       } else if (item.kind === 'bounds') {
         menu.append(boundsOf(item, act, number));
+      } else if (item.kind === 'range') {
+        const wrong = part('div', 'wrong');
+        wrong.setAttribute('role', 'alert');
+        menu.append(rangeOf(item, act), wrong);
       } else if (item.kind === 'separator') {
         const line = part('div', 'separator');
         line.append(part('div'));
@@ -295,15 +305,36 @@
     return menu;
   }
 
+  // Makes a text field with a hint and a text.
+  function field(hint, text) {
+    const input = part('input');
+    input.type = 'text';
+    input.placeholder = hint;
+    input.value = text;
+    input.spellcheck = false;
+    return input;
+  }
+
+  // The two fields of the range of a signal, as in the app. Enter sets the range.
+  function rangeOf(item, act) {
+    const row = part('div', 'range');
+    const fields = [field(item.lowest, item.min), field(item.highest, item.max)];
+    fields.forEach((input) => {
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          act({ range: fields.map((each) => each.value) });
+        }
+      });
+    });
+    row.append(fields[0], part('span', null, item.to), fields[1]);
+    return row;
+  }
+
   // A number field with buttons that keep the values of a field that are at least or at most the
   // number, as in the app. The buttons work only when the field holds a number.
   function boundsOf(item, act, number) {
     const row = part('div', 'bounds');
-    const input = part('input');
-    input.type = 'text';
-    input.placeholder = item.hint;
-    input.value = item.value;
-    input.spellcheck = false;
+    const input = field(item.hint, item.value);
     const bounds = [['least', item.least], ['most', item.most]].map(([key, words]) => {
       const bound = button('item', words);
       bound.addEventListener('click', () => {
@@ -621,8 +652,9 @@
       this.shown = 'null';
       this.kept = null;
       this.keptKey = '';
-      // The open menu. A press outside it closes it.
+      // The open menu, and the function that puts it at its point. A press outside it closes it.
       this.menu = null;
+      this.settle = null;
       this.outside = (event) => {
         if (this.menu && !event.composedPath().includes(this.menu)) {
           this.unmenu();
@@ -932,7 +964,8 @@
       menu.addEventListener('pointerenter', () => this.unhover());
       this.menu = menu;
       this.root.append(menu);
-      placeMenu(module.look, menu, words.width, x, y);
+      this.settle = () => placeMenu(module.look, menu, words.width, x, y);
+      this.settle();
       document.addEventListener('pointerdown', this.outside, true);
     }
 
@@ -945,14 +978,25 @@
     }
 
     // Does the act of an item of a menu on a track. An act that changes the filter, the labels or
-    // the samples of the track closes the kept card, as in the app.
+    // the samples of the track closes the kept card, as in the app. After a range with a wrong
+    // number, the menu stays open and tells what its fields need.
     act(track, act) {
-      this.unmenu();
+      const wrong = act.range && this.menu ? this.menu.querySelector('.wrong') : null;
       try {
         this.module.act(this.number, track, act);
       } catch (fault) {
+        if (wrong) {
+          wrong.textContent = fault.message;
+          this.settle();
+          return;
+        }
+        this.unmenu();
         report(fault);
         return;
+      }
+      this.unmenu();
+      if (act.range) {
+        this.host.focus({ preventScroll: true });
       }
       if (['add', 'remove', 'label', 'group', 'sort', 'color'].some((name) => name in act)) {
         this.unkeep();
@@ -981,8 +1025,8 @@
     }
 
     key(event) {
-      // Keys do not move the view while a menu is open, so the number field of the menu takes
-      // them. Escape closes the menu.
+      // Keys do not move the view while a menu is open, so the fields of the menu take them.
+      // Escape closes the menu.
       if (this.menu) {
         if (event.key === 'Escape') {
           this.unmenu();

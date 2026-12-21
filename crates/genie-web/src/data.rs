@@ -1,10 +1,13 @@
 //! The data of the tracks of a viewer. A page gives each track as bytes, plain or compressed with
-//! gzip. The viewer reads the features, the variants or the reads on the contig of its view.
+//! gzip. The viewer reads the part of a file on the contig of its view.
+
+use std::io::Cursor;
 
 use genie_core::alignment::Alignment;
+use genie_core::signal::Summary;
 use genie_core::variant::Variant;
-use genie_core::{Feature, Region};
-use genie_formats::{bam, bed, gzip, vcf};
+use genie_core::{Feature, Region, same_contig};
+use genie_formats::{bam, bbi, bed, bedgraph, gzip, signals, vcf};
 
 /// The most bytes of the reads of a track that the viewer inflates.
 const MOST_READS: usize = 256 << 20;
@@ -96,13 +99,6 @@ fn unpercent(text: &str) -> Vec<u8> {
     plain
 }
 
-/// True when the contig name in a file is the name of the contig of the view. The names can
-/// differ by a "chr" at their start.
-pub fn same_contig(name: &str, contig: &str) -> bool {
-    let bare = |name: &str| name.strip_prefix("chr").unwrap_or(name).to_owned();
-    name == contig || bare(name) == bare(contig)
-}
-
 /// The features of BED text on a contig.
 pub fn bed_features(text: &str, contig: &str) -> Result<Vec<Feature>, String> {
     let mut features = Vec::new();
@@ -133,6 +129,38 @@ pub fn vcf_variants(text: &str, contig: &str) -> Result<(vcf::Header, Vec<Varian
         .map(|name| table.query(name, everything))
         .unwrap_or_default();
     Ok((header, variants))
+}
+
+/// The signal of bedGraph text on a contig in a part of it.
+pub fn bedgraph_signal(text: &str, contig: &str, part: Region) -> Result<Vec<Summary>, String> {
+    let table = bedgraph::read_table(text.as_bytes())
+        .map_err(|error| format!("The bedGraph data cannot be read. {error}"))?;
+    let names = table.contigs();
+    let name = names.iter().find(|name| same_contig(name, contig));
+    Ok(name.map_or_else(Vec::new, |name| table.query(name, part)))
+}
+
+/// The signal of bigWig data on a contig in a part of it. The data is a cut of a signal that
+/// genie-cli or the app makes, or a bigWig file. A cut is gzip data, and a bigWig file is not.
+pub fn bigwig_signal(bytes: &[u8], contig: &str, part: Region) -> Result<Vec<Summary>, String> {
+    let fault = |error| format!("The bigWig data cannot be read. {error}");
+    if bytes.starts_with(&[0x1F, 0x8B]) {
+        let cut = signals::read(bytes).map_err(fault)?;
+        let found = same_contig(&cut.contig, contig);
+        return Ok(if found { cut.summaries } else { Vec::new() });
+    }
+    let mut reader = Cursor::new(bytes);
+    let index = bbi::Index::read(&mut reader).map_err(fault)?;
+    let names = index.names();
+    let name = names.iter().find(|name| same_contig(name, contig));
+    index
+        .cut(
+            &mut reader,
+            name.map_or(contig, String::as_str),
+            part,
+            signals::MOST,
+        )
+        .map_err(fault)
 }
 
 /// The reads of BAM data, such as a cut of a BAM file that genie-cli makes. They are the reads on
@@ -186,10 +214,13 @@ pub struct Reads {
 #[cfg(test)]
 pub(crate) mod tests {
     use genie_core::alignment::{Alignment, Op, Tags};
+    use genie_core::signal::Summary;
     use genie_core::{Region, Strand};
-    use genie_formats::{bam, bgzf, gzip};
+    use genie_formats::{bam, bgzf, gzip, signals};
 
-    use super::{bam_reads, bed_features, bytes_of, same_contig, text, vcf_variants};
+    use super::{
+        bam_reads, bed_features, bedgraph_signal, bigwig_signal, bytes_of, text, vcf_variants,
+    };
 
     #[test]
     fn gzip_bytes_are_inflated() {
@@ -225,14 +256,6 @@ pub(crate) mod tests {
         for (data, fault) in faults {
             assert_eq!(bytes_of(data, what).unwrap_err(), fault);
         }
-    }
-
-    #[test]
-    fn contig_names_can_differ_by_chr() {
-        assert!(same_contig("chr17", "chr17"));
-        assert!(same_contig("17", "chr17"));
-        assert!(same_contig("chr17", "17"));
-        assert!(!same_contig("chr1", "chr17"));
     }
 
     #[test]
@@ -310,6 +333,62 @@ pub(crate) mod tests {
         let mut writer = bgzf::Writer::new(Vec::new());
         std::io::Write::write_all(&mut writer, &plain).unwrap();
         writer.finish().unwrap()
+    }
+
+    fn value(start: u64, end: u64, value: f32) -> Summary {
+        Summary::single(Region::between(start, end), value)
+    }
+
+    #[test]
+    fn bedgraph_lines_give_the_signal_of_the_contig_in_the_part() {
+        let lines = "track type=bedGraph\nchr1\t5\t10\t9\n17\t0\t100\t1\n17\t100\t150\t2.5\n\
+            17\t150\t300\t-3\n17\t300\t400\t4\n";
+        let part = Region::between(100, 300);
+        let found = bedgraph_signal(lines, "chr17", part).unwrap();
+        assert_eq!(found, [value(100, 150, 2.5), value(150, 300, -3.0)]);
+        assert_eq!(bedgraph_signal(lines, "chr2", part), Ok(Vec::new()));
+        let error = bedgraph_signal("chr17\t1\t2\t3\nchr17\t5\tten\t1\n", "chr17", part);
+        let error = error.unwrap_err();
+        assert!(
+            error.starts_with("The bedGraph data cannot be read. Line 2"),
+            "{error}"
+        );
+    }
+
+    /// The data of a bigWig track is a cut of genie, or a whole bigWig file. The test file has
+    /// 4,000 values on chr1 and 820 on chr2.
+    #[test]
+    fn bigwig_data_gives_the_signal_of_the_contig_in_the_part() {
+        let values = [value(100, 150, 2.5), value(150, 300, -3.0)];
+        let cut = signals::write("17", &values);
+        let part = Region::between(100, 300);
+        assert_eq!(bigwig_signal(&cut, "chr17", part).unwrap(), values);
+        assert_eq!(bigwig_signal(&cut, "chr2", part), Ok(Vec::new()));
+        let file = include_bytes!("../../genie-formats/tests/data/signal.bw");
+        let whole = Region::between(0, 3_000_000);
+        for name in ["chr1", "1"] {
+            let found = bigwig_signal(file, name, whole).unwrap();
+            assert_eq!(found.len(), 4_000, "{name}");
+            let some = Region::between(100_000, 110_000);
+            let part = bigwig_signal(file, name, some).unwrap();
+            assert!(!part.is_empty() && part.len() < 100, "{}", part.len());
+            // The first and the last value end at the edges of the part.
+            let inner = &part[1..part.len() - 1];
+            assert!(inner.iter().all(|summary| found.contains(summary)));
+        }
+        assert_eq!(bigwig_signal(file, "chr17", whole), Ok(Vec::new()));
+        let faults: [(&[u8], &str); 3] = [
+            (b"chr17\t1\t2\t3\n", "The bigWig data cannot be read."),
+            (&cut[..20], "The bigWig data cannot be read."),
+            (
+                include_bytes!("../../genie-formats/tests/data/genes.bb"),
+                "The bigWig data cannot be read. The file is a bigBed file, which has features",
+            ),
+        ];
+        for (bytes, fault) in faults {
+            let error = bigwig_signal(bytes, "chr1", whole).unwrap_err();
+            assert!(error.starts_with(fault), "{error}");
+        }
     }
 
     #[test]

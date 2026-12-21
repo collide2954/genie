@@ -3461,10 +3461,11 @@ pub fn load(
 
 /// A cut of the reads of a read file in a region for the web viewer, with the options and the
 /// rules of its track. The cut keeps the reads that the app keeps of a load of `loaded`. A CRAM
-/// file needs the bases of its reference, which `reference` gives for a region of the contig.
+/// file needs the bases of its reference, which `reference` gives for a region of the contig. The
+/// contig comes with its name in the file and its name in the page.
 pub fn cut(
     source: &Source,
-    contig: &str,
+    contig: (&str, &str),
     (region, loaded): (Region, Region),
     (options, rules): (Options, &[Rule]),
     reference: impl FnMut(Region) -> Result<Vec<u8>, String>,
@@ -3474,6 +3475,35 @@ pub fn cut(
     match &source.format {
         Format::Reads(file) => file.cut(source.data(), (contig, region, limit), kept, reference),
         _ => Err(format!("{} has no reads.", source.name)),
+    }
+}
+
+/// The signal of a track in a region for a page of the web viewer. A lifted track gives it at the
+/// places of the lift. It has each value when there are few enough of them, else summaries.
+pub fn cut_signal(
+    source: &Source,
+    lift: Option<&Lift>,
+    place: (&str, Region),
+    options: Options,
+) -> Result<Vec<Summary>, String> {
+    if let (Format::Signal(file), None) = (&source.format, lift) {
+        return file.cut(source.data(), place, options.methyl);
+    }
+    let scope = Scope {
+        step: 1,
+        detail: true,
+        rules: &[],
+        length: place.1.end(),
+        phased: &[],
+        cells: None,
+        depths: None,
+    };
+    let none = |_: Region| Err(format!("{} has no bases.", source.name));
+    match signal::fitted(load_track(source, lift, place, options, scope, none)?) {
+        Some(found) => Ok(found),
+        // No chain of the lift goes to the region.
+        None if source.has_signal() || lift.is_some() => Ok(Vec::new()),
+        None => Err(format!("{} has no signal.", source.name)),
     }
 }
 
@@ -6438,7 +6468,7 @@ ORIGIN
     }
 
     /// A cut for the web viewer has the reads and the depth that the app loads. The contig of the
-    /// reads is first in its header.
+    /// reads is first in its header, with its name in the page.
     #[test]
     fn cuts_have_the_reads_and_the_depth_that_the_app_loads() {
         let source = open(fixture("reads.bam")).unwrap();
@@ -6449,10 +6479,11 @@ ORIGIN
         let Content::Reads(pile) = &loaded.content else {
             panic!("expected reads");
         };
-        let cut = super::cut(&source, "chr1", (window, window), (options, &[]), reference);
+        let place = ("chr1", "NC_1");
+        let cut = super::cut(&source, place, (window, window), (options, &[]), reference);
         let cut = cut.unwrap();
-        let found = genie_web::data::bam_reads(&cut.bam, "chr1", window).unwrap();
-        assert_eq!(found.names[0], "chr1");
+        let found = genie_web::data::bam_reads(&cut.bam, "NC_1", window).unwrap();
+        assert_eq!(found.names[0], "NC_1");
         let inside = |alignment: &&Alignment| alignment.span().overlaps(window);
         let loaded: Vec<&str> = pile
             .reads
@@ -6472,7 +6503,8 @@ ORIGIN
         let counts = genie_formats::counts::read(&cut.counts).unwrap();
         assert_eq!(counts.coverage, pile.coverage);
         assert_eq!(counts.left, []);
-        let fault = super::cut(&source, "chrX", (window, window), (options, &[]), reference);
+        let other = ("chrX", "chr1");
+        let fault = super::cut(&source, other, (window, window), (options, &[]), reference);
         assert_eq!(fault.unwrap_err(), "The file has no contig chrX.");
     }
 
@@ -6489,7 +6521,8 @@ ORIGIN
             let bases = |window: Region| reference.fetch(contig, window);
             let cut = |source: &Source| {
                 let options = (Options::default(), &[][..]);
-                let cut = super::cut(source, name, (window, window), options, bases).unwrap();
+                let place = (name, name);
+                let cut = super::cut(source, place, (window, window), options, bases).unwrap();
                 let mut found = genie_web::data::bam_reads(&cut.bam, name, window).unwrap();
                 for alignment in &mut found.alignments {
                     let tags = &mut alignment.tags.all;
@@ -6505,7 +6538,8 @@ ORIGIN
         let wrong = |window: Region| Ok(vec![b'A'; window.len() as usize]);
         let options = (Options::default(), &[][..]);
         let window = region(10_000, 14_000);
-        let fault = super::cut(&cram, "chr1", (window, window), options, wrong).unwrap_err();
+        let place = ("chr1", "chr1");
+        let fault = super::cut(&cram, place, (window, window), options, wrong).unwrap_err();
         assert_eq!(
             fault,
             "The reference is not the reference of the CRAM file here."
@@ -6526,7 +6560,8 @@ ORIGIN
         let view = region(1_000, 1_100);
         let reference = |window: Region| Ok(vec![b'A'; window.len() as usize]);
         let count = |loaded: Region, options: Options| {
-            let cut = super::cut(&source, "chr1", (view, loaded), (options, &[]), reference);
+            let place = ("chr1", "chr1");
+            let cut = super::cut(&source, place, (view, loaded), (options, &[]), reference);
             let cut = cut.unwrap();
             let found = genie_web::data::bam_reads(&cut.bam, "chr1", view).unwrap();
             let counts = genie_formats::counts::read(&cut.counts).unwrap();
