@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The viewer with its views in the light and the dark theme, at full width and at the width of a phone</title>
+<style>
+  body { margin: 0; }
+  .light, .dark { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  .light { background: #ffffff; }
+  .dark { background: #1f1f1f; }
+  .wide { width: 760px; }
+  .narrow { width: 375px; }
+</style>
+</head>
+<body data-picture>
+<pre id="result" hidden>waiting</pre>
+<div class="light"><div class="wide" id="wide-light"></div><div class="narrow" id="narrow-light"></div></div>
+<div class="dark"><div class="wide" id="wide-dark"></div><div class="narrow" id="narrow-dark"></div></div>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  // The data of the example document of the Quarto extension. It is not real.
+  const options = {
+    reference: { name: 'chr17', start: 1001, sequence: "ACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGTACGTTGCAAGCTTCGAACGT" },
+    title: 'geneA',
+    label: 'example',
+    tracks: [
+      { name: 'genes.bed', data: "chr17\t1010\t1150\tgeneA-201\t0\t-\t1030\t1130\t0\t2\t40,60,\t0,80,\n" },
+      {
+        name: 'calls.vcf',
+        data: "##fileformat=VCFv4.2\n##INFO=<ID=AF,Number=A,Type=Float,Description=\"Allele frequency\">\n##INFO=<ID=IMPACT,Number=1,Type=String,Description=\"Impact of the change\">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr17\t1040\tvar1\tT\tC\t.\tPASS\tAF=0.01;IMPACT=HIGH\nchr17\t1058\tvar2\tC\tT\t.\tPASS\tAF=0.02;IMPACT=LOW\nchr17\t1076\tvar3\tA\tG\t.\tPASS\tAF=0.03;IMPACT=MODERATE\nchr17\t1094\tvar4\tC\tT\t.\tPASS\tAF=0.04;IMPACT=LOW\nchr17\t1112\tvar5\tT\tC\t.\tPASS\tAF=0.05;IMPACT=MODIFIER\nchr17\t1130\tvar6\tG\tA\t.\tPASS\tAF=0.06;IMPACT=HIGH\nchr17\t1148\tvar7\tA\tG\t.\tPASS\tAF=0.07;IMPACT=LOW\nchr17\t1166\tvar8\tG\tA\t.\tPASS\tAF=0.08;IMPACT=MODERATE\n",
+        fields: ['AF', 'IMPACT'],
+        colorBy: 'IMPACT',
+        colorTable: { HIGH: 'vermillion', MODERATE: 'orange', LOW: 'green', MODIFIER: 'blue' },
+      },
+    ],
+    views: [
+      { locus: 'chr17:1,001-1,240', caption: 'The transcript geneA-201 and eight variants' },
+      { locus: 'chr17:1,081-1,160', caption: 'The first exon, at the right end of the transcript' },
+      { locus: 'chr17:1,006-1,055', caption: 'The last exon' },
+    ],
+  };
+  const names = ['wide-light', 'narrow-light', 'wide-dark', 'narrow-dark'];
+  const viewers = names.map((name) => {
+    const theme = name.endsWith('dark') ? 'dark' : 'light';
+    return genie.mount(document.getElementById(name), Object.assign({ theme }, options));
+  });
+  Promise.all(viewers.map((viewer) => viewer.view(2)))
+    .then(() => document.fonts.ready)
+    .then(() => {
+      viewers.forEach((viewer, index) => {
+        check.equal(names[index] + ' shows the second view', viewer.locus(), 'chr17:1,081-1,160');
+      });
+    })
+    .catch((error) => check.fail('the viewers show their views', error))
+    .then(check.done);
+</script>
+</body>
+</html>

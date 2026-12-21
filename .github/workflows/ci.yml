@@ -78,6 +78,14 @@ jobs:
       - run: cargo clippy -p genie-web --target wasm32-unknown-unknown --locked -- -D warnings
       - if: ${{ !cancelled() }}
         run: pwsh tools/web.ps1 -Test
+      # The pictures of the test pages, for a person who looks at the look of the viewer.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures
+          path: target/web/pictures
+          if-no-files-found: ignore
+          retention-days: 7
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:

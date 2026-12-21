@@ -17,6 +17,8 @@ its limit.
 With -Test, Chrome or Edge opens each page of crates/genie-web/js/test from a file, with no
 window. The script asks the browser for the result of the page through the DevTools protocol on
 127.0.0.1 until the page shows PASS or FAIL. Set GENIE_BROWSER to use another browser program.
+A test page whose body has the attribute data-picture leaves a PNG picture of itself in
+target/web/pictures. The tests do not see the look of the viewer, so a person looks at them.
 
 .EXAMPLE
 tools/web.ps1 -Test
@@ -62,7 +64,8 @@ function Send-DevTools([string]$Address, [string]$Method, [hashtable]$Arguments)
     $none = [Threading.CancellationToken]::None
     try {
         $socket.ConnectAsync([Uri]$Address, $none).Wait()
-        $command = @{ id = 1; method = $Method; params = $Arguments } | ConvertTo-Json -Compress
+        $command = @{ id = 1; method = $Method; params = $Arguments } |
+            ConvertTo-Json -Compress -Depth 5
         $bytes = [ArraySegment[byte]]::new([Text.Encoding]::UTF8.GetBytes($command))
         $socket.SendAsync($bytes, [Net.WebSockets.WebSocketMessageType]::Text, $true, $none).Wait()
         $buffer = New-Object byte[] 65536
@@ -113,6 +116,29 @@ function Get-BrowserLog {
         return ''
     }
     return ($lines | Where-Object { $_.Trim() } | ForEach-Object { "`n$_" }) -join ''
+}
+
+# Saves a PNG picture of a test page whose body has the attribute data-picture, in
+# target/web/pictures. The picture has the whole page, also the part below the window.
+function Save-Picture([string]$Address, [string]$Page) {
+    $expression = "document.body.hasAttribute('data-picture') ? [document.documentElement" +
+        ".scrollWidth, document.documentElement.scrollHeight].join(' ') : ''"
+    $answer = Send-DevTools $Address 'Runtime.evaluate' @{
+        expression = $expression; returnByValue = $true
+    }
+    $size = [string]$answer.result.result.value
+    if (-not $size) {
+        return
+    }
+    $width, $height = $size -split ' ' | ForEach-Object { [int]$_ }
+    $shot = Send-DevTools $Address 'Page.captureScreenshot' @{
+        format = 'png'; captureBeyondViewport = $true
+        clip = @{ x = 0; y = 0; width = $width; height = $height; scale = 1 }
+    }
+    $folder = Join-Path $out 'pictures'
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $name = [IO.Path]::GetFileNameWithoutExtension($Page) + '.png'
+    [IO.File]::WriteAllBytes((Join-Path $folder $name), [Convert]::FromBase64String($shot.result.data))
 }
 
 # Opens a test page with no window and gives what <pre id="result"> shows when it starts with PASS
@@ -180,6 +206,7 @@ function Get-Result([string]$Browser, [string]$Page, [string]$Data) {
             }
             $text = [string]$answer.result.result.value
             if ($text -match '^(PASS|FAIL)') {
+                Save-Picture $tab.webSocketDebuggerUrl $Page
                 return $text
             }
         }
@@ -298,6 +325,10 @@ try {
         Remove-Item -Recurse -Force $tests
     }
     Copy-Item -Recurse (Join-Path $root 'crates/genie-web/js/test') $tests
+    $pictures = Join-Path $out 'pictures'
+    if (Test-Path $pictures) {
+        Remove-Item -Recurse -Force $pictures
+    }
     $data = Join-Path $out 'browser-data'
     $failed = 0
     foreach ($page in Get-ChildItem $tests -Filter '*.html' | Sort-Object Name) {
