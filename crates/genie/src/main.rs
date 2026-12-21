@@ -55,6 +55,7 @@ mod timer;
 mod track;
 mod track_dialog;
 mod update;
+mod webpage;
 
 use std::process::ExitCode;
 

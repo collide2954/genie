@@ -170,6 +170,7 @@
 <li>For a GFF3 or GTF track, the page has the lines of the file for the features at the reference. A transcript that crosses the reference keeps all of its lines. So a page of one gene takes only a small part of a large file, such as the GFF3 file of GENCODE.</li>
 <li>A track with a <code>url</code> stays as it is. The browser reads its file from the server.</li>
 <li>Without the second file, genie writes the page to the output.</li>
+<li>If the name of the second file ends with <code>.html</code>, genie writes a web page with the web viewer in it. The export dialog writes the same page (see <a href="sessions.html#web-pages">Web pages</a>). The title of the page is the <code>title</code> of the options, or the name of the file.</li>
 <li>On Windows, use <code>genie-cli.exe</code>, as for <code>genie snapshot</code>.</li>
 </ul>
 <pre><code>{

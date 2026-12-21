@@ -75,7 +75,7 @@
 <h2 id="export">Export</h2>
 <p>To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:</p>
 <ul>
-<li><b>File</b> is an image, or the file of the <a href="web.html#web-viewer">web viewer</a>.</li>
+<li><b>File</b> is an image, a web page, or the file of the <a href="web.html#web-viewer">web viewer</a>.</li>
 <li><b>Title</b> is the title at the start of the first line of the image. Keep it empty for no title.</li>
 <li><b>Scale bar</b> is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar. A line whose words leave no room, as in a narrow figure, has no scale bar. The web viewer has no switch for it.</li>
 <li><b>Annotations</b> shows the labels and the notes on the tracks (see <a href="navigation.html#annotations">Annotations</a>). It also shows the regions in view as bands under the ruler, gray or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.</li>
@@ -98,6 +98,12 @@
 <li>Tracks that overlay a signal track have lanes of their own in the file. A signal track with a comparison shows its own values.</li>
 <li>The web viewer shows only features, variants, reads and signals. If the view has other tracks, such as Hi-C tracks, genie tells you that they are not in the file.</li>
 <li>If the view has more than one locus, the file has the first.</li>
+</ul>
+<h3 id="web-pages">Web pages</h3>
+<p>With <b>Web page</b>, genie saves one HTML file with the view, its data and the <a href="web.html#web-viewer">web viewer</a>. Open it in a web browser from a folder or an e-mail. It needs no other files and no network. The view in the page is the same as in the file of the web viewer (see <a href="#files-for-the-web-viewer">Files for the web viewer</a>). The page shows the light or the dark theme, as the system of the reader sets it.</p>
+<ul>
+<li>The web viewer makes each page about 2.4 MB larger.</li>
+<li>Only the release builds of genie have the web viewer inside. A build from the source code without it tells you that it cannot save web pages. To build genie with it, make the module with <code>tools/web.ps1</code>, and give the path of <code>target/web/genie.wasm</code> in the environment variable <code>GENIE_WASM</code>.</li>
 </ul>
 <h2 id="images-from-the-command-line">Images from the command line</h2>
 <p>To save one image for each region in a BED file, without a window:</p>

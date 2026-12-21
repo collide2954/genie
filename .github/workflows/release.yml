@@ -78,13 +78,16 @@ jobs:
 
   package:
     name: package (${{ matrix.os }})
-    needs: draft
-    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    needs: [draft, web]
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') && needs.web.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
+    env:
+      # The module of the web viewer, for the web pages that genie saves.
+      GENIE_WASM: ${{ github.workspace }}/target/web/genie.wasm
     defaults:
       run:
         shell: bash
@@ -92,6 +95,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+      - name: Get the web viewer
+        uses: actions/download-artifact@v7
+        with:
+          name: web
+          path: target/web
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
@@ -115,6 +123,10 @@ jobs:
       - name: Linux tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfuse2 shared-mime-info
+      - name: Check the web viewer in genie
+        if: runner.os == 'Linux'
+        run: |
+          python3 -c "import sys; head = open('target/web/genie.wasm', 'rb').read(256); sys.exit(head not in open('target/release/genie', 'rb').read())"
       - name: Package
         working-directory: crates/genie
         run: |

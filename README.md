@@ -768,7 +768,7 @@ If a file is in the folder of the session file, the session file has its path re
 
 To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:
 
-- **File** is an image, or the file of the [web viewer](#web-viewer).
+- **File** is an image, a web page, or the file of the [web viewer](#web-viewer).
 - **Title** is the title at the start of the first line of the image. Keep it empty for no title.
 - **Scale bar** is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar. A line whose words leave no room, as in a narrow figure, has no scale bar. The web viewer has no switch for it.
 - **Annotations** shows the labels and the notes on the tracks (see [Annotations](#annotations)). It also shows the regions in view as bands under the ruler, gray or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
@@ -793,6 +793,13 @@ With **Web viewer**, genie writes a JSON file with the options of the [web viewe
 - Tracks that overlay a signal track have lanes of their own in the file. A signal track with a comparison shows its own values.
 - The web viewer shows only features, variants, reads and signals. If the view has other tracks, such as Hi-C tracks, genie tells you that they are not in the file.
 - If the view has more than one locus, the file has the first.
+
+### Web pages
+
+With **Web page**, genie saves one HTML file with the view, its data and the [web viewer](#web-viewer). Open it in a web browser from a folder or an e-mail. It needs no other files and no network. The view in the page is the same as in the file of the web viewer (see [Files for the web viewer](#files-for-the-web-viewer)). The page shows the light or the dark theme, as the system of the reader sets it.
+
+- The web viewer makes each page about 2.4 MB larger.
+- Only the release builds of genie have the web viewer inside. A build from the source code without it tells you that it cannot save web pages. To build genie with it, make the module with `tools/web.ps1`, and give the path of `target/web/genie.wasm` in the environment variable `GENIE_WASM`.
 
 ## Images from the command line
 
@@ -953,6 +960,7 @@ genie page brca1.json page.json
 - For a GFF3 or GTF track, the page has the lines of the file for the features at the reference. A transcript that crosses the reference keeps all of its lines. So a page of one gene takes only a small part of a large file, such as the GFF3 file of GENCODE.
 - A track with a `url` stays as it is. The browser reads its file from the server.
 - Without the second file, genie writes the page to the output.
+- If the name of the second file ends with `.html`, genie writes a web page with the web viewer in it. The export dialog writes the same page (see [Web pages](#web-pages)). The title of the page is the `title` of the options, or the name of the file.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.
 
 ```json

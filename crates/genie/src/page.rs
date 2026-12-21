@@ -2,7 +2,7 @@
 //! files in them. So the page works from a file and without a server. A BAM or CRAM track gets a
 //! cut of its file, as a BAM file. The cut has the reads of the reference of the page. A bigWig or
 //! bedGraph track gets the values of its file there. A GFF3 or GTF track gets the lines of the
-//! features there.
+//! features there. A page whose name ends in `.html` is a web page with the web viewer in it.
 
 use std::ffi::OsString;
 use std::fs;
@@ -45,12 +45,21 @@ pub fn command(arguments: &[OsString]) -> ExitCode {
     }
 }
 
-/// Writes the page of a file of options to a file, or to the output without a file.
+/// Writes the page of a file of options to a file, or to the output without a file. A file whose
+/// name ends in `.html` gets a web page with the web viewer in it.
 fn run(options: &Path, page: Option<&Path>) -> Result<(), String> {
     let text = fs::read_to_string(options)
         .map_err(|error| format!("genie cannot read {}. {error}", options.display()))?;
     let folder = options.parent().unwrap_or(Path::new(""));
-    let text = embedded(&text, folder)?;
+    let mut found = embedded(&text, folder)?;
+    if let Some(page) = page.filter(|page| is_html(page)) {
+        let title = title(&text).unwrap_or_else(|| {
+            let stem = page.file_stem().unwrap_or_default();
+            stem.to_string_lossy().into_owned()
+        });
+        found = crate::webpage::html(&found, &title)?;
+    }
+    let text = found;
     match page {
         Some(page) => {
             fs::write(page, text)
@@ -81,6 +90,17 @@ fn parse(arguments: &[OsString]) -> Result<(PathBuf, Option<PathBuf>), String> {
             "Give a JSON file of options. A second file is optional and gets the page.",
         )),
     }
+}
+
+/// True for the name of a web page, which ends in `.html` or `.htm`.
+fn is_html(path: &Path) -> bool {
+    let end = path.extension().and_then(|end| end.to_str());
+    end.is_some_and(|end| end.eq_ignore_ascii_case("html") || end.eq_ignore_ascii_case("htm"))
+}
+
+/// The title in a text of options, if it has one.
+fn title(options: &str) -> Option<String> {
+    json::parse(options).ok()?.get("title").and_then(Json::text)
 }
 
 /// The options of a page with the data of the files that they name in them, as data URLs. The
@@ -344,7 +364,7 @@ mod tests {
     use genie_web::data::{bam_reads, bigwig_signal, bytes_of};
     use genie_web::viewer::Viewer;
 
-    use super::{USAGE, embedded, parse, run};
+    use super::{USAGE, embedded, is_html, parse, run, title};
     use crate::scratch::{Scratch, read};
     use crate::track::{self, Options};
 
@@ -356,6 +376,38 @@ mod tests {
 
     fn words(text: &str) -> Vec<OsString> {
         text.split_whitespace().map(OsString::from).collect()
+    }
+
+    /// A page whose name ends in .html is a web page with the web viewer in it. Its title comes
+    /// from the options, or from the name of the file. A build without the web viewer says so.
+    #[test]
+    fn pages_named_html_are_web_pages() {
+        let names = [
+            ("view.html", true),
+            ("view.HTM", true),
+            ("view.json", false),
+            ("view", false),
+        ];
+        for (name, web) in names {
+            assert_eq!(is_html(Path::new(name)), web, "{name}");
+        }
+        assert_eq!(
+            title(r#"{"title": "TP53 promoter"}"#).as_deref(),
+            Some("TP53 promoter")
+        );
+        assert_eq!(title(r#"{"reference": {}}"#), None);
+        let scratch = Scratch::new("page-html");
+        let options = r#"{"reference": {"name": "chr1", "start": 1, "sequence": "ACGT"},
+            "tracks": []}"#;
+        let options = scratch.file("view.json", options);
+        let page = options.with_file_name("view.html");
+        let found = run(&options, Some(page.as_path()));
+        if crate::webpage::has_viewer() {
+            let text = std::fs::read_to_string(&page).unwrap();
+            assert!(text.contains("<title>view</title>"), "{found:?}");
+        } else {
+            assert_eq!(found, Err(crate::webpage::MISSING.to_owned()));
+        }
     }
 
     #[test]

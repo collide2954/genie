@@ -10,7 +10,7 @@ use iced::{Alignment, Element, Length, Task};
 
 use crate::icon::{self, Icon};
 use crate::paths::file_name;
-use crate::{export, font, menu, scene, style, svg, track_dialog};
+use crate::{export, font, menu, scene, style, svg, track_dialog, webpage};
 
 use super::view::{HEADER_HEIGHT, across, after_names, hairline, panel_label, ruler_view};
 use super::{Genie, Message, Popup, Session};
@@ -23,8 +23,8 @@ const EXPORT_CUT: &str = "The view is too tall. The image shows only the top par
 /// The changes of the export dialog.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Figuring {
-    /// Chooses the file of the web viewer, or an image.
-    Web(bool),
+    /// Chooses what the dialog writes.
+    Output(Output),
     /// A new title of the image.
     Title(String),
     /// Shows or hides the scale bar.
@@ -33,6 +33,18 @@ pub enum Figuring {
     Bands,
     /// Closes the dialog and asks where to save the file.
     Export,
+}
+
+/// What the export dialog writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Output {
+    /// An image of the view, as PNG or SVG.
+    #[default]
+    Image,
+    /// One web page with the view, its data and the web viewer.
+    Page,
+    /// The file of the web viewer, for a document of Quarto or another web page.
+    Viewer,
 }
 
 /// The bands of the regions in view of a panel, and the number of their rows.
@@ -97,10 +109,14 @@ impl Genie {
     pub(super) fn figuring(&mut self, figuring: Figuring) -> Task<Message> {
         if figuring == Figuring::Export {
             self.close_menus();
+            if self.output == Output::Page && !webpage::has_viewer() {
+                self.warn(webpage::MISSING.to_owned());
+                return Task::none();
+            }
             return self.export();
         }
-        if let Figuring::Web(web) = figuring {
-            self.web = web;
+        if let Figuring::Output(output) = figuring {
+            self.output = output;
             return Task::none();
         }
         self.on_session(|session| {
@@ -109,7 +125,7 @@ impl Genie {
                 Figuring::Title(title) => figure.title = title,
                 Figuring::Scale => figure.scale = !figure.scale,
                 Figuring::Bands => figure.bands = !figure.bands,
-                Figuring::Web(_) | Figuring::Export => {}
+                Figuring::Output(_) | Figuring::Export => {}
             }
         });
         Task::none()
@@ -133,9 +149,14 @@ impl Genie {
             close
         ]
         .align_y(Alignment::Center);
-        let files = [("Image", false), ("Web viewer", true)].map(|(label, web)| {
-            let message = Message::Figure(Figuring::Web(web));
-            menu::item(label, message, self.web == web, true)
+        let outputs = [
+            ("Image", Output::Image),
+            ("Web page", Output::Page),
+            ("Web viewer", Output::Viewer),
+        ];
+        let files = outputs.map(|(label, output)| {
+            let message = Message::Figure(Figuring::Output(output));
+            menu::item(label, message, self.output == output, true)
         });
         let title = text_input("No title", &figure.title)
             .id(TITLE_FIELD)
@@ -149,7 +170,7 @@ impl Genie {
                 "Scale bar",
                 Message::Figure(Figuring::Scale),
                 figure.scale,
-                !self.web
+                self.output == Output::Image
             ),
             menu::item(
                 "Annotations",
@@ -267,12 +288,21 @@ impl Genie {
         };
         let contig = &session.reference.assembly.contigs()[session.contig].name;
         let region = session.viewport.visible();
-        if self.web {
-            let name = format!("{}.json", export::stem(contig, region));
-            return Task::perform(save_as(name, true), Message::PagePicked);
+        let stem = export::stem(contig, region);
+        match self.output {
+            Output::Image => {
+                let name = export::file_name(contig, region);
+                Task::perform(save_as(name, Output::Image), Message::ExportPicked)
+            }
+            Output::Page => Task::perform(
+                save_as(format!("{stem}.html"), Output::Page),
+                Message::PagePicked,
+            ),
+            Output::Viewer => Task::perform(
+                save_as(format!("{stem}.json"), Output::Viewer),
+                Message::PagePicked,
+            ),
         }
-        let name = export::file_name(contig, region);
-        Task::perform(save_as(name, false), Message::ExportPicked)
     }
 
     pub(super) fn export_to(&mut self, path: Option<PathBuf>) -> Task<Message> {
@@ -315,18 +345,20 @@ pub(super) fn is_svg(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
 }
 
-/// Asks where to save an image, or the file of the web viewer.
-async fn save_as(name: String, web: bool) -> Option<PathBuf> {
+/// Asks where to save an image, a web page or the file of the web viewer.
+async fn save_as(name: String, output: Output) -> Option<PathBuf> {
     let dialog = rfd::AsyncFileDialog::new().set_file_name(name);
-    let dialog = if web {
-        dialog
-            .set_title("Export for the web viewer")
-            .add_filter("File of the web viewer", &["json"])
-    } else {
-        dialog
+    let dialog = match output {
+        Output::Image => dialog
             .set_title("Export image")
             .add_filter("PNG image", &["png"])
-            .add_filter("SVG image", &["svg"])
+            .add_filter("SVG image", &["svg"]),
+        Output::Page => dialog
+            .set_title("Save as web page")
+            .add_filter("Web page", &["html"]),
+        Output::Viewer => dialog
+            .set_title("Export for the web viewer")
+            .add_filter("File of the web viewer", &["json"]),
     };
     let file = dialog.save_file().await?;
     Some(file.path().to_owned())

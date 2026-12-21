@@ -19,8 +19,9 @@ use crate::paths::file_name;
 use crate::reference::Reference;
 use crate::saved::HUES;
 use crate::track::{self, Content, Format, Grouping, Lift, Loaded, Source, Track, feature_fields};
+use crate::webpage;
 
-use super::{Genie, Message, Session};
+use super::{Genie, Message, Output, Session};
 
 /// The most bases of a page. Each base is a letter of the file.
 const MOST: u64 = 1_000_000;
@@ -127,20 +128,54 @@ impl Page {
             .map_err(|error| format!("The file could not be saved. {error}"))?;
         Ok(path)
     }
+
+    /// Saves the web page of the view, with the web viewer in it.
+    fn save_page(self, reference: &Reference, path: PathBuf) -> Result<PathBuf, String> {
+        let title = self.title();
+        let page = webpage::html(&self.text(reference)?, &title)?;
+        std::fs::write(&path, page)
+            .map_err(|error| format!("The web page could not be saved. {error}"))?;
+        Ok(path)
+    }
+
+    /// The title of the web page of the view. It is the title of the figure, or the locus.
+    pub(super) fn title(&self) -> String {
+        let title = self
+            .options
+            .iter()
+            .find_map(|(key, value)| match (*key, value) {
+                ("title", Json::Text(title)) => Some(title.clone()),
+                _ => None,
+            });
+        title.unwrap_or_else(|| {
+            let locus = Locus {
+                name: self.name.clone(),
+                span: Span::Region(self.region),
+            };
+            locus.to_string()
+        })
+    }
 }
 
 impl Genie {
-    /// Writes the view to a file for the web viewer.
+    /// Writes the view to a web page, or to a file for the web viewer.
     pub(super) fn export_page(&mut self, path: Option<PathBuf>) -> Task<Message> {
         let (Some(path), Some(session)) = (path, &self.session) else {
             return Task::none();
         };
         let reference = Arc::clone(&session.reference);
+        let web = self.output == Output::Page;
         match session.page() {
             Ok(mut page) => {
                 let note = std::mem::take(&mut page.note);
                 Task::perform(
-                    async move { page.save(&reference, with_json(path)) },
+                    async move {
+                        if web {
+                            page.save_page(&reference, with_end(path, "html"))
+                        } else {
+                            page.save(&reference, with_end(path, "json"))
+                        }
+                    },
                     move |result| Message::PageExported(result, note.clone()),
                 )
             }
@@ -571,14 +606,15 @@ fn cell(value: &str) -> String {
     value.replace(['\t', '\r', '\n'], " ")
 }
 
-/// The path of a JSON file. A path with another end gets `.json`.
-fn with_json(path: PathBuf) -> PathBuf {
+/// The path of a file with an end, such as `json`. A path with another end gets this end.
+fn with_end(path: PathBuf, end: &str) -> PathBuf {
     let extension = path.extension();
-    if extension.is_some_and(|extension| extension.eq_ignore_ascii_case("json")) {
+    if extension.is_some_and(|extension| extension.eq_ignore_ascii_case(end)) {
         return path;
     }
     let mut name = path.into_os_string();
-    name.push(".json");
+    name.push(".");
+    name.push(end);
     name.into()
 }
 
@@ -586,17 +622,19 @@ fn with_json(path: PathBuf) -> PathBuf {
 mod tests {
     use std::path::PathBuf;
 
-    use super::with_json;
+    use super::with_end;
 
     #[test]
-    fn files_of_the_web_viewer_end_with_json() {
-        for (name, file) in [
-            ("view.json", "view.json"),
-            ("view.JSON", "view.JSON"),
-            ("view", "view.json"),
-            ("chr1.2", "chr1.2.json"),
+    fn files_of_the_web_viewer_and_web_pages_end_with_their_kind() {
+        for (name, end, file) in [
+            ("view.json", "json", "view.json"),
+            ("view.JSON", "json", "view.JSON"),
+            ("view", "json", "view.json"),
+            ("chr1.2", "json", "chr1.2.json"),
+            ("view.html", "html", "view.html"),
+            ("view.json", "html", "view.json.html"),
         ] {
-            assert_eq!(with_json(PathBuf::from(name)), PathBuf::from(file));
+            assert_eq!(with_end(PathBuf::from(name), end), PathBuf::from(file));
         }
     }
 }

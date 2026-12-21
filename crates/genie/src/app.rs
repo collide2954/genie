@@ -103,7 +103,7 @@ pub(crate) use cells::Celling;
 pub(crate) use consensus::Agreeing;
 pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
-pub(crate) use export::Figuring;
+pub(crate) use export::{Figuring, Output};
 pub(crate) use genes::Gening;
 pub(crate) use genie_core::samples::Arranging;
 pub(crate) use genie_render::menu::arranging_words;
@@ -139,8 +139,8 @@ pub struct Genie {
     /// What the settings window shows.
     preferences: settings::window::State,
     popup: Option<Popup>,
-    /// True when the export dialog writes the file of the web viewer.
-    web: bool,
+    /// What the export dialog writes.
+    output: Output,
     system: Mode,
     status: Status,
     session: Option<Session>,
@@ -285,7 +285,7 @@ impl Default for Genie {
             saves: Arc::default(),
             preferences: settings::window::State::default(),
             popup: None,
-            web: false,
+            output: Output::Image,
             system: Mode::default(),
             status: Status::default(),
             session: None,
@@ -1689,9 +1689,9 @@ mod tests {
     use super::view::{DROP_HINT, SIGNAL_HINT, VARIANT_HINT, ZOOM_HINT};
     use super::{
         Address, Agreeing, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering,
-        Genie, Isoforming, Lane, Lifting, Message, Offline, Paletting, Paneling, Port, Preparation,
-        Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status, Surrounding,
-        Sweep, Tabling, mouse_button, shortcut, window_event,
+        Genie, Isoforming, Lane, Lifting, Message, Offline, Output, Paletting, Paneling, Port,
+        Preparation, Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status,
+        Surrounding, Sweep, Tabling, mouse_button, shortcut, window_event,
     };
     use crate::card::Changes;
     use crate::export;
@@ -11442,6 +11442,7 @@ ORIGIN
             "Export view",
             "File",
             "Image",
+            "Web page",
             "Web viewer",
             "Title",
             "Scale bar",
@@ -11472,12 +11473,40 @@ ORIGIN
         assert!(!restored.session.as_ref().unwrap().figure.scale);
     }
 
+    /// The export dialog saves one web page with the web viewer in it. A build without the web
+    /// viewer says so in place of asking for the file. The title of the page is the title of the
+    /// figure, or the locus of the view.
+    #[test]
+    fn the_export_dialog_saves_web_pages() {
+        let mut genie = with_links();
+        let _ = genie.update(Message::Command(Command::Export));
+        let _ = genie.update(Message::Figure(Figuring::Output(Output::Page)));
+        assert_eq!(genie.output, Output::Page);
+        let session = genie.session.as_ref().unwrap();
+        let locus = genie_core::Locus {
+            name: session.reference.assembly.contigs()[session.contig]
+                .name
+                .clone(),
+            span: genie_core::Span::Region(session.viewport.visible()),
+        };
+        assert_eq!(session.page().unwrap().title(), locus.to_string());
+        let _ = genie.update(Message::Figure(Figuring::Title("TP53 promoter".to_owned())));
+        let session = genie.session.as_ref().unwrap();
+        assert_eq!(session.page().unwrap().title(), "TP53 promoter");
+        let _ = genie.update(Message::Figure(Figuring::Export));
+        let missing = shows(&genie, crate::webpage::MISSING);
+        assert_eq!(missing, !crate::webpage::has_viewer());
+        let path = PathBuf::from("/data/view.html");
+        let _ = genie.update(Message::PageExported(Ok(path), String::new()));
+        assert!(shows(&genie, "Saved view.html."));
+    }
+
     #[test]
     fn the_export_dialog_writes_the_file_of_the_web_viewer() {
         let mut genie = with_links();
         let _ = genie.update(Message::Command(Command::Export));
-        let _ = genie.update(Message::Figure(Figuring::Web(true)));
-        assert!(genie.web);
+        let _ = genie.update(Message::Figure(Figuring::Output(Output::Viewer)));
+        assert_eq!(genie.output, Output::Viewer);
         let note = "1 track is not in the file, because the web viewer shows only features, \
                     variants, reads and signals.";
         let page = genie.session.as_ref().unwrap().page().unwrap();
