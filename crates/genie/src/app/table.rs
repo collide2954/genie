@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use genie_core::compare::Outcome;
 use genie_core::{Counting, Region, Span, Target, grouped};
 use iced::widget::scrollable::{Direction, RelativeOffset, Scrollbar};
 use iced::widget::text::Wrapping;
@@ -18,7 +19,7 @@ use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::table::Table;
 use crate::theme::tokens;
-use crate::track::{self, Content};
+use crate::track::{self, COMPARISON, Content};
 use crate::{font, style};
 
 /// The height of the table, with its header.
@@ -63,6 +64,8 @@ pub(super) struct VariantTable {
     built: Option<(Built, Arc<Table>)>,
     /// The rows in view in their order and the widths of the columns, with the key of the view.
     shown: Option<(Shown, Vec<usize>, Vec<f32>)>,
+    /// How many rows in view have each outcome of a comparison with another file.
+    outcomes: Option<String>,
     /// Why the table has no rows.
     hint: Option<&'static str>,
 }
@@ -111,6 +114,24 @@ fn widths(table: &Table, order: &[usize]) -> Vec<f32> {
             (longest as f32 * CHARACTER + PADDING).clamp(MIN_WIDTH, MAX_WIDTH)
         })
         .collect()
+}
+
+/// The numbers of the rows with each outcome of a comparison with another file, for example "9 in
+/// both files · 2 only here". Nothing for a table without a comparison.
+fn outcomes(table: &Table, order: &[usize]) -> Option<String> {
+    let at = table.column(COMPARISON)?;
+    let words = Outcome::ALL.into_iter().filter_map(|outcome| {
+        let rows = order.iter().map(|&row| &table.rows[row].cells[at]);
+        let count = rows.filter(|cell| *cell == outcome.label()).count();
+        let words = match outcome {
+            Outcome::Shared => "in both files",
+            Outcome::Genotype => "with another genotype",
+            Outcome::Only => "only here",
+        };
+        (count > 0).then(|| format!("{} {words}", grouped(count as u64)))
+    });
+    let words: Vec<String> = words.collect();
+    (!words.is_empty()).then(|| words.join(" · "))
 }
 
 async fn save_tsv(name: String) -> Option<PathBuf> {
@@ -293,6 +314,7 @@ impl Genie {
             };
             let order = built.order(visible, table.sort, &table.search);
             let widths = widths(built, &order);
+            table.outcomes = outcomes(built, &order);
             table.shown = Some((shown, order, widths));
         }
         table.hint = None;
@@ -325,6 +347,10 @@ impl Genie {
         let words = match count {
             1 => "1 variant in view".to_owned(),
             _ => format!("{} variants in view", grouped(count as u64)),
+        };
+        let words = match table.outcomes.as_ref().filter(|_| count > 0) {
+            Some(outcomes) => format!("{words} · {outcomes}"),
+            None => words,
         };
         let header = row![
             text(format!("Variants · {}", track.name))

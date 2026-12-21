@@ -8,7 +8,9 @@ use genie_core::cells::CellMap;
 use genie_core::{Assembly, Region};
 use genie_formats::fields::Rule;
 
-use super::{Depths, Lift, Loaded, Options, Phasing, Scope, Source, Track, load_track, with_ld};
+use super::{
+    Depths, Lift, Loaded, Options, Phasing, Rival, Scope, Source, Track, load_track, with_ld,
+};
 use crate::reference::Reference;
 
 /// All that a load of a track needs, so that it can run on another thread.
@@ -23,6 +25,8 @@ pub struct Job {
     phasing: Option<Phasing>,
     cells: Option<Arc<CellMap>>,
     depths: Option<Depths>,
+    /// The other file of the comparison of the variants.
+    rival: Option<Rival>,
     /// The samples whose LD shows, or nothing for all samples.
     samples: Option<Arc<[usize]>>,
     step: u64,
@@ -49,6 +53,7 @@ impl Job {
             phasing: Phasing::of(tracks, track, contig),
             cells: track.cells.as_ref().map(|cells| Arc::clone(&cells.map)),
             depths: Depths::of(tracks, track, place, bases),
+            rival: Rival::of(tracks, track),
             samples: track.ld_samples(),
             step,
             detail: track.source.detailed(bases),
@@ -89,6 +94,7 @@ impl Job {
             phased: &phased,
             cells: self.cells.as_ref(),
             depths: self.depths.as_ref(),
+            rival: self.rival.as_ref(),
         };
         let lift = self.lift.as_deref();
         let loaded = load_track(

@@ -34,7 +34,9 @@ use genie_render::scene::Hue;
 use genie_render::signal::{Operation, Scale, Style};
 
 use crate::location::{Location, Reader};
+use crate::reference::Reference;
 
+mod against;
 mod cells;
 mod columns;
 mod consensus;
@@ -56,6 +58,7 @@ mod signal;
 mod species;
 mod variants;
 
+pub use against::{Rival, can_compare, differences};
 pub use cells::{CellLanes, Cells, barcode};
 pub use columns::{ColumnFile, Pick};
 pub use contacts::{ContactFile, Showing};
@@ -652,6 +655,8 @@ pub struct Options {
     /// The IDs of the two read tracks of a depth ratio track. The ratio is the depth of the first
     /// over the depth of the second.
     pub depths: Option<(u64, u64)>,
+    /// The ID of the variant track that a variant track compares its variants with.
+    pub against: Option<u64>,
 }
 
 /// The phased SNVs of a sample of a variant track, which give haplotypes to reads.
@@ -708,6 +713,7 @@ impl Default for Options {
             phase: None,
             cells: 0,
             depths: None,
+            against: None,
         }
     }
 }
@@ -2725,6 +2731,8 @@ pub enum Change {
     Compare(Option<u64>),
     /// The operation of the comparison of a signal track.
     Operation(Operation),
+    /// Compare the variants of a variant track with those of another variant track, or stop.
+    Against(Option<u64>),
     /// The viewpoint of the virtual 4C of a Hi-C track, or none to stop it.
     Viewpoint(Option<u64>),
     /// Show the track, or hide it. A hidden track does not show and drops its data.
@@ -2825,6 +2833,7 @@ pub fn change(tracks: &mut Vec<Track>, id: u64, change: Change) {
             }
         }
         Change::Compare(other) => compare(tracks, position, other),
+        Change::Against(other) => against::set(tracks, position, other),
         Change::Operation(operation) => operate(&mut tracks[position], operation),
         Change::Viewpoint(viewpoint) => tracks[position].plot.viewpoint = viewpoint,
         Change::Ld(choice) => tracks[position].change_ld(choice),
@@ -2917,6 +2926,7 @@ fn removed(tracks: &mut [Track], id: u64) {
     {
         track.plot.splicing = None;
     }
+    against::stop(tracks, id);
 }
 
 /// Changes the operation of the comparison of a signal track.
@@ -3220,7 +3230,7 @@ pub fn motif_sites(
     location: Location,
     set: Arc<genie_formats::motifs::MotifSet>,
     (picks, p): (Vec<usize>, f64),
-    reference: Arc<crate::reference::Reference>,
+    reference: Arc<Reference>,
 ) -> Source {
     let file = MotifFile::new(set, picks, p, reference);
     Source {
@@ -3256,7 +3266,7 @@ pub fn depth_ratio(assembly: &Assembly, name: &str, key: String) -> Source {
 }
 
 /// A track that genie makes from the bases of the reference, with no file.
-pub fn make(made: Made, reference: Arc<crate::reference::Reference>) -> Source {
+pub fn make(made: Made, reference: Arc<Reference>) -> Source {
     let (location, name) = (Location::Made(made.key()), made.name());
     let gc = matches!(made, Made::Gc(_));
     let file = MadeFile::new(made, reference);
@@ -3478,6 +3488,8 @@ pub fn with_ld(loaded: Loaded, samples: Option<&[usize]>) -> Loaded {
 pub const REVIEW: &str = "Review";
 /// The name of the field of the review note of a variant.
 pub const REVIEW_NOTE: &str = "Review note";
+/// The name of the field that tells whether the other file of a comparison has a variant.
+pub const COMPARISON: &str = "Comparison";
 
 /// The rules of a filter with the labels of the fields of a track. A rule that names an INFO key
 /// of a variant file, as `EUR_AF`, takes the label of the field of that key.
@@ -3491,7 +3503,8 @@ pub fn labeled_rules(source: &Source, rules: &[fields::Rule]) -> Vec<fields::Rul
 
 /// The fields of a variant for its card, the filters and the variant table. With the trios of
 /// the track, the Inheritance field lists what their calls say, as Mendelian error, De novo or
-/// Consistent. The review mark of the variant gives the first fields.
+/// Consistent. The review mark of the variant gives the first fields, and the comparison with
+/// another file gives the next one.
 pub fn variant_fields(
     source: &Source,
     variant: &Variant,
@@ -3513,6 +3526,12 @@ pub fn variant_fields(
                 value: review.note.clone(),
             });
         }
+    }
+    if let Some(compared) = &variant.compared {
+        found.push(Field {
+            label: COMPARISON.to_owned(),
+            value: compared.outcome.label().to_owned(),
+        });
     }
     found.extend(vcf::variant_fields(variant, file.infos(), trios));
     found
@@ -3584,7 +3603,8 @@ pub fn cut_signal(
 
 /// How to load a region. It has the step of the summaries, whether to load the records or their
 /// density, the filter and the length of the contig. It also has the phased SNVs that give
-/// haplotypes to reads, in the order of their places, and the cell type of each barcode.
+/// haplotypes to reads, in the order of their places, and the cell type of each barcode. A
+/// variant track that compares has the other file.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Scope<'a> {
     pub step: u64,
@@ -3595,6 +3615,7 @@ pub struct Scope<'a> {
     pub cells: Option<&'a Arc<CellMap>>,
     /// The two read files of a depth ratio track.
     pub depths: Option<&'a Depths>,
+    pub rival: Option<&'a Rival>,
 }
 
 /// How far out of a region of reads genie reads the phased SNVs, for reads that reach out of it.
@@ -3683,7 +3704,13 @@ pub fn load_kept(
     let loaded = match &source.format {
         Format::Features(file) => file.load(location, contig, region, scope, DENSITY_BUDGET)?,
         Format::Variants(file) => {
-            let loaded = file.load(location, contig, region, scope)?;
+            let loaded = match scope.rival.filter(|_| scope.detail) {
+                Some(rival) => {
+                    let variants = rival.variants(source, (contig, region), &mut reference)?;
+                    Loaded::variants(region, variants, file.samples().len())
+                }
+                None => file.load(location, contig, region, scope)?,
+            };
             match options.baf {
                 Some(sample) => {
                     let found = file.fractions(location, (contig, region), sample)?;
@@ -3758,21 +3785,53 @@ pub fn association_fields(source: &Source, association: &Association) -> Vec<Fie
 }
 
 /// What decides which features or variants stay in a track. It has the rules of the filter of the
-/// track, and the trios and the review marks that give fields to its variants.
+/// track, and the trios and the review marks that give fields to its variants. A filter on the
+/// comparison of the variants also has the other file and the reference.
 #[derive(Debug, Clone, Default)]
 pub struct Keep {
     rules: Vec<Rule>,
     trios: Arc<[Trio]>,
     reviews: Arc<Reviews>,
+    rival: Option<(Rival, Arc<Reference>)>,
 }
 
 impl Keep {
-    pub fn of(track: &Track) -> Self {
+    pub fn of(tracks: &[Track], track: &Track, reference: &Arc<Reference>) -> Self {
+        let rules = &track.filter.rules;
+        let compares = rules.iter().any(|rule| rule.label == COMPARISON);
+        let rival = compares.then(|| Rival::of(tracks, track)).flatten();
         Self {
-            rules: track.filter.rules.clone(),
+            rules: rules.clone(),
             trios: Arc::clone(&track.trios),
             reviews: Arc::clone(&track.reviews),
+            rival: rival.map(|rival| (rival, Arc::clone(reference))),
         }
+    }
+
+    /// The other file of the comparison, when the filter has a rule on its outcome.
+    pub fn rival(&self) -> Option<&Rival> {
+        self.rival.as_ref().map(|(rival, _)| rival)
+    }
+
+    /// The variants of a region of a file, with what the comparison tells of them when the filter
+    /// has a rule on it.
+    fn variants(
+        &self,
+        source: &Source,
+        file: &VariantFile,
+        contig: &str,
+        region: Region,
+    ) -> Result<Vec<Variant>, String> {
+        let Some((rival, reference)) = &self.rival else {
+            return file.variants(source.data(), contig, region);
+        };
+        let assembly = &reference.assembly;
+        let place = assembly.find(contig);
+        let place = place.ok_or_else(|| format!("The reference has no contig {contig}."))?;
+        let length = assembly.contigs()[place].length;
+        rival.variants(source, (contig, region), &mut |window| {
+            reference.fetch(place, window.clamp_to(length))
+        })
     }
 
     /// Tells whether a variant stays. The contig has its name in the file.
@@ -3893,7 +3952,7 @@ fn kept(source: &Source, contig: &str, region: Region, keep: &Keep) -> Result<Ve
             .collect(),
         Format::Variants(file) => {
             let judge = keep.judge(source, contig);
-            file.variants(source.data(), contig, region)?
+            keep.variants(source, file, contig, region)?
                 .iter()
                 .filter(|variant| judge(variant))
                 .map(|variant| variant.span)
@@ -3932,8 +3991,8 @@ pub fn hides(source: &Source, contig: &str, span: Region, name: &str, keep: &Kee
                     .collect()
             })
             .unwrap_or_default(),
-        Format::Variants(file) => file
-            .variants(source.data(), contig, span)
+        Format::Variants(file) => keep
+            .variants(source, file, contig, span)
             .map(|variants| {
                 variants
                     .iter()

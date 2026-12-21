@@ -1331,7 +1331,11 @@ fn variants_body(
         let marks = variants::review_marks(viewport, found, &verdicts);
         primitives.extend(marks.into_iter().map(|primitive| primitive.lowered(arcs)));
     }
-    let top = arcs + strip;
+    if track.options.against.is_some() {
+        let marks = variants::comparison_marks(viewport, found).into_iter();
+        primitives.extend(marks.map(|primitive| primitive.lowered(arcs + strip)));
+    }
+    let top = arcs + strips(track);
     let trios = track.trios_on(contig);
     let mut marks = variants::trio_marks(viewport, found, mode, rows, &trios);
     marks.extend(variants::scene(viewport, found, mode, rows));
@@ -1443,12 +1447,22 @@ pub(super) fn locus_zoom(
 
 /// The height of the strip of review marks over the sites of a variant track. The strip has no
 /// height until the track has a mark.
-pub(super) fn review_strip(track: &Track) -> f32 {
+fn review_strip(track: &Track) -> f32 {
     if track.reviews.is_empty() {
         0.0
     } else {
-        variants::REVIEW_HEIGHT
+        variants::STRIP_HEIGHT
     }
+}
+
+/// The height of the strips of marks over the sites of a variant track. The strip of a comparison
+/// with another track is under the strip of the review marks.
+pub(super) fn strips(track: &Track) -> f32 {
+    let compared = track
+        .options
+        .against
+        .map_or(0.0, |_| variants::STRIP_HEIGHT);
+    review_strip(track) + compared
 }
 
 /// The density of a variant track in a wide view, with the lane of its B-allele frequencies
@@ -2378,7 +2392,7 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             features::shape(rows, (mode, session.drawing.labels.size))
         }
         Some(Content::Variants(calls)) => {
-            let arcs = variants::breakend_height(&calls.variants) + review_strip(track);
+            let arcs = variants::breakend_height(&calls.variants) + strips(track);
             let ld = ld_height(track, panel, contig);
             let above = arcs + variants::SITE_HEIGHT + lane + ld;
             variants::shape(above, mode, &track.rows)
@@ -2816,6 +2830,36 @@ fn phase_section(session: &Session, track: &Track) -> Option<Section> {
     Some(section)
 }
 
+/// The other variant tracks that a variant track can compare its variants with. A click on the
+/// chosen one stops the comparison. The item under it hides the variants of both files, and it
+/// shows until the filter has that rule.
+fn compare_section(session: &Session, track: &Track) -> Option<Section> {
+    if !track::can_compare(track) {
+        return None;
+    }
+    let mut section = Section::new("Compare with", Vec::new());
+    for other in session
+        .tracks
+        .iter()
+        .filter(|other| other.id != track.id && track::can_compare(other))
+    {
+        let used = track.options.against == Some(other.id);
+        if used {
+            section.chosen.push(section.items.len());
+        }
+        let change = Change::Against((!used).then_some(other.id));
+        let message = Message::TrackChanged(track.id, change);
+        section.items.push((other.name.clone(), message));
+        let rule = track::differences();
+        if used && !track.filter.rules.contains(&rule) {
+            section.indented.push(section.items.len());
+            let add = Message::Filter(track.id, Filtering::Add(rule));
+            section.items.push(("Only differences".to_owned(), add));
+        }
+    }
+    (!section.items.is_empty()).then_some(section)
+}
+
 /// The folder items of a track menu. They move the track to another folder of the tracks panel,
 /// to a new folder, or out of its folder.
 fn folder_section(session: &Session, track: &Track) -> Section {
@@ -2856,9 +2900,9 @@ pub(super) fn links(session: &Session, track: &Track) -> Vec<Section> {
     sections
 }
 
-/// The sections of a track menu for the kind of the track. A family track has the trio filters. A
-/// signal track has the operations of its comparison, the tracks that overlay it, or the tracks to
-/// overlay or to compare with.
+/// The sections of a track menu for the kind of the track. A family track has the trio filters, and
+/// a variant track has the tracks to compare with. A signal track has the operations of its
+/// comparison, the tracks that overlay it, or the tracks to overlay or to compare with.
 fn kind_links(session: &Session, track: &Track) -> Vec<Section> {
     if let Some(own) = track.source.own() {
         let export = Message::Own(super::Owning::Export(track.id));
@@ -2866,7 +2910,8 @@ fn kind_links(session: &Session, track: &Track) -> Vec<Section> {
         return vec![Section::new("My features", export.into_iter().collect())];
     }
     if track.source.has_variants() {
-        return trio_section(track).into_iter().collect();
+        let compare = compare_section(session, track);
+        return trio_section(track).into_iter().chain(compare).collect();
     }
     if track.source.has_reads() {
         return phase_section(session, track)

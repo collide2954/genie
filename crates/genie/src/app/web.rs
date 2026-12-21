@@ -28,8 +28,8 @@ const TOO_WIDE: &str = "The web viewer shows 1 Mb or less. Zoom in, then export 
 const FIRST: &str = "The file has only the first locus.";
 const OVERLAID: &str = "The overlaid tracks have lanes of their own in the file, because the web \
     viewer has no overlays.";
-const COMPARED: &str = "The tracks with a comparison show their own values in the file, because the \
-    web viewer has no comparisons.";
+const COMPARED: &str = "The tracks with a comparison show only their own data in the file, because \
+    the web viewer has no comparisons.";
 
 /// The keys and the values of an object of the file.
 type Options = Vec<(&'static str, Json)>;
@@ -215,10 +215,9 @@ impl Session {
         notes.extend(left_out(wide, "read track").map(|left| {
             format!("{left} not in the file, because the view is too wide for reads.")
         }));
-        let (overlaid, compared) = (
-            shown().any(|track| track.over.is_some()),
-            shown().any(|track| track.plot.math.is_some()),
-        );
+        let overlaid = shown().any(|track| track.over.is_some());
+        let compared =
+            shown().any(|track| track.plot.math.is_some() || track.options.against.is_some());
         notes.extend(overlaid.then(|| OVERLAID.to_owned()));
         notes.extend(compared.then(|| COMPARED.to_owned()));
         notes.extend((self.count() > 1).then(|| FIRST.to_owned()));

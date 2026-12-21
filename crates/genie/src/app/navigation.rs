@@ -551,7 +551,8 @@ impl Genie {
             return self.inform(text);
         }
         let source = Arc::clone(&track.source);
-        let (names, keep) = (track.contigs.clone(), Keep::of(track));
+        let names = track.contigs.clone();
+        let keep = Keep::of(&session.tracks, track, &session.reference);
         let (reference, contig) = (Arc::clone(&session.reference), session.contig);
         Task::perform(
             async move {
@@ -672,7 +673,8 @@ impl Genie {
         let checks = self.filtered_for(named).into_iter().filter_map(|id| {
             let track = session.tracks.iter().find(|track| track.id == id)?;
             let contig = track.contigs.get(named.contig)?.clone()?;
-            let (source, keep) = (Arc::clone(&track.source), Keep::of(track));
+            let source = Arc::clone(&track.source);
+            let keep = Keep::of(&session.tracks, track, &session.reference);
             let (name, span) = (named.name.clone(), named.span);
             Some(Task::perform(
                 async move {

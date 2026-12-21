@@ -4,6 +4,7 @@
 use genie_core::alignment::{
     Alignment, FIRST, MATE_REVERSE, MATE_UNMAPPED, PAIRED, REVERSE, SECOND,
 };
+use genie_core::compare::Copies;
 use genie_core::consensus::{self, LEAST_READS, Place};
 use genie_core::samples::Arrangement;
 use genie_core::signal::Bin;
@@ -285,6 +286,53 @@ pub fn trio_lines(trios: &[Trio], members: &[usize], variant: &Variant) -> Vec<S
         .collect()
 }
 
+/// The lines of a variant card for the samples that have another genotype in the other file of a
+/// comparison. An example is "HG002: 1 copy here, 2 copies in truth.vcf.gz". The row of some
+/// samples has only the lines of its samples. The site also counts the samples without a line.
+pub fn comparison_lines(
+    variant: &Variant,
+    names: &[String],
+    other: &str,
+    members: Option<&[usize]>,
+) -> Vec<String> {
+    let Some(found) = &variant.compared else {
+        return Vec::new();
+    };
+    let mut lines: Vec<String> = found
+        .samples
+        .iter()
+        .filter(|difference| members.is_none_or(|members| members.contains(&difference.sample)))
+        .filter_map(|difference| {
+            let name = names.get(difference.sample)?;
+            let allele = difference
+                .allele
+                .filter(|_| variant.alternates.len() > 1)
+                .map_or_else(String::new, |allele| format!(", allele {allele}"));
+            let (here, there) = (copies(difference.here), copies(difference.there));
+            Some(format!("{name}{allele}: {here} here, {there} in {other}"))
+        })
+        .collect();
+    if members.is_none() {
+        match found.others {
+            0 => {}
+            1 => lines.push("+1 more sample".to_owned()),
+            more => lines.push(format!("+{} more samples", grouped(more as u64))),
+        }
+    }
+    lines
+}
+
+/// The words for how often a genotype has an allele, as "1 copy" or "0 to 2 copies". A genotype
+/// with a missing allele gives a range.
+fn copies(count: Copies) -> String {
+    match (count.least, count.most) {
+        (1, 1) => "1 copy".to_owned(),
+        (least, most) if least == most => format!("{least} copies"),
+        (least, most) if least + 1 == most => format!("{least} or {most} copies"),
+        (least, most) => format!("{least} to {most} copies"),
+    }
+}
+
 /// A share of alleles with at most three decimals, or in scientific form when it is small.
 fn frequency(other: u64, alleles: u64) -> String {
     let share = other as f64 / alleles.max(1) as f64;
@@ -541,6 +589,7 @@ pub fn read_fields(read: &Alignment) -> Vec<Field> {
 
 #[cfg(test)]
 mod tests {
+    use genie_core::compare::{self, Copies, Found, Outcome};
     use genie_core::consensus::{self, Difference, Place};
     use genie_core::samples::{Arrangement, Group};
     use genie_core::signal::Bin;
@@ -549,8 +598,8 @@ mod tests {
     use genie_core::{Counting, Feature, Region, Strand};
 
     use super::{
-        annotations, call_words, coding, consensus_lines, facts, feature_words, genotype,
-        group_lines, more, row_call, short, signal_facts, trio_lines, variant_words,
+        annotations, call_words, coding, comparison_lines, consensus_lines, facts, feature_words,
+        genotype, group_lines, more, row_call, short, signal_facts, trio_lines, variant_words,
     };
     use crate::consensus::Under;
 
@@ -856,6 +905,56 @@ mod tests {
         );
         assert_eq!(trio_lines(&[trio], &[1], &variant), [] as [String; 0]);
         assert_eq!(trio_lines(&[trio], &[0, 1], &variant), [] as [String; 0]);
+    }
+
+    #[test]
+    fn comparison_lines_count_the_copies_of_an_allele_in_both_files() {
+        let names = ["kid", "dad", "mum"].map(str::to_owned);
+        let difference = |sample, allele, here: (u8, u8), there: (u8, u8)| {
+            let copies = |(least, most)| Copies { least, most };
+            compare::Difference {
+                sample,
+                allele,
+                here: copies(here),
+                there: copies(there),
+            }
+        };
+        let mut variant = site("rs7");
+        let lines = |variant: &Variant, members: Option<&[usize]>| {
+            comparison_lines(variant, &names, "truth.vcf", members)
+        };
+        assert_eq!(lines(&variant, None), [""; 0]);
+        let mut found = Found {
+            outcome: Outcome::Genotype,
+            samples: vec![
+                difference(0, Some(1), (1, 1), (2, 2)),
+                difference(2, Some(1), (0, 0), (0, 1)),
+            ],
+            others: 0,
+        };
+        variant.compared = Some(Box::new(found.clone()));
+        assert_eq!(
+            lines(&variant, None),
+            [
+                "kid: 1 copy here, 2 copies in truth.vcf",
+                "mum: 0 copies here, 0 or 1 copies in truth.vcf"
+            ]
+        );
+        assert_eq!(
+            lines(&variant, Some(&[2])),
+            ["mum: 0 copies here, 0 or 1 copies in truth.vcf"]
+        );
+        assert_eq!(lines(&variant, Some(&[1])), [""; 0]);
+        variant.alternates.push("T".to_owned());
+        found.samples = vec![difference(1, Some(2), (0, 2), (1, 1))];
+        found.others = 1;
+        variant.compared = Some(Box::new(found.clone()));
+        let line = "dad, allele 2: 0 to 2 copies here, 1 copy in truth.vcf";
+        assert_eq!(lines(&variant, None), [line, "+1 more sample"]);
+        assert_eq!(lines(&variant, Some(&[1])), [line]);
+        found.others = 1_200;
+        variant.compared = Some(Box::new(found));
+        assert_eq!(lines(&variant, None), [line, "+1,200 more samples"]);
     }
 
     #[test]

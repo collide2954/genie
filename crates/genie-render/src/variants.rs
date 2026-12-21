@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use genie_core::compare::Outcome;
 use genie_core::interaction::Interaction;
 use genie_core::review::Verdict;
 use genie_core::trio::{self, Inheritance, Trio};
@@ -217,10 +218,10 @@ fn sites(
     primitives
 }
 
-/// The height of the strip of review marks above the sites.
-pub const REVIEW_HEIGHT: f32 = 4.0;
-/// The narrowest review mark, wider than a narrow site so that its color shows.
-const REVIEW_WIDTH: f32 = 7.0;
+/// The height of a strip of marks above the sites, for the reviews or for the comparison.
+pub const STRIP_HEIGHT: f32 = 4.0;
+/// The narrowest mark of a strip, wider than a narrow site so that its color shows.
+const MARK_WIDTH: f32 = 7.0;
 
 /// The color of the review mark of a verdict, which is green for true, vermillion for false and
 /// gray for not sure.
@@ -232,32 +233,56 @@ pub fn verdict_paint(verdict: Verdict) -> Paint {
     }
 }
 
-/// The marks of the reviewed variants in a strip above the sites. A mark is as wide as the marks
-/// of its site and at least `REVIEW_WIDTH`. The verdicts come in the same order as the variants.
+/// The color of the mark of a variant in a comparison with another file. It is gray for a variant
+/// that both files have, and orange for another genotype. Vermillion shows a variant that the
+/// other file does not have.
+pub fn outcome_paint(outcome: Outcome) -> Paint {
+    match outcome {
+        Outcome::Shared => Paint::Muted,
+        Outcome::Genotype => Paint::Hue(Hue::Orange),
+        Outcome::Only => Paint::Hue(Hue::Vermillion),
+    }
+}
+
+/// The marks of the reviewed variants in a strip above the sites. The verdicts come in the same
+/// order as the variants.
 pub fn review_marks(
     viewport: Viewport,
     variants: &[Variant],
     verdicts: &[Option<Verdict>],
 ) -> Vec<Primitive> {
+    let marks = variants.iter().zip(verdicts);
+    let marks =
+        marks.filter_map(|(variant, verdict)| Some((variant.span, verdict_paint((*verdict)?))));
+    strip(viewport, marks)
+}
+
+/// The marks of the variants that a comparison found in another file or not, in a strip above the
+/// sites. A variant without an outcome has no mark.
+pub fn comparison_marks(viewport: Viewport, variants: &[Variant]) -> Vec<Primitive> {
+    let marks = variants.iter().filter_map(|variant| {
+        let found = variant.compared.as_ref()?;
+        Some((variant.span, outcome_paint(found.outcome)))
+    });
+    strip(viewport, marks)
+}
+
+/// The marks of a strip that are in view. A mark is as wide as the marks of its site and at least
+/// `MARK_WIDTH`.
+fn strip(viewport: Viewport, marks: impl Iterator<Item = (Region, Paint)>) -> Vec<Primitive> {
     let visible = viewport.visible();
-    variants
-        .iter()
-        .zip(verdicts)
-        .filter_map(|(variant, verdict)| {
-            let verdict = (*verdict)?;
-            let span = variant.span;
-            if span.start() > visible.end() || span.end() < visible.start() {
-                return None;
-            }
+    marks
+        .filter(|(span, _)| span.start() <= visible.end() && span.end() >= visible.start())
+        .map(|(span, paint)| {
             let (x, width) = cell(viewport, span);
-            let wide = width.max(REVIEW_WIDTH);
-            Some(Primitive::Rect {
+            let wide = width.max(MARK_WIDTH);
+            Primitive::Rect {
                 x: x + (width - wide) / 2.0,
                 y: 0.0,
                 width: wide,
-                height: REVIEW_HEIGHT - 1.0,
-                paint: verdict_paint(verdict),
-            })
+                height: STRIP_HEIGHT - 1.0,
+                paint,
+            }
         })
         .collect()
 }
@@ -501,6 +526,7 @@ pub fn hit(
 
 #[cfg(test)]
 mod tests {
+    use genie_core::compare::{Found, Outcome};
     use genie_core::samples::{Arrangement, Group, Tint};
     use genie_core::trio::{Sex, Trio};
     use genie_core::variant::{Annotations, Call, Structure, Sv, Variant};
@@ -509,9 +535,9 @@ mod tests {
     use genie_core::review::Verdict;
 
     use super::{
-        BREAKEND_HEIGHT, Breakends, REVIEW_HEIGHT, SITE_HEIGHT, breakend_height, cell, colored,
-        group, hit, note_at, review_marks, row_height, rows_lowered, scene, shape, trio_marks,
-        verdict_paint,
+        BREAKEND_HEIGHT, Breakends, SITE_HEIGHT, STRIP_HEIGHT, breakend_height, cell, colored,
+        comparison_marks, group, hit, note_at, review_marks, row_height, rows_lowered, scene,
+        shape, trio_marks, verdict_paint,
     };
     use crate::features::Mode;
     use crate::samples::{GROUP_GAP, Rows, STRIP};
@@ -793,7 +819,7 @@ mod tests {
             Some(Verdict::False),
         ];
         let found = rects(&review_marks(view(0, 100), &sites, &verdicts));
-        let height = REVIEW_HEIGHT - 1.0;
+        let height = STRIP_HEIGHT - 1.0;
         assert_eq!(
             found,
             [
@@ -805,6 +831,39 @@ mod tests {
         let found = rects(&review_marks(view(0, 100), &wide, &[Some(Verdict::False)]));
         assert_eq!(found[0].0, [0.0, 0.0, 19.0, height]);
         assert_eq!(verdict_paint(Verdict::False), Paint::Hue(Hue::Vermillion));
+    }
+
+    /// A comparison with another file gives each variant a mark in the color of its outcome. A
+    /// variant that the comparison leaves out has no mark.
+    #[test]
+    fn compared_sites_have_a_mark_in_the_color_of_their_outcome() {
+        let site = |start: u64, outcome: Option<Outcome>| Variant {
+            compared: outcome.map(|outcome| {
+                Box::new(Found {
+                    outcome,
+                    samples: Vec::new(),
+                    others: 0,
+                })
+            }),
+            ..variant(start, "A", "T", &[])
+        };
+        let sites = [
+            site(10, Some(Outcome::Shared)),
+            site(20, None),
+            site(30, Some(Outcome::Genotype)),
+            site(50, Some(Outcome::Only)),
+            site(500, Some(Outcome::Only)),
+        ];
+        let found = rects(&comparison_marks(view(0, 100), &sites));
+        let height = STRIP_HEIGHT - 1.0;
+        assert_eq!(
+            found,
+            [
+                ([7.0, 0.0, 7.0, height], Paint::Muted),
+                ([27.0, 0.0, 7.0, height], Paint::Hue(Hue::Orange)),
+                ([47.0, 0.0, 7.0, height], Paint::Hue(Hue::Vermillion)),
+            ]
+        );
     }
 
     /// A lane between the sites and the rows moves the rows down and keeps the sites.

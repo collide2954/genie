@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -51,6 +51,7 @@
           <li><a href="#b-allele-frequency">B-allele frequency</a></li>
           <li><a href="#depth-ratio">Depth ratio</a></li>
           <li><a href="#variant-review">Variant review</a></li>
+          <li><a href="#variant-comparison">Variant comparison</a></li>
           <li><a href="#ld">LD</a></li>
           <li><a href="#sashimi-plots">Sashimi plots</a></li>
           <li><a href="#isoforms">Isoforms</a></li>
@@ -205,6 +206,20 @@
 <li>A strip over the sites shows the mark of each variant: green for true, vermillion for false and gray for not sure. The card and the variant table show the fields <b>Review</b> and <b>Review note</b>, and filters can use them.</li>
 <li><b>Export…</b> saves the marks as a TSV file with the chromosome, position, ID, alleles, mark and note. For a VCF file on the computer, it can also save a copy of the file. The copy has the INFO fields REVIEW and REVIEW_NOTE on the marked variants. A name that ends in .gz gives a copy with bgzip. genie does not write over the open file.</li>
 <li>Sessions and undo keep the marks. genie cannot review the variants of a lifted track.</li>
+</ul>
+<h2 id="variant-comparison">Variant comparison</h2>
+<p>Two files can have the calls of the same samples, for example your calls and a truth set, or the calls of two variant callers. genie shows which variants are in both files, which ones have another genotype, and which ones only one file has.</p>
+<ul>
+<li>Right-click a variant track and click the other variant track under <b>Compare with</b>. The palette also has <b>Compare the variants with</b> each other variant track. The comparison goes both ways, so each of the two tracks shows what the other file has. Click the name again to stop.</li>
+<li>A strip over the sites has a mark for each variant. A gray mark shows a variant of both files, and an orange mark shows another genotype. A vermillion mark shows a variant that only the file of the track has. The card, the variant table and the filters have the field <b>Comparison</b> with the values &quot;In both files&quot;, &quot;Other genotype&quot; and &quot;Only here&quot;.</li>
+<li>For another genotype, the card counts the copies of the allele in both files. An example is &quot;HG002: 1 copy here, 2 copies in truth.vcf.gz&quot;.</li>
+<li><b>Only differences</b> in the menu hides the variants that both files have. <b>Next variant</b> and <b>Previous variant</b> then go to the next or the previous difference in the whole file. The variant table counts the variants in view for each value of the field.</li>
+<li>Two files can write the same change in different ways. genie compares the changes that the alleles make to the reference. A deletion at the left end of a repeat is the same as one at its right end. The two places can be at most 1,000 bases apart. A record with two alternate alleles can match two records of the other file, and a record of two bases can match two SNVs.</li>
+<li>One file can write a change as a mix of insertions, deletions and SNVs that the other file writes in another way. genie shows these variants as differences. For the numbers of a benchmark, use a tool such as <code>vcfeval</code>, which finds more of them.</li>
+<li>A structural variant of 50 bases or more matches a structural variant of the same type in the other file. Their starts are at most 500 bases apart, and the shorter one has 70 % or more of the length of the longer one. Truvari has the same limits.</li>
+<li>Samples with the same name compare with each other. When each file has one sample, these two samples compare. Without such samples, only the alleles compare. A genotype with a missing allele matches each genotype that it can be.</li>
+<li>All variants of the other file count, also the ones that its filter hides. genie does not use the confident regions of a truth set. Open their BED file as a track to see which variants are in them.</li>
+<li>Sessions and undo keep the comparison. It stops when one of the two tracks closes. A lifted track cannot compare, and the density in a wide view has no strip.</li>
 </ul>
 <h2 id="ld">LD</h2>
 <p>LD (linkage disequilibrium) tells how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.</p>

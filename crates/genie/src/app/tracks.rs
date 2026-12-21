@@ -1097,19 +1097,36 @@ impl Genie {
 }
 
 /// The card of a variant, from its site or from a row of its genotypes. The site of a track
-/// with groups of samples counts the alleles of each group.
-fn variant_detail(track: &Track, contig: usize, variant: Variant, line: Option<usize>) -> Detail {
+/// with groups of samples counts the alleles of each group. A track that compares with another one
+/// also tells which samples have another genotype there.
+fn variant_detail(
+    session: &Session,
+    (track, contig): (&Track, usize),
+    variant: Variant,
+    line: Option<usize>,
+) -> Detail {
     let rows = &track.rows;
     let sample = line.and_then(|line| {
         let members = rows.members.get(line)?;
         genie_render::card::row_call(track.source.samples(), members, &variant)
     });
-    let groups = match line {
+    let mut groups = match line {
         None => genie_render::card::group_lines(&track.arrangement, &variant),
         Some(line) => rows.members.get(line).map_or_else(Vec::new, |members| {
             genie_render::card::trio_lines(&track.trios_on(contig), members, &variant)
         }),
     };
+    let against = track.options.against;
+    if let Some(other) = session
+        .tracks
+        .iter()
+        .find(|other| against == Some(other.id))
+    {
+        let (names, name) = (track.source.samples(), &other.name);
+        let members = line.map(|line| rows.members.get(line).map_or(&[][..], Vec::as_slice));
+        let lines = genie_render::card::comparison_lines(&variant, names, name, members);
+        groups.extend(lines);
+    }
     Detail::Variant {
         variant,
         sample,
@@ -1486,7 +1503,7 @@ fn variants_detail(
     (x, y): (f32, f32),
 ) -> Option<Detail> {
     let arcs = variants::breakend_height(&calls.variants);
-    let top = arcs + super::view::review_strip(track);
+    let top = arcs + super::view::strips(track);
     let room = super::view::fraction_height(data);
     let ld = super::view::ld_height(track, panel, contig);
     let under = y - top - variants::SITE_HEIGHT;
@@ -1495,8 +1512,8 @@ fn variants_detail(
         let breakends = variants::Breakends::new(&calls.variants, name);
         let index = breakends.hit(viewport, x, y)?;
         return Some(variant_detail(
-            track,
-            contig,
+            session,
+            (track, contig),
             calls.variants[index].clone(),
             None,
         ));
@@ -1513,8 +1530,8 @@ fn variants_detail(
     let below = (y - top).max(0.0);
     let (index, line) = variants::hit(viewport, &calls.variants, mode, rows, x, below)?;
     Some(variant_detail(
-        track,
-        contig,
+        session,
+        (track, contig),
         calls.variants[index].clone(),
         line,
     ))
@@ -1585,8 +1602,8 @@ fn site_detail(track: &Track, viewport: Viewport, sites: &[Site], x: f32) -> Opt
 }
 
 /// Links the open tracks of a session that it restores as the session links them. The links are
-/// the overlays, the comparisons of signal tracks, the variant tracks that phase reads, and the
-/// read tracks of depth ratios.
+/// the overlays, the comparisons of signals, splicing and variants, the variant tracks that phase
+/// reads, and the read tracks of depth ratios.
 fn relink(tracks: &mut Vec<Track>, saved: &Saved) {
     let saved_at = |location: &Location| {
         saved
@@ -1670,9 +1687,19 @@ fn relink(tracks: &mut Vec<Track>, saved: &Saved) {
             track.plot.splicing = Some(track::Splice::Track(other));
         }
     }
+    let rivals: Vec<(u64, u64)> = tracks
+        .iter()
+        .filter(|track| track.options.against.is_none())
+        .filter_map(|track| {
+            let other = saved.tracks[saved_at(&track.source.location)?].against?;
+            Some((track.id, open(tracks, other)?))
+        })
+        .collect();
+    for (id, other) in rivals {
+        track::change(tracks, id, Change::Against(Some(other)));
+    }
 }
 
-/// Gives a track the settings of a session, and the chain file to read for its lift.
 /// Gives a new track the look that the settings have for its kind. The range stays, because it
 /// comes from the file.
 fn start(track: &mut Track, starts: &Starts) {
@@ -1683,6 +1710,7 @@ fn start(track: &mut Track, starts: &Starts) {
     }
 }
 
+/// Gives a track the settings of a session, and the chain file to read for its lift.
 fn apply_saved(track: &mut Track, found: &SavedTrack) -> Option<Location> {
     if let Some(name) = &found.name {
         track.name.clone_from(name);

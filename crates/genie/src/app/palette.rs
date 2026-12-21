@@ -134,6 +134,29 @@ fn splice_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
         .collect()
 }
 
+/// The actions that compare the variants of a track with each other variant track. For the track
+/// in use, the action stops the comparison.
+fn compare_actions(tracks: &[Track], track: &Track) -> Vec<Action> {
+    if !crate::track::can_compare(track) {
+        return Vec::new();
+    }
+    let (id, name) = (track.id, track.name.as_str());
+    tracks
+        .iter()
+        .filter(|other| other.id != id && crate::track::can_compare(other))
+        .map(|other| {
+            let used = track.options.against == Some(other.id);
+            let words = if used {
+                format!("Stop comparing the variants with {}", other.name)
+            } else {
+                format!("Compare the variants with {}", other.name)
+            };
+            let change = Change::Against((!used).then_some(other.id));
+            Action::new(words, name, Message::TrackChanged(id, change))
+        })
+        .collect()
+}
+
 /// The actions that group, sort and color the samples of a track by the fields of a table.
 fn sample_actions(track: &Track, fields: &[String]) -> Vec<Action> {
     if track.source.samples().is_empty() {
@@ -179,6 +202,7 @@ fn tracks_actions(session: &Session) -> Vec<Action> {
         actions.extend(phase_actions(&session.tracks, track));
         actions.extend(depth_actions(&session.tracks, track));
         actions.extend(splice_actions(&session.tracks, track));
+        actions.extend(compare_actions(&session.tracks, track));
     }
     actions
 }

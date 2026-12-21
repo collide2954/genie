@@ -121,7 +121,7 @@ impl Table {
         Self { columns, rows }
     }
 
-    #[cfg(test)]
+    /// The place of the column with a name.
     pub fn column(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|known| known == name)
     }

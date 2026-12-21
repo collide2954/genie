@@ -9150,9 +9150,14 @@ ORIGIN
     }
 
     fn variant_source() -> Arc<Source> {
+        variants_named("calls.vcf")
+    }
+
+    /// A variant file with the samples NA1 and NA2, and without records.
+    fn variants_named(name: &str) -> Arc<Source> {
         Arc::new(Source {
-            location: PathBuf::from("/data/calls.vcf").into(),
-            name: "calls.vcf".to_owned(),
+            location: PathBuf::from(format!("/data/{name}")).into(),
+            name: name.to_owned(),
             data: None,
             format: Format::Variants(VariantFile::Table {
                 table: genie_formats::features::Table::new(Vec::new()),
@@ -9363,40 +9368,41 @@ ORIGIN
         genie
     }
 
+    /// The messages of a click on an item under a heading of the open menu, the first item at 0.
+    /// The names of tracks are also the labels of their lanes, so the place finds the item.
+    fn click_under(genie: &Genie, heading: &str, place: f32) -> Vec<Message> {
+        let window = Size::new(1024.0, 1200.0);
+        let settings = iced::Settings::default();
+        let mut ui = iced_test::Simulator::with_size(settings, window, genie.view());
+        let heading = ui.find(heading).unwrap().bounds();
+        let y = heading.y + 18.0 + place * 22.6 + 10.0;
+        ui.point_at(Point::new(heading.x + 10.0, y));
+        let _ = ui.simulate(simulator::click());
+        ui.into_messages().collect()
+    }
+
     /// The menu of a read track lists the variant tracks under "Phase by", and the samples of
     /// the one in use. Sessions keep the variant track and the sample, and the phase stops when
     /// the variant track goes.
     #[test]
     fn read_menus_phase_the_reads_by_the_snvs_of_a_variant_track() {
         use crate::track::Phase;
-        let window = Size::new(1024.0, 1200.0);
-        let settings = iced::Settings::default;
         let mut genie = with_reads();
-        let _ = genie.update(Message::WindowResized(window));
+        let _ = genie.update(Message::WindowResized(Size::new(1024.0, 1200.0)));
         let _ = genie.update(Message::TrackOpened(Ok(variant_source())));
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
-        // The items under the heading, the first at 0. The variant track names are also the
-        // labels of their lanes.
-        let click_item = |genie: &Genie, place: f32| -> Vec<Message> {
-            let mut ui = iced_test::Simulator::with_size(settings(), window, genie.view());
-            let heading = ui.find("Phase by").unwrap().bounds();
-            let y = heading.y + 18.0 + place * 22.6 + 10.0;
-            ui.point_at(Point::new(heading.x + 10.0, y));
-            let _ = ui.simulate(simulator::click());
-            ui.into_messages().collect()
-        };
         let phase = Phase {
             track: 1,
             sample: 0,
         };
         let on = Message::TrackChanged(0, Change::Phase(Some(phase)));
-        let messages = click_item(&genie, 0.0);
+        let messages = click_under(&genie, "Phase by", 0.0);
         assert!(messages.contains(&on), "{messages:?}");
         let _ = genie.update(on);
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
         let second = Phase { sample: 1, ..phase };
         let second = Message::TrackChanged(0, Change::Phase(Some(second)));
-        let messages = click_item(&genie, 2.0);
+        let messages = click_under(&genie, "Phase by", 2.0);
         assert!(messages.contains(&second), "{messages:?}");
         let _ = genie.update(second);
         assert!(palette_shows(
@@ -9456,7 +9462,7 @@ ORIGIN
         assert!(shows(&genie, "chr1:21 A > G rs20"));
         let _ = genie.update(Message::Command(Command::Mark(Verdict::False)));
         assert_eq!(reviews(&genie), 1);
-        let strip = genie_render::variants::REVIEW_HEIGHT;
+        let strip = genie_render::variants::STRIP_HEIGHT;
         assert!((height(&genie) - plain - strip).abs() < 0.01);
         let _ = genie.update(Message::Review(Reviewing::Note("strand bias".to_owned())));
         let _ = genie.update(Message::TrackHovered(0, 0, Some(over(20.5, 9.0))));
@@ -9477,6 +9483,156 @@ ORIGIN
         let _ = genie.update(Message::Review(Reviewing::Close));
         let _ = genie.update(Message::Command(Command::Mark(Verdict::True)));
         assert_eq!(reviews(&genie), 0);
+    }
+
+    /// A variant track that compares with truth.vcf. rs20 is in both files. NA1 has another
+    /// genotype of rs300 there, and rs700 is only in the file of the track.
+    fn with_comparison() -> Genie {
+        use genie_core::compare::{Copies, Difference, Found, Outcome};
+        let mut genie = opened();
+        let _ = genie.update(Message::TrackOpened(Ok(variant_source())));
+        let _ = genie.update(Message::TrackOpened(Ok(variants_named("truth.vcf"))));
+        let _ = genie.update(Message::TrackChanged(0, Change::Against(Some(1))));
+        let compared = |start: u64, outcome: Outcome, samples: Vec<Difference>| Variant {
+            compared: Some(Box::new(Found {
+                outcome,
+                samples,
+                others: 0,
+            })),
+            ..site(start, vec![Call::Het, Call::Alternate])
+        };
+        let other = Difference {
+            sample: 0,
+            allele: Some(1),
+            here: Copies { least: 1, most: 1 },
+            there: Copies { least: 2, most: 2 },
+        };
+        let variants = vec![
+            compared(20, Outcome::Shared, Vec::new()),
+            compared(300, Outcome::Genotype, vec![other]),
+            compared(700, Outcome::Only, Vec::new()),
+        ];
+        let region = Region::between(0, 1_000);
+        let track = &mut genie.session.as_mut().unwrap().tracks[0];
+        track.slot.wanted = Some((0, region));
+        let loaded = Loaded {
+            options: track.options,
+            ..Loaded::variants(region, variants, 2)
+        };
+        track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
+        genie
+    }
+
+    /// The ID of the track that each track compares its variants with.
+    fn rivals(genie: &Genie) -> Vec<Option<u64>> {
+        let tracks = genie.session.as_ref().unwrap().tracks.iter();
+        tracks.map(|track| track.options.against).collect()
+    }
+
+    /// The menu of a variant track lists the other variant tracks under "Compare with", and so
+    /// does the palette. The menu also has the filter for the differences until the track has it.
+    #[test]
+    fn variant_tracks_compare_from_the_menu_and_the_palette() {
+        let mut genie = opened();
+        let _ = genie.update(Message::WindowResized(Size::new(1024.0, 1200.0)));
+        let _ = genie.update(Message::TrackOpened(Ok(variant_source())));
+        let menu = Message::TrackMenu(0, Point::new(100.0, 40.0));
+        let _ = genie.update(menu.clone());
+        assert!(!shows(&genie, "Compare with"));
+        let _ = genie.update(Message::TrackOpened(Ok(variants_named("truth.vcf"))));
+        let _ = genie.update(menu.clone());
+        let on = Message::TrackChanged(0, Change::Against(Some(1)));
+        let messages = click_under(&genie, "Compare with", 0.0);
+        assert!(messages.contains(&on), "{messages:?}");
+        assert!(!shows(&genie, "Only differences"));
+        let _ = genie.update(on);
+        assert_eq!(rivals(&genie), [Some(1), Some(0)]);
+        let _ = genie.update(menu.clone());
+        let add = Message::Filter(0, Filtering::Add(crate::track::differences()));
+        let messages = click_under(&genie, "Compare with", 1.0);
+        assert!(messages.contains(&add), "{messages:?}");
+        let _ = genie.update(add);
+        let _ = genie.update(menu);
+        assert!(!shows(&genie, "Only differences"));
+        let off = Message::TrackChanged(0, Change::Against(None));
+        let messages = click_under(&genie, "Compare with", 0.0);
+        assert!(messages.contains(&off), "{messages:?}");
+        let words = "Stop comparing the variants with truth.vcf";
+        assert!(palette_shows(&mut genie, "stop compar truth", words));
+        let _ = genie.update(off);
+        assert_eq!(rivals(&genie), [None, None]);
+        let rules = |genie: &Genie| genie.session.as_ref().unwrap().tracks[0].filter.rules.len();
+        assert_eq!(rules(&genie), 0);
+        let words = "Compare the variants with calls.vcf";
+        assert!(palette_shows(
+            &mut genie,
+            "compare the variants calls",
+            words
+        ));
+        let _ = genie.update(Message::Command(Command::Undo));
+        assert_eq!((rivals(&genie), rules(&genie)), (vec![Some(1), Some(0)], 1));
+    }
+
+    /// A strip over the sites, the cards and the variant table show what the other file has. The
+    /// row of a sample has only the line of that sample.
+    #[test]
+    fn compared_variants_show_what_the_other_file_has() {
+        let height = |genie: &Genie| {
+            let session = genie.session.as_ref().unwrap();
+            super::view::body_height(session, &session.tracks[0])
+        };
+        let mut genie = with_comparison();
+        let strip = genie_render::variants::STRIP_HEIGHT;
+        assert!((height(&genie) - height(&with_variants()) - strip).abs() < 0.01);
+        let line = "NA1: 1 copy here, 2 copies in truth.vcf";
+        for (y, has) in [(9.0, true), (26.0, true), (36.0, false)] {
+            let _ = genie.update(Message::TrackHovered(0, 0, Some(over(300.5, y))));
+            assert!(shows(&genie, "Comparison"), "{y}");
+            assert!(shows(&genie, "Other genotype"), "{y}");
+            assert_eq!(shows(&genie, line), has, "{y}");
+        }
+        assert!(shows(&genie, "NA2 · homozygous alternate"));
+        let _ = genie.update(Message::Table(Tabling::Open(0)));
+        assert!(shows(
+            &genie,
+            "3 variants in view · 1 in both files · 1 with another genotype · 1 only here"
+        ));
+        let hide = Filtering::Add(crate::track::differences());
+        let _ = genie.update(Message::Filter(0, hide));
+        assert_eq!(shown_ids(&genie), ["rs300", "rs700"]);
+        assert!(shows(
+            &genie,
+            "2 variants in view · 1 with another genotype · 1 only here"
+        ));
+    }
+
+    /// Sessions keep a comparison, also when the other track opens first. It stops when one of its
+    /// tracks closes or gets a lift, and undo opens the track and compares again.
+    #[test]
+    fn sessions_keep_the_comparison_of_two_variant_tracks() {
+        let mut genie = with_comparison();
+        let base = std::path::Path::new("/data");
+        let text = genie.saved().unwrap().text(base);
+        assert!(
+            text.contains("against = 2") && text.contains("against = 1"),
+            "{text}"
+        );
+        let mut restored = opened();
+        restored.restoring = Some(crate::saved::Saved::parse(&text, base).unwrap());
+        restored.waiting = 2;
+        let _ = restored.update(Message::TrackOpened(Ok(variants_named("truth.vcf"))));
+        assert_eq!(rivals(&restored), [None]);
+        let _ = restored.update(Message::TrackOpened(Ok(variant_source())));
+        assert_eq!(rivals(&restored), [Some(0), Some(1)]);
+        let _ = genie.update(Message::TrackChanged(1, Change::Remove));
+        assert_eq!(rivals(&genie), [None]);
+        let _ = genie.update(Message::Command(Command::Undo));
+        assert_eq!(rivals(&genie), [Some(1), Some(0)]);
+        let read = Lifting::Read(Some(0), shift_file(), Ok(shift()));
+        let _ = genie.update(Message::Lift(read));
+        assert_eq!(rivals(&genie), [None, None]);
+        let _ = genie.update(Message::TrackMenu(1, Point::new(100.0, 40.0)));
+        assert!(!shows(&genie, "Compare with"));
     }
 
     /// LD in the track menu adds the r² of the pairs of variants in view under the sites. A
@@ -11308,8 +11464,8 @@ ORIGIN
         let page = |genie: &Genie| genie.session.as_ref().unwrap().page().unwrap();
         let overlaid = "The overlaid tracks have lanes of their own in the file, because the web \
                         viewer has no overlays.";
-        let compared = "The tracks with a comparison show their own values in the file, because \
-                        the web viewer has no comparisons.";
+        let compared = "The tracks with a comparison show only their own data in the file, \
+                        because the web viewer has no comparisons.";
         let mut genie = with_two_signals();
         assert_eq!((page(&genie).tracks.len(), &*page(&genie).note), (2, ""));
         let _ = genie.update(Message::TrackChanged(1, Change::Overlay(0)));
@@ -11323,6 +11479,12 @@ ORIGIN
         assert_eq!(
             (page(&genie).tracks.len(), &*page(&genie).note),
             (2, compared)
+        );
+        let mut genie = with_comparison();
+        genie.session.as_mut().unwrap().tracks[1].hidden = true;
+        assert_eq!(
+            (page(&genie).tracks.len(), &*page(&genie).note),
+            (1, compared)
         );
     }
 

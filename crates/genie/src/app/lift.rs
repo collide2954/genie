@@ -12,7 +12,7 @@ use iced::Task;
 
 use super::{Genie, Message};
 use crate::location::Location;
-use crate::track::{self, Lift};
+use crate::track::{self, Change, Lift};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lifting {
@@ -119,11 +119,13 @@ impl Genie {
     }
 
     /// Moves the data of a track to the assembly in view with a chain file. Without one, it shows
-    /// the data as it is. Then it loads the data and the names of the track again.
+    /// the data as it is. Then it loads the data and the names of the track again. A lifted track
+    /// cannot compare its variants, so the comparison stops.
     fn set_lift(&mut self, id: u64, lift: Option<(Location, Arc<Chains>)>) -> Task<Message> {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
+        track::change(&mut session.tracks, id, Change::Against(None));
         let assembly = &session.reference.assembly;
         let Some(track) = session.tracks.iter_mut().find(|track| track.id == id) else {
             return Task::none();

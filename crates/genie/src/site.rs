@@ -55,6 +55,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "B-allele frequency",
             "Depth ratio",
             "Variant review",
+            "Variant comparison",
             "LD",
             "Sashimi plots",
             "Isoforms",
@@ -924,7 +925,7 @@ mod tests {
         assert!(
             description("manual/tracks.html")
                 .unwrap()
-                .contains("variant table, B-allele frequency, depth ratio, variant review, LD, ")
+                .contains("depth ratio, variant review, variant comparison, LD, ")
         );
         assert_eq!(
             description("manual/index.html").as_deref(),

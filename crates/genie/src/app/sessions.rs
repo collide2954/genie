@@ -252,6 +252,7 @@ impl Genie {
                 phase: None,
                 cells: 0,
                 depths: None,
+                against: None,
                 ..track.options
             },
             plot: Plot {
@@ -309,6 +310,7 @@ impl Genie {
                 .options
                 .depths
                 .and_then(|(first, second)| Some((place(first)?, place(second)?))),
+            against: track.options.against.and_then(place),
             species: track.species.picked().map(<[String]>::to_vec),
         }
     }

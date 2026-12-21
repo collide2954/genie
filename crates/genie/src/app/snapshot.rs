@@ -390,6 +390,7 @@ mod tests {
     use std::sync::Arc;
 
     use genie_core::Region;
+    use genie_core::compare::Outcome;
     use genie_formats::features::Entry;
 
     use genie_web::viewer::Viewer;
@@ -782,6 +783,40 @@ mod tests {
         genie.on_session(|session| session.figure.title = "geneA".to_owned());
         genie.visit(&entry("geneA", "chr1", start, end)).unwrap();
         genie
+    }
+
+    /// A session with two variant files that compare loads what the other file has for each
+    /// variant, so the images show it too.
+    #[test]
+    fn snapshots_compare_the_variants_of_two_files() {
+        let scratch = Scratch::new("snapshot-compare");
+        scratch.file("ref.fa", format!(">chr1\n{}\n", "ACGT".repeat(250)));
+        scratch.file("ref.fa.fai", FAI);
+        let header = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
+        let row = |place: u64, id: &str| format!("chr1\t{place}\t{id}\tA\tG\t.\tPASS\t.\n");
+        let calls = [header, &row(101, "both"), &row(201, "alone")].concat();
+        scratch.file("calls.vcf", calls);
+        scratch.file("truth.vcf", [header, &row(101, "truth")].concat());
+        let session = "[session]\nreference = ref.fa\nlocus = chr1:1-1000\n\
+                       [track]\nfile = calls.vcf\nagainst = 2\nhide = Comparison: In both files\n\
+                       [track]\nfile = truth.vcf\n";
+        let genie = page_view(&scratch.file("work.genie", session), true);
+        let tracks = &genie.session.as_ref().unwrap().tracks;
+        let found = |track: &track::Track| -> Vec<(String, Option<Outcome>)> {
+            let track::Content::Variants(calls) = &track.data(0).unwrap().content else {
+                panic!("expected variants");
+            };
+            let variants = calls.variants.iter();
+            variants
+                .map(|variant| {
+                    let compared = variant.compared.as_ref();
+                    (variant.id.clone(), compared.map(|found| found.outcome))
+                })
+                .collect()
+        };
+        let one = |id: &str, outcome: Outcome| [(id.to_owned(), Some(outcome))];
+        assert_eq!(found(&tracks[0]), one("alone", Outcome::Only));
+        assert_eq!(found(&tracks[1]), one("truth", Outcome::Shared));
     }
 
     /// Checks that the two pages have the same marks. The app draws its PNG with its own widgets.

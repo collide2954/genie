@@ -16,7 +16,7 @@ use crate::{font, style};
 
 use super::labels::Pane;
 use super::regions::{SQUARE, color, has_words, note_part, row_style, swatches};
-use super::view::{lanes_height, read_rows, review_strip};
+use super::view::{lanes_height, read_rows, strips};
 use super::{Genie, Message, Owning, Regions, Session};
 
 /// The field of the note in the open card.
@@ -165,7 +165,7 @@ impl Session {
                 let mut found = calls.variants.iter();
                 let found = found.find(|variant| same(variant.span, *variant))?;
                 let (x, y) = variants::note_at(viewport, found.span)?;
-                let top = variants::breakend_height(&calls.variants) + review_strip(track);
+                let top = variants::breakend_height(&calls.variants) + strips(track);
                 Some((x, y + top))
             }
             _ => None,

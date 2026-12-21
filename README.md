@@ -488,6 +488,21 @@ Look at the variants of a file one after the other, for example the calls of a v
 - **Export…** saves the marks as a TSV file with the chromosome, position, ID, alleles, mark and note. For a VCF file on the computer, it can also save a copy of the file. The copy has the INFO fields REVIEW and REVIEW_NOTE on the marked variants. A name that ends in .gz gives a copy with bgzip. genie does not write over the open file.
 - Sessions and undo keep the marks. genie cannot review the variants of a lifted track.
 
+## Variant comparison
+
+Two files can have the calls of the same samples, for example your calls and a truth set, or the calls of two variant callers. genie shows which variants are in both files, which ones have another genotype, and which ones only one file has.
+
+- Right-click a variant track and click the other variant track under **Compare with**. The palette also has **Compare the variants with** each other variant track. The comparison goes both ways, so each of the two tracks shows what the other file has. Click the name again to stop.
+- A strip over the sites has a mark for each variant. A gray mark shows a variant of both files, and an orange mark shows another genotype. A vermillion mark shows a variant that only the file of the track has. The card, the variant table and the filters have the field **Comparison** with the values "In both files", "Other genotype" and "Only here".
+- For another genotype, the card counts the copies of the allele in both files. An example is "HG002: 1 copy here, 2 copies in truth.vcf.gz".
+- **Only differences** in the menu hides the variants that both files have. **Next variant** and **Previous variant** then go to the next or the previous difference in the whole file. The variant table counts the variants in view for each value of the field.
+- Two files can write the same change in different ways. genie compares the changes that the alleles make to the reference. A deletion at the left end of a repeat is the same as one at its right end. The two places can be at most 1,000 bases apart. A record with two alternate alleles can match two records of the other file, and a record of two bases can match two SNVs.
+- One file can write a change as a mix of insertions, deletions and SNVs that the other file writes in another way. genie shows these variants as differences. For the numbers of a benchmark, use a tool such as `vcfeval`, which finds more of them.
+- A structural variant of 50 bases or more matches a structural variant of the same type in the other file. Their starts are at most 500 bases apart, and the shorter one has 70 % or more of the length of the longer one. Truvari has the same limits.
+- Samples with the same name compare with each other. When each file has one sample, these two samples compare. Without such samples, only the alleles compare. A genotype with a missing allele matches each genotype that it can be.
+- All variants of the other file count, also the ones that its filter hides. genie does not use the confident regions of a truth set. Open their BED file as a track to see which variants are in them.
+- Sessions and undo keep the comparison. It stops when one of the two tracks closes. A lifted track cannot compare, and the density in a wide view has no strip.
+
 ## LD
 
 LD (linkage disequilibrium) tells how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.

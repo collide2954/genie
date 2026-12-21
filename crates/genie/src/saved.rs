@@ -213,6 +213,8 @@ pub struct SavedTrack {
     pub depths: Option<(usize, usize)>,
     /// The place of the read track that a read track compares its splicing with.
     pub splice_with: Option<usize>,
+    /// The place of the variant track that a variant track compares its variants with.
+    pub against: Option<usize>,
     /// The picked species of a track of a multiple alignment, by their names in its file.
     pub species: Option<Vec<String>>,
 }
@@ -246,6 +248,7 @@ impl SavedTrack {
             cells: None,
             depths: None,
             splice_with: None,
+            against: None,
             species: None,
         }
     }
@@ -445,14 +448,9 @@ fn plot(section: &Section) -> Plot {
     }
 }
 
-/// The place of the read track that a read track compares its splicing with, counted from 1 in
-/// the file.
-fn splice_with(section: &Section) -> Option<usize> {
-    section
-        .value("splicing")?
-        .parse::<usize>()
-        .ok()?
-        .checked_sub(1)
+/// The place of the other track that a key of a track names, counted from 1 in the file.
+fn place_of(section: &Section, key: &str) -> Option<usize> {
+    section.value(key)?.parse::<usize>().ok()?.checked_sub(1)
 }
 
 /// The entries of the picked motifs of a motif track and of its threshold of p.
@@ -537,10 +535,7 @@ fn read_track(section: &Section, base: &Path, location: Location) -> SavedTrack 
     SavedTrack {
         location,
         name: section.value("name").map(str::to_owned),
-        over: section
-            .value("overlay")
-            .and_then(|text| text.parse::<usize>().ok())
-            .and_then(|number| number.checked_sub(1)),
+        over: place_of(section, "overlay"),
         compare: comparison(section),
         mode: section.value("mode").and_then(|name| find(&MODES, name)),
         hue: section
@@ -586,7 +581,8 @@ fn read_track(section: &Section, base: &Path, location: Location) -> SavedTrack 
             .zip(section.value("cell types"))
             .map(|(table, column)| (read(table, base), column.to_owned())),
         depths: depths(section),
-        splice_with: splice_with(section),
+        splice_with: place_of(section, "splicing"),
+        against: place_of(section, "against"),
         species: species(section),
     }
 }
@@ -724,6 +720,9 @@ fn track_entries(track: &SavedTrack, base: &Path) -> Vec<(&'static str, String)>
     }
     if let Some(other) = track.splice_with {
         entries.push(("splicing", (other + 1).to_string()));
+    }
+    if let Some(other) = track.against {
+        entries.push(("against", (other + 1).to_string()));
     }
     if let Some(name) = &track.normalization {
         entries.push(("normalization", name.clone()));
@@ -1025,6 +1024,7 @@ fn options(section: &Section) -> Options {
         phase: None,
         cells: 0,
         depths: None,
+        against: None,
     }
 }
 
@@ -1181,6 +1181,7 @@ mod tests {
             phase: None,
             cells: 0,
             depths: None,
+            against: None,
         }
     }
 
@@ -1597,6 +1598,24 @@ mod tests {
             let parsed = Saved::parse(&text, &base()).unwrap();
             assert_eq!(parsed.tracks[0].splice_with, None, "{broken}");
             assert_eq!(parsed.tracks[0].plot.splicing, None, "{broken}");
+        }
+    }
+
+    #[test]
+    fn variant_tracks_keep_the_track_that_they_compare_with() {
+        let mut compared = saved();
+        compared.tracks[0].against = Some(1);
+        compared.tracks[1].against = Some(0);
+        let text = compared.text(&base());
+        for line in ["against = 2", "against = 1"] {
+            assert!(text.contains(line), "{text}");
+        }
+        assert_eq!(Saved::parse(&text, &base()), Ok(compared));
+        assert!(!saved().text(&base()).contains("against"));
+        for broken in ["against = 0", "against = b.vcf"] {
+            let text = format!("[session]\nreference = ref.fa\n[track]\nfile = a.vcf\n{broken}\n");
+            let parsed = Saved::parse(&text, &base()).unwrap();
+            assert_eq!(parsed.tracks[0].against, None, "{broken}");
         }
     }
 
