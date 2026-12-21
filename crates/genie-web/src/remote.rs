@@ -17,7 +17,9 @@ use crate::pile::{Builder, KEPT};
 use crate::viewer::{Data, Reference};
 
 /// The types of files that a page reads from a server.
-pub const TYPES: [&str; 6] = ["bed", "vcf", "bam", "cram", "bigwig", "bedgraph"];
+pub const TYPES: [&str; 8] = [
+    "bed", "gff3", "gtf", "vcf", "bam", "cram", "bigwig", "bedgraph",
+];
 /// The most bytes of a text file or of an index that a page reads.
 const WHOLE: u64 = 32 << 20;
 /// The most bytes of the parts of a file that one view reads.

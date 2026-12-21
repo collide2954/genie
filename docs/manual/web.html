@@ -83,7 +83,7 @@
 <tr><td><code>reference</code></td><td>The <code>name</code> of the sequence, the <code>start</code> of its first base (default 1) and the <code>sequence</code> as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome.</td></tr>
 <tr><td><code>locus</code></td><td>The locus at the start, for example <code>chr17:43,044,295-43,125,483</code>. The default is the full reference.</td></tr>
 <tr><td><code>title</code>, <code>label</code></td><td>The words of the first line. <code>caption: false</code> removes the line.</td></tr>
-<tr><td><code>tracks</code></td><td>The tracks, with the options in the next table. The viewer shows BED, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from <code>genie page</code> and the export dialog.</td></tr>
+<tr><td><code>tracks</code></td><td>The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from <code>genie page</code> and the export dialog.</td></tr>
 <tr><td><code>samples</code></td><td>A sample table for the VCF tracks, with a <code>name</code> and <code>data</code>, as in the app.</td></tr>
 <tr><td><code>regions</code></td><td>The regions, which show as bands under the ruler. Each has a <code>locus</code>, and can have a <code>name</code>, a <code>color</code> and a <code>note</code>. A region with a color shows through all tracks. The card of its band shows the note.</td></tr>
 <tr><td><code>width</code>, <code>height</code></td><td>A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than <code>height</code> scrolls.</td></tr>
@@ -94,7 +94,7 @@
 <div class="table"><table>
 <thead><tr><th>Track option</th><th>Use</th></tr></thead>
 <tbody>
-<tr><td><code>name</code>, <code>data</code></td><td>The name of the file and its data: text, bytes or a data URL, plain or gzip. <code>type</code> is <code>bed</code>, <code>vcf</code>, <code>bam</code>, <code>bigwig</code> or <code>bedgraph</code>. Give it when the name does not end in such an extension, or in <code>.bw</code> or <code>.bdg</code>.</td></tr>
+<tr><td><code>name</code>, <code>data</code></td><td>The name of the file and its data: text, bytes or a data URL, plain or gzip. <code>type</code> is <code>bed</code>, <code>gff3</code>, <code>gtf</code>, <code>vcf</code>, <code>bam</code>, <code>bigwig</code> or <code>bedgraph</code>. Give it when the name does not end in such an extension, or in <code>.gff</code>, <code>.bw</code> or <code>.bdg</code>.</td></tr>
 <tr><td><code>url</code>, <code>index</code></td><td>The address of the file on a server, in place of <code>data</code>. <code>index</code> is the address of the index of a BAM or CRAM file. See <a href="#files-on-a-server">Files on a server</a>.</td></tr>
 <tr><td><code>coverage</code></td><td>The depth of all the reads of a BAM track, and the windows where a cut left reads out. <code>genie page</code> and the export dialog write it.</td></tr>
 <tr><td><code>color</code></td><td>The color of the track: <code>blue</code> (default), <code>green</code>, <code>orange</code>, <code>vermillion</code> or <code>purple</code>.</td></tr>
@@ -108,7 +108,7 @@
 <tr><td><code>columns</code></td><td>The names of the columns after the twelfth of a BED track, as a list. The cards, the filter and <code>label</code> use these names. A column without a name has its number, such as <code>Column 13</code>.</td></tr>
 <tr><td><code>keep</code>, <code>hide</code></td><td>Rules of the filter, such as <code>'IMPACT: HIGH'</code>. A rule or a list of rules.</td></tr>
 <tr><td><code>least</code>, <code>most</code></td><td>Rules that keep the values of a field that are at least or at most a number, such as <code>'AF: 0.01'</code>.</td></tr>
-<tr><td><code>label</code></td><td>The field of a BED track that names its features.</td></tr>
+<tr><td><code>label</code></td><td>The field of a BED, GFF3 or GTF track that names its features. The fields of a GFF3 or GTF track are its attributes, such as <code>gene_type</code>.</td></tr>
 <tr><td><code>fields</code></td><td>The INFO fields of a VCF track that its cards show, in this order.</td></tr>
 <tr><td><code>colorBy</code>, <code>colorTable</code></td><td>An INFO field that sets the color of each variant, and the color of each value, for example <code>{ HIGH: 'vermillion', LOW: 'green' }</code>.</td></tr>
 <tr><td><code>groupSamples</code>, <code>sortSamples</code>, <code>colorSamples</code></td><td>The fields of the sample table that group, sort and color the rows of the samples of a VCF track.</td></tr>
@@ -140,7 +140,7 @@
 ]</code></pre>
 <ul>
 <li>For a BAM, CRAM or bigWig file, the page reads only the parts that the view needs. It also reads the bases beside the view, so that a short move needs no request. The server must send parts of files (HTTP range requests). If the server sends only full files, the page shows only files of 4 MB or less.</li>
-<li>BED, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.</li>
+<li>BED, GFF3, GTF, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.</li>
 <li>The page finds the index of a BAM or CRAM file as the app does, for example <code>hg002.bam.bai</code> beside <code>hg002.bam</code>. For an index at another address, use <code>index</code>.</li>
 <li>An address without a server, such as <code>signals/depth.bw</code>, is relative to the page. If the file is on another server than the page, that server must let the page read it, with the header <code>Access-Control-Allow-Origin</code> (CORS). A page that opens from your computer can read files only from servers.</li>
 <li>The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view tells you to zoom in.</li>
@@ -167,6 +167,7 @@
 <li>The cut has the reads that a new track shows with the first values of the settings. The cut of a CRAM file is a BAM file.</li>
 <li>The reads of a CRAM file need the bases of the genome that they were aligned to. Name the FASTA file of the genome with <code>genome</code> in the reference, as in the example below. The page does not keep the genome.</li>
 <li>For a bigWig or bedGraph track, the page has the values of the file at the reference. The reference can have any length. With more than 100,000 values, the page has the lowest, the highest and the mean value of longer spans. So a signal takes less than 1 MB of the page.</li>
+<li>For a GFF3 or GTF track, the page has the lines of the file for the features at the reference. A transcript that crosses the reference keeps all of its lines. So a page of one gene takes only a small part of a large file, such as the GFF3 file of GENCODE.</li>
 <li>A track with a <code>url</code> stays as it is. The browser reads its file from the server.</li>
 <li>Without the second file, genie writes the page to the output.</li>
 <li>On Windows, use <code>genie-cli.exe</code>, as for <code>genie snapshot</code>.</li>

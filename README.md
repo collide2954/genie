@@ -846,7 +846,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
-| `tracks` | The tracks, with the options in the next table. The viewer shows BED, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
+| `tracks` | The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
 | `regions` | The regions, which show as bands under the ruler. Each has a `locus`, and can have a `name`, a `color` and a `note`. A region with a color shows through all tracks. The card of its band shows the note. |
 | `width`, `height` | A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than `height` scrolls. |
@@ -856,7 +856,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 | Track option | Use |
 | --- | --- |
-| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` is `bed`, `vcf`, `bam`, `bigwig` or `bedgraph`. Give it when the name does not end in such an extension, or in `.bw` or `.bdg`. |
+| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` is `bed`, `gff3`, `gtf`, `vcf`, `bam`, `bigwig` or `bedgraph`. Give it when the name does not end in such an extension, or in `.gff`, `.bw` or `.bdg`. |
 | `url`, `index` | The address of the file on a server, in place of `data`. `index` is the address of the index of a BAM or CRAM file. See [Files on a server](#files-on-a-server). |
 | `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
@@ -870,7 +870,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `columns` | The names of the columns after the twelfth of a BED track, as a list. The cards, the filter and `label` use these names. A column without a name has its number, such as `Column 13`. |
 | `keep`, `hide` | Rules of the filter, such as `'IMPACT: HIGH'`. A rule or a list of rules. |
 | `least`, `most` | Rules that keep the values of a field that are at least or at most a number, such as `'AF: 0.01'`. |
-| `label` | The field of a BED track that names its features. |
+| `label` | The field of a BED, GFF3 or GTF track that names its features. The fields of a GFF3 or GTF track are its attributes, such as `gene_type`. |
 | `fields` | The INFO fields of a VCF track that its cards show, in this order. |
 | `colorBy`, `colorTable` | An INFO field that sets the color of each variant, and the color of each value, for example `{ HIGH: 'vermillion', LOW: 'green' }`. |
 | `groupSamples`, `sortSamples`, `colorSamples` | The fields of the sample table that group, sort and color the rows of the samples of a VCF track. |
@@ -915,7 +915,7 @@ tracks: [
 ```
 
 - For a BAM, CRAM or bigWig file, the page reads only the parts that the view needs. It also reads the bases beside the view, so that a short move needs no request. The server must send parts of files (HTTP range requests). If the server sends only full files, the page shows only files of 4 MB or less.
-- BED, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.
+- BED, GFF3, GTF, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.
 - The page finds the index of a BAM or CRAM file as the app does, for example `hg002.bam.bai` beside `hg002.bam`. For an index at another address, use `index`.
 - An address without a server, such as `signals/depth.bw`, is relative to the page. If the file is on another server than the page, that server must let the page read it, with the header `Access-Control-Allow-Origin` (CORS). A page that opens from your computer can read files only from servers.
 - The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view tells you to zoom in.
@@ -950,6 +950,7 @@ genie page brca1.json page.json
 - The cut has the reads that a new track shows with the first values of the settings. The cut of a CRAM file is a BAM file.
 - The reads of a CRAM file need the bases of the genome that they were aligned to. Name the FASTA file of the genome with `genome` in the reference, as in the example below. The page does not keep the genome.
 - For a bigWig or bedGraph track, the page has the values of the file at the reference. The reference can have any length. With more than 100,000 values, the page has the lowest, the highest and the mean value of longer spans. So a signal takes less than 1 MB of the page.
+- For a GFF3 or GTF track, the page has the lines of the file for the features at the reference. A transcript that crosses the reference keeps all of its lines. So a page of one gene takes only a small part of a large file, such as the GFF3 file of GENCODE.
 - A track with a `url` stays as it is. The browser reads its file from the server.
 - Without the second file, genie writes the page to the output.
 - On Windows, use `genie-cli.exe`, as for `genie snapshot`.

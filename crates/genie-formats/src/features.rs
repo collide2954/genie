@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read, Seek};
 
 use genie_core::{Feature, Region};
@@ -174,6 +174,70 @@ pub fn read_table(
     Ok((Table::new(rows), entries))
 }
 
+/// The lines of GFF3 or GTF text that a part of a contig needs, as a page of the web viewer takes
+/// them. They are the lines of the features that overlap the part, and all parts of their
+/// transcripts, also the exons outside the part. Comments, other contigs and the sequences after
+/// `##FASTA` stay out.
+pub fn cut(
+    kind: Kind,
+    mut reader: impl BufRead,
+    on: &dyn Fn(&str) -> bool,
+    part: Region,
+) -> Result<String, Error> {
+    let mut found: Vec<(String, gff::Record)> = Vec::new();
+    let mut bytes = Vec::new();
+    let mut number = 0;
+    loop {
+        bytes.clear();
+        if reader.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
+        number += 1;
+        let text = String::from_utf8_lossy(&bytes);
+        let line = text.trim_end_matches(['\n', '\r']);
+        if line.starts_with("##FASTA") {
+            break;
+        }
+        let record = kind.records()(line).map_err(|reason| Error::Format {
+            line: number,
+            reason,
+        })?;
+        if let Some(record) = record.filter(|record| on(&record.contig)) {
+            found.push((line.to_owned(), record));
+        }
+    }
+    let mut hulls: HashMap<&str, Region> = HashMap::new();
+    for (_, record) in &found {
+        for parent in &record.parents {
+            let hull = hulls.entry(parent.as_str()).or_insert(record.span);
+            *hull = hull.hull(record.span);
+        }
+    }
+    let ids = found
+        .iter()
+        .filter(|(_, record)| record.span.overlaps(part))
+        .filter_map(|(_, record)| record.get("ID"));
+    let kept: HashSet<&str> = hulls
+        .iter()
+        .filter(|(_, hull)| hull.overlaps(part))
+        .map(|(parent, _)| *parent)
+        .chain(ids)
+        .collect();
+    let mut lines = String::new();
+    for (line, record) in &found {
+        let joined = gff::is_part(&record.kind)
+            && record
+                .parents
+                .iter()
+                .any(|parent| kept.contains(parent.as_str()));
+        if record.span.overlaps(part) || joined {
+            lines.push_str(line);
+            lines.push('\n');
+        }
+    }
+    Ok(lines)
+}
+
 pub fn query<R: Read + Seek>(
     kind: Kind,
     index: &Index,
@@ -217,7 +281,7 @@ mod tests {
 
     use genie_core::{Feature, Region, Strand};
 
-    use super::{Entry, Kind, Table, names, query, read_table};
+    use super::{Entry, Kind, Table, cut, names, query, read_table};
     use crate::Error;
     use crate::{
         bgzf::{
@@ -226,6 +290,40 @@ mod tests {
         },
         tabix::tests::{BED, Bins, GFF, PAF, PSL, index},
     };
+
+    /// A cut has the lines of the features that overlap the part, with all lines of the parts of
+    /// their transcripts. A GTF file without transcript lines keeps a transcript whose exons are
+    /// on the two sides of the part.
+    #[test]
+    fn cuts_keep_the_lines_of_the_transcripts_in_a_part() {
+        let near = [
+            "chr1\tsrc\tgene\t1001\t5000\t.\t+\t.\tID=g1;Name=ABC",
+            "chr1\tsrc\tmRNA\t1001\t5000\t.\t+\t.\tID=t1;Parent=g1",
+            "chr1\tsrc\texon\t1001\t1200\t.\t+\t.\tParent=t1",
+            "chr1\tsrc\texon\t4801\t5000\t.\t+\t.\tParent=t1",
+        ];
+        let gff = format!(
+            "##gff-version 3\n{}\r\n{}\n{}\n{}\n\
+             chr1\tsrc\tmRNA\t4001\t5000\t.\t+\t.\tID=t2;Parent=g1\n\
+             chr1\tsrc\texon\t4001\t5000\t.\t+\t.\tParent=t2\n\
+             chr1\tsrc\tgene\t9001\t9500\t.\t-\t.\tID=g2\n\
+             2\tsrc\tgene\t1001\t2000\t.\t+\t.\tID=g3\n##FASTA\n>chr1\nACGT\n",
+            near[0], near[1], near[2], near[3]
+        );
+        let on = |name: &str| name == "chr1";
+        let part = Region::between(1_500, 2_000);
+        let lines = cut(Kind::Gff, gff.as_bytes(), &on, part).unwrap();
+        assert_eq!(lines, format!("{}\n", near.join("\n")));
+        let exons = "chr1\tsrc\texon\t1001\t1200\t.\t-\t.\tgene_id \"g1\"; transcript_id \"t1\";\n\
+            chr1\tsrc\texon\t2501\t2600\t.\t-\t.\tgene_id \"g1\"; transcript_id \"t1\";\n";
+        let other = "chr1\tsrc\texon\t3001\t3100\t.\t-\t.\tgene_id \"g2\"; transcript_id \"t2\";\n";
+        let gtf = format!("{exons}{other}");
+        assert_eq!(cut(Kind::Gtf, gtf.as_bytes(), &on, part).unwrap(), exons);
+        let broken =
+            "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\nchr1\tsrc\tgene\tten\t20\t.\t+\t.\tID=b\n";
+        let error = cut(Kind::Gff, broken.as_bytes(), &on, part).unwrap_err();
+        assert!(matches!(error, Error::Format { line: 2, .. }), "{error:?}");
+    }
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()

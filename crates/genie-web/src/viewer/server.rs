@@ -566,7 +566,7 @@ mod tests {
             (
                 r#"{"url": "a"}"#,
                 "",
-                "The track needs a type, bed, vcf, bam, cram, bigwig or bedgraph.",
+                "The track needs a type, bed, gff3, gtf, vcf, bam, cram, bigwig or bedgraph.",
             ),
             (
                 r#"{"url": "a.bam"}"#,
@@ -584,10 +584,10 @@ mod tests {
                 "A track with a url takes no coverage.",
             ),
             (
-                r#"{"url": "a.gff"}"#,
+                r#"{"url": "a.psl"}"#,
                 "",
-                "genie cannot show files of type \"gff\" from a server. It shows bed, vcf, bam, \
-                 cram, bigwig and bedgraph.",
+                "genie cannot show files of type \"psl\" from a server. It shows bed, gff3, gtf, \
+                 vcf, bam, cram, bigwig and bedgraph.",
             ),
             (
                 r#"{"url": "a.bw", "index": "a.bai"}"#,

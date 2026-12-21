@@ -1,17 +1,19 @@
 //! The page command. It writes the options of a page of the web viewer with the data of their
 //! files in them. So the page works from a file and without a server. A BAM or CRAM track gets a
 //! cut of its file, as a BAM file. The cut has the reads of the reference of the page. A bigWig or
-//! bedGraph track gets the values of its file there.
+//! bedGraph track gets the values of its file there. A GFF3 or GTF track gets the lines of the
+//! features there.
 
 use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use genie_core::{Region, same_contig};
+use genie_formats::features::{self, Kind};
 use genie_formats::json::{self, Json};
-use genie_formats::signals;
+use genie_formats::{gzip, signals};
 use genie_render::svg::base64;
 use genie_web::viewer::{Viewer, kind_of};
 
@@ -85,7 +87,8 @@ fn parse(arguments: &[OsString]) -> Result<(PathBuf, Option<PathBuf>), String> {
 /// paths of the files are relative to `folder`. A BAM or CRAM track gets a cut of the reads of
 /// its file in the piece of the reference, with their depth. The reads of a CRAM file need the
 /// bases of the genome, which the reference can name with the key "genome". A bigWig or bedGraph
-/// track gets a cut of the values of its file.
+/// track gets a cut of the values of its file. A GFF3 or GTF track gets the lines of the features
+/// in the piece, with all lines of their transcripts.
 pub fn embedded(options: &str, folder: &Path) -> Result<String, String> {
     let mut options =
         json::parse(options).map_err(|error| format!("The options are not JSON. {error}"))?;
@@ -136,11 +139,20 @@ fn has_reads(kind: &str) -> bool {
     matches!(kind, "bam" | "cram")
 }
 
-/// True for a track that gets a cut of its file, with reads or with a signal. Other tracks get all
-/// of their file.
+/// True for a track that gets a cut of its file, with reads, a signal or the lines of features.
+/// Other tracks get all of their file.
 fn is_cut(track: &Json) -> bool {
     let kind = kind_of(track);
-    has_reads(&kind) || matches!(kind.as_str(), "bigwig" | "bedgraph")
+    has_reads(&kind) || matches!(kind.as_str(), "bigwig" | "bedgraph") || lines_of(&kind).is_some()
+}
+
+/// The kind of the lines of a GFF3 or GTF track.
+fn lines_of(kind: &str) -> Option<Kind> {
+    match kind {
+        "gff3" => Some(Kind::Gff),
+        "gtf" => Some(Kind::Gtf),
+        _ => None,
+    }
 }
 
 /// The genome of the reads of CRAM files. Some CRAM files hold the bases of their reads or need
@@ -228,6 +240,9 @@ fn cut(
     (contig, part): &(String, Region),
     genome: &mut Genome<'_>,
 ) -> Result<(), String> {
+    if let Some(kind) = lines_of(&kind_of(track)) {
+        return cut_lines(track, folder, kind, (contig.as_str(), *part));
+    }
     let reads = has_reads(&kind_of(track));
     let Json::Object(pairs) = track else {
         return Ok(());
@@ -271,6 +286,42 @@ fn cut(
     let kind = ("type", Json::Text(kind.to_owned()));
     let new = std::iter::once(kind).chain(data);
     pairs.extend(new.map(|(key, value)| (key.to_owned(), value)));
+    Ok(())
+}
+
+/// Puts the lines of a GFF3 or GTF file that the piece of the reference needs in the track, as
+/// plain text. They are the lines of the features in the piece, with all lines of their
+/// transcripts. The command reads the file line by line and keeps only the lines of the contig.
+fn cut_lines(
+    track: &mut Json,
+    folder: &Path,
+    kind: Kind,
+    (contig, part): (&str, Region),
+) -> Result<(), String> {
+    let Json::Object(pairs) = track else {
+        return Ok(());
+    };
+    let Some(at) = pairs.iter().position(|(name, _)| name == "path") else {
+        return Ok(());
+    };
+    let Json::Text(path) = &pairs[at].1 else {
+        return Ok(());
+    };
+    let fault = |error: &dyn std::fmt::Display| format!("genie cannot read {path}. {error}");
+    let file = fs::File::open(folder.join(path)).map_err(|error| fault(&error))?;
+    let mut reader = BufReader::new(file);
+    let head = reader.fill_buf().map_err(|error| fault(&error))?;
+    let zipped = head.starts_with(&[0x1F, 0x8B]);
+    let on = |name: &str| same_contig(name, contig);
+    let found = if zipped {
+        features::cut(kind, gzip::Reader::new(reader), &on, part)
+    } else {
+        features::cut(kind, reader, &on, part)
+    };
+    let lines = found.map_err(|error| fault(&error))?;
+    pairs.remove(at);
+    pairs.retain(|(key, _)| key != "data");
+    pairs.push(("data".to_owned(), data_url(lines.as_bytes())));
     Ok(())
 }
 
@@ -386,6 +437,45 @@ mod tests {
         let out = file.with_file_name("out.json");
         run(&file, Some(&out)).unwrap();
         assert_eq!(std::fs::read_to_string(&out).unwrap(), page);
+    }
+
+    /// A GFF3 or GTF track gets the lines of its file that the piece of the reference needs. A
+    /// transcript that crosses the piece keeps all of its lines, also in a file compressed with
+    /// gzip.
+    #[test]
+    fn pages_hold_the_lines_of_the_transcripts_in_the_piece() {
+        let scratch = Scratch::new("page-gff");
+        scratch.file("piece.fa", format!(">chr1\n{}\n", "ACGT".repeat(50)));
+        let near = [
+            "chr1\tsrc\tmRNA\t51\t450\t.\t+\t.\tID=t1\n",
+            "chr1\tsrc\texon\t51\t80\t.\t+\t.\tParent=t1\n",
+            "chr1\tsrc\texon\t401\t450\t.\t+\t.\tParent=t1\n",
+        ]
+        .concat();
+        let far = "chr1\tsrc\tmRNA\t601\t700\t.\t+\t.\tID=t2\n\
+            chr1\tsrc\texon\t601\t700\t.\t+\t.\tParent=t2\n";
+        scratch.file("genes.gff3", format!("##gff-version 3\n{near}{far}"));
+        let exon = |start: u64, end: u64, id: &str| {
+            format!(
+                "1\tsrc\texon\t{start}\t{end}\t.\t-\t.\tgene_id \"{id}\"; transcript_id \"{id}\";\n"
+            )
+        };
+        let exons = format!("{}{}", exon(51, 80, "t1"), exon(401, 450, "t1"));
+        let all = format!("{exons}{}", exon(601, 700, "t2"));
+        let path = scratch.file(
+            "genes.gtf.gz",
+            genie_formats::gzip::compress(all.as_bytes()),
+        );
+        let options = r#"{"reference": {"name": "chr1", "start": 101, "path": "piece.fa"},
+            "tracks": [{"name": "genes.gff3", "path": "genes.gff3"},
+                {"name": "genes.gtf.gz", "path": "genes.gtf.gz"}]}"#;
+        let page = embedded(options, path.parent().unwrap()).unwrap();
+        let parsed = json::parse(&page).unwrap();
+        let tracks = parsed.get("tracks").and_then(Json::list).unwrap();
+        assert_eq!(data(&tracks[0], "data"), near.as_bytes());
+        assert_eq!(data(&tracks[1], "data"), exons.as_bytes());
+        let none = |name: &str| Err(format!("{name} is not in the page"));
+        assert!(Viewer::from_page(&page, &none).is_ok());
     }
 
     fn fixture(name: &str) -> PathBuf {

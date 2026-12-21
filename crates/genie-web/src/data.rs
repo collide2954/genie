@@ -7,7 +7,8 @@ use genie_core::alignment::Alignment;
 use genie_core::signal::Summary;
 use genie_core::variant::Variant;
 use genie_core::{Feature, Region, same_contig};
-use genie_formats::{bam, bbi, bed, bedgraph, gzip, signals, vcf};
+use genie_formats::features::{self, Kind};
+use genie_formats::{Error, bam, bbi, bed, bedgraph, gzip, signals, vcf};
 
 /// The most bytes of the reads of a track that the viewer inflates.
 const MOST_READS: usize = 256 << 20;
@@ -117,6 +118,25 @@ pub fn bed_features(text: &str, contig: &str) -> Result<Vec<Feature>, String> {
     Ok(features)
 }
 
+/// The features of GFF3 or GTF text on a contig. The lines of a transcript make one feature, as in
+/// the app.
+pub fn gff_features(text: &str, contig: &str, kind: Kind) -> Result<Vec<Feature>, String> {
+    let format = if kind == Kind::Gtf { "GTF" } else { "GFF3" };
+    let (table, _) = features::read_table(kind, text.as_bytes()).map_err(|error| match error {
+        Error::Format { line, reason } => {
+            format!("Line {line} of the {format} data cannot be read. {reason}")
+        }
+        error => format!("The {format} data cannot be read. {error}"),
+    })?;
+    let whole = Region::between(0, u64::MAX);
+    Ok(table
+        .contigs()
+        .iter()
+        .filter(|name| same_contig(name, contig))
+        .flat_map(|name| table.query(name, whole))
+        .collect())
+}
+
 /// The header of VCF text and its variants on a contig.
 pub fn vcf_variants(text: &str, contig: &str) -> Result<(vcf::Header, Vec<Variant>), String> {
     let (header, table) = vcf::read_table(text.as_bytes())
@@ -216,10 +236,12 @@ pub(crate) mod tests {
     use genie_core::alignment::{Alignment, Op, Tags};
     use genie_core::signal::Summary;
     use genie_core::{Region, Strand};
+    use genie_formats::features::Kind;
     use genie_formats::{bam, bgzf, gzip, signals};
 
     use super::{
-        bam_reads, bed_features, bedgraph_signal, bigwig_signal, bytes_of, text, vcf_variants,
+        bam_reads, bed_features, bedgraph_signal, bigwig_signal, bytes_of, gff_features, text,
+        vcf_variants,
     };
 
     #[test]
@@ -228,6 +250,52 @@ pub(crate) mod tests {
         assert_eq!(text(&gzip::compress(plain.as_bytes())).unwrap(), plain);
         assert_eq!(text(plain.as_bytes()).unwrap(), plain);
         assert!(text(&[0xFF, 0xFE]).is_err());
+    }
+
+    /// GFF3 and GTF lines give the transcripts of the contig with their exons, as in the app. A
+    /// GTF file without transcript lines gives the transcripts of its exons.
+    #[test]
+    fn gff_and_gtf_lines_give_the_transcripts_of_the_contig() {
+        let gff = "##gff-version 3\n\
+            chr17\tsrc\tmRNA\t1001\t2000\t.\t-\t.\tID=t1;Name=BRCA1-201\n\
+            chr17\tsrc\texon\t1001\t1200\t.\t-\t.\tParent=t1\n\
+            chr17\tsrc\texon\t1801\t2000\t.\t-\t.\tParent=t1\n\
+            chr1\tsrc\tmRNA\t1\t100\t.\t+\t.\tID=t2\n";
+        let exon = |start: u64, end: u64| {
+            format!(
+                "17\tsrc\texon\t{start}\t{end}\t.\t-\t.\tgene_id \"g1\"; transcript_id \"t1\"; \
+                 gene_name \"BRCA1\";\n"
+            )
+        };
+        let gtf = format!("{}{}", exon(1001, 1200), exon(1801, 2000));
+        let blocks = [Region::between(1_000, 1_200), Region::between(1_800, 2_000)];
+        for (lines, kind, name) in [(gff, Kind::Gff, "BRCA1-201"), (&*gtf, Kind::Gtf, "BRCA1")] {
+            let found = gff_features(lines, "chr17", kind).unwrap();
+            assert_eq!(found.len(), 1, "{kind:?}");
+            let feature = &found[0];
+            let whole = Region::between(1_000, 2_000);
+            assert_eq!(
+                (feature.name(), feature.span(), feature.blocks()),
+                (name, whole, &blocks[..])
+            );
+        }
+        assert_eq!(
+            gff_features(gff, "chr2", Kind::Gff).map(|found| found.len()),
+            Ok(0)
+        );
+        let broken =
+            "chr17\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\nchr17\tsrc\tgene\tten\t20\t.\t+\t.\tID=b\n";
+        let error = gff_features(broken, "chr17", Kind::Gff).unwrap_err();
+        assert!(
+            error.starts_with("Line 2 of the GFF3 data cannot be read."),
+            "{error}"
+        );
+        let broken = "17\tsrc\texon\tten\t20\t.\t-\t.\tgene_id \"g1\";\n";
+        let error = gff_features(broken, "chr17", Kind::Gtf).unwrap_err();
+        assert!(
+            error.starts_with("Line 1 of the GTF data cannot be read."),
+            "{error}"
+        );
     }
 
     #[test]

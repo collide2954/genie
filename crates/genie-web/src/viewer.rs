@@ -11,10 +11,11 @@ use genie_core::signal::Summary;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::Variant;
 use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport, same_contig};
+use genie_formats::features::Kind as FeatureKind;
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
-use genie_formats::{bed, counts, fields, url};
+use genie_formats::{bed, counts, fields, gff, url};
 use genie_render::card::{
     annotations, feature_words, genotype, group_lines, row_call, signal_facts, trio_lines,
     variant_words,
@@ -41,7 +42,7 @@ use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
 /// format of track there.
-pub const TYPES: [&str; 5] = ["bed", "vcf", "bam", "bigwig", "bedgraph"];
+pub const TYPES: [&str; 7] = ["bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph"];
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
@@ -139,6 +140,16 @@ pub struct Track {
 }
 
 impl Track {
+    /// The fields of a feature of the track. GFF3 and GTF features have their attributes, and BED
+    /// features the columns after the twelfth, as in the app.
+    fn feature_fields(&self, feature: &Feature) -> Vec<Field> {
+        if matches!(self.kind.as_str(), "gff3" | "gtf") {
+            gff::fields(feature.extra())
+        } else {
+            bed::named_fields(feature.extra(), &self.columns)
+        }
+    }
+
     /// Makes the data of the track again from all the data of its file, for its filter and its
     /// colors by a field.
     fn derive(&mut self) {
@@ -147,7 +158,7 @@ impl Track {
                 found
                     .iter()
                     .filter_map(|feature| {
-                        let found = bed::named_fields(feature.extra(), &self.columns);
+                        let found = self.feature_fields(feature);
                         fields::kept(feature, &found, &self.rules, self.label.as_deref())
                     })
                     .collect(),
@@ -427,7 +438,7 @@ impl Viewer {
         let coloring = coloring(options)?;
         let mode = choice(options, "mode", &features::MODES)?;
         if mode.is_some() && signal {
-            return Err("Only BED, VCF and BAM tracks take mode.".to_owned());
+            return Err("Only BED, GFF3, GTF, VCF and BAM tracks take mode.".to_owned());
         }
         let (height, plot) = (height_of(options)?, Plot::of(options, signal)?);
         let reads = Shown::of(options, &kind)?;
@@ -441,8 +452,12 @@ impl Viewer {
         let choice = self.choice_of(options, &kind)?;
         let label = match options.get("label") {
             None => None,
-            Some(Json::Text(label)) if kind == "bed" => Some(label.clone()),
-            Some(Json::Text(_)) => return Err("Only BED tracks take label.".to_owned()),
+            Some(Json::Text(label)) if matches!(&*kind, "bed" | "gff3" | "gtf") => {
+                Some(label.clone())
+            }
+            Some(Json::Text(_)) => {
+                return Err("Only BED, GFF3 and GTF tracks take label.".to_owned());
+            }
             Some(_) => return Err("The label of a track must be the name of a field.".to_owned()),
         };
         if coloring.is_some() && kind != "vcf" {
@@ -496,7 +511,7 @@ impl Viewer {
     /// The data of a track of a type whose file is on a server, before any of it is here.
     fn nothing(&self, kind: &str) -> Data {
         match kind {
-            "bed" => Data::Features(Vec::new()),
+            "bed" | "gff3" | "gtf" => Data::Features(Vec::new()),
             "vcf" => Data::Variants {
                 header: Header::default(),
                 variants: Vec::new(),
@@ -521,6 +536,14 @@ impl Viewer {
         let (contig, part) = (&self.reference.name, self.reference.part());
         Ok(match kind {
             "bed" => Data::Features(data::bed_features(&data::text(bytes)?, contig)?),
+            "gff3" | "gtf" => {
+                let lines = if kind == "gtf" {
+                    FeatureKind::Gtf
+                } else {
+                    FeatureKind::Gff
+                };
+                Data::Features(data::gff_features(&data::text(bytes)?, contig, lines)?)
+            }
             "vcf" => {
                 let (header, variants) = data::vcf_variants(&data::text(bytes)?, contig)?;
                 Data::Variants { header, variants }
@@ -1000,7 +1023,7 @@ impl Viewer {
                     lines,
                     notes: Vec::new(),
                     others: None,
-                    fields: bed::named_fields(feature.extra(), &track.columns),
+                    fields: track.feature_fields(feature),
                     samples: 0,
                     track: place,
                 })
@@ -1434,6 +1457,7 @@ pub fn kind_of(options: &Json) -> String {
     match kind.to_ascii_lowercase().as_str() {
         "bw" => "bigwig".to_owned(),
         "bdg" => "bedgraph".to_owned(),
+        "gff" => "gff3".to_owned(),
         kind => kind.to_owned(),
     }
 }
@@ -2022,8 +2046,16 @@ mod tests {
     fn the_viewer_shows_each_of_its_types() {
         let bam = bam_data(&[(1, read("r1", 1_008))]);
         let cut = signals::write("chr17", &[]);
-        let samples: [(&str, &[u8]); 5] = [
+        let samples: [(&str, &[u8]); 7] = [
             ("bed", b"chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
+            (
+                "gff3",
+                b"chr17\tsrc\tgene\t1011\t1150\t.\t-\t.\tID=g1;Name=BRCA1\n",
+            ),
+            (
+                "gtf",
+                b"chr17\tsrc\texon\t1011\t1150\t.\t-\t.\tgene_id \"g1\"; transcript_id \"t1\";\n",
+            ),
             ("vcf", VCF.as_bytes()),
             ("bam", &bam),
             ("bigwig", &cut),
@@ -2484,7 +2516,7 @@ mod tests {
             (r#"{"name": "a.bw", "range": "0-4"}"#, range),
             (
                 r#"{"name": "a.bw", "mode": "squished"}"#,
-                "Only BED, VCF and BAM tracks take mode.",
+                "Only BED, GFF3, GTF, VCF and BAM tracks take mode.",
             ),
             (
                 r#"{"name": "a.bw", "keep": "Score: 1"}"#,
@@ -2727,7 +2759,7 @@ mod tests {
         let cases = [
             (
                 r#"{"name": "a.vcf", "label": "AF"}"#,
-                "Only BED tracks take label.",
+                "Only BED, GFF3 and GTF tracks take label.",
             ),
             (
                 r#"{"name": "a.bed", "label": 13}"#,
@@ -2767,14 +2799,14 @@ mod tests {
     fn tracks_need_a_known_type_and_color() {
         let mut viewer = viewer();
         let error = viewer.add("{}", b"").err().unwrap_or_default();
-        let types = "The track needs a type, bed, vcf, bam, bigwig or bedgraph.";
+        let types = "The track needs a type, bed, gff3, gtf, vcf, bam, bigwig or bedgraph.";
         assert_eq!(error, types);
         let error = viewer
             .add(r#"{"name": "a.xyz"}"#, b"x")
             .err()
             .unwrap_or_default();
-        let shown = "genie cannot show tracks of type \"xyz\". It shows bed, vcf, bam, bigwig and \
-             bedgraph.";
+        let shown = "genie cannot show tracks of type \"xyz\". It shows bed, gff3, gtf, vcf, bam, \
+             bigwig and bedgraph.";
         assert_eq!(error, shown);
         let error = viewer
             .add(r#"{"name": "a.bed", "type": "sam"}"#, b"")
@@ -3015,5 +3047,57 @@ mod tests {
         ] {
             assert_eq!(viewer.add(options, data).err().as_deref(), Some(fault));
         }
+    }
+
+    /// GFF3 and GTF files show their transcripts with their exons, as in the app. Their attributes
+    /// are the fields of the cards, and the filter and the label use them.
+    #[test]
+    fn gff3_and_gtf_tracks_show_transcripts_with_their_attributes() {
+        let gff = "##gff-version 3\n\
+            chr17\tsrc\tgene\t1011\t1160\t.\t+\t.\tID=g1;Name=ABC\n\
+            chr17\tsrc\tmRNA\t1011\t1150\t.\t+\t.\tID=t1;Parent=g1;transcript_type=coding\n\
+            chr17\tsrc\texon\t1011\t1050\t.\t+\t.\tParent=t1\n\
+            chr17\tsrc\texon\t1101\t1150\t.\t+\t.\tParent=t1\n\
+            chr17\tsrc\tmRNA\t1021\t1160\t.\t+\t.\tID=t2;Parent=g1;transcript_type=noncoding\n\
+            chr17\tsrc\texon\t1021\t1160\t.\t+\t.\tParent=t2\n";
+        let exon = |start: u64, end: u64| {
+            format!(
+                "17\tsrc\texon\t{start}\t{end}\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\";\n"
+            )
+        };
+        let gtf = gzip::compress(format!("{}{}", exon(1011, 1050), exon(1101, 1150)).as_bytes());
+        let mut genes = viewer();
+        genes
+            .add(r#"{"name": "genes.gff"}"#, gff.as_bytes())
+            .unwrap();
+        genes.add(r#"{"name": "genes.gtf.gz"}"#, &gtf).unwrap();
+        let blocks = |place: usize| -> Vec<usize> {
+            let Data::Features(found) = &genes.tracks[place].data else {
+                panic!("track {place} has no features");
+            };
+            found.iter().map(|feature| feature.blocks().len()).collect()
+        };
+        assert_eq!((blocks(0), blocks(1)), (vec![2, 1], vec![2]));
+        genes.page(false, estimate);
+        let card = genes.card_at(60.0, genes.lanes[0].0 + 5.0).unwrap();
+        assert_eq!(card.title, "ABC");
+        let fields = card.fields.iter();
+        let fields: Vec<(&str, &str)> = fields.map(|one| (&*one.label, &*one.value)).collect();
+        let attributes = [
+            ("ID", "t1"),
+            ("Parent", "g1"),
+            ("transcript_type", "coding"),
+        ];
+        assert_eq!(fields, attributes);
+        let mut coding = viewer();
+        let options = r#"{"name": "genes.gff3", "keep": "transcript_type: coding",
+            "label": "transcript_type"}"#;
+        coding.add(options, gff.as_bytes()).unwrap();
+        assert_eq!(shown(&coding), ["coding"]);
+        let error = coding.add(r#"{"name": "genes.gtf", "columns": ["Level"]}"#, b"");
+        assert_eq!(
+            error.err().as_deref(),
+            Some("Only BED tracks take columns.")
+        );
     }
 }

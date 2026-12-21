@@ -13,7 +13,7 @@ use crate::track::{self, Format};
 /// somebody puts it here.
 fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
     match format {
-        Format::Features(_) => &["bed"],
+        Format::Features(_) => &["bed", "gff3", "gtf"],
         Format::Variants(_) => &["vcf"],
         Format::Reads(_) => &["bam"],
         Format::Signal(_) => &["bigwig", "bedgraph"],
@@ -30,13 +30,21 @@ fn shown_on_the_web(format: &Format) -> &'static [&'static str] {
 }
 
 /// A small file of each type that the web viewer shows, in the order of its types.
-const SAMPLES: [&str; 5] = ["bed", "vcf", "bam", "bigwig", "bedgraph"];
+const SAMPLES: [&str; 7] = ["bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph"];
 
 /// Writes the small file of a type.
 fn sample(scratch: &Scratch, kind: &str) -> PathBuf {
     let name = format!("sample.{kind}");
     match kind {
         "bed" => scratch.file(&name, "chr1\t100\t400\tgeneA\t0\t+\n"),
+        "gff3" => scratch.file(
+            &name,
+            "chr1\tsrc\tgene\t101\t400\t.\t+\t.\tID=g1;Name=geneA\n",
+        ),
+        "gtf" => scratch.file(
+            &name,
+            "chr1\tsrc\texon\t101\t400\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\";\n",
+        ),
         "vcf" => scratch.file(
             &name,
             "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
