@@ -1,0 +1,13 @@
+# The settings of cargo-mutants, which tools/mutants.ps1 runs.
+
+# The tests take longer when more than one job runs, so the limit has room for a busy computer.
+minimum_test_timeout = 100
+
+# No test can see these faults, because they change no result.
+exclude_re = [
+    # The numbers have no bits in common, so ^ joins them as | does.
+    'src/bam\.rs.* replace \| with \^ in encode',
+    'src/leb128\.rs.* replace \| with \^ in push',
+    # A query reads one more record, which starts after the region.
+    'src/bam\.rs.* replace < with <= in query_records',
+]

@@ -17,6 +17,11 @@ genie-render.workspace = true
 [dev-dependencies]
 miniz_oxide.workspace = true
 
+# A program that times the slowest parts of genie. It fails when a part gets much slower.
+[[bench]]
+name = "speed"
+harness = false
+
 # These are the lints of the workspace with one change. Unsafe code is denied here, so that the
 # module of the exports can allow it. The exports to JavaScript need #[unsafe(no_mangle)].
 [lints.rust]

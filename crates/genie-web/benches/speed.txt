@@ -1,0 +1,11 @@
+# The time of each part as a share of the time of a plain loop. speed.rs writes this file with --write.
+draw reads	5.398
+draw variants	10.723
+draw genes	6.462
+index a BAM file	0.651
+read the reads of a region	1.567
+pile up reads for a page	2.399
+read a CRAM file	1.394
+read a VCF file	3.195
+read a BED file	0.736
+read a bigWig file	0.146

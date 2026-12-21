@@ -1198,6 +1198,30 @@ The tests of the web viewer open each page of `crates/genie-web/js/test` in Chro
 powershell -File tools/web.ps1 -Test
 ```
 
+The script also fails when a file of the web viewer is larger than its limit.
+
+A small program times the slowest parts of genie, for example the drawing of reads and the reading of a CRAM file. It fails when a part takes more than 2 times as long as on 21 December 2026:
+
+```bash
+cargo bench -p genie-web --bench speed
+```
+
+The file `crates/genie-web/benches/speed.txt` holds these times. Each one is a share of the time of a plain loop, so a fast and a slow computer give the same shares. When a part needs more time for a good reason, write the file again with `-- --write` at the end of the command.
+
+The next script puts small faults into the changed lines of `genie-core` and `genie-formats`, one after the other. It fails when the tests do not see a fault. Run it before a commit that changes one of these crates. It needs [cargo-mutants](https://mutants.rs):
+
+```bash
+powershell -File tools/mutants.ps1
+```
+
+Before a release, run it with `-All` for all lines of `genie-core`. Then run the script that counts the lines that the tests run. It fails when a crate has a smaller share of such lines than on 19 December 2026, and it needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov):
+
+```bash
+powershell -File tools/coverage.ps1
+```
+
+GitHub runs all of these checks too. Push a change to a branch such as `check/repeats` first, and move `main` to it when the checks pass. The workflow Quality shares the faults out to as many as 16 machines. When a change makes the pages of `docs/` old, the artifact `docs` of the workflow CI has a patch with the new pages. Before a release, start the workflow Quality by hand. It then puts faults into all of `genie-core` and counts the lines that the tests run.
+
 ## Proofs
 
 Verus proves parts of genie for all inputs, for example the regions of a contig. [VERIFICATION.md](VERIFICATION.md) tells what each proof shows, how to run the proofs, and which parts have no proof yet. With Verus 0.2026.11.02.8bf68ee in `~/tools/verus`:

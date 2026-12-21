@@ -11,7 +11,8 @@ object. genie-wasm.js holds the module in base64. A page that opens from a file 
 the browser does not let such a page fetch genie.wasm. genie-quarto.js opens the viewers that the
 Quarto extension puts in a page. genie-quarto-VERSION.zip is the Quarto extension, with these
 scripts and the licenses. target/web/quarto has the extension and its example document.
-SHA256SUMS holds the SHA-256 checksums of the files.
+SHA256SUMS holds the SHA-256 checksums of the files. The script fails when a file is larger than
+its limit.
 
 With -Test, Chrome or Edge opens each page of crates/genie-web/js/test from a file, with no
 window. The script asks the browser for the result of the page through the DevTools protocol on
@@ -26,6 +27,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'target/web'
 $files = @('genie.wasm', 'genie.js', 'genie-wasm.js', 'genie-quarto.js')
+# The most bytes of each file. A page with a viewer loads these files, so they must not grow
+# without a reason. The limits are about a tenth over the sizes of 2026-12-21. A change that needs
+# more bytes also raises the limit here.
+$limits = @{
+    'genie.wasm'       = 1750000
+    'genie.js'         = 60000
+    'genie-wasm.js'    = 2340000
+    'genie-quarto.js'  = 3000
+    'genie-quarto.zip' = 1290000
+}
 
 function Find-Browser {
     $candidates = @(
@@ -238,6 +249,22 @@ function Build-Quarto([string]$Version) {
     return $name
 }
 
+# Shows the size of each file. Fails when a file is larger than its limit.
+function Test-Sizes([string[]]$Names) {
+    $large = @()
+    foreach ($name in $Names) {
+        $size = (Get-Item (Join-Path $out $name)).Length
+        $limit = $limits[($name -replace '-\d.*\.zip$', '.zip')]
+        '{0,-24} {1,12:N0} bytes, at most {2,10:N0}' -f $name, $size, $limit
+        if ($size -gt $limit) {
+            $large += $name
+        }
+    }
+    if ($large.Count -gt 0) {
+        throw "These files are larger than their limits. $($large -join ', ')"
+    }
+}
+
 Push-Location $root
 try {
     cargo build -p genie-web --target wasm32-unknown-unknown --profile web --locked
@@ -260,9 +287,7 @@ try {
         "$hash  $name"
     }
     [IO.File]::WriteAllText((Join-Path $out 'SHA256SUMS'), ($sums -join "`n") + "`n", $utf8)
-    foreach ($name in $files) {
-        '{0,-24} {1,12:N0} bytes' -f $name, (Get-Item (Join-Path $out $name)).Length
-    }
+    Test-Sizes $files
     if (-not $Test) {
         return
     }
