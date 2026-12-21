@@ -145,6 +145,20 @@ impl Index {
             .map_or_else(Vec::new, |bins| bins.chunks(region))
     }
 
+    /// The parts of the BAM file that a query of a region reads, each from its first byte to the
+    /// byte after its last one. The last block of a part can be shorter than the part.
+    pub fn parts(&self, reference: usize, region: Region) -> Vec<(u64, u64)> {
+        self.chunks(reference, region)
+            .iter()
+            .map(|chunk| {
+                let (start, _) = bgzf::unpack(chunk.start);
+                let (end, place) = bgzf::unpack(chunk.end);
+                let last = if place == 0 { 0 } else { bgzf::PLACE_LIMIT };
+                (start, end + last)
+            })
+            .collect()
+    }
+
     /// An estimate of the reads that start in each part of a region of a reference, from the
     /// index alone, as goleft indexcov estimates depth. `length` is the length of the reference.
     /// It needs the pseudo-bin that htslib adds to its indexes.
@@ -168,6 +182,9 @@ pub mod tests {
     use genie_core::Region;
 
     use super::Index;
+    use crate::bam;
+    use crate::bgzf::Bgzf;
+    use crate::traced::Traced;
     use crate::{
         Error, Reason,
         binning::Chunk,
@@ -202,6 +219,32 @@ pub mod tests {
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
+    }
+
+    /// A page of the web viewer asks a server for these parts before it reads them.
+    #[test]
+    fn queries_read_only_the_parts_that_the_index_names() {
+        for (name, reference) in [("cram.bam", 0), ("cram.bam", 2), ("reads.bam", 0)] {
+            let index = Traced::open(&format!("{name}.bai"));
+            let index = Index::read(index).unwrap();
+            for (start, end) in [(0, 200), (5_000, 6_000), (19_000, 21_000)] {
+                let place = region(start, end);
+                let mut file = Traced::open(name);
+                let mut reads = 0;
+                bam::query(&index, &mut Bgzf::new(&mut file), reference, place, |_| {
+                    reads += 1;
+                    Ok(())
+                })
+                .unwrap();
+                let parts = index.parts(reference, place);
+                assert_eq!(file.outside(&parts), [], "{name} {place:?}");
+                assert!(reads == 0 || !file.taken.is_empty());
+            }
+        }
+        let bins: Bins = &[(4681, &[(3 << 16 | 7, 9 << 16), (12 << 16, 15 << 16 | 1)])];
+        let index = Index::read(&index(&[(bins, &[0])])[..]).unwrap();
+        let parts = index.parts(0, region(0, 100));
+        assert_eq!(parts, [(3, 9), (12, 15 + (1 << 16))]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use genie_core::isoform::Isoform;
 use genie_core::pileup::sort_rows;
 use genie_core::{Counting, Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
+use genie_render::alignments::HINT as READ_HINT;
 use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape};
 use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
 use genie_render::{
@@ -57,7 +58,6 @@ const TRACK_ICON: f32 = 12.0;
 const EDGE: f32 = 4.0;
 /// The space over and under the name of a file that genie prepares.
 const PREPARING_PADDING: f32 = 2.0;
-const READ_HINT: &str = "Zoom in to see the reads";
 pub(super) const VARIANT_HINT: &str = "Zoom in to see the variants";
 pub(super) const SIGNAL_HINT: &str = "Zoom in to see the signal";
 pub(super) const LINK_HINT: &str = "Zoom in to see the links";
@@ -1583,9 +1583,8 @@ pub(super) fn shown_splicing(
     track.splicing_difference(pile, other)
 }
 
-/// The looks of the arcs of junctions for a splicing difference. A junction that differs has the
-/// color of the difference, and the others are gray. The words give the difference in points.
-/// A junction without a difference is gray, without words.
+/// The looks of the arcs of junctions for a splicing difference. An arc has the color and the
+/// points of the difference of its junction. Without a difference it is gray and has no words.
 pub(super) fn splice_looks(
     junctions: &[genie_core::pileup::Junction],
     differences: &[genie_core::splicing::Difference],
@@ -1705,8 +1704,8 @@ fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
 }
 
 /// An isoform in view of a read track, with its place in the isoforms of the pile and its
-/// name. It has its ID and its gene for exports, its strand, and its reads in view, also for
-/// each group of the reads.
+/// name. The ID and the gene are for exports. `reads` counts all reads in view, and `groups`
+/// counts them in each group.
 pub(super) struct Seen {
     pub index: usize,
     pub name: String,
@@ -1727,7 +1726,7 @@ pub(super) struct InView {
     pub unspliced: usize,
 }
 
-/// The name, the ID, the gene and the strand of an isoform.
+/// The words of an isoform for the lane and for exports, and the strand of the isoform.
 struct Named {
     name: String,
     id: String,
@@ -1735,10 +1734,10 @@ struct Named {
     strand: Strand,
 }
 
-/// The name, the ID, the gene and the strand of an isoform. They are those of the transcript with
-/// the same introns, with an ID before one without. Else the isoform is novel. Its name is
-/// "novel" with the next number of the gene of the transcript with the most of its junctions, or
-/// of no gene. The isoform keeps the strand of its reads when they give one.
+/// Names an isoform after the transcript with the same introns. A transcript with an ID comes
+/// before one without. Without such a transcript the isoform is novel. Its name is "novel" with
+/// the next number of a gene, or of no gene. The gene is that of the transcript with the most
+/// junctions of the isoform. The isoform keeps the strand of its reads when they give one.
 fn isoform_name(
     transcripts: &[&Feature],
     isoform: &Isoform<GroupKey>,

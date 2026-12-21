@@ -66,7 +66,7 @@ fn first_opening(candidates: Vec<Location>) -> Option<crate::location::Reader> {
 }
 
 impl ReadFile {
-    pub const SPAN: u64 = 30_000;
+    pub const SPAN: u64 = genie_render::alignments::WIDEST;
 
     pub fn open(location: &Location, name: &str, index: Option<&Location>) -> Result<Self, String> {
         if super::is_cram(name) {

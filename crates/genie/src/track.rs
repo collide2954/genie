@@ -381,14 +381,7 @@ fn density(region: Region, step: u64, starts: impl IntoIterator<Item = u64>) -> 
     Loaded::signal(region, tally.summaries(), step)
 }
 
-pub fn step(bases_per_pixel: f64) -> u64 {
-    let desired = (bases_per_pixel / 2.0).floor().max(1.0) as u64;
-    let mut step = 1;
-    while step * 4 <= desired {
-        step *= 4;
-    }
-    step
-}
+pub use genie_core::signal::step;
 
 #[derive(Debug, PartialEq)]
 pub struct Signal {
@@ -3946,7 +3939,7 @@ mod tests {
         Methyl, Options, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source, Splices,
         TAG_GROUPS, Toggle, Track, Typed, VariantFile, change, contig_names, feature_fields, fits,
         hides, is_track, junctions, link_fields, load, load_kept, lookup, names, neighbor, open,
-        open_bbi, open_typed, open_with, spans, step, variant_fields,
+        open_bbi, open_typed, open_with, spans, variant_fields,
     };
     use crate::location::Location;
     use crate::scratch::Scratch;
@@ -5231,15 +5224,6 @@ ORIGIN
         }
         assert!(!is_track(&PathBuf::from("g.wig").into()));
         assert!(is_track(&PathBuf::from("genes.gtf.gz").into()));
-    }
-
-    #[test]
-    fn steps_follow_the_zoom_in_powers_of_four() {
-        let found: Vec<u64> = [0.5, 2.0, 8.0, 10.0, 32.0, 1_000.0]
-            .into_iter()
-            .map(step)
-            .collect();
-        assert_eq!(found, [1, 1, 4, 4, 16, 256]);
     }
 
     #[test]

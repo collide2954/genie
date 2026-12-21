@@ -544,6 +544,42 @@ impl Scheme {
         lemma_div_is_ordered(start as int, (record.1 - 1) as int, width as int);
     }
 
+    /// True when a bin of a level starts at or after a position.
+    pub open spec fn spec_after(self, bin: int, level: nat, position: nat) -> bool {
+        &&& level <= self.spec_depth()
+        &&& spec_first(level) <= bin < spec_first(level + 1)
+        &&& position <= (bin - spec_first(level)) * pow2(self.spec_width(level))
+    }
+
+    /// Each record of a bin that starts at or after a position also starts there or after it. A
+    /// file with an index has its records in the order of their starts. So a record that starts
+    /// before the position comes before all the records of the bin.
+    pub proof fn lemma_records_after(
+        self,
+        bin: int,
+        level: nat,
+        record: (nat, nat),
+        position: nat,
+    )
+        requires
+            self.spec_holds(bin, level, record.0, record.1),
+            self.spec_after(bin, level, position),
+        ensures
+            position <= record.0,
+    {
+        let width = pow2(self.spec_width(level));
+        lemma_pow2_pos(self.spec_width(level));
+        lemma_fundamental_div_mod(record.0 as int, width as int);
+        vstd::arithmetic::div_mod::lemma_mod_bound(record.0 as int, width as int);
+        let (place, rest) = (record.0 / width, record.0 % width);
+        assert(position <= record.0) by (nonlinear_arith)
+            requires
+                position <= place * width,
+                record.0 == width * place + rest,
+                0 <= rest,
+        ;
+    }
+
     /// On a level, the bin of `start` is not after the bin of `last`. The bins of the level have
     /// numbers less than 2 to the power of 31.
     proof fn lemma_level_bins(self, level: nat, start: nat, last: nat)
@@ -784,6 +820,58 @@ spec fn spec_inside(chunks: Seq<Chunk>, chunk: Chunk) -> bool {
         #![trigger chunks[into]]
         0 <= into < chunks.len() && chunks[into].start <= chunk.start && chunk.end
             <= chunks[into].end
+}
+
+/// True when an offset is in a chunk.
+spec fn spec_has(chunk: Chunk, offset: u64) -> bool {
+    chunk.start <= offset < chunk.end
+}
+
+/// The parts of the chunks of a list before an offset. A smaller offset that is in one of the
+/// chunks is also in one of the parts.
+fn before(chunks: &[Chunk], end: u64) -> (kept: Vec<Chunk>)
+    ensures
+        forall|at: int, offset: u64|
+            0 <= at < chunks.len() && offset < end && #[trigger] spec_has(chunks[at], offset)
+                ==> exists|into: int|
+                0 <= into < kept.len() && #[trigger] spec_has(kept[into], offset),
+{
+    let mut kept: Vec<Chunk> = Vec::with_capacity(chunks.len());
+    let mut done: usize = 0;
+    while done < chunks.len()
+        invariant
+            done <= chunks.len(),
+            forall|at: int, offset: u64|
+                0 <= at < done && offset < end && #[trigger] spec_has(chunks[at], offset)
+                    ==> exists|into: int|
+                    0 <= into < kept.len() && #[trigger] spec_has(kept[into], offset),
+        decreases chunks.len() - done,
+    {
+        let chunk = chunks[done];
+        let ghost earlier = kept@;
+        if chunk.start < end {
+            let part = Chunk { start: chunk.start, end: chunk.end.min(end) };
+            kept.push(part);
+        }
+        proof {
+            assert forall|at: int, offset: u64|
+                0 <= at < done + 1 && offset < end && #[trigger] spec_has(
+                    chunks[at],
+                    offset,
+                ) implies exists|into: int|
+                0 <= into < kept.len() && #[trigger] spec_has(kept[into], offset) by {
+                if at == done {
+                    assert(spec_has(kept[kept.len() - 1], offset));
+                } else {
+                    let into = choose|into: int|
+                        0 <= into < earlier.len() && #[trigger] spec_has(earlier[into], offset);
+                    assert(kept[into] == earlier[into]);
+                }
+            }
+        }
+        done += 1;
+    }
+    kept
 }
 
 /// Chunks in the order of their start, as fewer chunks. A chunk that starts at or before the
@@ -1321,6 +1409,81 @@ impl Bins {
         let minimum = self.minimum(start);
         (self.wanted(start, last, minimum), minimum)
     }
+
+    /// True when a chunk of a bin that starts at or after a position starts at an offset.
+    spec fn spec_later(self, index: int, part: int, position: nat, offset: u64) -> bool {
+        &&& 0 <= index < self.entries.len()
+        &&& 0 <= part < self.entries[index].chunks.len()
+        &&& self.entries[index].chunks[part].start == offset
+        &&& exists|level: nat| #[trigger]
+            self.scheme.spec_after(self.entries[index].number as int, level, position)
+    }
+
+    /// The smallest offset of a chunk of the bins that start at or after a position. It is the
+    /// largest offset when there is no such chunk.
+    fn first_after(&self, position: u64) -> (first: u64)
+        ensures
+            first == u64::MAX || exists|index: int, part: int| #[trigger]
+                self.spec_later(index, part, position as nat, first),
+    {
+        let mut first = u64::MAX;
+        let mut index: usize = 0;
+        while index < self.entries.len()
+            invariant
+                index <= self.entries.len(),
+                first == u64::MAX || exists|at: int, part: int| #[trigger]
+                    self.spec_later(at, part, position as nat, first),
+            decreases self.entries.len() - index,
+        {
+            let bin = &self.entries[index];
+            let span = self.scheme.span(bin.number, u64::MAX);
+            let later = match &span {
+                Some(span) => span.start() >= position,
+                None => false,
+            };
+            if later {
+                proof {
+                    let span = span->0;
+                    let level = choose|level: nat|
+                        #![trigger spec_first(level)]
+                        level <= self.scheme.spec_depth() && spec_first(level) <= bin.number
+                            < spec_first(level + 1) && span.spec_start() == (bin.number
+                            - spec_first(level)) * pow2(self.scheme.spec_width(level));
+                    assert(self.scheme.spec_after(bin.number as int, level, position as nat));
+                }
+                let mut part: usize = 0;
+                while part < bin.chunks.len()
+                    invariant
+                        index < self.entries.len(),
+                        *bin == self.entries[index as int],
+                        part <= bin.chunks.len(),
+                        exists|level: nat| #[trigger]
+                            self.scheme.spec_after(
+                                bin.number as int,
+                                level,
+                                position as nat,
+                            ),
+                        first == u64::MAX || exists|at: int, part: int| #[trigger]
+                            self.spec_later(at, part, position as nat, first),
+                    decreases bin.chunks.len() - part,
+                {
+                    let start = bin.chunks[part].start;
+                    if start < first {
+                        first = start;
+                        assert(self.spec_later(
+                            index as int,
+                            part as int,
+                            position as nat,
+                            first,
+                        ));
+                    }
+                    part += 1;
+                }
+            }
+            index += 1;
+        }
+        first
+    }
 }
 
 } // verus!
@@ -1547,7 +1710,7 @@ impl Building {
                 chunks,
             })
             .collect();
-        // The numbers of a map are each different, thus `new` always gives the bins.
+        // The numbers of a map are each different, so `new` always gives the bins.
         Bins::new(scheme, entries, (!csi).then_some(self.linear))
             .unwrap_or_else(|| Bins::empty(scheme, csi))
     }
@@ -1660,10 +1823,12 @@ impl Bins {
         }
     }
 
-    /// The chunks that can hold the records of a region, in the order of their start, with the
-    /// chunks that overlap or touch joined.
+    /// The chunks that can hold the records of a region, in the order of their start. Chunks that
+    /// overlap or touch are joined. The chunks stop at the first record of the bins that start
+    /// after the region. The records of the region come before that record in the file.
     pub fn chunks(&self, region: Region) -> Vec<Chunk> {
-        let (mut chunks, _) = self.selected(region);
+        let (chunks, _) = self.selected(region);
+        let mut chunks = before(&chunks, self.first_after(region.end()));
         chunks.sort_unstable_by_key(|chunk| chunk.start);
         merge(&chunks).unwrap_or(chunks)
     }
@@ -2014,6 +2179,30 @@ mod tests {
         assert_eq!(starts(&index, 600_000_000, 600_000_100), [100]);
         let bai = bins(Scheme::BAI, &[(0, 0, 100, 200)]);
         assert_eq!(starts(&bai, 600_000_000, 600_000_100), [] as [u64; 0]);
+    }
+
+    /// A record over the end of a bin is in the parent of the bin. The parent then has a chunk
+    /// at the end of each of its children, and a region needs only those before the next bin.
+    #[test]
+    fn chunks_stop_at_the_bins_after_the_region() {
+        let entries = vec![
+            built(585, 0, &[(90, 120), (180, 220), (290, 300)]),
+            built(4681, 0, &[(0, 95)]),
+            built(4682, 0, &[(110, 190)]),
+            built(4683, 0, &[(210, 295)]),
+            built(37_450, 0, &[(0, 300), (3, 0)]),
+        ];
+        let index = Bins::new(Scheme::BAI, entries, Some(vec![0, 90, 180])).unwrap();
+        for (start, end, chunks) in [
+            (0, 100, vec![(0, 110)]),
+            (16_300, 16_385, vec![(0, 210)]),
+            (16_384, 16_400, vec![(90, 210)]),
+            (32_768, 32_800, vec![(180, 300)]),
+        ] {
+            let found = index.chunks(Region::between(start, end));
+            let found: Vec<(u64, u64)> = found.iter().map(|it| (it.start, it.end)).collect();
+            assert_eq!(found, chunks, "{start} {end}");
+        }
     }
 
     #[test]

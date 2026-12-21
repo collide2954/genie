@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use genie_core::Region;
 use genie_core::alignment::{Alignment, Mate, Op, REVERSE};
+use genie_core::modification::Modifications;
 
 use super::bits::{Bits, Bytes, LIMIT, bad};
 use super::encoding::Streams;
@@ -406,19 +407,22 @@ fn push(cigar: &mut Vec<(Op, u32)>, op: Op, count: u32) {
     }
 }
 
-/// Bases of one contig from `start` on, in upper case. Positions outside give N.
+/// Bases of one contig from `start` on, in upper case. Positions outside give the base of
+/// `outside`. It is N, or 0 when the caller has only a piece of the contig. The bases of a read
+/// that come from there are 0 too.
 struct Bases {
     start: i64,
-    bases: Vec<u8>,
+    letters: Vec<u8>,
+    outside: u8,
 }
 
 impl Bases {
     fn at(&self, position: i64) -> u8 {
         usize::try_from(position - self.start)
             .ok()
-            .and_then(|index| self.bases.get(index))
+            .and_then(|index| self.letters.get(index))
             .copied()
-            .unwrap_or(b'N')
+            .unwrap_or(self.outside)
     }
 }
 
@@ -443,8 +447,10 @@ fn rebuild(raw: &Raw, reference: &Bases, table: &[[u8; 4]; 5]) -> (Vec<(Op, u32)
         }
         match feature {
             Feature::Substitution(code) => {
-                let base = reference.at(at);
-                sequence.push(table[row(base)][usize::from(code & 3)]);
+                sequence.push(match reference.at(at) {
+                    0 => 0,
+                    base => table[row(base)][usize::from(code & 3)],
+                });
                 at += 1;
                 read += 1;
                 push(&mut cigar, Op::Match, 1);
@@ -517,7 +523,8 @@ fn references(
             .ok_or_else(bad)?;
         let bases = Bases {
             start: slice.start - 1,
-            bases: upper(block.data.clone()),
+            letters: upper(block.data.clone()),
+            outside: b'N',
         };
         found.insert(slice.reference, bases);
         return Ok(found);
@@ -547,16 +554,30 @@ fn references(
             .unwrap_or(0)
             .min(length)
             .max(start);
-        let bases = upper(fetch(id, Region::between(start, end)).map_err(Error::Remote)?);
-        let checked = reference == slice.reference && slice.md5 != [0; 16];
+        let span = Region::between(start, end);
+        let part = match cram.known {
+            Some(known) => Region::between(
+                start.clamp(known.start(), known.end()),
+                end.clamp(known.start(), known.end()),
+            ),
+            None => span,
+        };
+        let whole = part == span;
+        let bases = if part.is_empty() && !whole {
+            Vec::new()
+        } else {
+            upper(fetch(id, part).map_err(Error::Remote)?)
+        };
+        let checked = whole && reference == slice.reference && slice.md5 != [0; 16];
         if checked && md5::digest(&bases) != slice.md5 {
             return Err(Error::Invalid(Reason::CramReference));
         }
         found.insert(
             reference,
             Bases {
-                start: start.cast_signed(),
-                bases,
+                start: part.start().cast_signed(),
+                letters: bases,
+                outside: if whole { b'N' } else { 0 },
             },
         );
     }
@@ -598,6 +619,16 @@ pub(crate) fn spans(
         .collect())
 }
 
+/// Puts N in place of the bases that nobody knows. True when the read had no such base.
+fn known(bases: &mut [u8]) -> bool {
+    let mut whole = true;
+    for base in bases.iter_mut().filter(|base| **base == 0) {
+        *base = b'N';
+        whole = false;
+    }
+    whole
+}
+
 /// The reads of a slice with the numbers of their references. Each read also has its tags as BAM
 /// holds them, with its read group. With `only`, genie builds just the reads of that reference, so
 /// it needs only the bases of that reference.
@@ -618,7 +649,8 @@ pub(crate) fn decode(
     let bases = references(cram, header, slice, blocks, &wanted, fetch)?;
     let empty = Bases {
         start: 0,
-        bases: Vec::new(),
+        letters: Vec::new(),
+        outside: b'N',
     };
     let mut reads = Vec::with_capacity(wanted.len());
     for raw in wanted {
@@ -634,6 +666,7 @@ pub(crate) fn decode(
         if raw.cf & NO_SEQUENCE != 0 {
             sequence.clear();
         }
+        let whole = known(&mut sequence);
         let mut aux = raw.aux.clone();
         if let Some(group) = usize::try_from(raw.group)
             .ok()
@@ -644,7 +677,11 @@ pub(crate) fn decode(
             aux.push(0);
         }
         let clipped = cigar.iter().any(|(op, _)| *op == Op::HardClip);
-        let tags = bam::tags(&aux, &sequence, raw.flags & REVERSE != 0, clipped);
+        let mut tags = bam::tags(&aux, &sequence, raw.flags & REVERSE != 0, clipped);
+        if !whole {
+            // The MM tag counts the bases of the read, so its places need all of them.
+            tags.mods = Modifications::default();
+        }
         let mate = (raw.mate_reference >= 0 && raw.mate_position >= 1).then(|| Mate {
             contig: raw.mate_reference as usize,
             start: (raw.mate_position - 1) as u64,
@@ -677,7 +714,7 @@ mod tests {
     use super::super::bits::LIMIT;
     use super::super::encoding::{Encoding, Huffman};
     use super::super::{Compression, Error, Slice};
-    use super::{Bases, Feature, Op, Raw, push, raw_records, rebuild};
+    use super::{Bases, Feature, Op, Raw, known, push, raw_records, rebuild};
 
     const ROOM: usize = 1 << 20;
 
@@ -725,13 +762,48 @@ mod tests {
         ];
         let reference = Bases {
             start: 0,
-            bases: b"ACGTTGCAAGCT".to_vec(),
+            letters: b"ACGTTGCAAGCT".to_vec(),
+            outside: b'N',
         };
         let (cigar, bases) = rebuild(&read, &reference, &[[b'N'; 4]; 5]);
         assert_eq!(
             (cigar, bases),
             (vec![(Op::Match, 10)], b"ACGGTTCAAG".to_vec())
         );
+    }
+
+    /// A base that nobody knows gives a base of the read that nobody knows, also where the read
+    /// has another base than the reference. Inserted bases and written bases are in the file.
+    #[test]
+    fn unknown_bases_of_the_reference_stay_unknown_in_the_read() {
+        let mut read = records(&reads(8, None), 1).unwrap().remove(0);
+        read.position = 1;
+        read.features = vec![
+            (2, Feature::Substitution(0)),
+            (3, Feature::Insertion(b"GG".to_vec())),
+            (6, Feature::Base(b'T')),
+            (7, Feature::Substitution(0)),
+        ];
+        let table = [[b'C'; 4]; 5];
+        // The caller has the first base of the reference and the two last bases of the read.
+        for (start, bases, rebuilt) in [
+            (0, b"A", [b'A', 0, b'G', b'G', 0, b'T', 0, 0]),
+            (4, b"G", [0, 0, b'G', b'G', 0, b'T', b'C', 0]),
+        ] {
+            let reference = Bases {
+                start,
+                letters: bases.to_vec(),
+                outside: 0,
+            };
+            let (_, mut bases) = rebuild(&read, &reference, &table);
+            assert_eq!(bases, rebuilt);
+            assert!(!known(&mut bases));
+            assert_eq!(
+                bases,
+                rebuilt.map(|base| if base == 0 { b'N' } else { base })
+            );
+            assert!(known(&mut bases));
+        }
     }
 
     /// The header of mapped reads of `length` bases, each with a deletion at `position` when

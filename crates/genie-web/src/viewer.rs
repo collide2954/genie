@@ -1,7 +1,9 @@
 //! A viewer of a web page. It has a piece of a reference, a view of it and its tracks. Its page
 //! is the figure page of the app.
 
-use std::collections::HashMap;
+pub mod server;
+
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use genie_core::samples::{Arrangement, Choice, Table};
@@ -12,14 +14,14 @@ use genie_core::{Counting, Feature, Locus, Marks, Region, Span, Viewport, same_c
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
-use genie_formats::{bed, counts, fields};
+use genie_formats::{bed, counts, fields, url};
 use genie_render::card::{
     annotations, feature_words, genotype, group_lines, row_call, signal_facts, trio_lines,
     variant_words,
 };
 use genie_render::features::{self, Mode};
 use genie_render::figure::{
-    BASE_HEIGHT, Body, Caption, Labels, Lane, MIN_HEIGHT, Page, Ruler, Shape,
+    BASE_HEIGHT, Body, Caption, EMPTY_HEIGHT, Labels, Lane, MIN_HEIGHT, Page, Ruler, Shape,
 };
 use genie_render::guides::Guides;
 use genie_render::menu::{self as shared, Act, Item};
@@ -32,8 +34,9 @@ use genie_render::{bands, guides, labels, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
-use crate::pile::{Hit, Pile};
+use crate::pile::{Builder, Hit, KEPT, Pile};
 use crate::plot::Plot;
+use crate::remote::{self, Remote, What};
 use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
@@ -64,6 +67,15 @@ impl Reference {
         Region::between(self.start, self.start + self.bases.len() as u64)
     }
 
+    /// The bases of the part of a region that the piece holds.
+    pub fn within(&self, region: Region) -> &[u8] {
+        let place = |position: u64| {
+            let index = position.saturating_sub(self.start);
+            usize::try_from(index).map_or(self.bases.len(), |index| index.min(self.bases.len()))
+        };
+        &self.bases[place(region.start())..place(region.end())]
+    }
+
     /// The base at a position of the contig, if the piece holds it.
     fn base(&self, position: u64) -> Option<u8> {
         let index = usize::try_from(position.checked_sub(self.start)?).ok()?;
@@ -85,6 +97,14 @@ pub enum Data {
 
 pub struct Track {
     pub name: String,
+    /// The type of the file of the track, in lower case.
+    kind: String,
+    /// The file of the track on a web server, when the page reads it from there.
+    remote: Option<Remote>,
+    /// What the lane says in place of data, such as a fault of a server.
+    words: Option<String>,
+    /// True until the first data of a file on a server is here.
+    waits: bool,
     /// All the data of the file of the track.
     pub all: Data,
     /// The data that the filter of the track keeps.
@@ -214,6 +234,13 @@ pub struct Viewer {
     marks: Marks,
     /// The top and the height of the bands of the ranges, as the page was last drawn.
     bands: Option<(f32, f32)>,
+    /// The requests to servers that have no answer yet, by their numbers. Each has the place of
+    /// its track and what it asks for.
+    asked: BTreeMap<u32, (usize, What)>,
+    /// The number of the last request.
+    numbers: u32,
+    /// True when an answer gave a track new data since the last `load`.
+    changed: bool,
 }
 
 impl Viewer {
@@ -331,6 +358,9 @@ impl Viewer {
             table: None,
             marks: Marks::default(),
             bands: None,
+            asked: BTreeMap::new(),
+            numbers: 0,
+            changed: false,
         };
         for range in marks::ranges(options, &|locus| viewer.span_of(locus))? {
             viewer.marks.insert(range);
@@ -376,12 +406,18 @@ impl Viewer {
     }
 
     fn add_track(&mut self, options: &Json, bytes: &[u8]) -> Result<(), String> {
-        let name = options.get("name").and_then(Json::text).unwrap_or_default();
+        let address = address_of(options, bytes)?;
         let kind = kind_of(options);
         let signal = matches!(&*kind, "bigwig" | "bedgraph");
         if kind.is_empty() {
-            return Err(format!("The track needs a type, {}.", listed(&TYPES, "or")));
+            let types = address.map_or(&TYPES[..], |_| &remote::TYPES);
+            return Err(format!("The track needs a type, {}.", listed(types, "or")));
         }
+        let remote = address.map(|address| remote_of(&kind, address));
+        let remote = remote.transpose()?;
+        let name = options.get("name").and_then(Json::text);
+        let own = || remote.as_ref().map(|remote| remote.name().to_owned());
+        let name = name.or_else(own).unwrap_or_default();
         let wrong = "The fields of a track must be a list of INFO keys.";
         let fields = named(options, "fields", wrong)?;
         let wrong = "The columns of a track must be a list of names.";
@@ -418,13 +454,20 @@ impl Viewer {
         let counts = counts_of(options, &kind)?;
         let place = self.tracks.len() as u64;
         let found = marks::of_track(options, (place, &kind), &|locus| self.span_of(locus))?;
-        let data = self.read(&kind, bytes, counts)?;
+        let data = match &remote {
+            Some(_) => self.nothing(&kind),
+            None => self.read(&kind, bytes, counts)?,
+        };
         let hue = match options.get("color").and_then(Json::text) {
             None => Hue::Blue,
             Some(color) => hue(&color).ok_or_else(|| not_a_color(&color))?,
         };
         let mut track = Track {
             name,
+            kind,
+            waits: remote.is_some(),
+            remote,
+            words: None,
             data: data.clone(),
             all: data,
             hue,
@@ -450,6 +493,23 @@ impl Viewer {
             self.marks.insert(mark);
         }
         Ok(())
+    }
+
+    /// The data of a track of a type whose file is on a server, before any of it is here.
+    fn nothing(&self, kind: &str) -> Data {
+        match kind {
+            "bed" => Data::Features(Vec::new()),
+            "vcf" => Data::Variants {
+                header: Header::default(),
+                variants: Vec::new(),
+            },
+            "bam" | "cram" => {
+                let (bases, start) = (&self.reference.bases[..], self.reference.start);
+                let none = Builder::new(Region::between(start, start), None, KEPT);
+                Data::Reads(Arc::new(none.finish(Vec::new(), None, (bases, start))))
+            }
+            _ => Data::Signal(Arc::default()),
+        }
     }
 
     /// The data of a track of a type, from the bytes of its file. The counts are of all the reads
@@ -832,7 +892,8 @@ impl Viewer {
 
     /// The range of the values in view of all tracks with a shared scale.
     fn shared_range(&self) -> Option<Scale> {
-        let linked = self.tracks.iter().filter(|track| track.plot.linked);
+        let shown = |track: &&Track| track.plot.linked && track.words.is_none();
+        let linked = self.tracks.iter().filter(shown);
         let ranges = linked.filter_map(|track| match &track.data {
             Data::Signal(values) => signal::range(&signal::columns(self.viewport, values)),
             _ => None,
@@ -841,8 +902,14 @@ impl Viewer {
     }
 
     /// The shape of the data of a track, and what the data shows. A signal can have the shared
-    /// range.
+    /// range. A track without data has the lane that it has in the app.
     fn lane(&self, track: &Track, shared: Option<Scale>) -> (Shape, Body) {
+        if let Some(words) = &track.words {
+            return (Shape::plain(EMPTY_HEIGHT), Body::Hint(words.clone()));
+        }
+        if track.waits && !matches!(track.data, Data::Signal(_)) {
+            return (Shape::plain(EMPTY_HEIGHT), Body::Space);
+        }
         let viewport = self.viewport;
         match &track.data {
             Data::Features(found) => {
@@ -906,7 +973,10 @@ impl Viewer {
             .iter()
             .position(|&(top, height)| y >= top && y < top + height)?;
         let (top, _) = self.lanes[place];
-        let track = self.tracks.get(place)?;
+        let track = self
+            .tracks
+            .get(place)
+            .filter(|track| track.words.is_none())?;
         let viewport = self.viewport;
         let contig = &self.reference.name;
         match &track.data {
@@ -927,61 +997,8 @@ impl Viewer {
                     track: place,
                 })
             }
-            Data::Variants {
-                header,
-                variants: found,
-            } => {
-                let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
-                let arcs = variants::breakend_height(found);
-                let (index, line) = if y - top < arcs {
-                    let breakends = variants::Breakends::new(found, contig);
-                    (breakends.hit(viewport, x, y - top)?, None)
-                } else {
-                    variants::hit(viewport, found, mode, rows, x, y - top - arcs)?
-                };
-                let variant = &found[index];
-                let (title, change) = variant_words(variant, Counting::One);
-                let mut lines: Vec<String> = change.into_iter().collect();
-                let sample = line
-                    .and_then(|line| row_call(&header.samples, rows.members.get(line)?, variant));
-                // The card of a row has the fields of its sample first, as in the app.
-                let mut fields: Vec<Field> = match (&self.table, &sample) {
-                    (Some(table), Some((name, _))) => table
-                        .fields(name)
-                        .into_iter()
-                        .map(|(label, value)| Field { label, value })
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                let samples = fields.len();
-                lines.extend(sample.map(|(name, call)| genotype(&name, call)));
-                lines.extend(match line {
-                    None => group_lines(&track.arrangement, variant),
-                    Some(line) => rows.members.get(line).map_or_else(Vec::new, |members| {
-                        trio_lines(&track.trios, members, variant)
-                    }),
-                });
-                let (mut notes, others) = annotations(variant);
-                let mut own = self.marks.of_track(place as u64, 0);
-                let note = own.find(|mark| mark.shows() && marks::is_of(mark, variant));
-                if let Some(mark) = note {
-                    notes.insert(0, mark.note.trim().to_owned());
-                }
-                if let Some(keys) = &track.fields {
-                    fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
-                } else {
-                    fields.extend(vcf::variant_fields(variant, &header.infos, &track.trios));
-                }
-                Some(Card {
-                    title,
-                    locus: locus(contig, variant.span),
-                    lines,
-                    notes,
-                    others,
-                    fields,
-                    samples,
-                    track: place,
-                })
+            Data::Variants { header, variants } => {
+                self.variant_card((header, variants), track, place, (x, y - top))
             }
             Data::Reads(pile) => self.read_card(pile, track, place, (x, y - top)),
             Data::Signal(values) => {
@@ -999,6 +1016,68 @@ impl Viewer {
                 })
             }
         }
+    }
+
+    /// The card of a variant at a point of the lane of a VCF track. The point is in pixels from the
+    /// top left corner of the lane.
+    fn variant_card(
+        &self,
+        (header, found): (&Header, &[Variant]),
+        track: &Track,
+        place: usize,
+        (x, y): (f32, f32),
+    ) -> Option<Card> {
+        let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
+        let arcs = variants::breakend_height(found);
+        let (index, line) = if y < arcs {
+            let breakends = variants::Breakends::new(found, &self.reference.name);
+            (breakends.hit(self.viewport, x, y)?, None)
+        } else {
+            variants::hit(self.viewport, found, mode, rows, x, y - arcs)?
+        };
+        let variant = &found[index];
+        let (title, change) = variant_words(variant, Counting::One);
+        let mut lines: Vec<String> = change.into_iter().collect();
+        let sample =
+            line.and_then(|line| row_call(&header.samples, rows.members.get(line)?, variant));
+        // The card of a row has the fields of its sample first, as in the app.
+        let mut fields: Vec<Field> = match (&self.table, &sample) {
+            (Some(table), Some((name, _))) => table
+                .fields(name)
+                .into_iter()
+                .map(|(label, value)| Field { label, value })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let samples = fields.len();
+        lines.extend(sample.map(|(name, call)| genotype(&name, call)));
+        lines.extend(match line {
+            None => group_lines(&track.arrangement, variant),
+            Some(line) => rows.members.get(line).map_or_else(Vec::new, |members| {
+                trio_lines(&track.trios, members, variant)
+            }),
+        });
+        let (mut notes, others) = annotations(variant);
+        let mut own = self.marks.of_track(place as u64, 0);
+        let note = own.find(|mark| mark.shows() && marks::is_of(mark, variant));
+        if let Some(mark) = note {
+            notes.insert(0, mark.note.trim().to_owned());
+        }
+        if let Some(keys) = &track.fields {
+            fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
+        } else {
+            fields.extend(vcf::variant_fields(variant, &header.infos, &track.trios));
+        }
+        Some(Card {
+            title,
+            locus: locus(&self.reference.name, variant.span),
+            lines,
+            notes,
+            others,
+            fields,
+            samples,
+            track: place,
+        })
     }
 
     /// The card of a read, or of a window where reads were left out, at a point of the lane of a
@@ -1227,7 +1306,7 @@ fn rules_of(options: &Json) -> Result<Vec<Rule>, String> {
 /// The counts of the reads of a BAM track, from its option `coverage`. Only BED and VCF tracks
 /// take the rules of the filter, so a rule of another track is an error.
 fn counts_of(options: &Json, kind: &str) -> Result<Option<counts::Counts>, String> {
-    if matches!(kind, "bam" | "bigwig" | "bedgraph")
+    if matches!(kind, "bam" | "cram" | "bigwig" | "bedgraph")
         && let Some(key) = fields::RULE_KEYS
             .iter()
             .find(|key| options.get(key).is_some())
@@ -1281,16 +1360,62 @@ fn height_of(options: &Json) -> Result<Option<f32>, String> {
     }
 }
 
-/// The type of a track in lower case. Its options give the type, or a name with the extension of
-/// a file, such as genes.bed.gz. The short extensions of signal files are names of their types,
-/// as in the app.
+/// The address of the file of a track on a web server, and the address of its index.
+type Address<'a> = (&'a str, Option<&'a str>);
+
+/// The address in the options of a track, when they have the key `url`.
+fn address_of<'a>(options: &'a Json, bytes: &[u8]) -> Result<Option<Address<'a>>, String> {
+    let text = |key: &str| match options.get(key) {
+        None => Ok(None),
+        Some(Json::Text(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(format!("The {key} of a track must be text.")),
+    };
+    let (address, index) = (text("url")?, text("index")?);
+    let Some(address) = address else {
+        return match index {
+            Some(_) => Err("Only a track with a url takes index.".to_owned()),
+            None => Ok(None),
+        };
+    };
+    if !bytes.is_empty() || options.get("data").is_some() || options.get("path").is_some() {
+        return Err("A track with a url takes no data.".to_owned());
+    }
+    if options.get("coverage").is_some() {
+        return Err("A track with a url takes no coverage.".to_owned());
+    }
+    Ok(Some((address, index)))
+}
+
+/// The file of a type at an address on a web server.
+fn remote_of(kind: &str, (address, index): Address<'_>) -> Result<Remote, String> {
+    if !remote::TYPES.contains(&kind) {
+        return Err(format!(
+            "genie cannot show files of type \"{kind}\" from a server. It shows {}.",
+            listed(&remote::TYPES, "and")
+        ));
+    }
+    if index.is_some() && !matches!(kind, "bam" | "cram") {
+        return Err("Only BAM and CRAM tracks take index.".to_owned());
+    }
+    Remote::new(kind, address, index)
+}
+
+/// The type of a track in lower case. Its options give the type, or the address or the name of a
+/// file with an extension, such as genes.bed.gz. The short extensions of signal files are names of
+/// their types, as in the app.
 pub fn kind_of(options: &Json) -> String {
     let text = |key| options.get(key).and_then(Json::text);
-    let kind = text("type").unwrap_or_else(|| {
-        let name = text("name").unwrap_or_default().to_ascii_lowercase();
+    let extension = |name: String| {
+        let name = name.to_ascii_lowercase();
         let name = name.strip_suffix(".gz").unwrap_or(&name);
-        let extension = name.rsplit_once('.').map(|(_, extension)| extension);
-        extension.unwrap_or_default().to_owned()
+        name.rsplit_once('.')
+            .map(|(_, extension)| extension.to_owned())
+    };
+    let kind = text("type").unwrap_or_else(|| {
+        let file = text("url").and_then(|address| url::file_name(&address));
+        let name = file.and_then(extension);
+        name.or_else(|| extension(text("name")?))
+            .unwrap_or_default()
     });
     match kind.to_ascii_lowercase().as_str() {
         "bw" => "bigwig".to_owned(),

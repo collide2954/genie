@@ -5,7 +5,12 @@ use std::io::Read;
 use genie_core::Region;
 use genie_core::signal::Tally;
 
+use super::HEAD_READ;
 use crate::{Error, Reason, gzip};
+
+/// Room for the header of a container with some 200 slices. The index does not give its size, and
+/// the places of the slices count from its end.
+const HEADER_ROOM: u64 = 1 << 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
@@ -84,6 +89,22 @@ impl Index {
         found.sort_unstable();
         found.dedup();
         found
+    }
+
+    /// The parts of the CRAM file that a query of a region usually reads. A part has the places of
+    /// its first byte and of the byte after its last one. For each container, the parts are its
+    /// first bytes with the headers, and its slices.
+    pub fn parts(&self, reference: i32, region: Region) -> Vec<(u64, u64)> {
+        self.overlapping(reference, region)
+            .flat_map(|entry| {
+                let slice = entry.container.saturating_add(entry.slice);
+                let end = slice.saturating_add(entry.size);
+                [
+                    (entry.container, entry.container.saturating_add(HEAD_READ)),
+                    (slice, end.saturating_add(HEADER_ROOM)),
+                ]
+            })
+            .collect()
     }
 
     /// An estimate of the depth in each part of a region of a reference, from the index alone,

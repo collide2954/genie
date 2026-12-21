@@ -70,6 +70,7 @@ pub mod tabix;
 pub mod table;
 mod text;
 pub mod twobit;
+pub mod url;
 pub mod vcf;
 
 pub use error::{Error, Reason};
@@ -78,3 +79,6 @@ pub use error::{Error, Reason};
 #[cfg(feature = "net")]
 #[path = "../tests/support/server.rs"]
 mod server;
+#[cfg(test)]
+#[path = "../tests/support/traced.rs"]
+mod traced;

@@ -2,12 +2,17 @@
 //! A book can then show in print the picture of its web pages.
 
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
+use genie_formats::http::{self, Url};
 use genie_formats::json::{self, Json};
+use genie_formats::{Error, url};
+use genie_web::remote::{self, Answer};
 use genie_web::viewer::Viewer;
 use iced::Element;
 
@@ -131,7 +136,7 @@ fn run(request: &Request) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
-/// The viewer of the page of a request, with the data of its files in the page.
+/// The viewer of the page of a request, with the data of its files.
 fn viewer(request: &Request) -> Result<Viewer, String> {
     let mut options = fs::read_to_string(&request.options)
         .map_err(|error| format!("genie cannot read {}. {error}", request.options.display()))?;
@@ -142,7 +147,59 @@ fn viewer(request: &Request) -> Result<Viewer, String> {
     // The page has the data of its files, with the reads of BAM and CRAM files in the reference.
     let page = crate::page::embedded(&options, folder)?;
     let none = |name: &str| Err(format!("genie cannot read {name}."));
-    Viewer::from_page(&page, &none)
+    let mut viewer = Viewer::from_page(&page, &none)?;
+    viewer.settle(&|requests| answers(requests, folder))?;
+    Ok(viewer)
+}
+
+/// The answers to the requests of a page for the files of its tracks on servers.
+fn answers(requests: &[remote::Request], folder: &Path) -> Vec<Answer> {
+    let answer = |request: &remote::Request| {
+        let found = if Url::is_url(&request.url) {
+            from_server(request)
+        } else {
+            from_folder(request, folder)
+        };
+        found.unwrap_or_else(|error| Answer::Fault(error.to_string()))
+    };
+    thread::scope(|scope| {
+        let work = requests
+            .iter()
+            .map(|request| scope.spawn(|| answer(request)));
+        let work: Vec<_> = work.collect();
+        let found = work.into_iter().map(thread::ScopedJoinHandle::join);
+        found
+            .map(|found| found.unwrap_or(Answer::Status(0)))
+            .collect()
+    })
+}
+
+fn from_server(request: &remote::Request) -> Result<Answer, Error> {
+    let (start, end) = request.part.unwrap_or((0, request.most));
+    let found = http::fetch(&Url::parse(&request.url)?, start, end)?;
+    Ok(answer(request, found.bytes, found.size))
+}
+
+/// Reads a file with a relative address, which is relative to the folder of the options.
+fn from_folder(request: &remote::Request, folder: &Path) -> Result<Answer, Error> {
+    let path = url::relative(&request.url)
+        .ok_or_else(|| Error::Remote("Its address does not name the server.".to_owned()))?;
+    let (start, end) = request.part.unwrap_or((0, request.most));
+    let mut file = File::open(folder.join(path))?;
+    let size = file.metadata()?.len();
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(end - start).read_to_end(&mut bytes)?;
+    Ok(answer(request, bytes, size))
+}
+
+/// The answer to a request, from the bytes that it gave and the size of the file.
+fn answer(request: &remote::Request, bytes: Vec<u8>, size: u64) -> Answer {
+    match request.part {
+        Some(_) => Answer::Part(bytes),
+        None if size > request.most => Answer::Status(413),
+        None => Answer::Whole(bytes),
+    }
 }
 
 /// The options with a width in place of their own width. So the image shows the bases that a
@@ -175,6 +232,7 @@ mod tests {
     use super::{Request, png, run, viewer};
     use crate::font;
     use crate::scratch::Scratch;
+    use crate::server::serve;
     use crate::svg;
     use genie_web::viewer::Viewer;
 
@@ -264,6 +322,85 @@ mod tests {
         };
         let error = run(&missing).unwrap_err();
         assert!(error.starts_with("genie cannot read none.fa."), "{error}");
+    }
+
+    /// A track can name its file on a server, or with an address that is relative to the
+    /// options. The image is then the image of the same file in the page.
+    #[test]
+    fn images_show_the_files_of_servers() {
+        let scratch = Scratch::new("image-server");
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../genie-formats/tests/data");
+        let data = |name: &str| fs::read(folder.join(name)).unwrap();
+        let names = [
+            "cram.bam",
+            "cram.bam.bai",
+            "cram30.cram",
+            "cram30.cram.crai",
+        ];
+        let server = serve(
+            names
+                .iter()
+                .map(|name| (format!("/{name}"), data(name)))
+                .collect(),
+        );
+        for name in names {
+            scratch.file(name, data(name));
+        }
+        scratch.file("my signal.bw", data("signal.bw"));
+        scratch.file("genome.fa.gz", data("reference.fa.gz"));
+        let bases = genie_formats::gzip::inflate(&data("reference.fa.gz")).unwrap();
+        let bases = String::from_utf8(bases).unwrap();
+        let bases: String = bases
+            .lines()
+            .skip(1)
+            .take_while(|line| !line.starts_with('>'))
+            .collect();
+        scratch.file("piece.fa", format!(">chr1\n{}\n", &bases[40_000..60_000]));
+        let page = |tracks: &str| {
+            let options = scratch.file(
+                "page.json",
+                format!(
+                    r#"{{"reference": {{"name": "chr1", "start": 40001, "path": "piece.fa",
+                        "genome": "genome.fa.gz"}}, "tracks": [{tracks}]}}"#
+                ),
+            );
+            viewer(&Request {
+                options,
+                image: PathBuf::from("page.svg"),
+                width: None,
+                dark: false,
+            })
+        };
+        let shown = |tracks: &str| page(tracks).unwrap().page(false, svg::width);
+        for (name, address) in [
+            ("cram.bam", server.url("/cram.bam")),
+            ("cram30.cram", server.url("/cram30.cram")),
+            ("my signal.bw", "my%20signal.bw".to_owned()),
+        ] {
+            let found = shown(&format!(r#"{{"name": "a", "url": "{address}"}}"#));
+            let same = shown(&format!(
+                r#"{{"name": "a", "type": "{}", "path": "{name}"}}"#,
+                name.rsplit('.').next().unwrap().replace("bw", "bigwig")
+            ));
+            assert!(found == same, "{name}");
+        }
+        for (address, words) in [
+            (
+                server.url("/none.bam"),
+                "The file of the track none.bam cannot be read. The server",
+            ),
+            (
+                "none.bw".to_owned(),
+                "The file of the track none.bw cannot be read. ",
+            ),
+            (
+                "/none.bw".to_owned(),
+                "The file of the track none.bw cannot be read. Its address does not name the server.",
+            ),
+        ] {
+            let error = page(&format!(r#"{{"url": "{address}"}}"#)).err().unwrap();
+            assert!(error.starts_with(words), "{error}");
+        }
     }
 
     #[test]

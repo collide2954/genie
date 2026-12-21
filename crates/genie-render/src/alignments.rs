@@ -514,6 +514,11 @@ fn clipped_end(alignment: &Alignment) -> Option<u64> {
     }
 }
 
+/// The widest view that shows reads, in bases. The settings of the app can change it.
+pub const WIDEST: u64 = 30_000;
+/// What the lane of a read track says in a wider view.
+pub const HINT: &str = "Zoom in to see the reads";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Look {
     pub pairs: bool,

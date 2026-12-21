@@ -983,6 +983,26 @@ impl Index {
         Ok(found)
     }
 
+    /// The parts of the file with the data that `summaries` reads for a region. A part has the
+    /// places of its first byte and of the byte after its last one.
+    pub fn parts(
+        &self,
+        reader: &mut (impl Read + Seek),
+        contig: &str,
+        region: Region,
+        desired: u64,
+    ) -> Result<Vec<(u64, u64)>, Error> {
+        let Some(id) = self.id(contig) else {
+            return Ok(Vec::new());
+        };
+        let tree = self.zoom(desired).map_or(self.full, |zoom| zoom.index);
+        let found = blocks(reader, tree, self.big, id, region)?;
+        Ok(found
+            .into_iter()
+            .map(|(start, size)| (start, start.saturating_add(size)))
+            .collect())
+    }
+
     pub fn bins(
         &self,
         reader: &mut (impl Read + Seek),
@@ -1126,6 +1146,7 @@ mod tests {
     use std::io::Cursor;
 
     use super::Index;
+    use crate::traced::Traced;
     use crate::{Error, Reason};
 
     #[test]
@@ -1149,6 +1170,27 @@ mod tests {
         assert!(part > 0 && part < whole, "{part} {whole}");
         assert!(whole < std::fs::metadata(&path).unwrap().len());
         assert_eq!(size("chr9", 0, 100), 0);
+    }
+
+    /// A page of the web viewer asks a server for these parts before it reads them. The tree of
+    /// their places comes first.
+    #[test]
+    fn summaries_read_only_the_parts_that_the_tree_names() {
+        let mut sizes = Vec::new();
+        for (start, end, step) in [(0, 3_000_000, 65_536), (0, 3_000_000, 1), (1_000, 2_000, 1)] {
+            let region = genie_core::Region::between(start, end);
+            let mut file = Traced::open("signal.bw");
+            let index = Index::read(&mut file).unwrap();
+            file.taken.clear();
+            let mut parts = index.parts(&mut file, "chr1", region, step).unwrap();
+            sizes.push(parts.iter().map(|(start, end)| end - start).sum::<u64>());
+            parts.append(&mut file.taken);
+            let found = index.summaries(&mut file, "chr1", region, step).unwrap();
+            assert_ne!(found, []);
+            assert_eq!(file.outside(&parts), [], "{region:?} {step}");
+            assert_eq!(index.parts(&mut file, "none", region, step).unwrap(), []);
+        }
+        assert!(sizes[0] < sizes[1] && sizes[2] < sizes[1], "{sizes:?}");
     }
 
     fn opened(name: &str) -> (Index, std::io::BufReader<std::fs::File>) {

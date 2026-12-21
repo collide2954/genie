@@ -39,6 +39,10 @@ pub struct Cram {
     /// The samples of the read groups, from `bam::samples`.
     pub samples: Vec<String>,
     pub first: u64,
+    /// The part of the contigs whose bases the caller has, or nothing when it has all of them. A
+    /// `Fetch` then gets no region outside that part. The reads have N there, and a slice that
+    /// goes on outside has no check of its reference.
+    pub known: Option<Region>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,7 +296,10 @@ fn compression_at(
     offset: u64,
 ) -> Result<(Container, Compression), Error> {
     let found = container(reader, offset)?.ok_or_else(bad)?;
-    let data = read_at(reader, found.data(), found.length)?;
+    // The first slice comes right after the block of the compression header.
+    let slices = found.landmarks.iter().copied().min();
+    let size = slices.unwrap_or(found.length).min(found.length);
+    let data = read_at(reader, found.data(), size)?;
     let mut room = LIMIT;
     let first = block(&mut Bytes::new(&data), &mut room)?;
     if first.content != COMPRESSION_HEADER {
@@ -361,6 +368,7 @@ impl Cram {
             groups,
             samples: crate::bam::samples(&text),
             first: header.end(),
+            known: None,
         })
     }
 
@@ -500,8 +508,9 @@ mod tests {
     use genie_core::alignment::Alignment;
 
     use super::bits::{Bytes, LIMIT};
-    use super::{Block, Cram, Fetch, block, crai, substitutions};
+    use super::{Block, Cram, Fetch, HEAD_READ, block, compression_at, crai, substitutions};
     use crate::bgzf::Bgzf;
+    use crate::traced::Traced;
     use crate::{Error, Reason, bai, bam, gzip};
 
     fn data(name: &str) -> PathBuf {
@@ -853,6 +862,116 @@ mod tests {
             assert_eq!(bam::decode(record).unwrap(), (0, expected.clone()));
         }
         assert!(reads.iter().any(|read| read.tags.get(*b"RG").is_some()));
+    }
+
+    /// A page of the web viewer has a piece of the genome. The reads of a region of the piece
+    /// come from slices that go on outside it. They are the reads that the whole genome gives,
+    /// with N for each base that comes from outside the piece.
+    #[test]
+    fn unknown_bases_of_the_reference_give_n() {
+        let contigs = reference();
+        let mut reader = open("cram30.cram");
+        let cram = Cram::read(&mut reader).unwrap();
+        let index = crai::Index::read(File::open(data("cram30.cram.crai")).unwrap()).unwrap();
+        let region = Region::between(19_000, 21_000);
+        let mut all = Vec::new();
+        cram.query(
+            &index,
+            &mut reader,
+            0,
+            region,
+            &mut fetcher(&contigs),
+            |read| all.push(read),
+        )
+        .unwrap();
+        let mut piece = |id: usize, wanted: Region| {
+            assert!(region.start() <= wanted.start() && wanted.end() <= region.end());
+            fetcher(&contigs)(id, wanted)
+        };
+        let cram = Cram {
+            known: Some(region),
+            ..cram
+        };
+        let mut found = Vec::new();
+        cram.query(&index, &mut reader, 0, region, &mut piece, |read| {
+            found.push(read);
+        })
+        .unwrap();
+        assert_eq!(found.len(), all.len());
+        let (mut inside, mut over) = (0, 0);
+        for (read, whole) in found.iter().zip(&all) {
+            let span = whole.span();
+            if region.start() <= span.start() && span.end() <= region.end() {
+                assert_eq!(read, whole);
+                inside += 1;
+                continue;
+            }
+            assert_eq!(
+                (&read.name, read.start, &read.cigar, &read.qualities),
+                (&whole.name, whole.start, &whole.cigar, &whole.qualities)
+            );
+            let same = |(base, known): (&u8, &u8)| base == known || *base == b'N';
+            assert_eq!(read.bases.len(), whole.bases.len());
+            assert!(read.bases.iter().zip(&whole.bases).all(same));
+            assert_ne!(read.bases, whole.bases);
+            assert!(!read.bases.contains(&0));
+            over += 1;
+        }
+        assert!(inside > 0 && over > 0, "{inside} {over}");
+        // A piece that holds a whole slice still finds a wrong genome.
+        let mut wrong = |id: usize, wanted: Region| {
+            fetcher(&contigs)(id, wanted).map(|bases| vec![b'A'; bases.len()])
+        };
+        for (known, fails) in [(region, false), (Region::between(0, 60_000), true)] {
+            let cram = Cram {
+                known: Some(known),
+                ..cram.clone()
+            };
+            let read = cram.query(&index, &mut reader, 0, region, &mut wrong, |_| {});
+            assert_eq!(read.is_err(), fails, "{known:?}");
+        }
+    }
+
+    /// The query asks for the parts that the index names, and it does not read the slices between
+    /// them.
+    #[test]
+    fn queries_read_only_the_parts_that_the_index_names() {
+        let contigs = reference();
+        for name in ["cram30.cram", "cram-multi.cram", "cram31.cram"] {
+            let index = crai::Index::read(open(&format!("{name}.crai"))).unwrap();
+            let cram = Cram::read(&mut open(name)).unwrap();
+            for (reference, start, end) in [(0, 0, 1_000), (0, 59_000, 61_000), (2, 5_000, 6_000)] {
+                let region = Region::between(start, end);
+                let mut file = Traced::open(name);
+                let mut reads = 0;
+                cram.query(
+                    &index,
+                    &mut file,
+                    reference,
+                    region,
+                    &mut fetcher(&contigs),
+                    |_| reads += 1,
+                )
+                .unwrap();
+                let parts = index.parts(i32::try_from(reference).unwrap(), region);
+                assert_eq!(file.outside(&parts), [], "{name} {region:?}");
+                assert!(reads > 0, "{name} {region:?}");
+            }
+        }
+    }
+
+    /// The compression header of a container ends where its first slice starts. A reader of one
+    /// slice does not need the other slices.
+    #[test]
+    fn compression_headers_need_no_slices() {
+        let start = Cram::read(&mut open("cram30.cram")).unwrap().first;
+        let mut file = Traced::open("cram30.cram");
+        let (found, _) = compression_at(&mut file, start).unwrap();
+        let first = found.data() + found.landmarks[0];
+        assert!(first < found.end());
+        let head = (start, start + HEAD_READ);
+        assert_eq!(file.outside(&[head]), []);
+        assert_eq!(file.taken.last().unwrap().1, first);
     }
 
     #[test]

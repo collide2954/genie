@@ -2,7 +2,7 @@
 //! cut of a BAM file. Where the reads are deep, each window of 50 bases keeps up to 100 of the
 //! reads that start in it. A line under the coverage marks the windows where reads were left out.
 
-use genie_core::alignment::{Filter, Inserts};
+use genie_core::alignment::{Alignment, Filter, Inserts};
 use genie_core::pileup::{Coverage, Read, Sampler};
 use genie_core::{Counting, Region, Viewport, grouped};
 use genie_formats::counts::Counts;
@@ -71,25 +71,63 @@ impl Pile {
             alignments.retain(|alignment| filter.keeps(alignment));
         }
         alignments.sort_by_key(|alignment| alignment.start);
-        let contig = place.unwrap_or(usize::MAX);
-        let mut own = Coverage::new(Region::between(start, start + bases.len() as u64));
-        let mut inserts = Inserts::new(contig);
+        let region = Region::between(start, start + bases.len() as u64);
         let limit = if counts.is_some() { usize::MAX } else { KEPT };
-        let mut sampler = Sampler::new(WINDOW, limit);
+        let mut builder = Builder::new(region, place, limit);
         for alignment in alignments {
-            own.add(&alignment);
-            inserts.add(&alignment);
-            sampler.push(alignment);
+            builder.add(alignment);
         }
-        let (kept, mut left) = sampler.finish_with_left();
+        builder.finish(names, counts, (bases, start))
+    }
+}
+
+/// Builds a pile from the reads of a region, which come one after another in the order of their
+/// starts. The reads that the pile leaves out take no memory.
+pub struct Builder {
+    place: Option<usize>,
+    coverage: Coverage,
+    inserts: Inserts,
+    sampler: Sampler,
+}
+
+impl Builder {
+    /// The pile of a region of a contig, which has a place in the contigs of the file of the
+    /// reads. Each window keeps up to `limit` of the reads that start in it.
+    pub fn new(region: Region, place: Option<usize>, limit: usize) -> Self {
+        Self {
+            place,
+            coverage: Coverage::new(region),
+            inserts: Inserts::new(place.unwrap_or(usize::MAX)),
+            sampler: Sampler::new(WINDOW, limit),
+        }
+    }
+
+    pub fn add(&mut self, alignment: Alignment) {
+        self.coverage.add(&alignment);
+        self.inserts.add(&alignment);
+        self.sampler.push(alignment);
+    }
+
+    /// The pile of the reads, with the bases of a piece of the reference and the position of its
+    /// first base. `names` are the contigs of the file. `counts` has the depth of all the reads
+    /// of a cut, in place of the depth of the reads that came.
+    pub fn finish(
+        self,
+        names: Vec<String>,
+        counts: Option<Counts>,
+        (bases, start): (&[u8], u64),
+    ) -> Pile {
+        let place = self.place;
+        let contig = place.unwrap_or(usize::MAX);
+        let (kept, mut left) = self.sampler.finish_with_left();
         let coverage = match counts {
             Some(counts) => {
                 left.extend(counts.left);
                 counts.coverage
             }
-            None => own,
+            None => self.coverage,
         };
-        let range = inserts.expected();
+        let range = self.inserts.expected();
         let reads: Vec<Read> = kept
             .into_iter()
             .map(|alignment| {
@@ -99,7 +137,7 @@ impl Pile {
             })
             .collect();
         let rows = rows::pack(&reads, |read| read.extent, READ_GAP);
-        Self {
+        Pile {
             count: rows.iter().max().map_or(0, |row| row + 1),
             reads,
             rows,
@@ -109,7 +147,9 @@ impl Pile {
             contig: place,
         }
     }
+}
 
+impl Pile {
     /// The mode of the rows of the reads. Without a chosen mode, the reads take the mode that
     /// fits their rows, as in the app.
     pub fn mode(&self, chosen: Option<Mode>) -> Mode {
@@ -219,7 +259,7 @@ impl Pile {
         Some(Hit::Read(index, insertion))
     }
 
-    /// The title, the span, the lines and the fields of the card of a read, as in the app.
+    /// The words of the card of a read, as in the app. They are its title, span, lines and fields.
     pub fn read_words(
         &self,
         index: usize,

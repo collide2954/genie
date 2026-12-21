@@ -505,6 +505,29 @@ mod tests {
         assert_eq!(embedded(&other, folder).unwrap_err(), fault);
     }
 
+    /// A track with the address of its file stays as it is, also beside a track with a cut. The
+    /// browser reads the file from its server.
+    #[test]
+    fn pages_keep_the_addresses_of_files_on_servers() {
+        let scratch = Scratch::new("page-server");
+        let bam = scratch.bam("reads.bam", ("chr1", 1_000), &[read("in", 150, 60, 0)]);
+        let served = [
+            r#"{"name":"HG002","url":"https://example.org/hg002.bam","index":"hg002.bai"}"#,
+            r#"{"url":"data/depth.bw","style":"line"}"#,
+        ];
+        let options = OPTIONS.replace(
+            r#"{"name": "genes.bed", "path": "genes.bed"}"#,
+            &served.join(", "),
+        );
+        scratch.file("piece.fa", format!(">chr1\n{}\n", "ACGT".repeat(50)));
+        scratch.file("groups.tsv", "sample\tpop\n");
+        let page = json::parse(&embedded(&options, bam.parent().unwrap()).unwrap()).unwrap();
+        let tracks = page.get("tracks").and_then(Json::list).unwrap();
+        assert_eq!(tracks[0], json::parse(served[0]).unwrap());
+        assert_eq!(tracks[1], json::parse(served[1]).unwrap());
+        assert!(tracks[2].get("path").is_none());
+    }
+
     #[test]
     fn pages_name_the_files_that_they_cannot_use() {
         let scratch = Scratch::new("page-faults");

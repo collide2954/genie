@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -10,6 +9,7 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use rustls_platform_verifier::BuilderVerifierExt;
 
 use crate::Error;
+pub use crate::url::Url;
 
 const CONNECT: Duration = Duration::from_secs(10);
 const WAIT: Duration = Duration::from_secs(30);
@@ -24,369 +24,6 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 const WHOLE: usize = 4 << 20;
 const PART: u64 = 4 << 20;
 const AGENT: &str = concat!("genie/", env!("CARGO_PKG_VERSION"));
-const AMAZON: &str = "s3.amazonaws.com";
-const GOOGLE: &str = "storage.googleapis.com";
-const HEX: &[u8; 16] = b"0123456789ABCDEF";
-/// The names of query parts whose values are secret, in lower case.
-const SECRETS: [&str; 10] = [
-    "apikey",
-    "api_key",
-    "key",
-    "token",
-    "access_token",
-    "sig",
-    "signature",
-    "x-amz-signature",
-    "x-amz-credential",
-    "x-amz-security-token",
-];
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Url {
-    secure: bool,
-    host: String,
-    port: u16,
-    target: String,
-    cloud: Option<Cloud>,
-}
-
-/// A cloud store whose public buckets genie reads through HTTPS.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Cloud {
-    Amazon,
-    Google,
-}
-
-impl Cloud {
-    fn prefix(self) -> &'static str {
-        match self {
-            Self::Amazon => "s3://",
-            Self::Google => "gs://",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Scheme {
-    Web { secure: bool },
-    Cloud(Cloud),
-}
-
-impl Url {
-    pub fn is_url(text: &str) -> bool {
-        scheme(text.trim()).is_some()
-    }
-
-    pub fn parse(text: &str) -> Result<Self, Error> {
-        let text = text.trim();
-        let (scheme, rest) = scheme(text).ok_or_else(|| {
-            remote(format!(
-                "The address {text} does not start with https://, http://, s3:// or gs://."
-            ))
-        })?;
-        let secure = match scheme {
-            Scheme::Web { secure } => secure,
-            Scheme::Cloud(cloud) => return Self::in_bucket(cloud, rest, text),
-        };
-        let (authority, target) = match rest.find(['/', '?']) {
-            Some(at) if rest[at..].starts_with('?') => (&rest[..at], format!("/{}", &rest[at..])),
-            Some(at) => (&rest[..at], rest[at..].to_owned()),
-            None => (rest, "/".to_owned()),
-        };
-        if authority.contains('@') {
-            return Err(remote(format!(
-                "genie does not send user names or passwords in addresses: {text}."
-            )));
-        }
-        let (host, port) = match authority.rsplit_once(':') {
-            Some((host, port)) if !port.contains(']') => {
-                let port = port
-                    .parse()
-                    .map_err(|_| remote(format!("The port in {text} is not a number.")))?;
-                (host, Some(port))
-            }
-            _ => (authority, None),
-        };
-        if host.is_empty() {
-            return Err(remote(format!("The address {text} has no server name.")));
-        }
-        Ok(Self {
-            secure,
-            host: host.to_ascii_lowercase(),
-            port: port.unwrap_or(if secure { 443 } else { 80 }),
-            target,
-            cloud: None,
-        })
-    }
-
-    /// The HTTPS address of an object in a public bucket. A bucket name that cannot be a part
-    /// of a server name goes into the path.
-    fn in_bucket(cloud: Cloud, rest: &str, text: &str) -> Result<Self, Error> {
-        let (bucket, key) = rest.split_once('/').unwrap_or((rest, ""));
-        let named = !bucket.is_empty()
-            && bucket
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
-        if !named {
-            return Err(remote(format!("The bucket name in {text} is not valid.")));
-        }
-        let key = escape(key);
-        let label = bucket
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
-        let (host, target) = match cloud {
-            Cloud::Amazon if label => (format!("{bucket}.{AMAZON}"), format!("/{key}")),
-            Cloud::Amazon => (AMAZON.to_owned(), format!("/{bucket}/{key}")),
-            Cloud::Google => (GOOGLE.to_owned(), format!("/{bucket}/{key}")),
-        };
-        Ok(Self {
-            secure: true,
-            host,
-            port: 443,
-            target,
-            cloud: Some(cloud),
-        })
-    }
-
-    pub fn host(&self) -> &str {
-        &self.host
-    }
-
-    /// Where the file is, which is the bucket of a cloud address or else the server.
-    pub fn place(&self) -> String {
-        match self.bucket() {
-            Some((cloud, bucket, _)) => format!("{}{bucket}", cloud.prefix()),
-            None => self.host.clone(),
-        }
-    }
-
-    /// The cloud, the bucket and the key of an address in a cloud bucket.
-    fn bucket(&self) -> Option<(Cloud, &str, &str)> {
-        let cloud = self.cloud?;
-        let path = self.target.strip_prefix('/').unwrap_or(&self.target);
-        let named = self
-            .host
-            .strip_suffix(AMAZON)
-            .and_then(|host| host.strip_suffix('.'));
-        let (bucket, key) = named.map_or_else(
-            || path.split_once('/').unwrap_or((path, "")),
-            |bucket| (bucket, path),
-        );
-        Some((cloud, bucket, key))
-    }
-
-    pub fn name(&self) -> String {
-        let path = self.target.split('?').next().unwrap_or_default();
-        match path.rsplit('/').next() {
-            Some(name) if !name.is_empty() => unescape(name),
-            _ => self.host.clone(),
-        }
-    }
-
-    #[must_use]
-    pub fn with_suffix(&self, suffix: &str) -> Self {
-        let target = match self.target.split_once('?') {
-            Some((path, query)) => format!("{path}{suffix}?{query}"),
-            None => format!("{}{suffix}", self.target),
-        };
-        Self {
-            target,
-            ..self.clone()
-        }
-    }
-
-    #[must_use]
-    pub fn with_extension(&self, extension: &str) -> Self {
-        let (path, query) = match self.target.split_once('?') {
-            Some((path, query)) => (path, Some(query)),
-            None => (self.target.as_str(), None),
-        };
-        let folder = path.rfind('/').map_or(0, |at| at + 1);
-        let stem = path[folder..]
-            .rfind('.')
-            .map_or(path.len(), |dot| folder + dot);
-        let path = format!("{}.{extension}", &path[..stem]);
-        let target = match query {
-            Some(query) => format!("{path}?{query}"),
-            None => path,
-        };
-        Self {
-            target,
-            ..self.clone()
-        }
-    }
-
-    /// The address of a location given relative to this one, as in a hub or a redirect.
-    pub fn join(&self, location: &str) -> Result<Self, Error> {
-        self.resolve(location)
-    }
-
-    fn resolve(&self, location: &str) -> Result<Self, Error> {
-        if Self::is_url(location) {
-            return Self::parse(location);
-        }
-        if location.starts_with("//") {
-            let scheme = if self.secure { "https:" } else { "http:" };
-            return Self::parse(&format!("{scheme}{location}"));
-        }
-        let target = if location.starts_with('/') {
-            location.to_owned()
-        } else {
-            let path = self.target.split('?').next().unwrap_or("/");
-            format!("{}{location}", &path[..=path.rfind('/').unwrap_or(0)])
-        };
-        Ok(Self {
-            target: without_dots(&target),
-            ..self.clone()
-        })
-    }
-
-    fn authority(&self) -> String {
-        if self.port == if self.secure { 443 } else { 80 } {
-            self.host.clone()
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
-    }
-
-    fn origin(&self) -> Origin {
-        (self.secure, self.host.clone(), self.port)
-    }
-
-    /// The address for messages and logs. The values of keys, tokens and signatures in its
-    /// query show as `hidden`.
-    pub fn shown(&self) -> String {
-        let full = self.to_string();
-        let Some((head, query)) = full.split_once('?') else {
-            return full;
-        };
-        let parts: Vec<String> = query
-            .split('&')
-            .map(|part| match part.split_once('=') {
-                Some((name, _))
-                    if SECRETS
-                        .iter()
-                        .any(|secret| name.eq_ignore_ascii_case(secret)) =>
-                {
-                    format!("{name}=hidden")
-                }
-                _ => part.to_owned(),
-            })
-            .collect();
-        format!("{head}?{}", parts.join("&"))
-    }
-}
-
-impl fmt::Display for Url {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some((cloud, bucket, key)) = self.bucket() {
-            return write!(f, "{}{bucket}/{}", cloud.prefix(), decode(key, |_| true));
-        }
-        let scheme = if self.secure { "https" } else { "http" };
-        write!(f, "{scheme}://{}{}", self.authority(), self.target)
-    }
-}
-
-/// A part of a path with its %XX escapes decoded, except the escapes of characters that a file
-/// name cannot hold. A part that does not decode to UTF-8 stays as it is.
-fn unescape(part: &str) -> String {
-    decode(part, |value| {
-        value >= 0x80 || (value >= 0x20 && !b"<>:\"/\\|?*\x7f".contains(&value))
-    })
-}
-
-/// The key of a cloud object as a path, with %XX escapes for all bytes except letters, digits,
-/// `-_.~` and `/`.
-fn escape(key: &str) -> String {
-    let mut found = String::with_capacity(key.len());
-    for byte in key.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) {
-            found.push(char::from(byte));
-        } else {
-            found.push('%');
-            found.push(char::from(HEX[usize::from(byte >> 4)]));
-            found.push(char::from(HEX[usize::from(byte & 15)]));
-        }
-    }
-    found
-}
-
-/// A part of a path with the %XX escapes decoded that `keep` accepts. A part that does not
-/// decode to UTF-8 stays as it is.
-fn decode(part: &str, keep: impl Fn(u8) -> bool) -> String {
-    let bytes = part.as_bytes();
-    let mut found = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let value = bytes
-            .get(index + 1..index + 3)
-            .filter(|hex| bytes[index] == b'%' && hex.iter().all(u8::is_ascii_hexdigit))
-            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
-            .filter(|value| keep(*value));
-        if let Some(value) = value {
-            found.push(value);
-            index += 3;
-        } else {
-            found.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(found).unwrap_or_else(|_| part.to_owned())
-}
-
-/// A path without its "." and ".." parts (RFC 3986), keeping any query.
-fn without_dots(target: &str) -> String {
-    let (path, query) = match target.split_once('?') {
-        Some((path, query)) => (path, Some(query)),
-        None => (target, None),
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    let pieces: Vec<&str> = path.split('/').collect();
-    for (index, piece) in pieces.iter().enumerate() {
-        let last = index + 1 == pieces.len();
-        match *piece {
-            "." => {
-                if last {
-                    parts.push("");
-                }
-            }
-            ".." => {
-                if parts.len() > 1 {
-                    parts.pop();
-                }
-                if last {
-                    parts.push("");
-                }
-            }
-            piece => parts.push(piece),
-        }
-    }
-    let path = parts.join("/");
-    let path = if path.starts_with('/') {
-        path
-    } else {
-        format!("/{path}")
-    };
-    match query {
-        Some(query) => format!("{path}?{query}"),
-        None => path,
-    }
-}
-
-fn scheme(text: &str) -> Option<(Scheme, &str)> {
-    [
-        ("https://", Scheme::Web { secure: true }),
-        ("http://", Scheme::Web { secure: false }),
-        ("s3://", Scheme::Cloud(Cloud::Amazon)),
-        ("gs://", Scheme::Cloud(Cloud::Google)),
-    ]
-    .into_iter()
-    .find_map(|(prefix, scheme)| {
-        text.get(..prefix.len())
-            .filter(|start| start.eq_ignore_ascii_case(prefix))
-            .map(|_| (scheme, &text[prefix.len()..]))
-    })
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetched {
@@ -462,7 +99,7 @@ fn fetch_live(url: &Url, start: u64, end: u64) -> Result<Fetched, Error> {
     let (mut redirects, mut tries) = (0, 1);
     loop {
         let answer = {
-            let _turn = gate().turn(current.origin());
+            let _turn = gate().turn(origin(&current));
             exchange(&current, Request::Part { start, last })?
         };
         match answer.status {
@@ -530,7 +167,7 @@ pub fn post(url: &Url, kind: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
     let (mut redirects, mut tries) = (0, 1);
     loop {
         let answer = {
-            let _turn = gate().turn(current.origin());
+            let _turn = gate().turn(origin(&current));
             exchange(&current, Request::Post { kind, body })?
         };
         match answer.status {
@@ -658,7 +295,13 @@ impl Drop for Turn<'_> {
         self.gate.freed.notify_all();
     }
 }
+
+/// Whether a server needs a secure connection, its name and its port.
 type Origin = (bool, String, u16);
+
+fn origin(url: &Url) -> Origin {
+    (url.secure, url.host.clone(), url.port)
+}
 
 struct Answer {
     status: u16,
@@ -842,7 +485,7 @@ impl Connection {
 }
 
 fn exchange(url: &Url, request: Request<'_>) -> Result<Answer, Error> {
-    let origin = url.origin();
+    let origin = origin(url);
     if let Some(mut connection) = take(&origin) {
         match connection.send(url, request) {
             Ok((answer, keep)) => {
@@ -1022,121 +665,6 @@ mod tests {
     }
 
     #[test]
-    fn urls_keep_their_parts() {
-        let url = Url::parse("https://Example.org/data/a.bam?token=x").unwrap();
-        assert_eq!(url.to_string(), "https://example.org/data/a.bam?token=x");
-        assert_eq!(url.name(), "a.bam");
-        assert_eq!(
-            url.with_suffix(".bai").to_string(),
-            "https://example.org/data/a.bam.bai?token=x"
-        );
-        let plain = Url::parse("http://localhost:8080").unwrap();
-        assert_eq!(plain.to_string(), "http://localhost:8080/");
-        let default = Url::parse("https://example.org:443/x").unwrap();
-        assert_eq!(default.to_string(), "https://example.org/x");
-        assert!(Url::parse("ftp://example.org/x").is_err());
-        assert!(Url::parse("https://user:secret@example.org/x").is_err());
-        assert!(Url::parse("https:///x").is_err());
-        assert!(Url::is_url("HTTPS://a/b"));
-        assert!(!Url::is_url("/data/a.bam"));
-        assert_eq!(
-            url.with_extension("bai").to_string(),
-            "https://example.org/data/a.bai?token=x"
-        );
-        let bare = Url::parse("https://example.org/data/reads").unwrap();
-        assert_eq!(
-            bare.with_extension("bai").to_string(),
-            "https://example.org/data/reads.bai"
-        );
-        // A file can be in no folder, and a folder can have a dot in its name.
-        for (file, index) in [("/reads", "/reads.bai"), ("/v1.2/reads", "/v1.2/reads.bai")] {
-            let url = Url::parse(&format!("https://example.org{file}")).unwrap();
-            let index = format!("https://example.org{index}");
-            assert_eq!(url.with_extension("bai").to_string(), index);
-        }
-    }
-
-    #[test]
-    fn names_decode_the_escapes_that_file_names_can_hold() {
-        let name = |text: &str| Url::parse(text).unwrap().name();
-        assert_eq!(
-            name("https://example.org/GSE1_primary%2Breplicate_loops.txt.gz?x=%2B"),
-            "GSE1_primary+replicate_loops.txt.gz"
-        );
-        assert_eq!(name("https://example.org/my%20reads.bam"), "my reads.bam");
-        assert_eq!(name("https://example.org/caf%C3%A9.bed"), "café.bed");
-        assert_eq!(name("https://example.org/100%25.bed"), "100%.bed");
-        assert_eq!(
-            name("https://example.org/a%2Fb%3Ac%00.bed"),
-            "a%2Fb%3Ac%00.bed"
-        );
-        assert_eq!(
-            name("https://example.org/bad%zz%+1%A.bed"),
-            "bad%zz%+1%A.bed"
-        );
-        assert_eq!(name("https://example.org/half%C3.bed"), "half%C3.bed");
-    }
-
-    #[test]
-    fn cloud_addresses_read_public_buckets_over_https() {
-        let amazon = Url::parse(" s3://1000genomes/phase3/data/HG00096/HG00096.bam ").unwrap();
-        assert_eq!(
-            (amazon.secure, amazon.host(), amazon.port),
-            (true, "1000genomes.s3.amazonaws.com", 443)
-        );
-        assert_eq!(amazon.target, "/phase3/data/HG00096/HG00096.bam");
-        assert_eq!(
-            amazon.to_string(),
-            "s3://1000genomes/phase3/data/HG00096/HG00096.bam"
-        );
-        assert_eq!(amazon.place(), "s3://1000genomes");
-        assert_eq!(amazon.name(), "HG00096.bam");
-        assert_eq!(
-            amazon.with_suffix(".bai").to_string(),
-            "s3://1000genomes/phase3/data/HG00096/HG00096.bam.bai"
-        );
-        let google = Url::parse("GS://gcp-public-data--gnomad/release/4.1/a.vcf.bgz").unwrap();
-        assert_eq!(google.host(), "storage.googleapis.com");
-        assert_eq!(
-            google.target,
-            "/gcp-public-data--gnomad/release/4.1/a.vcf.bgz"
-        );
-        assert_eq!(
-            google.to_string(),
-            "gs://gcp-public-data--gnomad/release/4.1/a.vcf.bgz"
-        );
-        assert_eq!(google.place(), "gs://gcp-public-data--gnomad");
-        assert_eq!(
-            google.with_extension("tbi").to_string(),
-            "gs://gcp-public-data--gnomad/release/4.1/a.vcf.tbi"
-        );
-        let dotted = Url::parse("s3://My.Data/runs/x y+z%.bed").unwrap();
-        assert_eq!(dotted.host(), "s3.amazonaws.com");
-        assert_eq!(dotted.target, "/My.Data/runs/x%20y%2Bz%25.bed");
-        assert_eq!(dotted.to_string(), "s3://My.Data/runs/x y+z%.bed");
-        assert_eq!(dotted.place(), "s3://My.Data");
-        assert_eq!(dotted.name(), "x y+z%.bed");
-        assert_eq!(Url::parse(&dotted.to_string()).unwrap(), dotted);
-        let hub = Url::parse("gs://bucket/hubs/mine/hub.txt").unwrap();
-        assert_eq!(
-            hub.join("../data/a.bb").unwrap().to_string(),
-            "gs://bucket/hubs/data/a.bb"
-        );
-        assert!(Url::is_url("S3://a/b"));
-        let web = Url::parse("https://example.org/a.bam").unwrap();
-        assert_eq!(web.place(), "example.org");
-        for wrong in [
-            "s3://",
-            "s3:///key",
-            "gs://a b/c",
-            "s3://user@bucket/c",
-            "gs://bucket:80/c",
-        ] {
-            assert!(Url::parse(wrong).is_err(), "{wrong}");
-        }
-    }
-
-    #[test]
     fn closed_buckets_say_that_genie_reads_only_public_buckets() {
         let closed = Url::parse("s3://closed/a.bam").unwrap();
         assert_eq!(
@@ -1148,26 +676,6 @@ mod tests {
             refused(&web, 403, "Forbidden").to_string(),
             "The server answered 403 Forbidden for https://example.org/a.bam."
         );
-    }
-
-    #[test]
-    fn relative_addresses_join_the_folder_of_the_file() {
-        let hub = Url::parse("https://example.org/hubs/mine/hub.txt?x=1").unwrap();
-        let join = |location: &str| hub.join(location).unwrap().to_string();
-        assert_eq!(
-            join("genomes.txt"),
-            "https://example.org/hubs/mine/genomes.txt"
-        );
-        assert_eq!(
-            join("hg38/trackDb.txt"),
-            "https://example.org/hubs/mine/hg38/trackDb.txt"
-        );
-        assert_eq!(join("../data/a.bb"), "https://example.org/hubs/data/a.bb");
-        assert_eq!(join("./a/../b.bw"), "https://example.org/hubs/mine/b.bw");
-        assert_eq!(join("/top.bb"), "https://example.org/top.bb");
-        assert_eq!(join("//cdn.org/c.bb"), "https://cdn.org/c.bb");
-        assert_eq!(join("http://other.org/d.bb"), "http://other.org/d.bb");
-        assert_eq!(join("../../../../e.bb"), "https://example.org/e.bb");
     }
 
     fn data() -> Vec<u8> {

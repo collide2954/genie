@@ -22,6 +22,17 @@ impl Summary {
     }
 }
 
+/// The number of bases of a part of a signal in a view, as a power of 4. A part is at most half a
+/// pixel wide, so a view that zooms in a little does not need other data.
+pub fn step(bases_per_pixel: f64) -> u64 {
+    let desired = (bases_per_pixel / 2.0).floor().max(1.0) as u64;
+    let mut step = 1;
+    while step * 4 <= desired {
+        step *= 4;
+    }
+    step
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bin {
     pub count: f64,
@@ -230,7 +241,7 @@ impl Reducer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bin, Summary, Tally, bins, reduce};
+    use super::{Bin, Summary, Tally, bins, reduce, step};
     use crate::Region;
 
     #[test]
@@ -349,5 +360,14 @@ mod tests {
             assert!((bin.mean() - 2.5).abs() < 1e-12);
             assert!((bin.count - 1.0).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn steps_follow_the_zoom_in_powers_of_four() {
+        let found: Vec<u64> = [0.5, 2.0, 8.0, 10.0, 32.0, 1_000.0]
+            .into_iter()
+            .map(step)
+            .collect();
+        assert_eq!(found, [1, 1, 4, 4, 16, 256]);
     }
 }
