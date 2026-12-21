@@ -173,7 +173,7 @@ impl Session {
     }
 }
 
-/// A note in the list of annotations, with its read or its variant, its place and its track.
+/// A note in the list of annotations, with its read or variant, place and track.
 pub(super) fn note_row<'a>(
     mark: &'a Mark,
     track: String,

@@ -19,7 +19,7 @@ pub struct Assembly {
     /// True for an outdated assembly that a newer assembly replaces. UCSC puts it in its legacy
     /// set, and its clade ends with `(L)`.
     pub legacy: bool,
-    /// The accession, the name, the species and the common name in lower case, for searches.
+    /// The accession, name, species and common name in lower case, for searches.
     words: String,
 }
 

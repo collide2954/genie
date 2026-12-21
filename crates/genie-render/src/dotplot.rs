@@ -210,7 +210,7 @@ fn wide(name: &str) -> f32 {
     name.chars().count() as f32 * CHARACTER
 }
 
-/// The name of a target that fits in a width. It is the whole name, or the name without "chr".
+/// The name of a target that fits in a width. It is the whole name, or the name without `chr`.
 fn fitted(name: &str, room: f32) -> Option<String> {
     if wide(name) <= room {
         return Some(name.to_owned());

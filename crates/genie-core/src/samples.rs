@@ -193,7 +193,7 @@ impl Choice {
         .collect()
     }
 
-    /// Gives a field its place in the choice. A field that already has the place loses it.
+    /// Gives a field its place in the choice, or takes the place from it when it has the place.
     pub fn toggle(&mut self, arranging: Arranging) {
         let (slot, field) = match arranging {
             Arranging::Group(field) => (&mut self.group, field),

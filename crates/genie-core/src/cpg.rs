@@ -11,7 +11,7 @@ const SHORTEST: u64 = 201;
 const LEAST_GC: f64 = 0.5;
 const LEAST_RATIO: f64 = 0.6;
 
-/// A CpG island, with its bases, its CG dinucleotides, and its C and G bases.
+/// A CpG island, with the counts of its CG dinucleotides, C bases and G bases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Island {
     pub span: Region,

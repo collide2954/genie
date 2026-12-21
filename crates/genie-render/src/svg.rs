@@ -102,7 +102,7 @@ pub enum Mark {
         color: Rgba,
         width: f32,
     },
-    /// The marks up to the next unclip show only in this area.
+    /// The marks up to the next `Unclip` show only in this area.
     Clip((f32, f32, f32, f32)),
     Unclip,
 }
@@ -414,7 +414,7 @@ pub fn base64(bytes: &[u8]) -> String {
     text
 }
 
-/// The left, the right, the top and the bottom edge of a box. None for other primitives.
+/// The left, right, top and bottom edges of a box. None for other primitives.
 fn edges(primitive: &Primitive) -> Option<[f32; 4]> {
     let Primitive::Rect {
         x,

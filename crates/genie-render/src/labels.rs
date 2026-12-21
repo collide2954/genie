@@ -303,7 +303,7 @@ impl Placed<'_> {
         };
     }
 
-    /// The box of the text, with its left edge, its top, its width and its height.
+    /// The box of the text, with its left edge, top, width and height.
     pub fn chip(&self) -> (f32, f32, f32, f32) {
         let (x, y, align) = self.text;
         chip((x, y), align, self.width, self.size)

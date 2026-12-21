@@ -13,7 +13,7 @@ pub enum Location {
     File(PathBuf),
     Url(Url),
     /// A track that genie makes from the reference, with the words that name it, for example
-    /// "gc 100". It has no file.
+    /// `gc 100`. It has no file.
     Made(String),
 }
 

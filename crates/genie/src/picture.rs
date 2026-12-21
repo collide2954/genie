@@ -139,8 +139,8 @@ fn covers_text(mark: &Mark, before: &[Mark]) -> bool {
     radius > 0.0 && before.iter().any(covers)
 }
 
-/// The place of the unclip that ends the clip at the start of the marks. It is the end of the
-/// marks when no unclip ends the clip.
+/// The place of the `Unclip` that ends the clip at the start of the marks. It is the end of the
+/// marks when no `Unclip` ends the clip.
 fn closing(marks: &[Mark]) -> usize {
     let mut depth = 0_usize;
     for (place, mark) in marks.iter().enumerate() {

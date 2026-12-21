@@ -122,7 +122,7 @@ impl<G> Chains<G> {
     }
 }
 
-/// An isoform, with the junctions of its most common chain, its reads and its strand. It also has
+/// An isoform, with its reads and strand, and the junctions of its most common chain. It also has
 /// the part of the contig from the first base of its reads to the last.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Isoform<G = ()> {

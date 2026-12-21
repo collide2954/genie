@@ -67,7 +67,7 @@ pub enum Blatting {
     Go(usize),
 }
 
-/// A sequence to BLAT, with its name, its bases, and the longest clipped part of a read.
+/// A sequence to BLAT, with its name and bases, and the longest clipped part of a read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Query {
     pub name: String,

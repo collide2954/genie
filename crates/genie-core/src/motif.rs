@@ -10,7 +10,7 @@ const SITES: f64 = 20.0;
 /// The parts of a bit that a score counts.
 const UNIT: f64 = 100.0;
 
-/// A motif, with its ID, its name and the chance of each base (A, C, G, T) at each place. It
+/// A motif, with its ID and name, and the chance of each base (A, C, G, T) at each place. It
 /// also has the number of sites that gave the chances.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Motif {
@@ -57,7 +57,7 @@ pub struct Scorer {
     tail: Vec<f64>,
 }
 
-/// A match of a motif, with its bases, its strand, its score in bits and its p-value.
+/// A match of a motif, with its bases, strand, score in bits and p-value.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Site {
     pub span: Region,

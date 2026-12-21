@@ -15,11 +15,24 @@ enum Kind {
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
-    folder(Kind::Cache, env::consts::OS, |key: &str| env::var_os(key))
+    place(Kind::Cache)
 }
 
 pub fn config_dir() -> Option<PathBuf> {
-    folder(Kind::Config, env::consts::OS, |key: &str| env::var_os(key))
+    place(Kind::Config)
+}
+
+/// The folder of genie for a kind of files. The tests have folders of their own, so that they
+/// never read or change the files of the user.
+fn place(kind: Kind) -> Option<PathBuf> {
+    if cfg!(test) {
+        let name = match kind {
+            Kind::Cache => "cache",
+            Kind::Config => "config",
+        };
+        return Some(env::temp_dir().join("genie-tests").join(name));
+    }
+    folder(kind, env::consts::OS, |key: &str| env::var_os(key))
 }
 
 pub fn appimage_folder() -> Option<PathBuf> {
@@ -93,6 +106,22 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn tests_keep_their_files_away_from_the_user() {
+        let own = std::env::temp_dir().join("genie-tests");
+        for (folder, kind) in [
+            (super::cache_dir(), Kind::Cache),
+            (super::config_dir(), Kind::Config),
+        ] {
+            let folder = folder.unwrap();
+            assert!(folder.starts_with(&own), "{}", folder.display());
+            let user = super::folder(kind, std::env::consts::OS, |key: &str| {
+                std::env::var_os(key)
+            });
+            assert_ne!(Some(folder), user);
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::{Counting, Feature, Region, Span, Strand};
 /// The most ranges that a text can have.
 const MOST: usize = 10_000;
 
-/// What an own feature has beside its name, its bases and its color.
+/// What an own feature has beside its name, bases and color.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Model {
     /// The type as in GFF3, for example `gene` or `enhancer`. It can be empty.

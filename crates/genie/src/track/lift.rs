@@ -283,7 +283,7 @@ impl Lifted {
     }
 }
 
-/// A feature with its span, its exons and its coding part on the assembly in view. On the
+/// A feature with its span, exons and coding part on the assembly in view. On the
 /// reverse strand of the chain, the feature changes strand.
 fn lifted_feature(
     feature: &Feature,

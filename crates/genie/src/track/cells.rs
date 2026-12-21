@@ -27,7 +27,7 @@ const TYPE_WORDS: [&str; 11] = [
     "ident",
 ];
 
-/// The cell table of a track, with its file, its table and the column of the cell types. It
+/// The cell table of a track, with its file and table, and the column of the cell types. It
 /// also has the columns that can give cell types, and the cell type of each barcode.
 #[derive(Debug, Clone)]
 pub struct Cells {

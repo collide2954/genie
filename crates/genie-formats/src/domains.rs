@@ -91,7 +91,7 @@ fn interpro_line(line: &str) -> Option<Domain> {
 
 /// The domain of a line of `pfam_scan.pl`. The line has the protein, and the start and the end
 /// of the alignment and of the envelope. Then it has the accession of the model with its
-/// version, its name, its type, and more columns. The domain is the envelope.
+/// version, the name and type of the model, and more columns. The domain is the envelope.
 fn pfam_line(line: &str) -> Option<Domain> {
     let columns: Vec<&str> = line.split_whitespace().collect();
     if columns.len() < 8 || !columns[5].starts_with("PF") {

@@ -134,7 +134,7 @@ fn text(x: f32, y: f32, content: String) -> Primitive {
     }
 }
 
-/// The name of a sequence that fits in a width. It is the whole name, or the name without "chr".
+/// The name of a sequence that fits in a width. It is the whole name, or the name without `chr`.
 fn fitted(name: &str, room: f32) -> Option<String> {
     let wide = |name: &str| name.chars().count() as f32 * CHARACTER;
     if wide(name) <= room {

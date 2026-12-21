@@ -38,7 +38,7 @@ impl Wash {
     }
 }
 
-/// A stripe from the top to the bottom of the tracks, with its left edge, its width and its paint.
+/// A stripe from the top to the bottom of the tracks, with its left edge, width and paint.
 pub type Stripe = (f32, f32, Paint);
 
 impl Guides {

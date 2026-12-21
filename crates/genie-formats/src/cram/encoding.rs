@@ -544,8 +544,8 @@ mod tests {
     #[test]
     fn bit_encodings_subtract_their_offset() {
         // With Beta, 4 bits and offset 2, 1010 gives 10 - 2 = 8. With Gamma and offset 1, 00101
-        // gives 5 - 1 = 4. With Subexp and k 1, 0 then 1 bit (1) gives 1, and 110 then 2 bits (01)
-        // give 4 | 1 = 5.
+        // gives 5 - 1 = 4. With `Subexp` and k 1, 0 then 1 bit (1) gives 1, and 110 then 2 bits
+        // (01) give 4 | 1 = 5.
         let mut core = streams(&[0b1010_0010, 0b1011_1001], &[]);
         let beta = Encoding::Beta { offset: 2, bits: 4 };
         let gamma = Encoding::Gamma { offset: 1 };
@@ -577,7 +577,7 @@ mod tests {
         assert!(beta.int(&mut core).is_err());
     }
 
-    /// Gamma and Subexp codes with 31 zeros or ones are the longest, and 32 are errors.
+    /// Gamma and `Subexp` codes with 31 zeros or ones are the longest, and 32 are errors.
     #[test]
     fn gamma_and_subexp_codes_stop_at_31_bits() {
         // 31 zeros, the 1 bit and 31 ones give 2^31 plus 2^31 - 1, or -1 as a signed number.

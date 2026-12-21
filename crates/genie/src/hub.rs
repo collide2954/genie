@@ -19,7 +19,7 @@ const INCLUDES: usize = 3;
 /// track.
 const DEPTH: usize = 3;
 
-/// A track hub, with its labels, its genomes, and the tracks of the genome that genie chose.
+/// A track hub, with its labels and genomes, and the tracks of the genome that genie chose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hub {
     pub location: Location,

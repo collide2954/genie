@@ -91,7 +91,7 @@ pub(super) struct PrimerDialog {
     whole: bool,
 }
 
-/// A variant track whose variants primers stay off. It has its file, its lift and the name of the
+/// A variant track whose variants primers stay off. It has its file and lift, and the name of the
 /// contig in the file. It also has the rules of its filter, and its review marks for the filter.
 type Masker = (
     Arc<Source>,
@@ -418,7 +418,7 @@ const AROUND_ONLY: &str =
     "The reference is on the web, so genie checks 1 Mb around the target for other products.";
 
 /// The rows of the pairs of the dialog. A row has the product and the products in the genome,
-/// and each primer with its length, its Tm and its GC content.
+/// and each primer with its length, Tm and GC content.
 fn pair_rows(dialog: &PrimerDialog) -> Column<'static, Message> {
     let mut rows = Column::new().spacing(8);
     for (index, checked) in dialog.pairs.iter().enumerate() {

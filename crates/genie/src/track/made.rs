@@ -352,7 +352,7 @@ fn tandem(repeat: &genie_core::repeat::Repeat) -> Feature {
     .with_extra(extra)
 }
 
-/// The cuts of the enzymes, each with its site, its cut and its fragments. A fragment that
+/// The cuts of the enzymes, each with its site, cut and fragments. A fragment that
 /// reaches an end of the contig has its length. A fragment that goes on past the bases that
 /// genie read has the least length that it can have.
 fn sites(enzymes: &[Enzyme], bases: &[u8], (read, length): (Region, u64)) -> Vec<Feature> {

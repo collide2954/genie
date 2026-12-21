@@ -1,5 +1,5 @@
 //! BCF is the binary form of VCF that bcftools writes. It is a BGZF file with the text of a VCF
-//! header and records of typed values. A record names its contig, its filters and its fields by
+//! header and records of typed values. A record names its contig, filters and fields by
 //! their places in dictionaries that the header gives.
 
 use std::io::{ErrorKind, Read, Seek};

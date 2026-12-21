@@ -245,7 +245,7 @@ pub const CHIP_EDGE: f32 = LABEL_INSET - CHIP_PADDING;
 /// The height of the background of a label, as a part of the size of its text.
 pub const CHIP_LINE: f32 = 1.3;
 
-/// The box behind a text at a place, with its left edge, its top, its width and its height.
+/// The box behind a text at a place, with its left edge, top, width and height.
 pub fn chip((x, y): (f32, f32), align: Align, width: f32, size: f32) -> (f32, f32, f32, f32) {
     let start = match align {
         Align::Start => x,

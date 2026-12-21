@@ -23,7 +23,7 @@ const RATIO: f32 = 2.0;
 /// near bins then do not leave the rest of the map pale.
 const OFF_DIAGONAL: u32 = 2;
 
-/// A contact in view, with the place of its brick, its value, and the bins between its two bins.
+/// A contact in view, with its value, the place of its brick and the distance of its two bins.
 struct Brick {
     left: f64,
     top: f32,
@@ -80,7 +80,7 @@ pub fn full_color(viewport: Viewport, map: &ContactMap, height: f32) -> Option<f
     (!map.ratio && !shown.is_empty()).then(|| automatic(&shown).0)
 }
 
-/// The rects of the contacts in view. A typed count gets the full color, with a straight line
+/// The rectangles of the contacts in view. A typed count gets the full color, with a straight line
 /// of colors to it. Without a typed count, the contacts in view set the colors.
 pub fn scene(
     viewport: Viewport,

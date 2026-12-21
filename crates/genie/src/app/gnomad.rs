@@ -32,7 +32,7 @@ pub enum Gnomading {
     Answered(u64, &'static str, Answers),
 }
 
-/// A variant as a card shows it, with its contig, its start and its reference allele.
+/// A variant as a card shows it, with its contig, start and reference allele.
 type Key = (String, u64, String);
 
 /// The gnomAD part of the open card, with its variant, the data set and its name. It also has

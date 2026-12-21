@@ -9,14 +9,16 @@ use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
 use crate::{ruler, translation};
 
-/// The height of the first line of a figure, with its title, its reference and its locus.
+/// The height of the first line of a figure, with the title, reference and locus.
 pub const CAPTION_HEIGHT: f32 = 22.0;
 /// The size of the text of the first line.
 pub const CAPTION_SIZE: f32 = 11.0;
 /// The size of the title of a figure.
 pub const TITLE_SIZE: f32 = 12.0;
+/// The mark between the words of the first line.
+const DOT: &str = "·";
 /// The space between the end of a scale bar and the end of its row.
-pub const BAR_INSET: f32 = 8.0;
+const BAR_INSET: f32 = 8.0;
 /// The height of the line over each panel, with the locus of the panel.
 pub const HEADER_HEIGHT: f32 = 20.0;
 /// The height of the ruler with positions of the first size.
@@ -34,6 +36,10 @@ pub const LINE_HEIGHT: f32 = 1.3;
 const HINT_SIZE: f32 = 11.0;
 const GAP: f32 = 6.0;
 const LOCUS_INSET: f32 = 10.0;
+/// The space at the start of the first line.
+const CAPTION_INSET: f32 = 8.0;
+/// The least space between the words of a line and its scale bar.
+const BAR_SPACE: f32 = 12.0;
 
 /// Where the names of the lanes show.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -98,10 +104,74 @@ pub struct Caption<'a> {
     pub scale: Option<Viewport>,
 }
 
+impl Caption<'_> {
+    /// The words of the line in their order, with their faces and sizes.
+    fn words(&self) -> impl Iterator<Item = (&str, Face, f32)> {
+        [
+            self.title.map(|title| (title, Face::UiStrong, TITLE_SIZE)),
+            self.reference
+                .map(|reference| (reference, Face::Ui, CAPTION_SIZE)),
+            self.locus.map(|locus| (locus, Face::Mono, CAPTION_SIZE)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    /// The scale bar of a line of a width, if it has room after the words. `measure` gives the
+    /// width of a text.
+    pub fn bar(
+        &self,
+        width: f32,
+        measure: impl Fn(&str, f32, Face) -> f32,
+    ) -> Option<Vec<Primitive>> {
+        let between = 2.0 * GAP + measure(DOT, CAPTION_SIZE, Face::Ui);
+        let words: f32 = self
+            .words()
+            .map(|(word, face, size)| measure(word, size, face) + between)
+            .sum();
+        let taken = CAPTION_INSET + (words - between).max(0.0);
+        bar_after(self.scale?, (width, CAPTION_HEIGHT), taken, measure)
+    }
+}
+
 /// The header of a panel, with its locus and the view of its scale bar.
 pub struct Header {
     pub locus: String,
     pub scale: Option<Viewport>,
+}
+
+impl Header {
+    /// The scale bar of a header of a width, if it has room after the locus. `measure` gives the
+    /// width of a text.
+    pub fn bar(
+        &self,
+        width: f32,
+        measure: impl Fn(&str, f32, Face) -> f32,
+    ) -> Option<Vec<Primitive>> {
+        let taken = LOCUS_INSET + measure(&self.locus, CAPTION_SIZE, Face::Mono);
+        bar_after(self.scale?, (width, HEADER_HEIGHT), taken, measure)
+    }
+}
+
+/// The scale bar at the end of a line, if it has room after the words, which end at `taken`.
+fn bar_after(
+    viewport: Viewport,
+    (width, height): (f32, f32),
+    taken: f32,
+    measure: impl Fn(&str, f32, Face) -> f32,
+) -> Option<Vec<Primitive>> {
+    let bar = ruler::scale_bar(viewport, width - BAR_INSET, height / 2.0);
+    let left = bar
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Rect { x, .. } => Some(*x),
+            Primitive::Text {
+                x, content, size, ..
+            } => Some(x - measure(content, *size, Face::Ui)),
+            _ => None,
+        })
+        .fold(width, f32::min);
+    (taken + BAR_SPACE <= left).then_some(bar)
 }
 
 /// The ruler of a panel. For the whole genome, it is the name of the chromosome of the panel, when
@@ -212,33 +282,27 @@ impl Page {
         self.guides = guides;
     }
 
-    /// The first line, with the title, the reference, the locus and the scale bar, and the
-    /// hairline under it. Gives the top of the next part, as the other parts do.
+    /// The first line, with the title, reference, locus and scale bar, and the hairline under it.
+    /// A narrow page has no room for the bar. Gives the top of the next part, as the other parts
+    /// do.
     pub fn caption(&mut self, caption: &Caption) -> f32 {
         let tokens = self.look.0;
-        let shown = [
-            caption
-                .title
-                .map(|title| (title, Face::UiStrong, tokens.text, TITLE_SIZE)),
-            caption
-                .reference
-                .map(|reference| (reference, Face::Ui, tokens.text, CAPTION_SIZE)),
-            caption
-                .locus
-                .map(|locus| (locus, Face::Mono, tokens.muted, CAPTION_SIZE)),
-        ];
         let mut parts: Vec<Part> = Vec::new();
-        for part in shown.into_iter().flatten() {
+        for (word, face, size) in caption.words() {
             if !parts.is_empty() {
-                parts.push(("·", Face::Ui, tokens.muted, CAPTION_SIZE));
+                parts.push((DOT, Face::Ui, tokens.muted, CAPTION_SIZE));
             }
-            parts.push(part);
+            let color = if face == Face::Mono {
+                tokens.muted
+            } else {
+                tokens.text
+            };
+            parts.push((word, face, color, size));
         }
-        self.svg
-            .spans((8.0, CAPTION_HEIGHT / 2.0), CAPTION_SIZE, &parts, GAP);
-        if let Some(viewport) = caption.scale {
-            let right = self.width - BAR_INSET;
-            let bar = ruler::scale_bar(viewport, right, CAPTION_HEIGHT / 2.0);
+        let start = (CAPTION_INSET, CAPTION_HEIGHT / 2.0);
+        self.svg.spans(start, CAPTION_SIZE, &parts, GAP);
+        let measure = |text: &str, size, face| self.svg.text_width(text, size, face);
+        if let Some(bar) = caption.bar(self.width, measure) {
             self.draw(&bar, (0.0, 0.0));
         }
         self.hairline(CAPTION_HEIGHT);
@@ -259,8 +323,8 @@ impl Page {
                 text,
                 Align::Start,
             );
-            if let Some(viewport) = header.scale {
-                let bar = ruler::scale_bar(viewport, width - BAR_INSET, HEADER_HEIGHT / 2.0);
+            let measure = |text: &str, size, face| self.svg.text_width(text, size, face);
+            if let Some(bar) = header.bar(width, measure) {
                 self.draw_in(panel, (y, HEADER_HEIGHT), &[(&bar, y)]);
             }
         }
@@ -550,7 +614,7 @@ mod tests {
 
     use crate::guides::Guides;
     use crate::palette;
-    use crate::scene::{Hue, Paint, Primitive};
+    use crate::scene::{Align, Hue, Paint, Primitive};
     use crate::svg::{Face, Mark};
 
     use super::{Body, Caption, Header, Labels, Lane, Names, Page, Ruler, Shape, wrapped};
@@ -718,6 +782,67 @@ mod tests {
         let svg = page.finish(y);
         assert!(svg.contains(">chr17:1-10</tspan></text>"), "{svg}");
         assert_eq!(svg.matches("<tspan").count(), 1, "{svg}");
+    }
+
+    /// The words of a narrow figure can reach the place of the scale bar.
+    #[test]
+    fn a_scale_bar_shows_only_where_it_has_room() {
+        /// Draws a line of a page and gives its height.
+        type Line<'a> = &'a dyn Fn(&mut Page, Viewport) -> f32;
+
+        let locus = "chr17:43,044,295-43,125,364";
+        let region = Region::new(43_044_294, 43_125_364).unwrap();
+        let caption = |page: &mut Page, view| {
+            page.caption(&Caption {
+                title: Some("BRCA1"),
+                reference: Some("hg38"),
+                locus: Some(locus),
+                scale: Some(view),
+            })
+        };
+        let header = |page: &mut Page, view| {
+            let locus = locus.to_owned();
+            let scale = Some(view);
+            page.headers(0.0, &[Header { locus, scale }])
+        };
+        let lines: [Line; 2] = [&caption, &header];
+        for line in lines {
+            // The space between the words and the bar of a page, or None for a page without a bar.
+            let space = |width: f32| {
+                let look = palette::look(false);
+                let mut page = Page::new(width, &[width], Labels::default(), look, estimate);
+                page.record();
+                let height = line(&mut page, Viewport::part(region, width.into()));
+                let (mut words, mut bar) = (0.0, None);
+                for mark in page.picture(height).marks {
+                    let Mark::Text {
+                        at: (x, _),
+                        content,
+                        size,
+                        face,
+                        align,
+                        ..
+                    } = mark
+                    else {
+                        continue;
+                    };
+                    let long = estimate(&content, size, face);
+                    if align == Align::End {
+                        bar = Some(x - long);
+                    } else {
+                        words = f32::max(words, x + long);
+                    }
+                }
+                bar.map(|bar| bar - words)
+            };
+            let spaces: Vec<Option<f32>> = (10..=80_u8)
+                .map(|tens| space(f32::from(tens) * 10.0))
+                .collect();
+            assert_eq!(spaces[0], None, "a page of 100 pixels has no room");
+            assert!(spaces[70].is_some(), "a page of 800 pixels has room");
+            let narrow = spaces.iter().flatten().copied().fold(f32::MAX, f32::min);
+            assert!((12.0..40.0).contains(&narrow), "{narrow}");
+        }
     }
 
     #[test]

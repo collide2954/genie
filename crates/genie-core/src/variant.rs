@@ -127,7 +127,7 @@ impl Impact {
     }
 }
 
-/// What a tool such as VEP, `SnpEff` or bcftools csq says that an allele does to a transcript.
+/// What a tool such as VEP, `SnpEff` or `bcftools csq` says that an allele does to a transcript.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Annotation {
     pub allele: String,

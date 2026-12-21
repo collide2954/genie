@@ -5,8 +5,8 @@
 //! - `GENIE_NET_CACHE` names a folder. Each fetched range goes there, and a later request for the
 //!   same bytes, or for a part of them, reads them from there. The folder also keeps the total of
 //!   the bytes that all runs fetched.
-//! - `GENIE_NET_CAP` gives the most bytes that all runs with the same folder can fetch. A request
-//!   that would fetch more fails.
+//! - `GENIE_NET_CAP` gives the most bytes that all runs with the same folder can fetch. An answer
+//!   that would fetch more fails. After the last byte, genie opens no more connections.
 //! - `GENIE_NET_LOG` names a file that gets a line for each answer and each refused request.
 
 use std::fs::{self, OpenOptions};
@@ -225,6 +225,9 @@ mod tests {
         assert_eq!(lines.lines().count(), 2, "{lines}");
         assert!(lines.contains("206 https://example.org/a.bam 60 bytes"));
         assert!(lines.contains("refused https://example.org/a.bam"));
+        assert!(budget.room(&url, 1).is_ok());
+        budget.count(&url, 206, 10);
+        assert!(budget.room(&url, 1).is_err(), "no byte is left");
         assert!(Budget::default().room(&url, u64::MAX).is_ok());
         std::fs::remove_dir_all(folder).unwrap();
     }

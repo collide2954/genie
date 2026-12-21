@@ -6,9 +6,9 @@
   var dark = window.matchMedia("(prefers-color-scheme: dark)");
   var still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  // Clips: the video in the look of the system loads when it comes near the screen, and plays
-  // only while it is on the screen. With reduced motion, the clips get their controls and the
-  // last frame as the poster.
+  // A clip has a video for the light look and one for the dark look. The video in the look of the
+  // system loads when it comes near the screen, and plays only while it is on the screen. With
+  // reduced motion, the clips get their controls and the last frame as the poster.
   function clips() {
     var videos = document.querySelectorAll("video[data-clip]");
     if (!videos.length) return;
@@ -60,8 +60,8 @@
     });
   }
 
-  // Packages: the links of the download table go to the files of the latest GitHub release,
-  // with their names and sizes.
+  // The links of the download table go to the packages of the latest GitHub release, with
+  // their names and sizes.
   function packages() {
     var links = document.querySelectorAll("a[data-package]");
     if (!links.length || !window.fetch) return;
@@ -84,7 +84,7 @@
       .catch(function () {});
   }
 
-  // Search in the manual: sections that have all the words, best titles first.
+  // The search in the manual gives the sections that have all the words, best titles first.
   function search() {
     var input = document.querySelector("input.search");
     var list = document.querySelector("ul.results");

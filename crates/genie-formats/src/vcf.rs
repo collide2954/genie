@@ -744,8 +744,8 @@ mod tests {
         assert_eq!(variant.calls, [Call::Het, Call::Alternate, Call::Missing]);
     }
 
-    /// The fields of a variant are the fields of its site, its inheritance in trios and its INFO
-    /// fields, in this order.
+    /// The fields of a variant start with the fields of its site. The inheritance in trios comes
+    /// after them, and the INFO fields come last.
     #[test]
     fn variant_fields_tell_the_inheritance_in_trios() {
         let infos = [("AF".to_owned(), "Allele frequency".to_owned())];

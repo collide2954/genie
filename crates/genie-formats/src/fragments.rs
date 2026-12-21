@@ -1,5 +1,5 @@
 //! Fragment files of single-cell ATAC-seq, as 10x Genomics Cell Ranger ATAC writes them. Each
-//! fragment has a line with its contig, its start from 0, its end and the barcode of its cell.
+//! fragment has a line with its contig, start from 0 and end, and the barcode of its cell.
 //! The line ends with the number of read pairs of the fragment. The files are compressed with
 //! bgzip and have a tabix index.
 

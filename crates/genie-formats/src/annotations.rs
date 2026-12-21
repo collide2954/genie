@@ -1,4 +1,4 @@
-//! The annotations that VEP (CSQ), `SnpEff` (ANN) and bcftools csq (BCSQ) write into the INFO
+//! The annotations that VEP (CSQ), `SnpEff` (ANN) and `bcftools csq` (BCSQ) write into the INFO
 //! of VCF records. Each item is for one allele and transcript, with the columns that the header
 //! names.
 
@@ -11,7 +11,7 @@ use crate::fields;
 /// The number of annotations that a variant keeps for its card, the most severe first.
 const KEPT: usize = 3;
 
-/// Consequences without "_variant", by impact as the Ensembl VEP table gives them. The others
+/// Consequences without `_variant`, by impact as the Ensembl VEP table gives them. The others
 /// are modifiers.
 const HIGH: [&str; 10] = [
     "transcript_ablation",
@@ -230,7 +230,7 @@ pub fn split<'a>(info: &'a str, layouts: &[Layout]) -> (Annotations, Cow<'a, str
     (annotations, Cow::Owned(rest.join(";")))
 }
 
-/// Fields with the consequences, the impacts, the genes and the biotypes of all annotations,
+/// Fields with the consequences, impacts, genes and biotypes of all annotations,
 /// the most severe first.
 fn summary(found: &[Found]) -> Vec<(String, String)> {
     let mut lists: [(&str, Vec<&str>); 4] = [
@@ -291,7 +291,7 @@ fn impact(text: &str) -> Option<Impact> {
     }
 }
 
-/// The impact of a consequence, for files that do not give it, as from bcftools csq.
+/// The impact of a consequence, for files that do not give it, as from `bcftools csq`.
 fn impact_of(term: &str) -> Impact {
     let term = term.to_ascii_lowercase();
     let term = term.strip_suffix("_variant").unwrap_or(&term);

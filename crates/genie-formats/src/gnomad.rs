@@ -41,7 +41,7 @@ fn bases(allele: &str) -> bool {
             .all(|base| matches!(base.to_ascii_uppercase(), b'A' | b'C' | b'G' | b'T'))
 }
 
-/// The gnomAD name of a variant, as `1-55051215-G-GA`. It has the chromosome without "chr" and
+/// The gnomAD name of a variant, as `1-55051215-G-GA`. It has the chromosome without `chr` and
 /// the position of the first base from 1. Then come the two alleles without the bases at their
 /// ends that they share, as gnomAD writes them. None for a contig that gnomAD does not have, or
 /// for an allele that is not bases.

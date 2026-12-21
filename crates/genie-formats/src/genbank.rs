@@ -8,8 +8,7 @@ use genie_core::{Feature, Region, Strand};
 use crate::fields::Field;
 use crate::{Error, Reason};
 
-/// A record of a file, with its name, its shape, its bases in upper case, its length and its
-/// features.
+/// A record of a file, with its name, shape, bases in upper case, length and features.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     pub name: String,
@@ -50,7 +49,7 @@ pub fn sniff(head: &[u8]) -> bool {
     head.starts_with(b"LOCUS") || head.starts_with(b"ID   ")
 }
 
-/// A feature as the file writes it, with its key, its location and its qualifiers. A qualifier
+/// A feature as the file writes it, with its key, location and qualifiers. A qualifier
 /// without a value has an empty value.
 #[derive(Debug, Default)]
 struct Raw {

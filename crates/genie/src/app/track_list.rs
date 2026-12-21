@@ -93,7 +93,7 @@ pub(super) struct TrackList {
     moving: Option<(Grab, f32)>,
 }
 
-/// A track row of the panel, with a track, its name, its color and the track that it overlays.
+/// A track row of the panel, with a track, its name and color, and the track that it overlays.
 /// It also tells whether the track is in a folder.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Row {

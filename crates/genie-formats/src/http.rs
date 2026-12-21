@@ -485,6 +485,10 @@ impl Connection {
 }
 
 fn exchange(url: &Url, request: Request<'_>) -> Result<Answer, Error> {
+    // The length of an answer is known only after the request. Without a byte left, genie does not
+    // even open a connection.
+    #[cfg(feature = "net-budget")]
+    crate::budget::budget().room(url, 1)?;
     let origin = origin(url);
     if let Some(mut connection) = take(&origin) {
         match connection.send(url, request) {

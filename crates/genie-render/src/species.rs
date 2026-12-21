@@ -406,7 +406,7 @@ mod tests {
             .collect()
     }
 
-    /// A view of 10 px for each base has the bars, the dots, the letters and the lines.
+    /// A view of 10 px for each base has the bars, dots, letters and lines.
     #[test]
     fn single_bases_show_what_differs_from_the_reference() {
         let region = Region::between(100, 110);

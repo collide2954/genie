@@ -80,9 +80,9 @@ pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
 }
 
 /// The fields of an alignment for its card and its filters. They are the place on the query, the
-/// identity, the score, the matches, the mismatches and the gaps. The identity counts the matches
-/// of all aligned bases. The score is that of the BLAT page of UCSC, which is the matches plus
-/// half the repeat matches, less the mismatches and the gaps.
+/// identity and score, and the numbers of matches, mismatches and gaps. The identity counts the
+/// matches of all aligned bases. The score is that of the BLAT page of UCSC, which is the
+/// matches plus half the repeat matches, less the mismatches and the gaps.
 pub fn fields(line: &str) -> Vec<Field> {
     let columns: Vec<&str> = line.split('\t').collect();
     if columns.len() < COLUMNS {

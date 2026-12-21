@@ -64,7 +64,7 @@ fn arc_width(count: u32) -> f32 {
 }
 
 /// The arcs in view of the junctions with at least `least` reads. Each arc has the place of its
-/// junction in the list, and its ends, its base and its rise. In the order of the starts, the
+/// junction in the list, and its ends, base and rise. In the order of the starts, the
 /// first junction is above the coverage, the second below it and so on, also out of view. An
 /// arc then keeps its side when the view moves.
 fn arcs(viewport: Viewport, junctions: &[Junction], least: u32) -> Vec<(usize, [f32; 4])> {

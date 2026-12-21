@@ -11047,6 +11047,19 @@ ORIGIN
     }
 
     #[test]
+    fn a_long_title_leaves_no_room_for_the_scale_bar() {
+        let mut genie = titled();
+        let title = "TP53 promoter in the samples of the second run ".repeat(4);
+        genie.session.as_mut().unwrap().figure.title = title;
+        let session = genie.session.as_ref().unwrap();
+        let svg = genie.figure(session);
+        assert!(!svg.contains(">100 bp</text>"), "{svg}");
+        let mut ui = simulator(genie.export_view(session));
+        assert!(ui.find(selector::id("figure-bands")).is_ok());
+        assert!(ui.find(selector::id("scale-bar")).is_err());
+    }
+
+    #[test]
     fn figures_with_panels_show_a_scale_bar_for_each_panel() {
         let mut genie = with_track();
         go(&mut genie, "chr1:101-200 chr1:401-900");

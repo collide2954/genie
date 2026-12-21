@@ -48,9 +48,9 @@
 <li><b>View as pairs</b> in the read track menu puts the two mates of each pair on one row, with a line between them.</li>
 <li><b>View mate</b> in the open card of a read shows the read and its mate side by side. The mate can also be on another chromosome.</li>
 <li><b>Methylation difference</b> in the menu of a read track in groups compares the first two groups at each site. An example is haplotype 1 against haplotype 2. A bar goes up or down in percentage points, and a dot marks where Fisher's exact test gives p &lt; 0.05.</li>
-<li><b>DMR table</b> in the menu of a track with a methylation difference lists the differentially methylated regions (DMRs) in view. A DMR is a run of 3 or more CpGs that differ in the same direction with p &lt; 0.05. The table gives its length, its mean difference and its smallest p-value. One CpG that misses does not split a DMR. Click a row to go there, or export the DMRs as a BED file.</li>
+<li><b>DMR table</b> in the menu of a track with a methylation difference lists the differentially methylated regions (DMRs) in view. A DMR is a run of 3 or more CpGs that differ in the same direction with p &lt; 0.05. The table gives its length, mean difference and smallest p-value. One CpG that misses does not split a DMR. Click a row to go there, or export the DMRs as a BED file.</li>
 <li>A bedMethyl track that compares with another bedMethyl track can show their <b>Methylation difference</b>. A track in a folder of the tracks panel stands for all the bedMethyl tracks of the folder, with their counts added at each site. An example is tumor samples against normal samples.</li>
-<li>An insertion of 10 bases or more in a read, as in long reads, shows its length in a purple box in every view. The read card of an insertion under the pointer shows its length, its place and its bases.</li>
+<li>An insertion of 10 bases or more in a read, as in long reads, shows its length in a purple box in every view. The read card of an insertion under the pointer shows its length, place and bases.</li>
 <li><b>Isoforms</b> in the menu of a read track puts long RNA reads with the same splice junctions, in 5 bases or less, in one row. A row shows the exons of the isoform, its number of reads and a name. The name comes from the transcript with the same introns in a feature track in view, with its ID. Else it is the gene of the transcript with the most of its junctions and &quot;novel&quot;, as &quot;HNRNPA1 novel 1&quot;. A read that is a part of a longer isoform counts for it. The ends of the junctions first move to the introns of the transcripts in 20 bases or less. A row needs 2 reads or more and 1 % or more of the spliced reads in view. The line under the rows counts the other isoforms and the reads without a splice junction.</li>
 <li><b>Isoform table</b> in the menu of a read track lists the isoforms in view under the tracks. The columns are the name, the kind, the place, the reads and their share, the exons and the length. The kinds are the classes of SQANTI (known, part of a known, new combination, new junction). <b>Show all</b> adds the isoforms with fewer reads. With groups of reads, as <b>Group by phase</b>, a column for each group gives its reads and their share. For two groups, Fisher's exact test finds the isoforms that one haplotype uses more. Click a row to go there, or click the name of a column to sort. <b>Export…</b> saves BED12, GTF or TSV.</li>
 <li><b>Splicing difference</b> in the menu of a read track in groups compares the percent spliced in (PSI) of each junction. <b>Compare splicing with</b> does the same for two read tracks. The PSI of a junction counts among the junctions that share its start or its end, as LeafCutter and MAJIQ group them. An arc takes a color where Fisher's exact test gives p &lt; 0.05 and the difference is 10 points or more. The <b>Splicing table</b> lists the junctions in view with the reads and the PSI of each side, and exports TSV or BED.</li>
@@ -101,7 +101,7 @@
 <h3 id="settings">Settings</h3>
 <ul>
 <li>The gear button or Ctrl+, (Cmd+, on macOS) opens the new settings window. It has sections, and a search over all settings. Each setting and each section has a reset.</li>
-<li><b>Use for new tracks</b> in the menu of a track makes new tracks of the same kind start with its look. The look has the rows, the color, the height, the groups, the filter and the other choices of the menu. The settings window shows these choices for reads, genes, signals, variants and Hi-C.</li>
+<li><b>Use for new tracks</b> in the menu of a track makes new tracks of the same kind start with its look. The look has the rows, color, height, groups, filter and other choices of the menu. The settings window shows these choices for reads, genes, signals, variants and Hi-C.</li>
 <li>The settings have the heights of the read rows and of the coverage, and the share of other bases that colors the coverage. They also have the shortest insertions and deletions that show, and the widest view that loads reads, up to 500 kb.</li>
 <li>The settings have the accent color of the window and the colors of the bases. The bases show in colors that are safe for color-blind people, as in IGV, or in colors of your own. Images that you export have the same colors.</li>
 <li>The settings have the size of the labels and of the text on the ruler. The names of the tracks show on the tracks, in a column at their left, or only under the pointer.</li>
@@ -130,7 +130,7 @@
 <h3 id="web-viewer">Web viewer</h3>
 <ul>
 <li>The web viewer shows the page of genie in a web page, such as an HTML page of a Quarto book. It has the ruler, the sequence, and BED and VCF tracks in the look of the app. The data goes in the page, so the page works without a server. It also works from a file on your computer and from a zip file.</li>
-<li>The viewer moves, zooms and shows cards as the app does. The track menu and the menus of the fields in kept cards set the mode, the colors, the filter and the labels of a track. They also group, sort and color the samples of a VCF track.</li>
+<li>The viewer moves, zooms and shows cards as the app does. The track menu and the menus of the fields in kept cards set the mode, colors, filter and labels of a track. They also group, sort and color the samples of a VCF track.</li>
 <li>The export dialog writes the view in one JSON file for the web viewer, the Quarto extension and <code>genie image</code>. The file has the bases, the features and the variants in view. It also has the look of each track, the sample table and the annotations. The command is now <b>Export view</b>.</li>
 <li>The viewer shows regions, labels and the notes on variants, as the app does. A BED track can name its columns after the twelfth.</li>
 <li>VCF tracks show their breakends (BND) as arcs above their sites, as in the app. A breakend to another chromosome gives a stub, and an arc or a stub gives the card of its breakend.</li>
@@ -217,7 +217,7 @@
 <h3 id="track-hubs">Track hubs</h3>
 <ul>
 <li>genie opens UCSC track hubs from the web or from your computer. Use the tracks button, the genie menu, the palette or Open URL. A dialog shows the tracks of the open genome in their groups. Type words to find a track. Click a track to add or remove it.</li>
-<li>genie adds bigBed, bigWig and the other UCSC big formats, bam, cram and vcfTabix tracks, with the type and the index that the hub gives.</li>
+<li>genie adds bigBed, bigWig and the other UCSC big formats, <code>bam</code>, <code>cram</code> and <code>vcfTabix</code> tracks, with the type and the index that the hub gives.</li>
 <li>If the hub has no tracks for the open genome, the dialog lists its genomes. A click opens the genome, also the 2bit sequence of an assembly hub, and then shows the tracks of the hub.</li>
 <li>Sessions keep their hubs. The tracks button lists the hubs that you opened last.</li>
 <li>The tracks button is on for all genomes and reference files.</li>
@@ -236,7 +236,7 @@
 <li>genie opens copy number segment files as heatmap tracks. The files are SEG files (as from TCGA, DNAcopy or GISTIC), CNVkit <code>.cns</code> and <code>.cnr</code> files, and GATK ModelSegments <code>.seg</code> files.</li>
 <li>Each sample has a row. A loss is blue, a gain vermillion, and a value near 0 light gray. The full colors start at a log2 value of ±1.5. The track menu sets a different range.</li>
 <li>Up to 20 samples show their names. More samples get thinner rows, down to 1 px.</li>
-<li>The card of a segment shows its sample, its length, its markers and its value.</li>
+<li>The card of a segment shows its sample, length, markers and value.</li>
 </ul>
 <h3 id="updates">Updates</h3>
 <ul>
@@ -281,7 +281,7 @@
 <h3 id="primer-pairs">Primer pairs</h3>
 <ul>
 <li><b>Primers</b> in the find bar finds the PCR products of a forward and a reverse primer on the two strands. A product is up to 4,000 bp long. The 5 bases at the 3′ end of each primer must match.</li>
-<li>In the lane, a product is a line with a block for each primer. Enter goes to the next product, and its card shows its length, its strand, its mismatches and its primers.</li>
+<li>In the lane, a product is a line with a block for each primer. Enter goes to the next product, and its card shows its length, strand, mismatches and primers.</li>
 </ul>
 <h3 id="sashimi-plots">Sashimi plots</h3>
 <ul>
@@ -335,7 +335,7 @@
 </ul>
 <h3 id="variant-annotations">Variant annotations</h3>
 <ul>
-<li>Variant cards show the annotations of Ensembl VEP (<code>CSQ</code>), SnpEff (<code>ANN</code>) and bcftools csq (<code>BCSQ</code>). A card shows the 3 most severe, and the number of the others. Each line has the gene, the consequence, the impact and the HGVS changes.</li>
+<li>Variant cards show the annotations of Ensembl VEP (<code>CSQ</code>), SnpEff (<code>ANN</code>) and <code>bcftools csq</code> (<code>BCSQ</code>). A card shows the 3 most severe, and the number of the others. Each line has the gene, consequence, impact and HGVS changes.</li>
 <li>The fields Consequence, Impact, Gene and Biotype list the values of all annotations of a variant. Click a value to keep or hide the variants with it, for example to keep only HIGH.</li>
 <li>The other columns of the first annotation show as fields, for example <code>CSQ SIFT</code> and <code>CSQ PolyPhen</code>.</li>
 <li>The annotations do not count in the 400 characters of INFO that genie keeps, so long annotations do not push out the other INFO fields.</li>

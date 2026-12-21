@@ -357,7 +357,7 @@ fn quoted(value: &str) -> String {
 }
 
 /// The rows as GTF lines, with a transcript line and the exon lines of each isoform. The lines
-/// have its gene, its ID, its reads and its kind. The exons count from the 5' end.
+/// have its gene, ID, reads and kind. The exons count from the 5' end.
 fn gtf(contig: &str, rows: &[Line]) -> String {
     let mut text = String::new();
     for line in rows {

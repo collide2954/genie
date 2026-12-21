@@ -18,7 +18,7 @@ const DOT: f32 = 3.0;
 const REACH: f32 = HEIGHT / 2.0 - DOT - 2.0;
 const RANGE: &str = "±100 points";
 
-/// A column of the lane, with its left edge, its width and the mean difference of its sites in
+/// A column of the lane, with its left edge and width, and the mean difference of its sites in
 /// percentage points. It also tells whether a site of it differs with p < 0.05.
 type Column = (f32, f32, f32, bool);
 

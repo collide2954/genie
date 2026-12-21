@@ -1,5 +1,5 @@
 //! The haplotype of a read from the phased heterozygous SNVs of a sample that it covers, as
-//! whatshap haplotag finds it. Each base of the read at such an SNV votes for the haplotype that
+//! `whatshap haplotag` finds it. Each base of the read at such an SNV votes for the haplotype that
 //! has the base.
 
 use crate::alignment::{Alignment, Op};

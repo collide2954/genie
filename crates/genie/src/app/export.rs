@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use genie_render::figure::{BAR_INSET, CAPTION_HEIGHT, CAPTION_SIZE, TITLE_SIZE};
+use genie_render::bands;
+use genie_render::figure::{CAPTION_HEIGHT, CAPTION_SIZE, Caption, Header, TITLE_SIZE};
 use genie_render::scene::Primitive;
-use genie_render::{bands, ruler};
 use iced::widget::{
     button, center, column, container, opaque, operation, row, space, stack, text, text_input,
 };
@@ -10,7 +10,7 @@ use iced::{Alignment, Element, Length, Task};
 
 use crate::icon::{self, Icon};
 use crate::paths::file_name;
-use crate::{export, font, menu, scene, style, track_dialog};
+use crate::{export, font, menu, scene, style, svg, track_dialog};
 
 use super::view::{HEADER_HEIGHT, across, after_names, hairline, panel_label, ruler_view};
 use super::{Genie, Message, Popup, Session};
@@ -72,12 +72,14 @@ pub(super) fn one_caption(session: &Session) -> bool {
 /// The header of a panel of an image, with its locus and its scale bar.
 fn panel_head(session: &Session, panel: usize) -> Element<'_, Message> {
     let label = panel_label(session, panel);
-    if !session.figure.scale {
-        return label;
-    }
     let (_, viewport) = session.view(panel);
-    let right = viewport.width() as f32 - BAR_INSET;
-    let bar = ruler::scale_bar(viewport, right, HEADER_HEIGHT / 2.0);
+    let header = Header {
+        locus: session.locus_at(panel),
+        scale: session.figure.scale.then_some(viewport),
+    };
+    let Some(bar) = header.bar(viewport.width() as f32, svg::width) else {
+        return label;
+    };
     let bar = container(scene::view(bar, HEADER_HEIGHT)).id(format!("scale-bar-{panel}"));
     stack![container(label).width(Length::Fill), bar].into()
 }
@@ -220,12 +222,16 @@ impl Genie {
             .width(Length::Fill)
             .height(CAPTION_HEIGHT)
             .align_y(Alignment::Center);
-        if !(figure.scale && single) {
+        let (reference, locus) = (session.reference.label(), session.locus());
+        let words = Caption {
+            title: figure.title(),
+            reference: Some(&reference),
+            locus: Some(&locus),
+            scale: (figure.scale && single).then(|| session.view(0).1),
+        };
+        let Some(bar) = words.bar(self.main_width(session), svg::width) else {
             return caption.into();
-        }
-        let (_, viewport) = session.view(0);
-        let right = self.main_width(session) - BAR_INSET;
-        let bar = ruler::scale_bar(viewport, right, CAPTION_HEIGHT / 2.0);
+        };
         let bar = container(scene::view(bar, CAPTION_HEIGHT)).id("scale-bar");
         stack![caption, bar].into()
     }

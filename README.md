@@ -726,7 +726,7 @@ To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The e
 
 - **File** is an image, or the file of the [web viewer](#web-viewer).
 - **Title** is the title at the start of the first line of the image. Keep it empty for no title.
-- **Scale bar** is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar. The web viewer always has a scale bar.
+- **Scale bar** is a line of a round length, for example 10 kb, at the end of the first line. If the view has more than one locus, each panel has its own scale bar. A line whose words leave no room, as in a narrow figure, has no scale bar. The web viewer has no switch for it.
 - **Annotations** shows the labels and the notes on the tracks (see [Annotations](#annotations)). It also shows the regions in view as bands under the ruler, gray or in their color. The name of a region is in its band, or next to it if the band is too short. Regions that overlap go on different rows.
 
 Push Enter or click Export…, then select the file. The session keeps the title and the two settings.
