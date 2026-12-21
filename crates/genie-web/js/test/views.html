@@ -24,6 +24,9 @@
     check.equal('the viewer starts at the first view', viewer.locus(), 'chr17:1,011-1,030');
     check.equal('the bar shows the number of the view', part('.count').textContent, '1 of 2');
     check.equal('the bar shows the caption of the view', part('.words').textContent, 'The middle');
+    check.equal('the caption comes before the steps', bar().firstElementChild.className, 'words');
+    const room = getComputedStyle(button('Next')).padding;
+    check.equal('the buttons have the room of the buttons of the app', room, '3px 8px');
     check.equal('the first view has no step back', button('Back').disabled, true);
     button('Next').click();
     check.equal('Next shows the next view', viewer.locus(), 'chr17:1,021-1,040');

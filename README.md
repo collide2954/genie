@@ -852,7 +852,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | --- | --- |
 | `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
-| `views` | Views to step through, each with a `locus` and a `caption`. The viewer starts at the first view, in place of `locus`. A bar under the page shows **Back**, the number of the view, **Next** and the caption. An image of `genie image` shows the first view. |
+| `views` | Views to step through, each with a `locus` and a `caption`. The viewer starts at the first view, in place of `locus`. A bar under the page shows the caption, **Back**, the number of the view and **Next**. An image of `genie image` shows the first view. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
 | `tracks` | The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |

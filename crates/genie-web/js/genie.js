@@ -66,11 +66,14 @@
       padding: 0 var(--caption-inset); border-top: 1px solid var(--line); color: var(--text);
       background: var(--surface); font: var(--caption-size)/1.3 "genie Inter", Inter, sans-serif;
       cursor: auto; }
-    .views button { flex: none; padding: 0; border: 0; color: var(--accent); background: none;
-      font: inherit; cursor: pointer; }
-    .views button:disabled { color: var(--muted); cursor: default; }
-    .views .count { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
     .views .words { flex: 1; min-width: 0; user-select: text; -webkit-user-select: text; }
+    .views .steps { display: flex; flex: none; align-items: center; gap: 2px; }
+    .views button { padding: var(--item-y) var(--item-x); border: 0;
+      border-radius: var(--item-radius); color: var(--accent); background: none; font: inherit;
+      cursor: pointer; }
+    .views button:enabled:hover, .views button:enabled:active { background: var(--line); }
+    .views button:disabled { color: var(--muted); cursor: default; }
+    .views .count { color: var(--muted); font-variant-numeric: tabular-nums; }
     .card { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex;
       flex-direction: column; gap: 2px; max-height: calc(100vh - 8px); padding: 5px 7px;
       border: 1px solid var(--line); border-radius: var(--radius); color: var(--text);
@@ -1377,8 +1380,9 @@
       }
     }
 
-    // The bar under the page with Back, the number of the view, Next and the caption of the view.
-    // Presses, keys and the wheel on the bar stay there, so they do not move the view.
+    // The bar under the page with the caption of the view, then Back, the number of the view and
+    // Next. The bars of the panels of the app have the same order. Presses, keys and the wheel on
+    // the bar stay there, so they do not move the view.
     viewBar() {
       const button = (words, step) => {
         const button = document.createElement('button');
@@ -1395,7 +1399,10 @@
       const next = button('Next', 1);
       const words = document.createElement('span');
       words.className = 'words';
-      element.append(back, count, next, words);
+      const steps = document.createElement('span');
+      steps.className = 'steps';
+      steps.append(back, count, next);
+      element.append(words, steps);
       for (const type of ['pointerdown', 'dblclick', 'wheel', 'keydown']) {
         element.addEventListener(type, (event) => event.stopPropagation());
       }
