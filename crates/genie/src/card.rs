@@ -187,6 +187,8 @@ pub enum Gnomad {
 
 const ASK_GNOMAD: &str = "Ask gnomAD";
 const ASKING: &str = "gnomAD: asking…";
+const ASK_MISSENSE: &str = "Ask AlphaMissense";
+const ASKING_MISSENSE: &str = "AlphaMissense: asking…";
 const ASK_GTEX: &str = "Ask GTEx";
 const ASKING_GTEX: &str = "GTEx: asking…";
 /// The tissues that a card shows first.
@@ -253,6 +255,48 @@ impl Gnomad {
     fn button<'a>() -> Element<'a, Message> {
         let turn_on = Message::Gnomad(crate::app::Gnomading::TurnOn);
         small(ASK_GNOMAD.to_owned(), turn_on)
+    }
+}
+
+/// The AlphaMissense part of an open card, with the scores of a variant.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Missense {
+    /// The scores are off. A button turns them on.
+    Off,
+    /// genie reads the scores.
+    Asking,
+    /// A line for each allele.
+    Found(Vec<String>),
+    /// Why genie has no score.
+    Failed(String),
+}
+
+impl Missense {
+    /// The lines of the part as text, for the height of the card and for its text.
+    fn words(&self) -> Vec<String> {
+        match self {
+            Self::Off => vec![ASK_MISSENSE.to_owned()],
+            Self::Asking => vec![ASKING_MISSENSE.to_owned()],
+            Self::Found(lines) => lines.clone(),
+            Self::Failed(reason) => vec![reason.clone()],
+        }
+    }
+
+    fn view<'a>(&self) -> Vec<Element<'a, Message>> {
+        match self {
+            Self::Off => vec![Self::button()],
+            Self::Asking => vec![muted_line(ASKING_MISSENSE.to_owned())],
+            Self::Found(lines) => lines
+                .iter()
+                .map(|line| text(line.clone()).size(TEXT_SIZE).wrapping(WRAP).into())
+                .collect(),
+            Self::Failed(reason) => vec![muted_line(reason.clone())],
+        }
+    }
+
+    fn button<'a>() -> Element<'a, Message> {
+        let turn_on = Message::Missense(crate::app::Missensing::TurnOn);
+        small(ASK_MISSENSE.to_owned(), turn_on)
     }
 }
 
@@ -385,13 +429,15 @@ fn tissue_row<'a>(tissue: &Tissue, highest: f64) -> Element<'a, Message> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Services<'a> {
     pub gnomad: Option<&'a Gnomad>,
+    pub missense: Option<&'a Missense>,
     pub gtex: Option<&'a Gtex>,
 }
 
 impl Services<'_> {
-    /// Whether the two services are off. Their buttons then share a line.
+    /// Whether gnomAD and another service of the card are off. Their buttons then share a line.
     fn off(self) -> bool {
-        self.gnomad == Some(&Gnomad::Off) && self.gtex == Some(&Gtex::Off)
+        let other = self.missense == Some(&Missense::Off) || self.gtex == Some(&Gtex::Off);
+        self.gnomad == Some(&Gnomad::Off) && other
     }
 
     /// The lines of the parts as text, for the height of the card.
@@ -400,16 +446,22 @@ impl Services<'_> {
             return vec![ASK_GNOMAD.to_owned()];
         }
         let mut words = self.gnomad.map(Gnomad::words).unwrap_or_default();
+        words.extend(self.missense.map(Missense::words).unwrap_or_default());
         words.extend(self.gtex.map(Gtex::words).unwrap_or_default());
         words
     }
 
     fn view<'a>(self) -> Vec<Element<'a, Message>> {
         if self.off() {
-            let buttons = row![Gnomad::button(), Gtex::button()].spacing(4);
-            return vec![buttons.into()];
+            let other = if self.missense.is_some() {
+                Missense::button()
+            } else {
+                Gtex::button()
+            };
+            return vec![row![Gnomad::button(), other].spacing(4).into()];
         }
         let mut parts = self.gnomad.map(Gnomad::view).unwrap_or_default();
+        parts.extend(self.missense.map(Missense::view).unwrap_or_default());
         parts.extend(self.gtex.map(Gtex::view).unwrap_or_default());
         parts
     }

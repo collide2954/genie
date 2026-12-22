@@ -274,7 +274,7 @@ impl Genie {
         layers.into()
     }
 
-    /// What gnomAD and GTEx know about the open card.
+    /// What the web services know about the open card.
     fn services<'a>(&'a self, pinned: &card::Card) -> card::Services<'a> {
         let genes = self.genes.parts(pinned);
         card::Services {
@@ -282,6 +282,7 @@ impl Genie {
                 .gnomad
                 .part(pinned)
                 .or_else(|| genes.map(|(gnomad, _)| gnomad)),
+            missense: self.missense.part(pinned),
             gtex: genes.map(|(_, gtex)| gtex),
         }
     }

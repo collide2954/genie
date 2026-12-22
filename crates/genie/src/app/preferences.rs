@@ -308,6 +308,10 @@ impl Genie {
                 // The services get data from the cards, so the note names the ones that are new.
                 let services = [
                     (settings.gnomad && !self.settings.gnomad, "gnomAD"),
+                    (
+                        settings.missense && !self.settings.missense,
+                        "AlphaMissense",
+                    ),
                     (settings.gtex && !self.settings.gtex, "GTEx"),
                 ];
                 for (_, service) in services.iter().filter(|(new, _)| *new) {

@@ -14,6 +14,7 @@ use super::starts::TrackKind;
 use super::{Density, Drag, NamePlace, Rgb, Scheme, Settings, Start, Wheel};
 
 pub const GNOMAD: &str = "gnomad";
+pub const ALPHAMISSENSE: &str = "alphamissense";
 pub const GTEX: &str = "gtex";
 pub const TIPS: &str = "tips";
 /// The word for the accent without a hue.
@@ -1099,6 +1100,16 @@ pub const ROWS: &[Row] = &[
         ),
         Kind::Switch,
         field!(gnomad),
+    ),
+    row(
+        ALPHAMISSENSE,
+        Group::Web,
+        (
+            "AlphaMissense",
+            "An open card reads the AlphaMissense score of its variant from UCSC.",
+        ),
+        Kind::Switch,
+        field!(missense),
     ),
     row(
         GTEX,

@@ -365,6 +365,9 @@ pub struct Settings {
     /// of its gene. It sends the place and the alleles of the variant, or the name of the gene,
     /// so it is off at first.
     pub gnomad: bool,
+    /// True when the open card of a variant reads its AlphaMissense score from UCSC. The server
+    /// sees the place of the variant, so it is off at first.
+    pub missense: bool,
     /// True when the open card of a gene asks GTEx for its expression. It sends the name of the
     /// gene, so it is off at first.
     pub gtex: bool,
@@ -390,6 +393,7 @@ impl Default for Settings {
             port: true,
             reads: ReadSettings::default(),
             gnomad: false,
+            missense: false,
             gtex: false,
             updates: true,
             starts: Starts::default(),
@@ -618,6 +622,7 @@ mod tests {
                 indel: 5,
             },
             gnomad: true,
+            missense: true,
             gtex: true,
             updates: false,
             starts: starts(),
@@ -644,7 +649,9 @@ mod tests {
         assert!(Settings::default().port);
         assert!(Settings::default().show.tips);
         assert!(
-            !Settings::default().gnomad && !Settings::default().gtex,
+            !Settings::default().gnomad
+                && !Settings::default().missense
+                && !Settings::default().gtex,
             "the web services wait until they are turned on"
         );
     }

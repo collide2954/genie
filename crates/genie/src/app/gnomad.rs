@@ -13,7 +13,7 @@ use crate::card::{Card, Detail, Gnomad};
 use crate::reference::Reference;
 
 /// The most alleles of a variant that genie asks gnomAD about.
-const ALLELES: usize = 3;
+pub(super) const ALLELES: usize = 3;
 /// The lengths of chromosome 1 in hg38, hg19 and hs1, which tell a human reference that has no
 /// genome name.
 const GRCH38: u64 = 248_956_422;
@@ -33,7 +33,7 @@ pub enum Gnomading {
 }
 
 /// A variant as a card shows it, with its contig, start and reference allele.
-type Key = (String, u64, String);
+pub(super) type Key = (String, u64, String);
 
 /// The gnomAD part of the open card, with its variant, the data set and its name. It also has
 /// the alleles with their gnomAD names, and what the part shows.
@@ -56,7 +56,7 @@ pub(super) struct Lookups {
     shown: Option<Shown>,
 }
 
-fn variant_of(card: &Card) -> Option<(Key, &Variant)> {
+pub(super) fn variant_of(card: &Card) -> Option<(Key, &Variant)> {
     let Detail::Variant { variant, .. } = &card.detail else {
         return None;
     };
@@ -254,7 +254,7 @@ impl Genie {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -271,7 +271,7 @@ mod tests {
     use crate::reference::Reference;
 
     /// A genie with a reference whose chromosome 1 has a length, as hg38 for 248,956,422.
-    fn genie(length: u64) -> Genie {
+    pub(in crate::app) fn genie(length: u64) -> Genie {
         let record = FaiRecord {
             name: "chr1".to_owned(),
             length,
@@ -286,7 +286,7 @@ mod tests {
     }
 
     /// The open card of a variant at chr1:100 with the reference allele A.
-    fn pin(genie: &mut Genie, alternates: &[&str]) {
+    pub(in crate::app) fn pin(genie: &mut Genie, alternates: &[&str]) {
         let variant = Variant {
             id: "rs1".to_owned(),
             span: Region::between(99, 100),

@@ -132,7 +132,7 @@ impl Genie {
 
     /// Asks the web services that are on about the variant or the gene of the open card.
     pub(super) fn ask_services(&mut self) -> Task<Message> {
-        Task::batch([self.ask_gnomad(), self.ask_genes()])
+        Task::batch([self.ask_gnomad(), self.ask_missense(), self.ask_genes()])
     }
 
     /// Asks gnomAD and GTEx about the gene of the open card, when the reference is a human

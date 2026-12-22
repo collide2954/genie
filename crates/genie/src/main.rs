@@ -19,6 +19,7 @@ mod image;
 mod location;
 mod logger;
 mod menu;
+mod missense;
 mod motion;
 mod navigator;
 mod page;
