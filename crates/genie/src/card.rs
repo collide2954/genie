@@ -100,6 +100,11 @@ pub enum Detail {
         span: Region,
         depth: f64,
     },
+    /// A window where down-sampling left reads out, with the number of those reads.
+    Left {
+        window: Region,
+        count: u32,
+    },
     /// A bin of a depth ratio track, and whether its depths come from the reads, else from the
     /// indexes.
     RatioBin {
@@ -782,6 +787,21 @@ fn cell_content(
     (name.to_owned(), span, lines)
 }
 
+/// The card of a window where down-sampling left reads out, with the number of those reads.
+fn left_content(window: Region, count: u32) -> (String, Region, Vec<String>) {
+    let title = format!(
+        "{} {} left out",
+        grouped(u64::from(count)),
+        plural(count, "read")
+    );
+    let line = format!(
+        "Where the reads are deep, genie keeps a part of the reads that start in each window of \
+         {} bp.",
+        crate::track::WINDOW
+    );
+    (title, window, vec![line])
+}
+
 /// The card of a bin of a depth ratio. It gives the log2 ratio, the depth of each file over its
 /// usual depth, and where the depths come from.
 fn ratio_content(bin: &genie_core::depth::Bin, reads: bool) -> (String, Region, Vec<String>) {
@@ -878,6 +898,7 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
             span,
             depth,
         } => cell_content(name, *cells, *span, *depth),
+        Detail::Left { window, count } => left_content(*window, *count),
         Detail::RatioBin { bin, reads } => ratio_content(bin, *reads),
         Detail::RatioSegment(segment) => segment_ratio_content(segment),
         Detail::Match {

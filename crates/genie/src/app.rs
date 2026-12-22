@@ -6950,6 +6950,21 @@ ORIGIN
     }
 
     #[test]
+    fn marks_under_the_coverage_tell_how_many_reads_down_sampling_left_out() {
+        let mut genie = opened();
+        let deep = (0..150)
+            .map(|index| read(&format!("deep{index}"), 0))
+            .collect();
+        add_reads(&mut genie, deep);
+        let x = genie.session.as_ref().unwrap().viewport.to_px(25.0) as f32;
+        // The coverage gives places above the reads, under 0. Its line is right above the reads.
+        let _ = genie.update(Message::TrackHovered(0, 0, Some(over(x, -3.0))));
+        assert!(shows(&genie, "50 reads left out"));
+        let _ = genie.update(Message::TrackHovered(0, 0, Some(over(x, -20.0))));
+        assert!(!shows(&genie, "50 reads left out"));
+    }
+
+    #[test]
     fn read_cards_show_the_bases_of_the_insertion_under_the_pointer() {
         use genie_core::alignment::Op;
         let mut genie = opened();

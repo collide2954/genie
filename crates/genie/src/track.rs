@@ -81,7 +81,7 @@ pub use species::{Species, SpeciesFile};
 pub use variants::VariantFile;
 
 const FEATURE_SPAN: u64 = 10_000_000;
-const WINDOW: u64 = 50;
+pub const WINDOW: u64 = 50;
 const DEPTH: usize = 100;
 /// The most reads that genie keeps of a region when it down-samples. This limits the memory of
 /// wide regions of deep data.

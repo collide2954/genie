@@ -990,7 +990,20 @@ fn track_body<'a>(
             interactive(primitives, height).into()
         }
         Body::Reads { coverage, reads } => {
-            let mut body = column![scene::view(coverage.0, coverage.1)].spacing(1);
+            // A pointer over the coverage gets a place above the reads, under 0. So the marks
+            // under the coverage show their cards.
+            let above = coverage.1 + 1.0;
+            let lifted = move |pointer: scene::Pointer| scene::Pointer {
+                local: Point::new(pointer.local.x, pointer.local.y - above),
+                ..pointer
+            };
+            let mut shown = scene::view(coverage.0, coverage.1);
+            if !genome {
+                shown = shown
+                    .on_hover(move |pointer| Message::TrackHovered(id, panel, pointer.map(lifted)))
+                    .on_click(move |pointer| Message::TrackClicked(id, panel, lifted(pointer)));
+            }
+            let mut body = column![shown].spacing(1);
             if let Some((primitives, height)) = reads {
                 body = body.push(interactive(primitives, height));
             }

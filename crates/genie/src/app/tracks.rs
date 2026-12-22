@@ -1356,7 +1356,8 @@ fn detail_fields(
         | Detail::Product { .. }
         | Detail::Segment { .. }
         | Detail::Contact(_)
-        | Detail::Species { .. } => Vec::new(),
+        | Detail::Species { .. }
+        | Detail::Left { .. } => Vec::new(),
     }
 }
 
@@ -1370,6 +1371,16 @@ fn pile_detail(
     (viewport, mode): (Viewport, Mode),
     (x, y): (f32, f32),
 ) -> Option<Detail> {
+    // The coverage above the reads gives places under 0. Its line marks the windows where
+    // down-sampling left reads out.
+    if y < 0.0 {
+        if y < -(pile.left_height() + 1.0) {
+            return None;
+        }
+        let index = genie_render::alignments::left_at(viewport, &pile.left, x)?;
+        let (window, count) = pile.left[index];
+        return Some(Detail::Left { window, count });
+    }
     if track.plot.sashimi {
         let least = track.plot.junction_reads;
         let index = sashimi::hit(viewport, &pile.junctions, least, x, y)?;
