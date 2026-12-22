@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use genie_render::bands;
-use genie_render::figure::{CAPTION_HEIGHT, CAPTION_SIZE, Caption, Header, TITLE_SIZE};
+use genie_render::figure::{
+    CAPTION_HEIGHT, CAPTION_SIZE, Caption, Header, Labels, Page, TITLE_SIZE,
+};
 use genie_render::scene::Primitive;
 use iced::widget::{
     center, column, container, opaque, operation, row, space, stack, text, text_input,
@@ -11,6 +13,8 @@ use iced::{Alignment, Element, Length, Task};
 use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::file_name;
+use crate::picture::Drawing;
+use crate::theme::look;
 use crate::{export, font, menu, scene, style, svg, track_dialog, webpage};
 
 use super::view::{HEADER_HEIGHT, across, after_names, hairline, panel_label, ruler_view};
@@ -49,6 +53,9 @@ pub enum Output {
 }
 
 /// The bands of the regions in view of a panel, and the number of their rows.
+/// The space over and under a scene in an image.
+const SCENE_GAP: f32 = 6.0;
+
 pub(super) fn panel_bands(session: &Session, panel: usize) -> (Vec<Primitive>, usize) {
     let (contig, viewport) = session.view(panel);
     let regions: Vec<bands::Range> = session
@@ -200,6 +207,49 @@ impl Genie {
         Some(center(opaque(card)).width(Length::Fill).into())
     }
 
+    /// Saves a scene of the width of the tracks as an image, with a title and a locus over it. The
+    /// name of the file tells the type of the image.
+    pub(super) fn save_scene(
+        &mut self,
+        path: PathBuf,
+        (title, locus): (&str, &str),
+        (primitives, height): (Vec<Primitive>, f32),
+    ) -> Task<Message> {
+        let Some(session) = &self.session else {
+            return Task::none();
+        };
+        let width = self.main_width(session);
+        let theme = self.theme();
+        let mut page = Page::new(width, &[width], Labels::default(), look(&theme), svg::width);
+        page.record();
+        let y = page.caption(&Caption {
+            title: Some(title),
+            reference: Some(&session.reference.label()),
+            locus: Some(locus),
+            scale: None,
+        });
+        let end = page.scene(y + SCENE_GAP, height, &primitives) + SCENE_GAP;
+        if is_svg(&path) {
+            return match std::fs::write(&path, page.finish(end)) {
+                Ok(()) => self.inform(format!("Saved {}.", file_name(&path))),
+                Err(error) => {
+                    self.warn(format!("The image could not be saved. {error}"));
+                    Task::none()
+                }
+            };
+        }
+        let picture = page.picture(end);
+        let drawing: Element<'_, Message> = Drawing::new(&picture).into();
+        let Some(image) = export::render(drawing, picture.width, &theme) else {
+            self.warn("The image could not be drawn.".to_owned());
+            return Task::none();
+        };
+        let cut = image.cut;
+        Task::perform(async move { export::save(path, &image) }, move |result| {
+            Message::Exported(result, cut)
+        })
+    }
+
     pub(super) fn exported(&mut self, result: Result<PathBuf, String>, cut: bool) -> Task<Message> {
         match result {
             Ok(path) if cut => {
@@ -339,6 +389,18 @@ impl Genie {
             Task::none()
         }
     }
+}
+
+/// Asks for the file of an image of a view.
+pub(super) async fn save_image(title: &'static str, name: String) -> Option<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_file_name(name)
+        .add_filter("PNG image", &["png"])
+        .add_filter("SVG image", &["svg"])
+        .save_file()
+        .await
+        .map(|file| Path::to_owned(file.path()))
 }
 
 pub(super) fn is_svg(path: &Path) -> bool {

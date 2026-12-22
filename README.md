@@ -741,6 +741,19 @@ A domain file gives the domains of proteins in amino acids. An example is the ou
 - When a variant changes a codon in a domain, the card of the variant names the domain after the change. An example is "TP53 p.Arg248Trp · c.742C>T · in P53 (PF00870, aa 95-289)". A domain of Pfam, SMART, CDD or PROSITE comes first, and else the shortest domain. The UniProt domain track of UCSC (`unipDomain.bb`) names its domains in the same way.
 - Sessions, images and undo keep domain tracks.
 
+## Protein view
+
+The protein view shows the protein of a gene under the tracks. The variants of the open variant tracks stand on it as pins, and the domains are under it.
+
+- Go to a gene. Right-click its track and click **Protein view**. The palette also has **Show the protein of the gene in view**. The features of the track must be transcripts with a coding part, as in GENCODE or RefSeq. When more than one gene is in view, genie takes the one nearest to the middle.
+- Each pin is a variant that changes the protein or a splice site. Its color tells the effect. A truncating variant makes a stop codon or shifts the frame. The other effects are a changed start or stop codon, a splice site, an in-frame change, missense and synonymous. The names on the pins have one letter for each amino acid, for example `R248W`. Deletions of whole exons have no pin.
+- The bar counts the variants of each effect. Click an effect to hide its variants, and click it again to show them. The filter of a variant track works here too.
+- The marks across the protein are the splices of the exons. The tracks show the amino acids in the gray area.
+- The domains come from the open [domain files](#protein-domains) and from the UniProt domain track of UCSC (`unipDomain.bb`).
+- Put the pointer on a pin to see its change, c. name, ID and track. Click a pin to go to the variant in the tracks, or a domain to go to its exons.
+- When the gene has more than one coding transcript, the arrows go through them. The first one is the transcript of MANE or of Ensembl, when the file names it. Else it is the one with the longest protein.
+- genie reads the variants of the coding exons from the files, also outside the view, and shows up to 5,000 of them. **Export…** saves the protein as a PNG or SVG image.
+
 ## Other species
 
 A multiple alignment gives the bases of other species at each place of the reference. Examples are the alignments of 100 vertebrates and of 470 mammals at UCSC. A species track shows a row for each species under the reference. The rows show whether a base, a codon or a binding site is the same in the other species.

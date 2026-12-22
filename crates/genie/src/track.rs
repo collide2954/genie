@@ -55,6 +55,7 @@ mod links;
 pub mod listing;
 pub mod made;
 pub mod motifs;
+pub mod protein;
 pub mod ratio;
 pub(crate) mod reads;
 mod segments;
@@ -239,7 +240,15 @@ impl Source {
     /// True for a track of protein domains, which shows the domains of its file on the
     /// transcripts of the other feature tracks.
     pub fn has_domains(&self) -> bool {
-        matches!(self.format, Format::Features(FeatureFile::Domains(_)))
+        self.domains().is_some()
+    }
+
+    /// The domains of a domain file.
+    pub fn domains(&self) -> Option<&DomainFile> {
+        match &self.format {
+            Format::Features(FeatureFile::Domains(file)) => Some(file),
+            _ => None,
+        }
     }
 
     /// The own features of a track for them. Other tracks have none.

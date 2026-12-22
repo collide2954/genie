@@ -157,7 +157,7 @@ fn transcripts(
 }
 
 /// True for the UniProt domain track of UCSC, whose features are domains on the genome.
-fn is_uniprot(source: &Source) -> bool {
+pub(super) fn is_uniprot(source: &Source) -> bool {
     source.is_bigbed() && source.name.to_ascii_lowercase().starts_with("unipdomain")
 }
 

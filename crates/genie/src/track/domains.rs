@@ -14,6 +14,7 @@ use genie_core::{Feature, Region, Viewport, effect};
 use genie_formats::domains::{self, Domain, Layout};
 use genie_formats::fields::Field;
 use genie_formats::gzip;
+use genie_render::protein::Domain as Place;
 
 use super::made::COLORS;
 use super::{
@@ -134,6 +135,23 @@ impl DomainFile {
             .find_map(|key| self.proteins.get(key).map(Vec::as_slice))
     }
 
+    /// The domains of the protein of a transcript, at their amino acids. The fields are the ones of
+    /// the file of the transcript.
+    pub fn on(&self, transcript: &Feature, fields: &[Field]) -> Vec<Place> {
+        let codons = effect::coding_length(transcript).map_or(0, |length| length / 3);
+        let own = self.of(transcript, fields).unwrap_or_default().iter();
+        let domains = own.map(|at| &self.domains[*at]);
+        domains
+            .filter(|domain| fits(domain, codons) && domain.last <= codons)
+            .map(|domain| Place {
+                first: domain.first,
+                last: domain.last,
+                name: domain.title(),
+                color: self.color(&domain.database),
+            })
+            .collect()
+    }
+
     /// The domains on the coding exons of transcripts with the fields of their files. It also
     /// counts the transcripts that have a protein of the file. A domain on the same exons of two
     /// transcripts shows once, with the two transcripts in its fields.
@@ -148,16 +166,11 @@ impl DomainFile {
             let Some(codons) = effect::coding_length(transcript).map(|length| length / 3) else {
                 continue;
             };
-            let fits = |domain: &Domain| {
-                domain
-                    .length
-                    .is_none_or(|length| codons == length || codons == length + 1)
-            };
             let id = transcript_id(transcript, fields);
             let mut any = false;
             for &at in indices {
                 let domain = &self.domains[at];
-                if !fits(domain) {
+                if !fits(domain, codons) {
                     continue;
                 }
                 let Some(blocks) = effect::protein_blocks(transcript, (domain.first, domain.last))
@@ -205,6 +218,14 @@ impl DomainFile {
             })
             .collect()
     }
+}
+
+/// Whether the protein of a domain can be the one of a transcript with this number of codons. The
+/// stop codon can count too.
+fn fits(domain: &Domain, codons: u64) -> bool {
+    domain
+        .length
+        .is_none_or(|length| codons == length || codons == length + 1)
 }
 
 /// The extra text of a domain on transcripts, which is its fields split by tabs.

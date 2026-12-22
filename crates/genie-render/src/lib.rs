@@ -21,6 +21,7 @@ pub mod matches;
 pub mod menu;
 pub mod overview;
 pub mod palette;
+pub mod protein;
 pub mod quality;
 pub mod ratio;
 pub mod repeats;

@@ -15,6 +15,26 @@ const PIECE: u64 = 5_000_000;
 /// The error of work that somebody stopped.
 pub const STOPPED: &str = "Stopped.";
 
+/// The variants of a region of a contig of the assembly that pass the filter. A file without the
+/// contig has none.
+pub fn within(
+    (variants, keep): (&Input, &Keep),
+    contig: usize,
+    region: Region,
+) -> Result<Vec<Variant>, String> {
+    let source = &variants.source;
+    let Format::Variants(file) = &source.format else {
+        return Err(format!("{} has no variants.", source.name));
+    };
+    let Some(name) = variants.contigs.get(contig).and_then(Option::as_deref) else {
+        return Ok(Vec::new());
+    };
+    let mut found = keep.variants(source, file, name, region)?;
+    let judge = keep.judge(source, name);
+    found.retain(|variant| judge(variant));
+    Ok(found)
+}
+
 /// Gives each variant with its contig to `take`, in the order of the assembly. The work ends when
 /// `take` wants no more variants. The answer tells whether that was so.
 pub fn each(

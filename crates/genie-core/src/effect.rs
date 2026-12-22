@@ -1392,6 +1392,49 @@ pub fn protein_blocks(transcript: &Feature, (first, last): (u64, u64)) -> Option
     Spliced::coding(transcript, transcript.coding()?)?.aminos(first, last)
 }
 
+/// The first and the last amino acid of a transcript with a base in a region of the genome, from 1.
+/// The stop codon counts as the last one. Nothing when the region has no coding base.
+pub fn amino_acids(transcript: &Feature, region: Region) -> Option<(u64, u64)> {
+    if !readable(transcript) {
+        return None;
+    }
+    let coding = Spliced::coding(transcript, transcript.coding()?)?;
+    let parts = coding.blocks.iter();
+    let shared = parts.filter_map(|block| block.intersection(region));
+    let ends = shared.filter(|part| !part.is_empty());
+    let numbers = ends
+        .flat_map(|part| [part.start(), part.end() - 1])
+        .filter_map(|position| coding.number(position))
+        .map(|number| number.div_ceil(3));
+    numbers.fold(None, |found: Option<(u64, u64)>, number| {
+        Some(found.map_or((number, number), |(first, last)| {
+            (first.min(number), last.max(number))
+        }))
+    })
+}
+
+/// The number of coding bases before each splice of the coding part of a transcript, in the order
+/// of the transcript.
+pub fn splices(transcript: &Feature) -> Vec<u64> {
+    let coding = transcript.coding().filter(|_| readable(transcript));
+    let Some(coding) = coding.and_then(|coding| Spliced::coding(transcript, coding)) else {
+        return Vec::new();
+    };
+    let mut lengths: Vec<u64> = coding.blocks.iter().map(|block| block.len()).collect();
+    if !coding.forward {
+        lengths.reverse();
+    }
+    lengths.pop();
+    let mut before = 0;
+    lengths
+        .into_iter()
+        .map(|length| {
+            before += length;
+            before
+        })
+        .collect()
+}
+
 /// The position of a c. name on the genome. The place is `offset` bases from an exon base, in the
 /// order of the transcript. A place with an offset must be in the intron next to the exon base.
 /// Nothing when the transcript does not have the place.
@@ -1475,6 +1518,44 @@ mod tests {
 
     /// Exons that overlap, as a damaged file can give, make no panic, and the parts of amino
     /// acids stay in their exons. A coding part too long for 64-bit numbers has no amino acids.
+    /// The amino acids of a region are the ones whose bases it has, on the two strands. The coding
+    /// part of the transcript has 60 bases in three exons.
+    #[test]
+    fn regions_have_the_amino_acids_of_their_coding_bases() {
+        let forward = transcript(Strand::Forward);
+        let reverse = transcript(Strand::Reverse);
+        let of = |transcript: &Feature, start, end| {
+            super::amino_acids(transcript, Region::between(start, end))
+        };
+        assert_eq!(of(&forward, 105, 106), Some((1, 1)));
+        assert_eq!(of(&forward, 107, 109), Some((1, 2)));
+        assert_eq!(of(&forward, 0, 1_000), Some((1, 20)));
+        assert_eq!(
+            of(&forward, 119, 151),
+            Some((5, 6)),
+            "over the first intron"
+        );
+        assert_eq!(of(&forward, 125, 140), None, "in an intron");
+        assert_eq!(of(&forward, 100, 105), None, "before the start codon");
+        assert_eq!(of(&reverse, 105, 106), Some((20, 20)));
+        assert_eq!(of(&reverse, 222, 225), Some((1, 1)));
+        assert_eq!(of(&reverse, 0, 1_000), Some((1, 20)));
+        for amino in 1..=20 {
+            for transcript in [&forward, &reverse] {
+                let blocks = protein_blocks(transcript, (amino, amino)).unwrap();
+                for block in blocks {
+                    let found = super::amino_acids(transcript, block);
+                    assert_eq!(found, Some((amino, amino)));
+                }
+            }
+        }
+        assert_eq!(super::splices(&forward), [15, 35]);
+        assert_eq!(super::splices(&reverse), [25, 45]);
+        let plain = Feature::new("", Region::between(0, 60), Strand::Forward);
+        assert_eq!(super::splices(&plain), []);
+        assert_eq!(of(&plain, 0, 60), None);
+    }
+
     #[test]
     fn overlapping_exons_make_no_panic() {
         let span = Region::between(0, 99);

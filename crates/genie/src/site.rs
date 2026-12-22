@@ -75,6 +75,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Reference tracks",
             "Motif sites",
             "Protein domains",
+            "Protein view",
             "Other species",
             "Dot plot",
             "Liftover",

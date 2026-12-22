@@ -1,14 +1,13 @@
 //! The exon view of a gene in place of the tracks. The introns are short, so the exons of all its
 //! transcripts fill the width. Under them, each read track has its coverage and its junctions.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use genie_core::fold::Fold;
 use genie_core::{Feature, Region, Span, Target, grouped};
 use genie_formats::fields::Rule;
-use genie_render::figure::{Caption, Labels, Page};
 use genie_render::folded::{self as drawing, Lane};
 use genie_render::scene::Primitive;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -17,26 +16,22 @@ use iced::widget::{column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::exons::read_tracks;
-use super::export::is_svg;
+use super::export::save_image;
 use super::view::hairline;
 use super::{Genie, Message, Session};
 use crate::button::button;
 use crate::icon::{self, Icon};
-use crate::paths::file_name;
-use crate::picture::Drawing;
 use crate::reference::Reference;
-use crate::theme::{look, tokens};
+use crate::theme::tokens;
 use crate::track::{Content, Job, Options, Track};
-use crate::{export, font, scene, style, svg};
+use crate::{font, scene, style};
 
 /// The longest gene that the view shows, in bases, because genie reads all its reads.
 const LONGEST: u64 = 3_000_000;
 /// The bases on each side of the gene.
 const AROUND: u64 = 200;
-const GAP: f32 = 6.0;
 const NO_GENE: &str = "No transcript of the track is in view. Go to a gene first.";
 const TOO_LONG: &str = "The gene is longer than 3 Mb, so genie cannot read all its reads.";
-const DRAW_FAILED: &str = "The exon view could not be drawn.";
 
 /// The numbers of the readings, so that the lanes of an earlier reading do not come into a view.
 static READINGS: AtomicU64 = AtomicU64::new(0);
@@ -73,12 +68,21 @@ pub(super) struct ExonView {
 /// The loaded transcripts of the gene of a track that is nearest to the middle of the view. A
 /// feature without introns is no transcript here.
 fn gene_in_view(session: &Session, track: &Track) -> Option<(usize, Vec<Feature>)> {
+    nearest_gene(session, track, &|feature| feature.blocks().len() > 1)
+}
+
+/// The loaded transcripts of the gene of a track that is nearest to the middle of the view.
+/// `is_transcript` picks the features that are transcripts.
+pub(super) fn nearest_gene(
+    session: &Session,
+    track: &Track,
+    is_transcript: &dyn Fn(&Feature) -> bool,
+) -> Option<(usize, Vec<Feature>)> {
     let (contig, viewport) = session.view(0);
     let Content::Features(annotation) = &track.slot(0).data(contig)?.content else {
         return None;
     };
     let (visible, middle) = (viewport.visible(), viewport.center());
-    let spliced = |feature: &&Feature| feature.blocks().len() > 1;
     let distance = |feature: &Feature| {
         let span = feature.span();
         let before = span.start() as f64 - middle;
@@ -88,11 +92,12 @@ fn gene_in_view(session: &Session, track: &Track) -> Option<(usize, Vec<Feature>
     let nearest = annotation
         .features
         .iter()
-        .filter(spliced)
+        .filter(|feature| is_transcript(feature))
         .filter(|feature| feature.span().overlaps(visible))
         .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
     let same = |feature: &&Feature| {
-        feature.name() == nearest.name() && feature.span().overlaps(nearest.span())
+        let near = feature.span().overlaps(nearest.span());
+        near && feature.name() == nearest.name() && is_transcript(feature)
     };
     let found = annotation.features.iter().filter(same).cloned();
     Some((contig, found.collect()))
@@ -155,7 +160,7 @@ impl Genie {
             Folding::Go(x) => return self.go_to_fold(x),
             Folding::Export => {
                 let name = (self.folded.as_ref()).map(|view| format!("{} exons.png", view.gene));
-                let pick = save_image(name.unwrap_or_default());
+                let pick = save_image("Export the exon view", name.unwrap_or_default());
                 return Task::perform(pick, |path| Message::Folded(Folding::ExportPicked(path)));
             }
             Folding::ExportPicked(Some(path)) => return self.export_folded(path),
@@ -261,43 +266,10 @@ impl Genie {
             return Task::none();
         };
         let width = self.main_width(session);
-        let mut page = Page::new(
-            width,
-            &[width],
-            Labels::default(),
-            look(&self.theme()),
-            svg::width,
-        );
-        page.record();
         let title = format!("Exons of {}", view.gene);
         let locus = session.region_text(view.contig, view.fold.region());
-        let y = page.caption(&Caption {
-            title: Some(&title),
-            reference: Some(&session.reference.label()),
-            locus: Some(&locus),
-            scale: None,
-        });
-        let (primitives, height) = view.scene(width, session.drawing.labels.size);
-        let end = page.scene(y + GAP, height, &primitives) + GAP;
-        if is_svg(&path) {
-            return match std::fs::write(&path, page.finish(end)) {
-                Ok(()) => self.inform(format!("Saved {}.", file_name(&path))),
-                Err(error) => {
-                    self.warn(format!("The image could not be saved. {error}"));
-                    Task::none()
-                }
-            };
-        }
-        let picture = page.picture(end);
-        let drawing: Element<'_, Message> = Drawing::new(&picture).into();
-        let Some(image) = export::render(drawing, picture.width, &self.theme()) else {
-            self.warn(DRAW_FAILED.to_owned());
-            return Task::none();
-        };
-        let cut = image.cut;
-        Task::perform(async move { export::save(path, &image) }, move |result| {
-            Message::Exported(result, cut)
-        })
+        let scene = view.scene(width, session.drawing.labels.size);
+        self.save_scene(path, (&title, &locus), scene)
     }
 
     pub(super) fn folded_view<'a>(&'a self, session: &'a Session) -> Option<Element<'a, Message>> {
@@ -336,17 +308,6 @@ fn read_lanes(jobs: Jobs, reference: &Reference, fold: &Fold) -> Result<Vec<Lane
         found.transpose()
     });
     lanes.flatten().collect()
-}
-
-async fn save_image(name: String) -> Option<PathBuf> {
-    rfd::AsyncFileDialog::new()
-        .set_title("Export the exon view")
-        .set_file_name(name)
-        .add_filter("PNG image", &["png"])
-        .add_filter("SVG image", &["svg"])
-        .save_file()
-        .await
-        .map(|file| Path::to_owned(file.path()))
 }
 
 /// The bar over the view, with the gene, what the view does and the buttons.

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -70,6 +70,7 @@
           <li><a href="#reference-tracks">Reference tracks</a></li>
           <li><a href="#motif-sites">Motif sites</a></li>
           <li><a href="#protein-domains">Protein domains</a></li>
+          <li><a href="#protein-view">Protein view</a></li>
           <li><a href="#other-species">Other species</a></li>
           <li><a href="#dot-plot">Dot plot</a></li>
           <li><a href="#liftover">Liftover</a></li>
@@ -433,6 +434,18 @@
 <li>The track shows domains when the view is 10 Mb or less, on the transcripts that the gene tracks show. When no gene track is open, or when no transcript in view has a protein of the file, the track tells you.</li>
 <li>When a variant changes a codon in a domain, the card of the variant names the domain after the change. An example is &quot;TP53 p.Arg248Trp · c.742C&gt;T · in P53 (PF00870, aa 95-289)&quot;. A domain of Pfam, SMART, CDD or PROSITE comes first, and else the shortest domain. The UniProt domain track of UCSC (<code>unipDomain.bb</code>) names its domains in the same way.</li>
 <li>Sessions, images and undo keep domain tracks.</li>
+</ul>
+<h2 id="protein-view">Protein view</h2>
+<p>The protein view shows the protein of a gene under the tracks. The variants of the open variant tracks stand on it as pins, and the domains are under it.</p>
+<ul>
+<li>Go to a gene. Right-click its track and click <b>Protein view</b>. The palette also has <b>Show the protein of the gene in view</b>. The features of the track must be transcripts with a coding part, as in GENCODE or RefSeq. When more than one gene is in view, genie takes the one nearest to the middle.</li>
+<li>Each pin is a variant that changes the protein or a splice site. Its color tells the effect. A truncating variant makes a stop codon or shifts the frame. The other effects are a changed start or stop codon, a splice site, an in-frame change, missense and synonymous. The names on the pins have one letter for each amino acid, for example <code>R248W</code>. Deletions of whole exons have no pin.</li>
+<li>The bar counts the variants of each effect. Click an effect to hide its variants, and click it again to show them. The filter of a variant track works here too.</li>
+<li>The marks across the protein are the splices of the exons. The tracks show the amino acids in the gray area.</li>
+<li>The domains come from the open <a href="#protein-domains">domain files</a> and from the UniProt domain track of UCSC (<code>unipDomain.bb</code>).</li>
+<li>Put the pointer on a pin to see its change, c. name, ID and track. Click a pin to go to the variant in the tracks, or a domain to go to its exons.</li>
+<li>When the gene has more than one coding transcript, the arrows go through them. The first one is the transcript of MANE or of Ensembl, when the file names it. Else it is the one with the longest protein.</li>
+<li>genie reads the variants of the coding exons from the files, also outside the view, and shows up to 5,000 of them. <b>Export…</b> saves the protein as a PNG or SVG image.</li>
 </ul>
 <h2 id="other-species">Other species</h2>
 <p>A multiple alignment gives the bases of other species at each place of the reference. Examples are the alignments of 100 vertebrates and of 470 mammals at UCSC. A species track shows a row for each species under the reference. The rows show whether a base, a codon or a binding site is the same in the other species.</p>

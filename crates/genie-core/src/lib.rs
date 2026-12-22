@@ -40,6 +40,7 @@ mod order;
 pub mod pcr;
 pub mod pileup;
 pub mod primer;
+pub mod protein;
 pub mod quality;
 mod region;
 pub mod repeat;

@@ -15,8 +15,8 @@ use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
     Agreeing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making, Message,
-    Motifing, Picking, Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing,
-    Surrounding, Tabling,
+    Motifing, Picking, Plotting, Preferring, Proteining, Ranging, Renaming, Reviewing, Sampling,
+    Splicing, Surrounding, Tabling,
 };
 use crate::app::{Folding, Reporting, Supporting};
 use crate::button::button;
@@ -213,7 +213,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         }
         + if has_enzymes(track) { LINK_HEIGHT } else { 0.0 }
         + if crate::track::around::can_profile(track) {
-            3.0 * LINK_HEIGHT
+            4.0 * LINK_HEIGHT
         } else {
             0.0
         }
@@ -1108,6 +1108,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
         items = items.push(item("Signal around features", open, false, true));
         let open = Message::Folded(Folding::Open(id));
         items = items.push(item("Exon view", open, false, true));
+        let open = Message::Protein(Proteining::Open(id));
+        items = items.push(item("Protein view", open, false, true));
         let open = Message::Exons(Exoning::Open(id));
         items = items.push(item("Exon depth", open, false, true));
     }
