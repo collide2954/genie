@@ -309,6 +309,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
             Message::Isoforms(super::Isoforming::Open(id)),
         ),
         (
+            track.source.has_reads(),
+            "Show the read quality",
+            Message::Quality(super::Judging::Open(id)),
+        ),
+        (
             crate::track::around::can_profile(track),
             "Show the signal around the features",
             Message::Around(super::Surrounding::Open(id)),

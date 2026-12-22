@@ -549,6 +549,15 @@ The isoforms of a read track with long RNA reads are the groups of reads with th
 - Put the pointer on a row to see the card of the isoform, with its name, place, length and number of exons.
 - Click **Isoforms** again to see the reads. The Sashimi plot and the isoforms do not show at the same time. Sessions keep the isoforms of each track.
 
+## Read quality
+
+A panel under the tracks shows the quality of the reads in view. Use it to look at a library, or to see why a region has strange calls.
+
+- Right-click a read track and click **Read quality**. The palette also has **Show the read quality**. The panel counts the reads that overlap the view, and it counts again when the view moves.
+- Four histograms show the insert sizes of the read pairs, the lengths of the reads, their mapping qualities (MAPQ) and the qualities of their bases. The median is over each histogram. The last bar also has the largest values, at most one in 100.
+- The bar of the panel gives the number of reads. It also gives the share of the reads on the forward strand, of the duplicates and of the reads with MAPQ 0. Put the pointer on a bar of a histogram to see its values and its count.
+- The numbers come from the reads that the track shows. When down-sampling leaves reads out, the bar says so. To count all reads, right-click the track and turn off **Down-sample**.
+
 ## Isoform table
 
 - Right-click a read track and click **Isoform table**, or use **Show the isoform table** in the palette. A table under the tracks shows the isoforms of the rows of the **Isoforms** lane in view. It shows them also when the track shows its reads. The columns are the name, the kind, the place, the reads in view and their share of the spliced reads in view. The last columns are the exons and the length of the exons. **Show all** adds the isoforms with fewer reads, in gray.

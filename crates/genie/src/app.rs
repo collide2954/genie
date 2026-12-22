@@ -78,6 +78,7 @@ mod own;
 mod palette;
 mod preferences;
 mod primers;
+mod quality;
 mod regions;
 mod repeats;
 mod review;
@@ -120,6 +121,7 @@ use orders::Answer;
 pub(crate) use own::Owning;
 pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
+pub(crate) use quality::Judging;
 pub(crate) use repeats::Repeating;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
@@ -218,6 +220,8 @@ pub struct Genie {
     repeats: Option<repeats::RepeatPanel>,
     /// The signal of the signal tracks around the features of a track.
     profiles: Option<around::ProfilePanel>,
+    /// The quality of the reads in view of a read track.
+    quality: Option<quality::QualityPanel>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -356,6 +360,7 @@ impl Default for Genie {
             splices: None,
             repeats: None,
             profiles: None,
+            quality: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -958,6 +963,8 @@ pub enum Message {
     Repeats(Repeating),
     /// The signal of the signal tracks around the features of a track.
     Around(Surrounding),
+    /// The quality of the reads in view of a read track.
+    Quality(Judging),
     /// Saves the consensus of the reads of a track.
     Consensus(Agreeing),
     /// The cell table of a single-cell track.
@@ -1301,6 +1308,7 @@ impl Genie {
         self.refresh_isoforms();
         self.refresh_splices();
         self.refresh_repeats();
+        self.refresh_quality();
         let plot = self.refresh_plot();
         let around = self.refresh_around();
         self.answer();
@@ -1364,6 +1372,7 @@ impl Genie {
             | Message::Splicing(_)
             | Message::Repeats(_)
             | Message::Around(_)
+            | Message::Quality(_)
             | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
@@ -1467,6 +1476,7 @@ impl Genie {
     fn close_panels(&mut self) {
         (self.table, self.dmrs, self.isoforms) = (None, None, None);
         (self.splices, self.repeats, self.profiles) = (None, None, None);
+        self.quality = None;
     }
 
     /// The messages of the dot plot, and of the tables and the panels under the tracks.
@@ -1479,6 +1489,10 @@ impl Genie {
             Message::Splicing(splicing) => self.splicing_table(splicing),
             Message::Repeats(repeating) => self.repeating(repeating),
             Message::Around(surrounding) => self.surrounding(surrounding),
+            Message::Quality(judging) => {
+                self.judging(judging);
+                Task::none()
+            }
             Message::Consensus(agreeing) => self.agreeing(agreeing),
             Message::Cells(celling) => self.celling(celling),
             _ => Task::none(),
@@ -12066,6 +12080,53 @@ ORIGIN
         let _ = genie.update(Message::Prepare(work));
         let _ = genie.update(Message::Cache(Caching::Clear));
         assert_eq!(genie.cache_size, Some(0));
+    }
+
+    /// The panel has the numbers of the reads in view, and it counts again when the view moves.
+    #[test]
+    fn panels_show_the_quality_of_the_reads_in_view() {
+        use crate::app::Judging;
+        let mut genie = opened();
+        genie.settings.motion = false;
+        let reads = (0..40)
+            .map(|index| {
+                let mut one = read(&format!("q{index}"), 100 + 10 * index);
+                one.flags = if index % 4 == 0 { 0x10 } else { 0 };
+                one.mapq = if index < 2 { 0 } else { 60 };
+                one
+            })
+            .collect();
+        add_reads(&mut genie, reads);
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        assert!(shows(&genie, "Read quality"));
+        assert!(palette_shows(
+            &mut genie,
+            "quality",
+            "Show the read quality"
+        ));
+        let _ = genie.update(Message::Quality(Judging::Open(0)));
+        assert!(shows(&genie, "Read quality · reads.bam"));
+        let all = "40 reads · 75 % forward · 0 % duplicates · 5 % MAPQ 0";
+        assert!(shows(&genie, all));
+        let width = genie.main_width(genie.session.as_ref().unwrap());
+        // The histogram of the mapping qualities is the third of four.
+        let place = Some((width * 0.75 - 16.0, 60.0));
+        let _ = genie.update(Message::Quality(Judging::Hover(place)));
+        assert!(shows(&genie, "MAPQ 60: 38 reads (95.0 %)"));
+        let _ = genie.update(Message::Quality(Judging::Hover(None)));
+        typed(&mut genie, "chr1:100-150");
+        // Five reads are in view, and the ones at 100 and at 140 are reverse.
+        assert!(shows(
+            &genie,
+            "5 reads · 60 % forward · 0 % duplicates · 40 % MAPQ 0"
+        ));
+        typed(&mut genie, "chr1:800-900");
+        assert!(shows(&genie, "No reads in view."));
+        let _ = genie.update(Message::Quality(Judging::Open(0)));
+        assert!(genie.quality.is_none());
+        let _ = genie.update(Message::Quality(Judging::Open(0)));
+        let _ = genie.update(Message::TrackChanged(0, Change::Remove));
+        assert!(genie.quality.is_none(), "the panel closes with its track");
     }
 
     /// The signal of a bedGraph track around the genes of a BED track has a row for each gene,
