@@ -831,6 +831,9 @@ impl Genie {
         if genie_formats::genbank::is_name(&location.name()) {
             return self.open_records(location);
         }
+        if genie_formats::structure::is_name(&location.name()) {
+            return self.open_structure(location);
+        }
         if track::is_motifs(&location) {
             return self.open_motifs(location);
         }

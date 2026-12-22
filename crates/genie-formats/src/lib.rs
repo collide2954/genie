@@ -71,6 +71,7 @@ pub mod seg;
 mod sidecar;
 pub mod signals;
 pub mod sort;
+pub mod structure;
 pub mod sv;
 pub mod tabix;
 pub mod table;

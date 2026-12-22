@@ -793,6 +793,16 @@ The protein view shows the protein of a gene under the tracks. The variants of t
 - When the gene has more than one coding transcript, the arrows go through them. The first one is the transcript of MANE or of Ensembl, when the file names it. Else it is the one with the longest protein.
 - genie reads the variants of the coding exons from the files, also outside the view, and shows up to 5,000 of them. **Export…** saves the protein as a PNG or SVG image.
 
+### Protein structure
+
+- Click **Structure…** in the bar of the protein view and pick a PDB or an mmCIF file (`.pdb`, `.ent`, `.cif`, also with `.gz`). You can also drop the file on the window while the protein view is open. AlphaFold DB and the Protein Data Bank have such files.
+- The structure stands at the right of the protein. Bands show the helices and the strands, and each strand has an arrow to its end. genie finds them from the distances of the alpha carbons, so they can differ a little from the ones of the file.
+- The variants are dots at their amino acids, with the same colors as their pins. The dot of a pin under the pointer has a ring. The amino acids of a domain under the pointer keep their color, and the others go pale.
+- Drag to turn the structure, and use the wheel to make it larger. Click a dot or an amino acid to see it in the tracks.
+- A structure that a program predicted has the colors of its confidence, as in AlphaFold DB. Dark blue is more than 90, light blue is 70 to 90, yellow is 50 to 70, and orange is less than 50. A measured structure is gray.
+- genie shows the chain with the most amino acids of the transcript. The numbers of the file can start at another place than the protein. At least 10 amino acids and 70 % of them must be the same.
+- **Export…** puts the structure under the protein.
+
 ## Other species
 
 A multiple alignment gives the bases of other species at each place of the reference. Examples are the alignments of 100 vertebrates and of 470 mammals at UCSC. A species track shows a row for each species under the reference. The rows show whether a base, a codon or a binding site is the same in the other species.

@@ -81,6 +81,8 @@ pub struct Job {
 pub struct Found {
     /// Whether the last codon of the coding part is a stop codon, which is no amino acid.
     pub stop: bool,
+    /// The letters of the amino acids.
+    pub sequence: Vec<u8>,
     pub sites: Vec<Site>,
     /// Whether the files have more variants than the list has room for.
     pub more: bool,
@@ -160,17 +162,18 @@ fn domains(job: &Job, regions: &[Region], stop: &AtomicBool) -> Result<Vec<Domai
     Ok(found)
 }
 
-/// Whether the last codon of a transcript is a stop codon.
-fn ends_with_stop(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>) -> bool {
+/// The letters of all codons of a transcript. The last one can be a stop codon, which is `*`.
+fn letters(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>) -> Vec<u8> {
     let aminos = effect::coding_length(transcript).map_or(0, |length| length / 3);
-    let blocks = effect::protein_blocks(transcript, (aminos, aminos)).unwrap_or_default();
+    let blocks = effect::protein_blocks(transcript, (1, aminos)).unwrap_or_default();
     let read: Option<Vec<Vec<u8>>> = blocks.into_iter().map(bases).collect();
-    let mut codon = read.unwrap_or_default().concat();
+    let mut coding = read.unwrap_or_default().concat();
     if transcript.strand() == Strand::Reverse {
-        codon.reverse();
-        codon = codon.into_iter().map(complement).collect();
+        coding.reverse();
+        coding = coding.into_iter().map(complement).collect();
     }
-    <[u8; 3]>::try_from(codon).is_ok_and(|codon| translate(codon) == b'*')
+    let (codons, _) = coding.as_chunks::<3>();
+    codons.iter().map(|codon| translate(*codon)).collect()
 }
 
 /// Reads the variants and the domains of a protein.
@@ -200,7 +203,8 @@ pub fn read(job: &Job, stop: &AtomicBool) -> Result<Found, String> {
             None => job.reference.fetch(job.contig, wanted).ok(),
         }
     };
-    found.stop = ends_with_stop(transcript, &mut bases);
+    found.sequence = letters(transcript, &mut bases);
+    found.stop = found.sequence.pop_if(|last| *last == b'*').is_some();
     for (track, file, keep) in &job.variants {
         let mut seen = HashSet::new();
         for region in &regions {
@@ -340,35 +344,36 @@ mod tests {
             "splice site · c.6+1G>A · rs2 · calls.vcf"
         );
         assert!(!found.more && found.stop);
+        assert_eq!(found.sequence, b"MAA");
         let domains: Vec<(u64, u64, &str)> = (found.domains.iter())
             .map(|domain| (domain.first, domain.last, domain.name.as_str()))
             .collect();
         assert_eq!(domains, [(2, 2, "Near")]);
     }
 
-    /// The last codon can be on two exons, and on the reverse strand it comes first on the genome.
+    /// A codon can be on two exons, and on the reverse strand the last one comes first on the
+    /// genome.
     #[test]
-    fn the_stop_codon_is_no_amino_acid() {
+    fn the_letters_come_from_all_exons() {
         let of = |genome: &[u8], strand, exons: Vec<Region>| {
             let span = Region::between(0, genome.len() as u64);
             let transcript = Feature::new("T", span, strand)
                 .with_blocks(exons)
                 .with_coding(Some(Region::between(0, genome.len() as u64)));
-            super::ends_with_stop(&transcript, &mut |region: Region| {
+            let letters = super::letters(&transcript, &mut |region: Region| {
                 Some(genome[region.start() as usize..region.end() as usize].to_vec())
-            })
+            });
+            String::from_utf8(letters).unwrap()
         };
         let two = |end| vec![Region::between(0, 4), Region::between(6, end)];
-        assert!(of(b"ATGTCCAA", Strand::Forward, two(8)));
-        assert!(!of(b"ATGTCCAC", Strand::Forward, two(8)));
+        assert_eq!(of(b"ATGTCCAA", Strand::Forward, two(8)), "M*");
+        assert_eq!(of(b"ATGTCCAC", Strand::Forward, two(8)), "MY");
         // The reverse strand reads CAT and then TTA, which is a stop codon there.
-        assert!(of(b"TTACCCAT", Strand::Reverse, two(8)));
-        assert!(!of(b"TTCCCCAT", Strand::Reverse, two(8)));
-        assert!(!of(
-            b"ATGTAAC",
-            Strand::Forward,
-            vec![Region::between(0, 7)]
-        ));
+        assert_eq!(of(b"TTACCCAT", Strand::Reverse, two(8)), "M*");
+        assert_eq!(of(b"TTCCCCAT", Strand::Reverse, two(8)), "ME");
+        let one = vec![Region::between(0, 7)];
+        // A coding part that stops in a codon has no protein.
+        assert_eq!(of(b"ATGTAAC", Strand::Forward, one), "");
     }
 
     #[test]

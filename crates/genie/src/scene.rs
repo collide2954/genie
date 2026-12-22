@@ -20,6 +20,8 @@ pub use genie_render::scene::{CHIP, CHIP_EDGE};
 
 const GLYPH_REACH: f32 = 0.7;
 const CLICK_SLOP: f32 = 3.0;
+/// The pixels of a scroll with the fingers that count as one line of a wheel.
+const LINE: f32 = 20.0;
 
 /// The bounds of a text that must stay on one line. The text cache of iced 0.14 breaks the lines
 /// at the width of the bounds, also with `Wrapping::None`. A text with no limit to its width stays
@@ -45,12 +47,16 @@ pub struct Scene<'a, Message> {
     on_release: Option<Message>,
     on_hover: Option<Box<dyn Fn(Option<Pointer>) -> Message + 'a>>,
     on_click: Option<Box<dyn Fn(Pointer) -> Message + 'a>>,
+    on_pull: Option<Box<dyn Fn(f32, f32) -> Message + 'a>>,
+    on_wheel: Option<Handler<'a, Message>>,
     crosshair: bool,
 }
 
 #[derive(Default)]
 struct State {
     dragging: bool,
+    /// The last place of a pointer that pulls the scene.
+    pull: Option<Point>,
     hovered: bool,
     pressed: Option<Point>,
 }
@@ -64,6 +70,8 @@ pub fn view<'a, Message>(primitives: Vec<Primitive>, height: f32) -> Scene<'a, M
         on_release: None,
         on_hover: None,
         on_click: None,
+        on_pull: None,
+        on_wheel: None,
         crosshair: false,
     }
 }
@@ -77,6 +85,55 @@ impl<'a, Message> Scene<'a, Message> {
     pub fn on_click(mut self, on_click: impl Fn(Pointer) -> Message + 'a) -> Self {
         self.on_click = Some(Box::new(on_click));
         self
+    }
+
+    /// Tells how far the pointer moved to the right and down with its button held. A pull starts in
+    /// the scene and can go out of it.
+    pub fn on_pull(mut self, on_pull: impl Fn(f32, f32) -> Message + 'a) -> Self {
+        self.on_pull = Some(Box::new(on_pull));
+        self
+    }
+
+    /// Tells how many lines the wheel turned over the scene. A turn away from the reader is more
+    /// than zero.
+    pub fn on_wheel(mut self, on_wheel: impl Fn(f32) -> Message + 'a) -> Self {
+        self.on_wheel = Some(Box::new(on_wheel));
+        self
+    }
+
+    /// Watches the pull and the wheel. A scene without them leaves these events to others.
+    fn handle(
+        &self,
+        state: &mut State,
+        event: &Event,
+        over: Option<Point>,
+        shell: &mut Shell<'_, Message>,
+    ) {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.pull = over.filter(|_| self.on_pull.is_some());
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => state.pull = None,
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                if let (Some(on_pull), Some(last)) = (&self.on_pull, &mut state.pull) {
+                    let moved = *position - *last;
+                    *last = *position;
+                    shell.publish(on_pull(moved.x, moved.y));
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                if let (Some(on_wheel), Some(_)) = (&self.on_wheel, over) {
+                    let lines = match delta {
+                        mouse::ScrollDelta::Lines { y, .. } => *y,
+                        mouse::ScrollDelta::Pixels { y, .. } => y / LINE,
+                    };
+                    shell.publish(on_wheel(lines));
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
     }
 
     fn watch(
@@ -184,6 +241,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
         let bounds = layout.bounds();
         let state = tree.state.downcast_mut::<State>();
         self.watch(state, event, bounds, cursor, shell);
+        self.handle(state, event, cursor.position_over(bounds), shell);
         let Some(on_press) = &self.on_press else {
             return;
         };
@@ -221,8 +279,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        let dragging = tree.state.downcast_ref::<State>().dragging;
-        if self.on_press.is_none() {
+        let state = tree.state.downcast_ref::<State>();
+        let dragging = state.dragging;
+        if self.on_pull.is_some() && state.pull.is_some() {
+            mouse::Interaction::Grabbing
+        } else if self.on_pull.is_some() && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Grab
+        } else if self.on_press.is_none() {
             mouse::Interaction::None
         } else if self.crosshair && (dragging || cursor.is_over(layout.bounds())) {
             mouse::Interaction::Crosshair

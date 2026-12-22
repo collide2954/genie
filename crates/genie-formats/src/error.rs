@@ -69,6 +69,8 @@ pub enum Reason {
     LargeMaf,
     BadCounts,
     BadSignals,
+    NotStructure,
+    LargeStructure,
 }
 
 impl fmt::Display for Error {
@@ -182,6 +184,8 @@ impl fmt::Display for Reason {
             }
             Self::BadCounts => "the counts of the reads are not valid",
             Self::BadSignals => "the values of the signal are not valid",
+            Self::NotStructure => "the file has no alpha carbon of a protein",
+            Self::LargeStructure => "the structure has more than 100,000 amino acids",
         })
     }
 }
