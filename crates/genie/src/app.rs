@@ -55,6 +55,7 @@ mod copy;
 mod dmrs;
 mod dotplot;
 mod effects;
+mod exons;
 mod export;
 mod figure;
 mod filters;
@@ -106,6 +107,7 @@ pub(crate) use cells::Celling;
 pub(crate) use consensus::Agreeing;
 pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
+pub(crate) use exons::Exoning;
 pub(crate) use export::{Figuring, Output};
 pub(crate) use genes::Gening;
 pub(crate) use genie_core::samples::Arranging;
@@ -222,6 +224,8 @@ pub struct Genie {
     profiles: Option<around::ProfilePanel>,
     /// The quality of the reads in view of a read track.
     quality: Option<quality::QualityPanel>,
+    /// The depth of the read tracks on the exons of a feature track.
+    exons: Option<exons::ExonTable>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -361,6 +365,7 @@ impl Default for Genie {
             repeats: None,
             profiles: None,
             quality: None,
+            exons: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -965,6 +970,8 @@ pub enum Message {
     Around(Surrounding),
     /// The quality of the reads in view of a read track.
     Quality(Judging),
+    /// The depth of the read tracks on the exons of a feature track.
+    Exons(Exoning),
     /// Saves the consensus of the reads of a track.
     Consensus(Agreeing),
     /// The cell table of a single-cell track.
@@ -1311,9 +1318,10 @@ impl Genie {
         self.refresh_quality();
         let plot = self.refresh_plot();
         let around = self.refresh_around();
+        let exons = self.refresh_exons();
         self.answer();
         self.stats.update = started.elapsed();
-        Task::batch([task, own, plot, around])
+        Task::batch([task, own, plot, around, exons])
     }
 
     /// Sends each message to the work that it asks for, with one arm for each kind of message.
@@ -1373,6 +1381,7 @@ impl Genie {
             | Message::Repeats(_)
             | Message::Around(_)
             | Message::Quality(_)
+            | Message::Exons(_)
             | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
@@ -1476,7 +1485,7 @@ impl Genie {
     fn close_panels(&mut self) {
         (self.table, self.dmrs, self.isoforms) = (None, None, None);
         (self.splices, self.repeats, self.profiles) = (None, None, None);
-        self.quality = None;
+        (self.quality, self.exons) = (None, None);
     }
 
     /// The messages of the dot plot, and of the tables and the panels under the tracks.
@@ -1489,6 +1498,7 @@ impl Genie {
             Message::Splicing(splicing) => self.splicing_table(splicing),
             Message::Repeats(repeating) => self.repeating(repeating),
             Message::Around(surrounding) => self.surrounding(surrounding),
+            Message::Exons(exoning) => self.exoning(exoning),
             Message::Quality(judging) => {
                 self.judging(judging);
                 Task::none()

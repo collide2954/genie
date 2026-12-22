@@ -44,6 +44,7 @@ mod columns;
 mod consensus;
 mod contacts;
 pub mod domains;
+pub mod exons;
 mod features;
 mod fragments;
 mod gwas;

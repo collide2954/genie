@@ -57,6 +57,8 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Variant review",
             "Variant comparison",
             "LD",
+            "Read quality",
+            "Exon depth",
             "Sashimi plots",
             "Isoforms",
             "Isoform table",
@@ -934,6 +936,20 @@ mod tests {
                 "The genie manual on genomes, files, navigation, tracks, sessions, images and automation."
             )
         );
+    }
+
+    /// The manual leaves out no section of the README. A section can have its own title in the
+    /// sources of the site, as the keys and the first section have.
+    #[test]
+    fn every_section_of_the_readme_has_a_page() {
+        let readme = std::fs::read_to_string(root().join("README.md")).unwrap();
+        let source = include_str!("site.rs");
+        let missing: Vec<String> = super::sections(&readme)
+            .into_iter()
+            .map(|(title, _)| title)
+            .filter(|title| !source.contains(&format!("\"{title}\"")))
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
     }
 
     /// The site in `docs/` is the site that the sources make. With `GENIE_WRITE_SITE` set, the

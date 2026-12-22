@@ -318,6 +318,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
             "Show the signal around the features",
             Message::Around(super::Surrounding::Open(id)),
         ),
+        (
+            crate::track::around::can_profile(track),
+            "Show the depth of the exons",
+            Message::Exons(super::Exoning::Open(id)),
+        ),
     ];
     views
         .into_iter()

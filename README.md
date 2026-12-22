@@ -558,6 +558,18 @@ A panel under the tracks shows the quality of the reads in view. Use it to look 
 - The bar of the panel gives the number of reads. It also gives the share of the reads on the forward strand, of the duplicates and of the reads with MAPQ 0. Put the pointer on a bar of a histogram to see its values and its count.
 - The numbers come from the reads that the track shows. When down-sampling leaves reads out, the bar says so. To count all reads, right-click the track and turn off **Down-sample**.
 
+## Exon depth
+
+A table under the tracks finds the exons that have a low depth. Use it to check a gene panel or the targets of a capture.
+
+- Open a BED file with the targets, or a gene track, and the read files. Right-click the BED or gene track and click **Exon depth**. The palette also has **Show the depth of the exons**.
+- Type the names of genes or transcripts in the field **Genes**, with spaces between them, and push Enter. Without names, the table has the exons of all features that pass the filter of the track, up to 5,000. A gene track from a server needs names.
+- For a transcript with a coding part, the table has the coding parts of its exons. A feature without exons is one row.
+- Click **10×**, **20×**, **30×** or **100×** to pick the lowest good depth. The table shows the exons that have a base under it. The exon with the most of these bases is first. **Show all** also shows the other exons.
+- Each read track has a column with its mean depth and the share of the bases under the picked depth. The depth is the one of the coverage of the track, so the filter of the track and its choices about duplicates count.
+- Click a row to go to its exon. Click the name of a column to sort the rows by it.
+- **Export…** saves the rows of the table as a TSV file. The positions count from 1.
+
 ## Isoform table
 
 - Right-click a read track and click **Isoform table**, or use **Show the isoform table** in the palette. A table under the tracks shows the isoforms of the rows of the **Isoforms** lane in view. It shows them also when the track shows its reads. The columns are the name, the kind, the place, the reads in view and their share of the spliced reads in view. The last columns are the exons and the length of the exons. **Show all** adds the isoforms with fewer reads, in gray.
