@@ -1083,7 +1083,12 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     }
     if can_review(track) {
         let review = Message::Review(Reviewing::Open(id));
-        items = items.push(item("Review variants…", review, false, true));
+        let words = if track.source.has_variants() {
+            "Review variants…"
+        } else {
+            "Review regions…"
+        };
+        items = items.push(item(words, review, false, true));
     }
     if track.source.is_paf() {
         let open = Message::Plot(Plotting::Open(id));
@@ -1159,9 +1164,10 @@ fn threshold_row<'a>(id: u64, p: f64) -> Element<'a, Message> {
         .into()
 }
 
-/// Whether genie can review the variants of a track. It can for a variant track without a lift.
+/// Whether genie can review the variants or the regions of a track. It can for a variant track or
+/// a feature track without a lift.
 pub fn can_review(track: &Track) -> bool {
-    track.source.has_variants() && track.lift.is_none()
+    track.source.can_jump() && track.lift.is_none()
 }
 
 /// True for a track of the cuts of restriction enzymes, which can change its enzymes.

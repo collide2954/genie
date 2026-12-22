@@ -1,5 +1,6 @@
-//! The review of the variants of a track. A bar under the tracks goes from variant to variant of
-//! the file, and marks each one true, false or not sure, with a note.
+//! The review of the variants or the regions of a track. A bar under the tracks goes from one to
+//! the next one of the file, and marks each one with a note. The mark of a variant is true, false
+//! or not sure, and the mark of a region is pass, fail or not sure.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -8,7 +9,7 @@ use std::sync::Arc;
 
 use genie_core::review::{Key, Review, Reviews, Verdict};
 use genie_core::variant::Variant;
-use genie_core::{Region, Span};
+use genie_core::{Feature, Region, Span};
 use genie_formats::bgzf::{self, Bgzf};
 use genie_formats::vcf;
 use iced::advanced::widget::{operate, operation::focusable};
@@ -22,7 +23,7 @@ use crate::chrome;
 use crate::icon::Icon;
 use crate::location::Location;
 use crate::paths::{self, file_name};
-use crate::shortcuts::Command;
+use crate::shortcuts::{Command, Keys};
 use crate::track::{Content, Track, VariantFile, is_bcf, is_compressed};
 use crate::{font, style};
 
@@ -55,8 +56,8 @@ pub enum Reviewing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Reviewer {
     pub track: u64,
-    /// The variant in review, with its contig in view and its start.
-    pub current: Option<(usize, u64)>,
+    /// The variant or the region in review, with its contig in view and its bases.
+    pub current: Option<(usize, Region)>,
     /// The words that somebody typed as the note of the variant in review. Without them, the
     /// field shows the note of the mark of the variant.
     pub draft: Option<String>,
@@ -75,6 +76,37 @@ fn variant_at(track: &Track, contig: usize, position: u64) -> Option<&Variant> {
         .find(|variant| variant.span.start() == position)
 }
 
+/// The feature of a track with a region, or else a feature with the start of the region, in the
+/// loaded data of the track.
+fn feature_at(track: &Track, contig: usize, region: Region) -> Option<&Feature> {
+    let (loaded, data) = track.slot.loaded.as_ref()?;
+    let Content::Features(annotation) = &data.content else {
+        return None;
+    };
+    let found = (*loaded == contig).then_some(&annotation.features)?;
+    found
+        .iter()
+        .find(|feature| feature.span() == region)
+        .or_else(|| {
+            found
+                .iter()
+                .find(|feature| feature.span().start() == region.start())
+        })
+}
+
+/// The key of a variant or a region of a track in its review, and its ID.
+fn key_at(track: &Track, (contig, region): (usize, Region)) -> Option<(Key, String)> {
+    if track.source.has_variants() {
+        let variant = variant_at(track, contig, region.start())?;
+        return Some((track.review_key(contig, variant)?, variant.id.clone()));
+    }
+    let feature = feature_at(track, contig, region)?;
+    let key = track.region_key(contig, feature.span())?;
+    // A line of a session has the words of a mark with spaces between them, so a name has none.
+    let name: Vec<&str> = feature.name().split_whitespace().collect();
+    Some((key, name.join("_")))
+}
+
 /// Whether genie can write a copy of the file of a track with its review. The file must be a
 /// VCF file on the computer.
 fn can_copy(track: &Track) -> bool {
@@ -82,11 +114,22 @@ fn can_copy(track: &Track) -> bool {
     track.source.has_variants() && !location.is_remote() && !is_bcf(&location.name())
 }
 
-/// The words of the variant in review, for example "chr1:12,346 A > G rs123".
-fn place_words(session: &Session, track: &Track, current: Option<(usize, u64)>) -> String {
-    let Some((contig, position)) = current else {
-        return "Finding a variant…".to_owned();
+/// The words of the variant in review, for example "chr1:12,346 A > G rs123", or of the region,
+/// for example "chr1:101-900 BRCA1".
+fn place_words(session: &Session, track: &Track, current: Option<(usize, Region)>) -> String {
+    let variants = track.source.has_variants();
+    let Some((contig, region)) = current else {
+        let what = if variants { "variant" } else { "region" };
+        return format!("Finding a {what}…");
     };
+    if !variants {
+        let place = session.region_text(contig, region);
+        return match feature_at(track, contig, region) {
+            Some(feature) => format!("{place} {}", feature.name()),
+            None => place,
+        };
+    }
+    let position = region.start();
     let name = &session.reference.assembly.contigs()[contig].name;
     let counting = session.counting();
     let place = format!("{name}:{}", counting.place(position));
@@ -156,6 +199,29 @@ pub(super) fn copy_reviewed(
     ))
 }
 
+/// The button of the bar that gives a verdict about a variant or a region.
+fn verdict_button<'a>(
+    verdict: Verdict,
+    chosen: bool,
+    variants: bool,
+    keys: &Keys,
+) -> Element<'a, Message> {
+    let label = match verdict {
+        Verdict::True if variants => "True",
+        Verdict::False if variants => "False",
+        Verdict::True => "Pass",
+        Verdict::False => "Fail",
+        Verdict::Unsure => "Not sure",
+    };
+    let choice = button(text(label).size(11))
+        .padding([2, 7])
+        .style(if chosen { style::chosen } else { style::ghost })
+        .on_press(Message::Review(Reviewing::Mark(Some(verdict))));
+    let words = format!("Mark {}", label.to_lowercase());
+    let tip = keys.tip(&words, Command::Mark(verdict));
+    chrome::tip(choice, tip, tooltip::Position::Bottom)
+}
+
 impl Genie {
     pub(super) fn reviewing(&mut self, reviewing: Reviewing) -> Task<Message> {
         match reviewing {
@@ -191,11 +257,11 @@ impl Genie {
         let Some(track) = session.tracks.iter().find(|track| track.id == id) else {
             return Task::none();
         };
-        if !track.source.has_variants() {
+        if !track.source.can_jump() {
             return Task::none();
         }
         if track.lift.is_some() {
-            let words = "genie cannot review the variants of a lifted track.";
+            let words = "genie cannot review a lifted track.";
             return self.inform(words.to_owned());
         }
         let start = session.destination().visible().start();
@@ -213,7 +279,7 @@ impl Genie {
             return Task::none();
         };
         let id = review.track;
-        let from = review.current.map(|(_, position)| position);
+        let from = review.current.map(|(_, region)| region.start());
         review.draft = None;
         let Some(position) = from.or_else(|| self.jump_from()) else {
             return Task::none();
@@ -221,11 +287,17 @@ impl Genie {
         self.jump_at(id, forward, position)
     }
 
-    /// The place to show for a variant that the review goes to. The view keeps its width, or
-    /// shows 200 bp around the variant when it is too wide to show variants.
+    /// The place to show for a variant or a region that the review goes to. For a variant, the view
+    /// keeps its width, or shows 200 bp around the variant when it is too wide to show variants. A
+    /// region shows with some bases on each side of it.
     pub(super) fn review_span(&self, id: u64, span: Region) -> Option<Span> {
         let review = self.review.as_ref().filter(|review| review.track == id)?;
         let session = self.session.as_ref()?;
+        let track = session.tracks.iter().find(|track| track.id == id)?;
+        if !track.source.has_variants() {
+            let around = span.len() / 10 + AROUND / 4;
+            return Some(Span::Region(span.expand(around, u64::MAX)));
+        }
         let wide = session.destination().span() > VariantFile::SPAN as f64;
         (review.track == id && wide).then(|| {
             let start = span.start().saturating_sub(AROUND / 2);
@@ -233,10 +305,10 @@ impl Genie {
         })
     }
 
-    /// Takes the variant that a jump found as the variant in review.
+    /// Takes the variant or the region that a jump found as the one in review.
     pub(super) fn reviewed_at(&mut self, id: u64, contig: usize, span: Region) {
         if let Some(review) = self.review.as_mut().filter(|review| review.track == id) {
-            review.current = Some((contig, span.start()));
+            review.current = Some((contig, span));
             review.draft = None;
         }
     }
@@ -244,16 +316,15 @@ impl Genie {
     /// The key of the variant in review, with its ID and its mark.
     fn in_review(&self) -> Option<(u64, Key, String, Option<Review>)> {
         let review = self.review.as_ref()?;
-        let (contig, position) = review.current?;
+        let current = review.current?;
         let session = self.session.as_ref()?;
         let track = session
             .tracks
             .iter()
             .find(|track| track.id == review.track)?;
-        let variant = variant_at(track, contig, position)?;
-        let key = track.review_key(contig, variant)?;
+        let (key, id) = key_at(track, current)?;
         let mark = track.reviews.get(&key).cloned();
-        Some((track.id, key, variant.id.clone(), mark))
+        Some((track.id, key, id, mark))
     }
 
     fn set_review(&mut self, id: u64, key: Key, review: Option<Review>) {
@@ -270,7 +341,7 @@ impl Genie {
     pub(super) fn mark_review(&mut self, verdict: Option<Verdict>) {
         let Some((id, key, variant, old)) = self.in_review() else {
             if self.review.is_some() {
-                self.warn("Wait until the variant shows to mark it.".to_owned());
+                self.warn("Wait until the track shows its data to mark it.".to_owned());
             }
             return;
         };
@@ -307,7 +378,7 @@ impl Genie {
             return Task::none();
         };
         if track.reviews.is_empty() {
-            return self.inform("No variant has a mark yet.".to_owned());
+            return self.inform("The review has no mark yet.".to_owned());
         }
         let name = format!("{} review", track.name);
         Task::perform(save_review(name, can_copy(track)), |path| {
@@ -331,7 +402,12 @@ impl Genie {
                 |result| Message::Review(Reviewing::Exported(result)),
             );
         }
-        let result = paths::replace(&path, &reviews.tsv())
+        let text = if track.source.has_variants() {
+            reviews.tsv()
+        } else {
+            reviews.regions_tsv()
+        };
+        let result = paths::replace(&path, &text)
             .map(|()| format!("Saved {}.", file_name(&path)))
             .map_err(|error| format!("The review could not be saved. {error}"));
         self.reviewing(Reviewing::Exported(result))
@@ -343,25 +419,17 @@ impl Genie {
             .tracks
             .iter()
             .find(|track| track.id == review.track)?;
-        let mark = review.current.and_then(|(contig, position)| {
-            let variant = variant_at(track, contig, position)?;
-            track.review_of(contig, variant)
+        let variants = track.source.has_variants();
+        let what = if variants { "variant" } else { "region" };
+        let mark = review.current.and_then(|current| {
+            let (key, _) = key_at(track, current)?;
+            track.reviews.get(&key)
         });
         let below = tooltip::Position::Bottom;
         let keys = &self.settings.keys;
         let verdict = |verdict: Verdict| {
             let chosen = mark.is_some_and(|mark| mark.verdict == verdict);
-            let label = match verdict {
-                Verdict::True => "True",
-                Verdict::False => "False",
-                Verdict::Unsure => "Not sure",
-            };
-            let choice = button(text(label).size(11))
-                .padding([2, 7])
-                .style(if chosen { style::chosen } else { style::ghost })
-                .on_press(Message::Review(Reviewing::Mark(Some(verdict))));
-            let words = format!("Mark {}", verdict.label());
-            chrome::tip(choice, keys.tip(&words, Command::Mark(verdict)), below)
+            verdict_button(verdict, chosen, variants, keys)
         };
         let clear = button(text("Clear").size(11))
             .padding([2, 7])
@@ -405,17 +473,21 @@ impl Genie {
                 .wrapping(text::Wrapping::None),
             chrome::tip(
                 small(Icon::Back, Message::Review(Reviewing::Step(false))),
-                keys.tip("Previous variant", Command::Step(false)),
+                keys.tip(&format!("Previous {what}"), Command::Step(false)),
                 below
             ),
             chrome::tip(
                 small(Icon::Forward, Message::Review(Reviewing::Step(true))),
-                keys.tip("Next variant", Command::Step(true)),
+                keys.tip(&format!("Next {what}"), Command::Step(true)),
                 below
             ),
             chrome::tip(
                 export,
-                "Save the marks as a TSV file or as a copy of the VCF file",
+                if variants {
+                    "Save the marks as a TSV file or as a copy of the VCF file"
+                } else {
+                    "Save the marks as a TSV file"
+                },
                 below
             ),
             chrome::tip(

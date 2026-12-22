@@ -1318,7 +1318,11 @@ fn detail_fields(
     file_fields: Vec<Field>,
 ) -> Vec<Field> {
     match detail {
-        Detail::Feature(feature) => track::feature_fields(&track.source, feature),
+        Detail::Feature(feature) => {
+            let mut fields = track.region_review(contig, feature.span());
+            fields.extend(track::feature_fields(&track.source, feature));
+            fields
+        }
         Detail::Variant { variant, .. } => {
             let review = track.review_of(contig, variant);
             track::variant_fields(&track.source, variant, &track.trios_on(contig), review)

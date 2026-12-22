@@ -2206,6 +2206,34 @@ impl Track {
         Some(Key::of(name, variant))
     }
 
+    /// The key of a region of a contig in view, for the review of a feature track.
+    pub fn region_key(&self, contig: usize, region: Region) -> Option<Key> {
+        let name = self.contigs.get(contig)?.as_deref()?;
+        Some(Key::region(name, region))
+    }
+
+    /// The fields of the review mark of a region of a contig in view.
+    pub fn region_review(&self, contig: usize, region: Region) -> Vec<Field> {
+        if self.reviews.is_empty() {
+            return Vec::new();
+        }
+        let key = self.region_key(contig, region);
+        let Some(review) = key.and_then(|key| self.reviews.get(&key)) else {
+            return Vec::new();
+        };
+        let mut fields = vec![Field {
+            label: REVIEW.to_owned(),
+            value: review.verdict.region_label().to_owned(),
+        }];
+        if !review.note.is_empty() {
+            fields.push(Field {
+                label: REVIEW_NOTE.to_owned(),
+                value: review.note.clone(),
+            });
+        }
+        fields
+    }
+
     /// The review mark of a variant of a contig in view.
     pub fn review_of(&self, contig: usize, variant: &Variant) -> Option<&Review> {
         if self.reviews.is_empty() {

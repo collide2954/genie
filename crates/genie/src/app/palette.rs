@@ -458,7 +458,12 @@ fn track_actions(track: &Track, fields: &[String]) -> Vec<Action> {
     actions.extend(view_actions(track));
     if crate::menu::can_review(track) {
         let review = Message::Review(super::Reviewing::Open(id));
-        actions.push(Action::new("Review the variants", name, review));
+        let words = if track.source.has_variants() {
+            "Review the variants"
+        } else {
+            "Review the regions"
+        };
+        actions.push(Action::new(words, name, review));
     }
     actions.extend(fraction_actions(track));
     actions.extend(ld_actions(track));

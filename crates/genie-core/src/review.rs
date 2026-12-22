@@ -1,10 +1,15 @@
-//! The review of the variants of a file. Each variant that somebody looked at has a mark, true,
-//! false or not sure, with a note.
+//! The review of the variants or the regions of a file. Each one that somebody looked at has a
+//! mark with a note. The mark of a variant is true, false or not sure, and the mark of a region is
+//! pass, fail or not sure.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use crate::Region;
 use crate::variant::Variant;
+
+/// The word in the place of the reference allele in the key of a region.
+const REGION: &str = "region";
 
 /// What somebody says about a variant after a look at its reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,6 +40,15 @@ impl Verdict {
         }
     }
 
+    /// The verdict about a region as people read it, which is pass, fail or not sure.
+    pub fn region_label(self) -> &'static str {
+        match self {
+            Self::True => "pass",
+            Self::False => "fail",
+            Self::Unsure => "not sure",
+        }
+    }
+
     /// A word or a label of a verdict, in any letter case.
     pub fn parse(text: &str) -> Option<Self> {
         match text.trim().to_ascii_lowercase().as_str() {
@@ -55,7 +69,8 @@ pub struct Review {
     pub note: String,
 }
 
-/// The place and the alleles of a variant, which name it in the reviews of a file.
+/// The place and the alleles of a variant, which name it in the reviews of a file. A region has a
+/// word in place of the reference allele, and its end in place of the alternate alleles.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     pub contig: String,
@@ -74,6 +89,21 @@ impl Key {
             reference: variant.reference.clone(),
             alternates: variant.alternates.join(","),
         }
+    }
+
+    /// The key of a region of a contig.
+    pub fn region(contig: &str, region: Region) -> Self {
+        Self {
+            contig: contig.to_owned(),
+            position: region.start(),
+            reference: REGION.to_owned(),
+            alternates: region.end().to_string(),
+        }
+    }
+
+    /// The end of a region, or nothing for a variant.
+    fn end(&self) -> Option<&str> {
+        (self.reference == REGION).then_some(self.alternates.as_str())
     }
 }
 
@@ -120,6 +150,27 @@ impl Reviews {
 
     pub fn iter(&self) -> impl Iterator<Item = (&Key, &Review)> {
         self.marks.iter()
+    }
+
+    /// The marks of regions as tab-separated text. A line of names comes first, then a line for
+    /// each mark with the start from 1.
+    pub fn regions_tsv(&self) -> String {
+        let mut text = String::from("chrom\tstart\tend\tname\treview\tnote\n");
+        for (key, review) in &self.marks {
+            let Some(end) = key.end() else {
+                continue;
+            };
+            let note = review.note.replace(['\t', '\n', '\r'], " ");
+            let _ = writeln!(
+                text,
+                "{}\t{}\t{end}\t{}\t{}\t{note}",
+                key.contig,
+                key.position + 1,
+                id_word(&review.id),
+                review.verdict.region_label(),
+            );
+        }
+        text
     }
 
     /// The marks as tab-separated text. A line of names comes first, then a line for each mark
@@ -333,5 +384,40 @@ mod tests {
         assert_eq!(Verdict::parse("TRUE"), Some(Verdict::True));
         assert_eq!(Verdict::parse("not sure"), Some(Verdict::Unsure));
         assert_eq!(Verdict::parse("maybe"), None);
+    }
+
+    /// The lines of a session give a region back with its mark. The table of the regions has the
+    /// end in place of the alleles.
+    #[test]
+    fn regions_have_marks_of_their_own() {
+        let mut reviews = Reviews::default();
+        let review = |verdict, note: &str| Review {
+            verdict,
+            id: "GENE1".to_owned(),
+            note: note.to_owned(),
+        };
+        let key = Key::region("chr1", Region::between(100, 900));
+        assert_ne!(key, Key::region("chr1", Region::between(100, 901)));
+        reviews.set(key.clone(), Some(review(Verdict::True, "")));
+        let other = Key::region("chr2", Region::between(0, 50));
+        reviews.set(other, Some(review(Verdict::Unsure, "low\tdepth")));
+        assert_eq!(
+            reviews.regions_tsv(),
+            "chrom\tstart\tend\tname\treview\tnote\n\
+             chr1\t101\t900\tGENE1\tpass\t\n\
+             chr2\t1\t50\tGENE1\tnot sure\tlow depth\n"
+        );
+        let lines = reviews.lines();
+        assert_eq!(lines[0], "true chr1 101 region 900 GENE1");
+        let back = Reviews::from_lines(lines.iter().map(String::as_str));
+        assert_eq!(back.get(&key), Some(&review(Verdict::True, "")));
+        assert_eq!(Verdict::False.region_label(), "fail");
+        // A variant has no line in the table of the regions.
+        let variant = Key {
+            reference: "A".to_owned(),
+            ..key
+        };
+        reviews.set(variant, Some(review(Verdict::True, "")));
+        assert_eq!(reviews.regions_tsv().lines().count(), 3);
     }
 }

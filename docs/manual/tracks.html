@@ -210,6 +210,12 @@
 <li><b>Export…</b> saves the marks as a TSV file with the chromosome, position, ID, alleles, mark and note. For a VCF file on the computer, it can also save a copy of the file. The copy has the INFO fields REVIEW and REVIEW_NOTE on the marked variants. A name that ends in .gz gives a copy with bgzip. genie does not write over the open file.</li>
 <li>Sessions and undo keep the marks. genie cannot review the variants of a lifted track.</li>
 </ul>
+<p>You can also review the regions of a feature track. Examples are the targets of a BED file, the peaks of a peak caller and the genes of an annotation.</p>
+<ul>
+<li>Right-click the track and click <b>Review regions…</b>. The palette also has <b>Review the regions</b>. The view shows each region with some bases on each side of it.</li>
+<li>Mark a region <b>Pass</b>, <b>Fail</b> or <b>Not sure</b>. The keys and the note work as for variants. The card of the region shows <b>Review</b> and <b>Review note</b>.</li>
+<li><b>Export…</b> saves the marks as a TSV file with the chromosome, start, end, name, mark and note. The positions count from 1.</li>
+</ul>
 <h2 id="variant-comparison">Variant comparison</h2>
 <p>Two files can have the calls of the same samples, for example your calls and a truth set, or the calls of two variant callers. genie shows which variants are in both files, which ones have another genotype, and which ones only one file has.</p>
 <ul>

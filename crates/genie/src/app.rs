@@ -9719,6 +9719,54 @@ ORIGIN
         assert_eq!(reviews(&genie), 0);
     }
 
+    /// The review bar goes to a region of a feature track, and it marks the region pass or fail.
+    #[test]
+    fn the_review_bar_marks_the_regions_of_a_feature_track() {
+        use genie_core::review::Verdict;
+        let mut genie = with_track();
+        genie.session.as_mut().unwrap().tracks[0].contigs = vec![Some("chr1".to_owned()), None];
+        assert!(palette_shows(&mut genie, "review", "Review the regions"));
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
+        assert!(shows(&genie, "Review regions…"));
+        let _ = genie.update(Message::Review(Reviewing::Open(0)));
+        assert!(shows(&genie, "Finding a region…"));
+        let region = Region::between(300, 500);
+        let _ = genie.update(Message::Jumped(0, true, Ok(Some((0, region)))));
+        // The view shows the region with 70 bases on each side.
+        assert_eq!(span(&genie), (230, 570));
+        assert!(shows(&genie, "chr1:301-500"));
+        let _ = genie.update(Message::Command(Command::Mark(Verdict::True)));
+        let marks = |genie: &Genie| genie.session.as_ref().unwrap().tracks[0].reviews.len();
+        assert_eq!(marks(&genie), 0, "no data yet");
+        let session = genie.session.as_mut().unwrap();
+        let feature = Feature::new("GENE one", region, Strand::Forward);
+        let whole = Region::between(0, 1_000);
+        session.tracks[0].slot.wanted = Some((0, whole));
+        let loaded = Loaded::features(whole, vec![feature]);
+        session.tracks[0].accept_at(0, 0, whole, Ok(Arc::new(loaded)));
+        assert!(shows(&genie, "chr1:301-500 GENE one"));
+        for words in ["Pass", "Fail", "Not sure"] {
+            assert!(shows(&genie, words), "{words}");
+        }
+        let _ = genie.update(Message::Command(Command::Mark(Verdict::False)));
+        let _ = genie.update(Message::Review(Reviewing::Note("low depth".to_owned())));
+        assert_eq!(marks(&genie), 1);
+        let text = genie.saved().unwrap().text(std::path::Path::new("/data"));
+        let line = "review = false chr1 301 region 500 GENE_one low depth";
+        assert!(text.contains(line), "{text}");
+        let fields = genie.session.as_ref().unwrap().tracks[0].region_review(0, region);
+        let words: Vec<_> = fields.iter().map(|field| field.value.as_str()).collect();
+        assert_eq!(words, ["fail", "low depth"]);
+        let scratch = crate::scratch::Scratch::new("review-regions");
+        let path = scratch.file("targets review.tsv", "");
+        let picked = Reviewing::ExportPicked(Some(path.clone()));
+        let _ = genie.update(Message::Review(picked));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "chrom\tstart\tend\tname\treview\tnote\nchr1\t301\t500\tGENE_one\tfail\tlow depth\n"
+        );
+    }
+
     /// A variant track that compares with truth.vcf. rs20 is in both files. NA1 has another
     /// genotype of rs300 there, and rs700 is only in the file of the track.
     fn with_comparison() -> Genie {
