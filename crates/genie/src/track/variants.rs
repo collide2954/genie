@@ -8,7 +8,7 @@ use genie_formats::annotations::{self, Layout};
 use genie_formats::bgzf::Bgzf;
 use genie_formats::features::Entry;
 use genie_formats::table::Table;
-use genie_formats::{bcf, tabix, vcf};
+use genie_formats::{bcf, gzip, htsget, tabix, vcf};
 
 use super::{Loaded, Memo, PLAIN_LIMIT, Scope, density, is_bcf, is_compressed, plain, tabix_index};
 use crate::location::Location;
@@ -44,6 +44,13 @@ pub enum VariantFile {
         header: bcf::Header,
         layouts: Vec<Layout>,
     },
+    /// The variants of an `htsget` server, which finds the variants of a region.
+    Htsget {
+        source: htsget::Source,
+        contigs: Vec<String>,
+        samples: Vec<String>,
+        infos: Vec<(String, String)>,
+    },
 }
 
 impl VariantFile {
@@ -71,6 +78,20 @@ impl VariantFile {
             samples: header.samples,
             layouts: annotations::layouts(&header.infos),
             infos: header.infos,
+        })
+    }
+
+    /// Opens the variants of an `htsget` server, from the header that the server gives.
+    pub(super) fn open_htsget(source: htsget::Source) -> Result<Self, String> {
+        let text = plain_text(source.header().map_err(|error| error.to_string())?)?;
+        let header = vcf::header(text.as_slice()).map_err(|error| error.to_string())?;
+        let lines = String::from_utf8_lossy(&text);
+        let contigs = lines.lines().filter_map(contig_of).map(str::to_owned);
+        Ok(Self::Htsget {
+            contigs: contigs.collect(),
+            samples: header.samples,
+            infos: header.infos,
+            source,
         })
     }
 
@@ -115,19 +136,24 @@ impl VariantFile {
         match self {
             Self::Indexed { index, .. } | Self::Bcf { index, .. } => index.names(),
             Self::Table { table, .. } => table.contigs(),
+            Self::Htsget { contigs, .. } => contigs,
         }
     }
 
     pub fn samples(&self) -> &[String] {
         match self {
-            Self::Indexed { samples, .. } | Self::Table { samples, .. } => samples,
+            Self::Indexed { samples, .. }
+            | Self::Table { samples, .. }
+            | Self::Htsget { samples, .. } => samples,
             Self::Bcf { header, .. } => &header.vcf.samples,
         }
     }
 
     pub fn infos(&self) -> &[(String, String)] {
         match self {
-            Self::Indexed { infos, .. } | Self::Table { infos, .. } => infos,
+            Self::Indexed { infos, .. }
+            | Self::Table { infos, .. }
+            | Self::Htsget { infos, .. } => infos,
             Self::Bcf { header, .. } => &header.vcf.infos,
         }
     }
@@ -138,6 +164,7 @@ impl VariantFile {
             Self::Indexed { index, .. } | Self::Bcf { index, .. } if !index.has_counts() => {
                 Self::SPAN
             }
+            Self::Htsget { .. } => Self::SPAN,
             _ => u64::MAX,
         }
     }
@@ -161,6 +188,7 @@ impl VariantFile {
                         .unwrap_or_else(|| Tally::new(region, scope.step));
                     Loaded::signal(region, tally.summaries(), scope.step)
                 }
+                Self::Htsget { .. } => Loaded::signal(region, Vec::new(), scope.step),
             });
         }
         let variants = self.variants(location, contig, region)?;
@@ -219,6 +247,11 @@ impl VariantFile {
                     .map(Some)
                     .map_err(failed)
             }
+            Self::Htsget { source, .. } => {
+                let text = slice(source, contig, region)?;
+                let table = vcf::read_fractions(text.as_slice(), sample).map_err(failed)?;
+                Ok(Some(table.query(contig, region)))
+            }
         }
     }
 
@@ -262,6 +295,11 @@ impl VariantFile {
                     .map(Some)
                     .map_err(failed)
             }
+            Self::Htsget { source, .. } => {
+                let text = slice(source, contig, region)?;
+                let table = vcf::read_phased(text.as_slice(), sample).map_err(failed)?;
+                Ok(Some(table.query(contig, region)))
+            }
         }
     }
 
@@ -297,6 +335,13 @@ impl VariantFile {
                 bcf::query(index, &mut reader, header, (contig, region), layouts)
                     .map_err(|error| error.to_string())
             }
+            Self::Htsget { source, .. } => {
+                let text = slice(source, contig, region)?;
+                let (_, table) = vcf::read_table(text.as_slice()).map_err(|error| {
+                    format!("The variants of the server are not valid. {error}")
+                })?;
+                Ok(table.query(contig, region))
+            }
         }
     }
 
@@ -305,6 +350,7 @@ impl VariantFile {
         match self {
             Self::Table { .. } if binary => bcf::names(Bgzf::new(location.open()?)),
             Self::Table { .. } => vcf::names(BufReader::new(location.open()?)),
+            Self::Htsget { .. } => return Ok(Vec::new()),
             Self::Indexed { .. } | Self::Bcf { .. } => {
                 let size = location.size().unwrap_or(u64::MAX);
                 if size > PLAIN_LIMIT {
@@ -319,6 +365,29 @@ impl VariantFile {
         }
         .map_err(|error| error.to_string())
     }
+}
+
+/// The text of a VCF file, which can be compressed.
+fn plain_text(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if bytes.starts_with(&[0x1F, 0x8B]) {
+        gzip::inflate(&bytes)
+            .map_err(|error| format!("The variants of the server are not valid. {error}"))
+    } else {
+        Ok(bytes)
+    }
+}
+
+/// The text of a VCF file with the variants of a region that an `htsget` server has.
+fn slice(source: &htsget::Source, contig: &str, region: Region) -> Result<Vec<u8>, String> {
+    let bytes = source.slice(contig, region);
+    plain_text(bytes.map_err(|error| error.to_string())?)
+}
+
+/// The name of the contig of a `##contig` line of a VCF header.
+fn contig_of(line: &str) -> Option<&str> {
+    let fields = line.strip_prefix("##contig=<")?;
+    let (_, name) = fields.split_once("ID=")?;
+    name.split([',', '>']).next()
 }
 
 /// The B-allele frequencies of a sample in all of a VCF or BCF file without an index.

@@ -238,7 +238,7 @@ sort -k6,6 -k8,8n other.paf | bgzip > other.paf.gz && tabix -0 -s6 -b8 -e9 other
 genie can open reference sequences and tracks from a web server. To open a file from the web:
 
 1. Push Ctrl+U (Cmd+U on macOS) or click the link button.
-2. Type the address of the file. The address must start with `https://`, `http://`, `s3://` or `gs://`.
+2. Type the address of the file. The address must start with `https://`, `http://`, `s3://`, `gs://` or `htsget://`.
 3. Push Enter.
 
 You can also give addresses as arguments:
@@ -258,6 +258,16 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 - genie opens files in public buckets of Amazon S3 and Google Cloud Storage, for example `s3://1000genomes/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam` or `gs://gcp-public-data--gnomad/release/4.1/vcf/genomes/gnomad.genomes.v4.1.sites.chr21.vcf.bgz`. genie reads them through the HTTPS addresses of the buckets. It does not sign requests, so it cannot open private buckets or Requester Pays buckets.
 - genie uses the certificates of the operating system for HTTPS. A connection to an `http://` address is not secure. genie does not send user names, passwords or cookies.
 - Sessions and the recent list keep the addresses of files from the web. genie cannot open a session file from the web.
+
+### Servers of reads and variants
+
+An `htsget` server gives the reads or the variants of a region in place of a file. Archives of sequencing data use this protocol of the GA4GH.
+
+- Open the address of a sample as a file from the web, with `htsget://` in place of `https://`. Examples are `htsget://example.org/reads/NA12878` for reads and `htsget://example.org/variants/NA12878` for variants. The part before the ID must be `reads` or `variants`.
+- The track is like the track of a BAM or VCF file. The server finds the reads, so there is no index and no file in the cache. A view shows them when it is as narrow as for a BAM file without an index of the coverage.
+- The data of a view can be 64 MB. Else the track tells you to zoom in.
+- genie cannot log in to a server. A server with controlled access answers that it asks for a login.
+- `htsget+http://` is for a server without encryption, for example one on your computer.
 
 ## Navigation
 

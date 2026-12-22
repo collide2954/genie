@@ -147,7 +147,7 @@
 <p>genie can open reference sequences and tracks from a web server. To open a file from the web:</p>
 <ol>
 <li>Push Ctrl+U (Cmd+U on macOS) or click the link button.</li>
-<li>Type the address of the file. The address must start with <code>https://</code>, <code>http://</code>, <code>s3://</code> or <code>gs://</code>.</li>
+<li>Type the address of the file. The address must start with <code>https://</code>, <code>http://</code>, <code>s3://</code>, <code>gs://</code> or <code>htsget://</code>.</li>
 <li>Push Enter.</li>
 </ol>
 <p>You can also give addresses as arguments:</p>
@@ -164,6 +164,15 @@
 <li>genie opens files in public buckets of Amazon S3 and Google Cloud Storage, for example <code>s3://1000genomes/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam</code> or <code>gs://gcp-public-data--gnomad/release/4.1/vcf/genomes/gnomad.genomes.v4.1.sites.chr21.vcf.bgz</code>. genie reads them through the HTTPS addresses of the buckets. It does not sign requests, so it cannot open private buckets or Requester Pays buckets.</li>
 <li>genie uses the certificates of the operating system for HTTPS. A connection to an <code>http://</code> address is not secure. genie does not send user names, passwords or cookies.</li>
 <li>Sessions and the recent list keep the addresses of files from the web. genie cannot open a session file from the web.</li>
+</ul>
+<h3 id="servers-of-reads-and-variants">Servers of reads and variants</h3>
+<p>An <code>htsget</code> server gives the reads or the variants of a region in place of a file. Archives of sequencing data use this protocol of the GA4GH.</p>
+<ul>
+<li>Open the address of a sample as a file from the web, with <code>htsget://</code> in place of <code>https://</code>. Examples are <code>htsget://example.org/reads/NA12878</code> for reads and <code>htsget://example.org/variants/NA12878</code> for variants. The part before the ID must be <code>reads</code> or <code>variants</code>.</li>
+<li>The track is like the track of a BAM or VCF file. The server finds the reads, so there is no index and no file in the cache. A view shows them when it is as narrow as for a BAM file without an index of the coverage.</li>
+<li>The data of a view can be 64 MB. Else the track tells you to zoom in.</li>
+<li>genie cannot log in to a server. A server with controlled access answers that it asks for a login.</li>
+<li><code>htsget+http://</code> is for a server without encryption, for example one on your computer.</li>
 </ul>
 </article>
 </div>

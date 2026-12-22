@@ -1,4 +1,4 @@
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Cursor};
 
 use genie_core::Region;
 use genie_core::alignment::{Alignment, DUPLICATE, Filter, QC_FAIL, SECONDARY, SUPPLEMENTARY};
@@ -7,7 +7,7 @@ use genie_core::pileup::{Coverage, Sampler};
 use genie_formats::bgzf::{self, Bgzf};
 use genie_formats::cram::{Cram, crai};
 use genie_formats::fields::{self, Rule};
-use genie_formats::{bai, bam, counts};
+use genie_formats::{bai, bam, counts, htsget};
 
 use super::{Gather, Loaded, Options, Scope};
 use crate::location::Location;
@@ -24,12 +24,14 @@ pub struct Cut {
     pub counts: Vec<u8>,
 }
 
-/// How a read file finds the reads of a region. It is a BAM file with its BAI or CSI index, or
-/// a CRAM file with its CRAI index.
+/// How a read file finds the reads of a region. It is a BAM file with its BAI or CSI index, a CRAM
+/// file with its CRAI index, or an ID on an `htsget` server.
 #[derive(Debug)]
 pub enum Reads {
     Bam(bai::Index),
     Cram(Box<Cram>, crai::Index),
+    /// The reads of an `htsget` server, which finds the reads of a region.
+    Htsget(htsget::Source),
 }
 
 #[derive(Debug)]
@@ -74,6 +76,19 @@ impl ReadFile {
         } else {
             Self::open_bam(location, name, index)
         }
+    }
+
+    /// Opens the reads of an `htsget` server, from the header that the server gives.
+    pub(super) fn open_htsget(source: htsget::Source) -> Result<Self, String> {
+        let bytes = source.header().map_err(|error| error.to_string())?;
+        let header = bam::header(&mut Bgzf::new(Cursor::new(bytes)))
+            .map_err(|error| format!("The header of the reads is not valid. {error}"))?;
+        let contigs = header.references.into_iter().map(|(contig, _)| contig);
+        Ok(Self {
+            contigs: contigs.collect(),
+            samples: header.samples,
+            index: Reads::Htsget(source),
+        })
     }
 
     pub(super) fn open_bam(
@@ -179,6 +194,10 @@ impl ReadFile {
                     .map(|_| ())
                     .map_err(|error| error.to_string())
             }
+            Reads::Htsget(source) => scan(source, contig, region, &mut |_, alignment| {
+                add(alignment);
+            })
+            .map(|_| ()),
         };
         let gather = gather_phased(new, keeps, scope.phased, &mut stream)?;
         let window = Region::between(
@@ -246,6 +265,7 @@ impl ReadFile {
                     .map_err(|error| error.to_string())?;
                 cram.references.clone()
             }
+            Reads::Htsget(source) => scan(source, contig, wider, &mut add)?.references,
         };
         let (kept, left) = sampler.finish_with_left();
         Ok(Cut {
@@ -254,6 +274,24 @@ impl ReadFile {
             counts: counts::write(&coverage, &left),
         })
     }
+}
+
+/// Gives each read of a region that an `htsget` server has, with the bytes of its record.
+fn scan(
+    source: &htsget::Source,
+    contig: &str,
+    region: Region,
+    add: &mut dyn FnMut(&[u8], Alignment),
+) -> Result<bam::Header, String> {
+    let bytes = source
+        .slice(contig, region)
+        .map_err(|error| error.to_string())?;
+    let mut reader = Bgzf::new(Cursor::new(bytes));
+    bam::scan(&mut reader, contig, region, |record, alignment| {
+        add(record, alignment);
+        Ok(())
+    })
+    .map_err(|error| format!("The reads of the server are not valid. {error}"))
 }
 
 /// A BAM file with records of reads of one contig, each with the contig of its mate. `id` is the

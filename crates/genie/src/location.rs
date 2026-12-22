@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
+use genie_formats::htsget;
 use genie_formats::http::Url;
 use genie_formats::remote::Remote;
 
@@ -45,6 +46,16 @@ impl Location {
                 .unwrap_or_default(),
             Self::Url(url) => url.place(),
             Self::Made(_) => String::new(),
+        }
+    }
+
+    /// The reads or the variants of an `htsget` server, for an address of one.
+    pub fn htsget(&self) -> Option<Result<htsget::Source, String>> {
+        match self {
+            Self::Url(url) if url.is_htsget() => {
+                Some(htsget::Source::of(url).map_err(|error| error.to_string()))
+            }
+            _ => None,
         }
     }
 
@@ -102,6 +113,7 @@ impl Location {
 
     pub fn open(&self) -> Result<Reader, String> {
         match self {
+            Self::Url(url) if url.is_htsget() => Err(HTSGET.to_owned()),
             Self::File(path) => File::open(path)
                 .map(Reader::File)
                 .map_err(|error| format!("genie cannot open {}. {error}", self.name())),
@@ -114,6 +126,7 @@ impl Location {
 
     pub fn size(&self) -> Result<u64, String> {
         match self {
+            Self::Url(url) if url.is_htsget() => Err(HTSGET.to_owned()),
             Self::File(path) => fs::metadata(path)
                 .map(|metadata| metadata.len())
                 .map_err(|error| format!("genie cannot open {}. {error}", self.name())),
@@ -127,6 +140,8 @@ impl Location {
 
 /// What a track made from the reference says when something asks for its file.
 const MADE: &str = "The track is made from the reference. It has no file.";
+/// What an address of an `htsget` server says when something asks for its file.
+const HTSGET: &str = "An htsget server gives the data of a region. It has no file.";
 
 /// A path without its "." parts, and with each ".." part taking away the folder before it.
 fn tidy(path: &Path) -> PathBuf {
@@ -256,6 +271,34 @@ mod tests {
         reader.read_to_string(&mut text).unwrap();
         assert_eq!(text, "world");
         assert!(location.with_suffix(".missing").open().is_err());
+    }
+
+    /// An address of an `htsget` server has the ID as its name, and it has no file. So nothing
+    /// looks for an index beside it.
+    #[test]
+    fn htsget_addresses_have_no_file() {
+        let address = "htsget://example.org/v1/reads/NA12878";
+        let location = Location::parse(address).unwrap();
+        assert_eq!(
+            (location.name(), location.to_string()),
+            ("NA12878".into(), address.into())
+        );
+        assert!(location.is_remote() && location.htsget().unwrap().is_ok());
+        assert_eq!(location.size(), Err(super::HTSGET.to_owned()));
+        assert!(location.with_suffix(".bai").open().is_err());
+        assert!(
+            Location::parse("htsget://example.org/x")
+                .unwrap()
+                .htsget()
+                .unwrap()
+                .is_err()
+        );
+        assert!(
+            Location::parse("https://example.org/reads/x")
+                .unwrap()
+                .htsget()
+                .is_none()
+        );
     }
 
     #[test]

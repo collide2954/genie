@@ -25,7 +25,7 @@ use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Assembly, Feature, Named, Names, Region, Strand, Viewport};
 use genie_formats::features::Kind;
 use genie_formats::fields::{self, Field, Rule};
-use genie_formats::{bbi, bed, bedmethyl, gff, gzip, tabix, vcf};
+use genie_formats::{bbi, bed, bedmethyl, gff, gzip, htsget, tabix, vcf};
 use genie_render::alignments::{self, Look, MethylationLane};
 use genie_render::consensus::Lane;
 use genie_render::features::Mode;
@@ -61,6 +61,8 @@ pub mod protein;
 pub mod ratio;
 pub(crate) mod reads;
 mod segments;
+#[cfg(test)]
+mod served;
 mod signal;
 mod species;
 pub mod support;
@@ -3063,7 +3065,8 @@ pub fn contig_names(names: &[String], assembly: &Assembly) -> Vec<Option<String>
 
 pub fn is_track(location: &Location) -> bool {
     let name = location.name();
-    is_bam(&name)
+    location.htsget().is_some()
+        || is_bam(&name)
         || is_cram(&name)
         || is_vcf(&name)
         || is_bcf(&name)
@@ -3342,6 +3345,19 @@ pub fn open_with(
 ) -> Result<Source, String> {
     let location = location.into();
     let name = location.name();
+    if let Some(source) = location.htsget() {
+        let source = source?;
+        let format = match source.kind() {
+            htsget::Kind::Reads => Format::Reads(ReadFile::open_htsget(source)?),
+            htsget::Kind::Variants => Format::Variants(VariantFile::open_htsget(source)?),
+        };
+        return Ok(Source {
+            location,
+            data: None,
+            name,
+            format,
+        });
+    }
     let (data, index) = match prepared {
         Some(Prepared { data, index }) => (Some(data), Some(index)),
         None => (None, None),

@@ -212,6 +212,68 @@ pub fn question(
     Ok((answer.status, answer.body))
 }
 
+/// Asks a server for all of an answer, with some headers, and gives the status and the body. The
+/// answer can have `most` bytes. The status comes with the body, because a server can tell in the
+/// body why it does not answer. The headers do not go to another server that the first one names.
+pub fn ask(url: &Url, headers: &[(String, String)], most: u64) -> Result<(u16, Vec<u8>), Error> {
+    let mut current = url.clone();
+    let mut headers = headers.to_vec();
+    let (mut redirects, mut tries) = (0, 1);
+    loop {
+        let answer = {
+            let _turn = gate().turn(origin(&current));
+            let headers = &headers;
+            exchange(&current, Request::Whole { headers, most })?
+        };
+        match answer.status {
+            301 | 302 | 303 | 307 | 308 => {
+                redirects += 1;
+                if redirects > REDIRECTS {
+                    return Err(remote(format!(
+                        "The address {} has too many redirects.",
+                        url.shown()
+                    )));
+                }
+                let location = answer.header("location").ok_or_else(|| bad_answer(url))?;
+                let next = current.resolve(location)?;
+                if origin(&next) != origin(&current) {
+                    headers.retain(|(name, _)| name.eq_ignore_ascii_case("range"));
+                }
+                current = next;
+            }
+            429 | 503 => {
+                let wait = busy_wait(url, &answer, tries)?;
+                tries += 1;
+                std::thread::sleep(wait);
+            }
+            status => return Ok((status, answer.body)),
+        }
+    }
+}
+
+/// The lines of some headers. A header with a line end, and one that genie sends itself, is left
+/// out.
+fn header_lines(headers: &[(String, String)]) -> String {
+    const OWN: [&str; 6] = [
+        "host",
+        "connection",
+        "content-length",
+        "transfer-encoding",
+        "user-agent",
+        "accept-encoding",
+    ];
+    let fine = |(name, value): &&(String, String)| {
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+        let own = OWN.iter().any(|own| name.eq_ignore_ascii_case(own));
+        !name.is_empty() && name.bytes().all(plain) && !own && !value.contains(['\r', '\n', '\0'])
+    };
+    let lines = headers.iter().filter(fine);
+    lines.fold(String::new(), |mut lines, (name, value)| {
+        lines.extend([name, ": ", value, "\r\n"]);
+        lines
+    })
+}
+
 /// How long genie waits before it asks a busy server again. It waits the seconds of the
 /// Retry-After of the server, or longer after each try. An error comes after the last try, or
 /// when the server asks for a long wait.
@@ -231,11 +293,23 @@ fn busy_wait(url: &Url, answer: &Answer, tries: u32) -> Result<Duration, Error> 
     Ok(wait)
 }
 
-/// What genie asks a server for, which is a part of a file or the answer to a body that it posts.
+/// What genie asks a server for. It is a part of a file, the answer to a body that it posts, or all
+/// of an answer.
 #[derive(Debug, Clone, Copy)]
 enum Request<'a> {
-    Part { start: u64, last: u64 },
-    Post { kind: &'a str, body: &'a [u8] },
+    Part {
+        start: u64,
+        last: u64,
+    },
+    Post {
+        kind: &'a str,
+        body: &'a [u8],
+    },
+    /// All of an answer up to a number of bytes, with more headers.
+    Whole {
+        headers: &'a [(String, String)],
+        most: u64,
+    },
 }
 
 /// Sets the most requests that genie has in work with one server at one time, which is 1 or more.
@@ -439,6 +513,12 @@ impl Connection {
                 url.authority(),
                 body.len()
             ),
+            Request::Whole { headers, .. } => format!(
+                "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {AGENT}\r\nAccept-Encoding: identity\r\n{}\r\n",
+                url.target,
+                url.authority(),
+                header_lines(headers)
+            ),
         };
         let stream = self.reader.get_mut();
         stream.write_all(head.as_bytes())?;
@@ -446,10 +526,16 @@ impl Connection {
             stream.write_all(body)?;
         }
         stream.flush()?;
-        self.receive(url)
+        let most = match request {
+            Request::Whole { most, .. } => Some(most),
+            Request::Part { .. } | Request::Post { .. } => None,
+        };
+        self.receive(url, most)
     }
 
-    fn receive(&mut self, url: &Url) -> Result<(Answer, bool), Error> {
+    /// Reads an answer. A whole answer can have `most` bytes, or the bytes of a small file without
+    /// this number.
+    fn receive(&mut self, url: &Url, most: Option<u64>) -> Result<(Answer, bool), Error> {
         let status_line = line(&mut self.reader)?;
         let mut parts = status_line.splitn(3, ' ');
         let version = parts.next().unwrap_or_default().to_owned();
@@ -481,11 +567,11 @@ impl Connection {
             .header("content-length")
             .and_then(|value| value.parse::<u64>().ok());
         // A server that does not send parts sends the whole file. genie takes only a small one.
-        let most = if status == 200 {
+        let most = most.unwrap_or(if status == 200 {
             WHOLE as u64
         } else {
             u64::MAX
-        };
+        });
         if length.is_some_and(|length| length > most) {
             return Err(sends_whole(url));
         }
@@ -703,6 +789,47 @@ mod tests {
 
     fn data() -> Vec<u8> {
         (0..=255).cycle().take(5_000).collect()
+    }
+
+    /// The whole of an answer comes with its status. A header of the caller asks for a part.
+    #[test]
+    fn whole_answers_take_headers_and_have_a_limit() {
+        let server = serve(vec![("/a.bin".to_owned(), data())]);
+        let ask = |path: &str, headers: &[(&str, &str)], most| {
+            let headers: Vec<(String, String)> = headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
+            super::ask(&Url::parse(&server.url(path)).unwrap(), &headers, most)
+        };
+        assert_eq!(ask("/a.bin", &[], 5_000).unwrap(), (200, data()));
+        let range = [("Range", "bytes=100-299")];
+        assert_eq!(
+            ask("/a.bin", &range, 5_000).unwrap(),
+            (206, data()[100..300].to_vec())
+        );
+        assert_eq!(ask("/redirect/a.bin", &range, 5_000).unwrap().0, 206);
+        assert_eq!(ask("/busy/a.bin", &[], 5_000).unwrap().0, 200);
+        assert_eq!(ask("/chunked/a.bin", &[], 5_000).unwrap().1, data());
+        assert_eq!(ask("/missing", &[], 5_000).unwrap().0, 404);
+        assert!(ask("/a.bin", &[], 4_999).is_err());
+        assert!(ask("/chunked/a.bin", &[], 4_999).is_err());
+    }
+
+    /// A header cannot start a new line, and it cannot change what genie says about the message.
+    #[test]
+    fn headers_of_others_cannot_break_a_request() {
+        let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        let lines = super::header_lines(&[
+            header("Authorization", "Bearer x"),
+            header("X-Bad", "a\r\nHost: evil"),
+            header("Bad Name", "a"),
+            header("host", "evil"),
+            header("Content-Length", "9"),
+            header("", "a"),
+            header("Range", "bytes=0-9"),
+        ]);
+        assert_eq!(lines, "Authorization: Bearer x\r\nRange: bytes=0-9\r\n");
     }
 
     #[test]

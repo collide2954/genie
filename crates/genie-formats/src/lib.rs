@@ -22,6 +22,7 @@ pub mod counts;
 pub mod cram;
 pub mod crc;
 pub mod cytoband;
+pub mod data_url;
 pub mod domains;
 #[cfg(feature = "net")]
 pub mod ensembl;
@@ -45,6 +46,8 @@ pub mod gzi;
 pub mod gzip;
 pub mod hdf5;
 pub mod hic;
+#[cfg(feature = "net")]
+pub mod htsget;
 #[cfg(feature = "net")]
 pub mod http;
 pub mod hub;

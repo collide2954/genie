@@ -251,6 +251,7 @@ fn indexed(source: &Source, contig: &str, length: u64) -> Option<Values> {
     let tally = match &file.index {
         Reads::Bam(index) => index.density(reference, region, WINDOW, length)?,
         Reads::Cram(_, index) => index.density(i32::try_from(reference).ok()?, region, WINDOW)?,
+        Reads::Htsget(_) => return None,
     };
     let summaries = tally.summaries();
     let spans = summaries.iter().map(|summary| summary.span).collect();
@@ -288,6 +289,8 @@ fn counted(
             .map(|chunk| (chunk.end >> 16).saturating_sub(chunk.start >> 16) + (1 << 16))
             .sum(),
         Reads::Cram(_, index) => i32::try_from(reference).map_or(0, |id| index.bytes(id, region)),
+        // A server does not tell the depth of a region, so it has no ratio.
+        Reads::Htsget(_) => return Ok(None),
     };
     if bytes > budget {
         return Ok(None);
@@ -331,6 +334,7 @@ fn counted(
             // The index gives the depth in bytes, so a read counts as the mean bytes of a record.
             weight = bytes as f64 / records.max(1) as f64;
         }
+        Reads::Htsget(_) => return Ok(None),
     }
     for value in &mut counts {
         *value *= weight;

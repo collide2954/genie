@@ -8,6 +8,9 @@ use crate::Error;
 const AMAZON: &str = "s3.amazonaws.com";
 const GOOGLE: &str = "storage.googleapis.com";
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
+/// The start of the address of an `htsget` server, and of one without encryption.
+const HTSGET: &str = "htsget://";
+const PLAIN_HTSGET: &str = "htsget+http://";
 /// The names of query parts whose values are secret, in lower case.
 const SECRETS: [&str; 10] = [
     "apikey",
@@ -29,6 +32,8 @@ pub struct Url {
     pub(crate) port: u16,
     pub(crate) target: String,
     pub(crate) cloud: Option<Cloud>,
+    /// True for the address of a server that answers by the `htsget` protocol.
+    pub(crate) htsget: bool,
 }
 
 /// A cloud store whose public buckets genie reads through HTTPS.
@@ -50,6 +55,7 @@ impl Cloud {
 #[derive(Debug, Clone, Copy)]
 enum Scheme {
     Web { secure: bool },
+    Htsget { secure: bool },
     Cloud(Cloud),
 }
 
@@ -62,11 +68,12 @@ impl Url {
         let text = text.trim();
         let (scheme, rest) = scheme(text).ok_or_else(|| {
             remote(format!(
-                "The address {text} does not start with https://, http://, s3:// or gs://."
+                "The address {text} does not start with https://, http://, s3://, gs:// or htsget://."
             ))
         })?;
-        let secure = match scheme {
-            Scheme::Web { secure } => secure,
+        let (secure, htsget) = match scheme {
+            Scheme::Web { secure } => (secure, false),
+            Scheme::Htsget { secure } => (secure, true),
             Scheme::Cloud(cloud) => return Self::in_bucket(cloud, rest, text),
         };
         let (authority, target) = match rest.find(['/', '?']) {
@@ -97,6 +104,7 @@ impl Url {
             port: port.unwrap_or(if secure { 443 } else { 80 }),
             target,
             cloud: None,
+            htsget,
         })
     }
 
@@ -126,6 +134,7 @@ impl Url {
             port: 443,
             target,
             cloud: Some(cloud),
+            htsget: false,
         })
     }
 
@@ -139,6 +148,11 @@ impl Url {
             Some((cloud, bucket, _)) => format!("{}{bucket}", cloud.prefix()),
             None => self.host.clone(),
         }
+    }
+
+    /// True for an address such as `htsget://example.org/reads/NA12878`.
+    pub fn is_htsget(&self) -> bool {
+        self.htsget
     }
 
     /// The cloud, the bucket and the key of an address in a cloud bucket.
@@ -244,6 +258,10 @@ impl fmt::Display for Url {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some((cloud, bucket, key)) = self.bucket() {
             return write!(f, "{}{bucket}/{}", cloud.prefix(), decode(key, |_| true));
+        }
+        if self.htsget {
+            let scheme = if self.secure { HTSGET } else { PLAIN_HTSGET };
+            return write!(f, "{scheme}{}{}", self.authority(), self.target);
         }
         f.write_str(&self.web())
     }
@@ -400,6 +418,8 @@ fn scheme(text: &str) -> Option<(Scheme, &str)> {
     [
         ("https://", Scheme::Web { secure: true }),
         ("http://", Scheme::Web { secure: false }),
+        (HTSGET, Scheme::Htsget { secure: true }),
+        (PLAIN_HTSGET, Scheme::Htsget { secure: false }),
         ("s3://", Scheme::Cloud(Cloud::Amazon)),
         ("gs://", Scheme::Cloud(Cloud::Google)),
     ]

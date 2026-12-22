@@ -194,6 +194,30 @@ pub fn query_records<R: Read + Seek>(
     Ok(())
 }
 
+/// Gives each read of a contig that overlaps a region with the bytes of its record. The reader has
+/// all of a small file, which starts with its header.
+pub fn scan(
+    reader: &mut impl Read,
+    contig: &str,
+    region: Region,
+    mut each: impl FnMut(&[u8], Alignment) -> Result<(), Error>,
+) -> Result<Header, Error> {
+    let header = header(reader)?;
+    let found = header
+        .references
+        .iter()
+        .position(|(name, _)| name == contig);
+    let mut buffer = Vec::new();
+    while raw(reader, &mut buffer)? {
+        let (id, alignment) = decode(&buffer)?;
+        let here = usize::try_from(id).ok() == found && found.is_some();
+        if here && alignment.span().overlaps(region) {
+            each(&buffer, alignment)?;
+        }
+    }
+    Ok(header)
+}
+
 /// Writes the header of a BAM file, with its SAM text and its references.
 pub fn write_header(
     out: &mut impl Write,
