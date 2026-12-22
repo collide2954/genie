@@ -101,6 +101,10 @@ pub fn measure(
         let end = INDEXES.iter().find(|end| name.ends_with(*end))?;
         Some((place, size, (*end).to_owned()))
     });
+    // Without its index, the whole download would be for nothing.
+    if found.is_none() && source.needs_index() {
+        return Err(format!("The index of {} cannot be read.", source.name));
+    }
     Ok(Wanted {
         location: source.location.clone(),
         size: size + found.as_ref().map_or(0, |(_, size, _)| *size),
@@ -358,6 +362,25 @@ mod tests {
         assert!(data.path().unwrap().is_file() && index.unwrap().path().unwrap().is_file());
         prepare::clear(&cache, &[]);
         assert!(is_copy(&open(location, Some(&cache)).unwrap()));
+    }
+
+    /// A file whose index is away has no size, so nothing downloads.
+    #[test]
+    fn files_need_their_index() {
+        let scratch = Scratch::new("kept-index");
+        let server = serve(vec![(
+            "/variants.vcf.gz".to_owned(),
+            fixture("variants.vcf.gz"),
+        )]);
+        let index = scratch.file("other.tbi", fixture("variants.vcf.gz.tbi"));
+        let location = at(&server, "/variants.vcf.gz");
+        let copy = Prepared {
+            data: location.clone(),
+            index: Some(index.into()),
+        };
+        let source = crate::track::open_with(location, Some(copy)).unwrap();
+        let error = measure(&source, None, None).err().unwrap();
+        assert_eq!(error, "The index of variants.vcf.gz cannot be read.");
     }
 
     /// The type and the index of a track hub open the copy too.

@@ -147,6 +147,17 @@ impl Source {
         self.data.as_ref().unwrap_or(&self.location)
     }
 
+    /// Whether the track can open its file only with an index.
+    pub fn needs_index(&self) -> bool {
+        match &self.format {
+            Format::Reads(_) => true,
+            Format::Variants(file) => {
+                matches!(file, VariantFile::Indexed { .. } | VariantFile::Bcf { .. })
+            }
+            _ => false,
+        }
+    }
+
     /// The places where the index of the file can be. A file that has its index inside, or that
     /// genie reads whole, has none.
     pub fn indexes(&self) -> Vec<Location> {
