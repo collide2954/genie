@@ -93,6 +93,17 @@ pub(super) fn next_sort(sort: Option<(usize, bool)>, column: usize) -> Option<(u
     }
 }
 
+/// A p value, for example "0.031" or "5.6e-6".
+pub(super) fn chance(p: f64) -> String {
+    if p < 1e-300 {
+        "< 1e-300".to_owned()
+    } else if p < 0.001 {
+        format!("{p:.1e}")
+    } else {
+        format!("{p:.3}")
+    }
+}
+
 /// A share as a percentage, for example "12.3 %". A share that would round to 0 says so.
 pub(super) fn percent(share: f64) -> String {
     let share = share * 100.0;
@@ -105,7 +116,7 @@ pub(super) fn percent(share: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_sort, percent};
+    use super::{chance, next_sort, percent};
 
     #[test]
     fn clicks_on_a_column_sort_down_then_up_then_not() {
@@ -115,6 +126,18 @@ mod tests {
         assert_eq!(second, Some((2, false)));
         assert_eq!(next_sort(second, 2), None);
         assert_eq!(next_sort(second, 1), Some((1, true)));
+    }
+
+    #[test]
+    fn small_p_values_show_their_power_of_ten() {
+        assert_eq!(
+            [1.0, 0.0314, 0.001].map(chance),
+            ["1.000", "0.031", "0.001"]
+        );
+        assert_eq!(
+            [0.000_999, 5.614e-6, 0.0].map(chance),
+            ["1.0e-3", "5.6e-6", "< 1e-300"]
+        );
     }
 
     #[test]

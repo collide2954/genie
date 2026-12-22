@@ -38,6 +38,7 @@ use crate::location::{Location, Reader};
 use crate::reference::Reference;
 
 mod against;
+pub mod allelic;
 pub mod around;
 mod cells;
 mod columns;

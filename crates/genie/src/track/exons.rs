@@ -72,14 +72,20 @@ pub struct Depths {
     pub rows: Vec<Vec<Option<Depth>>>,
 }
 
-/// The tracks and the choices of a table.
+/// The features of a track that a table looks at.
 #[derive(Debug)]
-pub struct Job {
+pub struct Wanted {
     pub features: Input,
     /// The rules of the filter of the feature track.
     pub rules: Vec<Rule>,
     /// The names of the genes or the transcripts to look at, or nothing for all features.
     pub genes: Vec<String>,
+}
+
+/// The tracks and the choices of a table.
+#[derive(Debug)]
+pub struct Job {
+    pub wanted: Wanted,
     /// For each read track, the load of each contig of the assembly.
     pub reads: Vec<Vec<Option<Load>>>,
     pub reference: Arc<Reference>,
@@ -114,13 +120,13 @@ fn exons(feature: &Feature) -> Vec<(Region, Option<usize>)> {
 
 /// Whether a feature is one of the genes or the transcripts. A name without a version fits each
 /// version.
-fn is_wanted(job: &Job, feature: &Feature) -> bool {
-    if job.genes.is_empty() {
+fn is_wanted(wanted: &Wanted, feature: &Feature) -> bool {
+    if wanted.genes.is_empty() {
         return true;
     }
-    let id = domains::transcript_id(feature, &feature_fields(&job.features.source, feature));
+    let id = domains::transcript_id(feature, &feature_fields(&wanted.features.source, feature));
     let names = [feature.name(), feature.id().unwrap_or_default(), &id];
-    job.genes.iter().any(|gene| {
+    wanted.genes.iter().any(|gene| {
         names.iter().any(|name| {
             let bare = name.split_once('.').map_or(*name, |(bare, _)| bare);
             name.eq_ignore_ascii_case(gene) || bare.eq_ignore_ascii_case(gene)
@@ -130,15 +136,19 @@ fn is_wanted(job: &Job, feature: &Feature) -> bool {
 
 /// The features of the track on each contig of the assembly. A file on a server gives the genes by
 /// its index of names, so genie does not read all of it.
-fn features(job: &Job, stop: &AtomicBool) -> Result<Vec<(usize, Vec<Feature>)>, String> {
-    let input = &job.features;
+fn features(
+    wanted: &Wanted,
+    reference: &Reference,
+    stop: &AtomicBool,
+) -> Result<Vec<(usize, Vec<Feature>)>, String> {
+    let input = &wanted.features;
     let Format::Features(file) = &input.source.format else {
         return Err(format!("{} has no features.", input.source.name));
     };
-    let assembly = &job.reference.assembly;
-    if !job.genes.is_empty() && input.source.has_lookup() {
+    let assembly = &reference.assembly;
+    if !wanted.genes.is_empty() && input.source.has_lookup() {
         let mut found: Vec<(usize, Vec<Feature>)> = Vec::new();
-        for gene in &job.genes {
+        for gene in &wanted.genes {
             for (name, feature) in file.find(input.source.data(), gene) {
                 if let Some(contig) = assembly.find(&name) {
                     found.push((contig, vec![feature]));
@@ -162,18 +172,31 @@ fn features(job: &Job, stop: &AtomicBool) -> Result<Vec<(usize, Vec<Feature>)>, 
     Ok(found)
 }
 
+/// The features on each contig of the assembly that have one of the names and pass the filter.
+pub(super) fn wanted_features(
+    wanted: &Wanted,
+    reference: &Reference,
+    stop: &AtomicBool,
+) -> Result<Vec<(usize, Vec<Feature>)>, String> {
+    let mut found = features(wanted, reference, stop)?;
+    for (_, features) in &mut found {
+        features.retain(|feature| {
+            let fields = || feature_fields(&wanted.features.source, feature);
+            let passes = || wanted.rules.is_empty() || fields::passes(&wanted.rules, &fields());
+            is_wanted(wanted, feature) && passes()
+        });
+    }
+    Ok(found)
+}
+
 /// The exons of the features that pass the filter, each region one time, in the order of the
 /// assembly. It also gives the number of exons, which can be more than [`MOST`].
 fn gather(job: &Job, stop: &AtomicBool) -> Result<(Vec<Exon>, usize), String> {
     let (mut kept, mut found) = (Vec::new(), 0);
     let mut seen = HashSet::new();
-    for (contig, features) in features(job, stop)? {
+    for (contig, features) in wanted_features(&job.wanted, &job.reference, stop)? {
         let mut own = Vec::new();
-        for feature in features.iter().filter(|feature| is_wanted(job, feature)) {
-            let fields = || feature_fields(&job.features.source, feature);
-            if !job.rules.is_empty() && !fields::passes(&job.rules, &fields()) {
-                continue;
-            }
+        for feature in &features {
             for (region, number) in exons(feature) {
                 if seen.insert((contig, region)) {
                     own.push(Exon {

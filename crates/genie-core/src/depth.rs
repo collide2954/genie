@@ -199,7 +199,7 @@ fn fraction(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// The log of the gamma function, by the approximation of Lanczos.
-fn ln_gamma(x: f64) -> f64 {
+pub(crate) fn ln_gamma(x: f64) -> f64 {
     const COEFFICIENTS: [f64; 6] = [
         76.180_091_729_471_46,
         -86.505_320_329_416_77,

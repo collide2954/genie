@@ -481,7 +481,8 @@ impl Genie {
                 .or_else(|| self.quality_view(session))
                 .or_else(|| self.exon_view(session))
                 .or_else(|| self.support_view(session))
-                .or_else(|| self.protein_view(session));
+                .or_else(|| self.protein_view(session))
+                .or_else(|| self.allele_view(session));
             if let Some(table) = table {
                 main = main.push(table);
             }

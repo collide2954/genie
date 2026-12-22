@@ -14,9 +14,9 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
-    Agreeing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making, Message,
-    Motifing, Picking, Plotting, Preferring, Proteining, Ranging, Renaming, Reviewing, Sampling,
-    Splicing, Surrounding, Tabling,
+    Agreeing, Balancing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making,
+    Message, Motifing, Picking, Plotting, Preferring, Proteining, Ranging, Renaming, Reviewing,
+    Sampling, Splicing, Surrounding, Tabling,
 };
 use crate::app::{Folding, Reporting, Supporting};
 use crate::button::button;
@@ -205,7 +205,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         + if track.source.has_reads() {
             let splices = f32::from(u8::from(track.plot.splicing.is_some()));
             let consensus = f32::from(u8::from(track.plot.consensus));
-            (3.0 + splices + consensus) * LINK_HEIGHT
+            (4.0 + splices + consensus) * LINK_HEIGHT
         } else if track.source.has_fragments() || track.source.has_species() {
             LINK_HEIGHT
         } else {
@@ -1122,6 +1122,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
         items = items.push(item("Isoform table", open, false, true));
         let open = Message::Quality(Judging::Open(id));
         items = items.push(item("Read quality", open, false, true));
+        let open = Message::Alleles(Balancing::Open(id));
+        items = items.push(item("Allele expression", open, false, true));
     }
     if track.source.has_reads() && track.plot.splicing.is_some() {
         let open = Message::Splicing(Splicing::Open(id));

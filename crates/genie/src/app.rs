@@ -42,6 +42,7 @@ use crate::track::{self, Change, Loaded, Prepared, Source, Track};
 use crate::{font, paths, timer, update};
 
 mod address;
+mod allelic;
 mod app_menu;
 mod around;
 mod assemblies;
@@ -107,6 +108,7 @@ mod view;
 mod web;
 mod whole;
 
+pub(crate) use allelic::Balancing;
 pub(crate) use around::Surrounding;
 pub(crate) use assemblies::Assembling;
 pub(crate) use blat::Blatting;
@@ -237,6 +239,8 @@ pub struct Genie {
     quality: Option<quality::QualityPanel>,
     /// The protein of a gene with its variants.
     protein: Option<protein::ProteinPanel>,
+    /// The expression of the two alleles of each gene.
+    alleles: Option<allelic::AlleleTable>,
     /// The depth of the read tracks on the exons of a feature track.
     exons: Option<exons::ExonTable>,
     /// The reads with each variant of a variant track.
@@ -385,6 +389,7 @@ impl Default for Genie {
             profiles: None,
             quality: None,
             protein: None,
+            alleles: None,
             exons: None,
             support: None,
             folded: None,
@@ -995,6 +1000,8 @@ pub enum Message {
     Quality(Judging),
     /// The protein of a gene with its variants.
     Protein(Proteining),
+    /// The expression of the two alleles of each gene.
+    Alleles(Balancing),
     /// The depth of the read tracks on the exons of a feature track.
     Exons(Exoning),
     /// The reads with each variant of a variant track.
@@ -1353,9 +1360,12 @@ impl Genie {
         let support = self.refresh_support();
         let folded = self.refresh_folded();
         let protein = self.refresh_protein();
+        let alleles = self.refresh_alleles();
         self.answer();
         self.stats.update = started.elapsed();
-        Task::batch([task, own, plot, around, exons, support, folded, protein])
+        Task::batch([
+            task, own, plot, around, exons, support, folded, protein, alleles,
+        ])
     }
 
     /// Sends each message to the work that it asks for, with one arm for each kind of message.
@@ -1416,6 +1426,7 @@ impl Genie {
             | Message::Around(_)
             | Message::Quality(_)
             | Message::Protein(_)
+            | Message::Alleles(_)
             | Message::Exons(_)
             | Message::Support(_)
             | Message::Folded(_)
@@ -1524,7 +1535,7 @@ impl Genie {
         (self.table, self.dmrs, self.isoforms) = (None, None, None);
         (self.splices, self.repeats, self.profiles) = (None, None, None);
         (self.quality, self.exons, self.support) = (None, None, None);
-        self.protein = None;
+        (self.protein, self.alleles) = (None, None);
     }
 
     /// The messages of the dot plot, and of the tables and the panels under the tracks.
@@ -1541,6 +1552,7 @@ impl Genie {
             Message::Support(supporting) => self.supporting(supporting),
             Message::Folded(folding) => self.folding(folding),
             Message::Protein(proteining) => self.proteining(proteining),
+            Message::Alleles(balancing) => self.balancing(balancing),
             Message::Report(reporting) => self.reporting(reporting),
             Message::Quality(judging) => {
                 self.judging(judging);

@@ -629,6 +629,21 @@ A splicing difference compares how two sets of reads use each splice junction. T
 - **Export…** saves the rows in the order of the table. The end of the file name gives the format. .tsv gives all the columns, with the place in four columns. .bed gives BED, with the intron, the difference as the name, and the reads of the two groups up to 1,000 as the score. A file with another end gets .bed.
 - genie does not correct p for the number of junctions. Sessions and undo keep the splicing difference and the other read track. When the other track closes, the comparison stops.
 
+## Allele expression
+
+A person has two alleles of most genes. The reads of RNA over the heterozygous SNVs of the person tell how many reads come from each allele. Imprinting and variants that change the expression of one allele put the two out of balance.
+
+- Open the RNA reads, a VCF file with the genotypes of the same person, and a gene track such as GENCODE. Right-click the read track and click **Allele expression**. The palette also has **Show the expression of the alleles**.
+- A table under the tracks has a row for each gene with 10 reads or more over a heterozygous SNV in an exon. **Reads** has the reads of the two alleles, for example "24 : 4". The gene with the smallest p comes first.
+- With phased genotypes, as `0|1`, genie counts the reads of the two haplotypes over all SNVs of a phase set. Each read or read pair counts one time. Without phased genotypes, the counts are of the SNV with the most reads. The column **Reads of** tells which one it is.
+- p comes from the binomial test of the reads against an equal share. **Corrected p** is p after a correction for the number of genes, which keeps the false discovery rate under it. **Out of balance** shows the genes with a corrected p under 0.05 where the larger allele has 65 % of the reads or more.
+- **SNVs** shows each SNV with the reads of the reference allele and of the other allele.
+- The bar has the share of the reference allele in all these reads. It is near 50 % when the aligner treats the two alleles the same. A larger share is a bias of the aligner to the reference, for example 54 %. Small differences of the genes can then come from the aligner.
+- A VCF file can have more than one sample. genie takes the one with the name of the sample of the reads (SM in the @RG lines), else the first one. Click a name in the bar to take another sample.
+- Type the names of genes in the field **Genes** and push Enter to read only those. When one of the files is on a server, the table needs names.
+- Bases with a quality under 20 do not count. The filters of the three tracks count, and down-sampling does not. A wrong genotype can look like a gene with one allele, so look at the other SNVs of the gene.
+- Click a row to go to its gene or SNV. Click the name of a column to sort the rows by it. **Export…** saves the rows as a TSV file.
+
 ## Phase reads
 
 The reads of a sample can have an HP tag with their haplotype, for example from `whatshap haplotag`. genie can give a haplotype to the reads without an HP tag from the phased SNVs of an open VCF file.

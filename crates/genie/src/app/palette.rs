@@ -324,6 +324,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
             Message::Quality(super::Judging::Open(id)),
         ),
         (
+            track.source.has_reads(),
+            "Show the expression of the alleles",
+            Message::Alleles(super::Balancing::Open(id)),
+        ),
+        (
             crate::track::around::can_profile(track),
             "Show the signal around the features",
             Message::Around(super::Surrounding::Open(id)),

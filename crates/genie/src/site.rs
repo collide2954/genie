@@ -66,6 +66,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Isoforms",
             "Isoform table",
             "Splicing differences",
+            "Allele expression",
             "Phase reads",
             "Epialleles",
             "Consensus",

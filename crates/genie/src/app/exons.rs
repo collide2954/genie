@@ -23,7 +23,7 @@ use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::theme::tokens;
 use crate::track::around::{Input, Progress, can_profile};
-use crate::track::exons::{CUTOFFS, Depths, Exon, Job, MOST, read};
+use crate::track::exons::{CUTOFFS, Depths, Exon, Job, MOST, Wanted, read};
 use crate::track::{self, Options, Track};
 use crate::{font, style};
 
@@ -195,9 +195,11 @@ fn job(session: &Session, table: &ExonTable, inputs: &Inputs) -> Option<Job> {
         })
         .collect();
     Some(Job {
-        features: Input::of(track),
-        rules: inputs.rules.clone(),
-        genes: inputs.genes.clone(),
+        wanted: Wanted {
+            features: Input::of(track),
+            rules: inputs.rules.clone(),
+            genes: inputs.genes.clone(),
+        },
         reads,
         reference: Arc::clone(&session.reference),
     })
@@ -355,15 +357,7 @@ impl Genie {
 fn change(table: &mut ExonTable, exoning: Exoning) {
     match exoning {
         Exoning::Genes(text) => table.draft = text,
-        Exoning::Apply => {
-            let words = table
-                .draft
-                .split(|sign: char| sign.is_whitespace() || sign == ',' || sign == ';');
-            table.genes = words
-                .filter(|word| !word.is_empty())
-                .map(str::to_owned)
-                .collect();
-        }
+        Exoning::Apply => table.genes = names(&table.draft),
         Exoning::Cutoff(cutoff) => table.cutoff = cutoff.min(CUTOFFS.len() - 1),
         Exoning::All => table.all = !table.all,
         Exoning::Sort(column) => table.sort = rows::next_sort(table.sort, column),
@@ -374,6 +368,13 @@ fn change(table: &mut ExonTable, exoning: Exoning) {
         Exoning::Read(number, result) if number == table.number => table.depths = Some(result),
         _ => {}
     }
+}
+
+/// The names in the text of a field, with spaces, commas or semicolons between them.
+pub(super) fn names(text: &str) -> Vec<String> {
+    let words = text.split(|sign: char| sign.is_whitespace() || sign == ',' || sign == ';');
+    let words = words.filter(|word| !word.is_empty());
+    words.map(str::to_owned).collect()
 }
 
 /// Whether the table waits for the names of genes, because its track is a file on a server.
