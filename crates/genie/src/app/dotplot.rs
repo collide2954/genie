@@ -1,12 +1,14 @@
 //! The dot plot of a PAF track in place of the tracks. The target sequences go across and the
-//! query sequences down, with a line for each alignment that the filter of the track keeps.
+//! query sequences down, with a line for each alignment that the filter of the track keeps. A
+//! dot plot can also compare a region with itself. Then the lines are the parts that are alike.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use genie_core::dotplot::{Plot, Shown, Window};
-use genie_core::{Feature, Span, Strand, Target, grouped};
-use genie_formats::fields::Rule;
+use genie_core::alike;
+use genie_core::dotplot::{Of, Plot, Shown, Window};
+use genie_core::{Feature, Region, Span, Strand, Target, grouped};
+use genie_formats::fields::{Field, Rule};
 use genie_formats::paf;
 use genie_render::dotplot::{self as render, Coloring, Marks};
 use genie_render::scene::Primitive;
@@ -28,6 +30,14 @@ use crate::{font, style};
 const SLOP: f32 = 4.0;
 const NO_ALIGNMENTS: &str = "The file has no alignments.";
 const ALL_HIDDEN: &str = "The filter of the track hides all alignments.";
+const NO_COPIES: &str = "No part of the region is like another part.";
+/// The longest region that genie compares with itself, in bases.
+const LONGEST: u64 = 500_000;
+const TOO_LONG: &str =
+    "genie compares up to 500 kb with itself. Zoom in, or choose a smaller region.";
+
+/// The number of a track that is not there, for the cards of a region with itself.
+const NO_TRACK: u64 = u64::MAX;
 
 /// The number of the last reading of the alignments of a plot.
 static READINGS: AtomicU64 = AtomicU64::new(0);
@@ -36,6 +46,8 @@ static READINGS: AtomicU64 = AtomicU64::new(0);
 pub enum Plotting {
     /// Shows the dot plot of a track in place of the tracks.
     Open(u64),
+    /// Shows the dot plot of a region of the annotations with itself, or of the view.
+    Itself(Option<u64>),
     /// The alignments of a plot, with the number of their reading.
     Read(u64, Result<Arc<Plot>, String>),
     /// Shows the tracks again.
@@ -51,11 +63,11 @@ pub enum Plotting {
     Synteny(bool),
 }
 
-/// The dot plot of a track. It stays when the tracks show again, so that Back can show it again
-/// without reading the file again.
+/// The dot plot of a track or of a region. It stays when the tracks show again. So Back can show
+/// it without reading the file one more time.
 #[derive(Debug)]
 pub(super) struct DotPlot {
-    pub track: u64,
+    pub of: Of,
     /// True while the plot shows in place of the tracks.
     pub shown: bool,
     /// The part of the plot in view, or None for the whole plot.
@@ -82,7 +94,7 @@ pub(super) struct DotPlot {
 impl DotPlot {
     fn new(shown: Shown) -> Self {
         Self {
-            track: shown.track,
+            of: shown.of,
             shown: true,
             window: shown.window,
             coloring: Coloring::default(),
@@ -100,7 +112,7 @@ impl DotPlot {
     /// The plot as the history keeps it, while it shows.
     pub(super) fn shown(&self) -> Option<Shown> {
         self.shown.then_some(Shown {
-            track: self.track,
+            of: self.of,
             window: self.window,
         })
     }
@@ -191,6 +203,64 @@ fn read(source: &Source, rules: &[Rule], reference: &Reference) -> Result<Plot, 
     Ok(builder.finish(|name| reference.assembly.find(name)))
 }
 
+/// The dot plot of a region of a contig with itself.
+fn compare(reference: &Reference, contig: usize, region: Region) -> Result<Plot, String> {
+    let bases = reference.fetch(contig, region)?;
+    let name = reference.assembly.contigs()[contig].name.as_str();
+    Ok(alike::plot(name, &bases))
+}
+
+/// A part of a region at its place on the contig.
+fn moved(region: Region, part: Region) -> Region {
+    Region::between(region.start() + part.start(), region.start() + part.end())
+}
+
+/// The card of two parts of a region that are alike. It is at the part across, and it names the
+/// other part.
+fn part_card(region: Region, plot: &Plot, index: usize, at: Point) -> Card {
+    let hit = &plot.hits[index];
+    let contig = plot.targets[hit.target].name.clone();
+    let (other, own) = (moved(region, hit.on_query), moved(region, hit.on_target));
+    let name = if other == own {
+        "The region itself"
+    } else if hit.reverse {
+        "Copy on the other strand"
+    } else {
+        "Copy"
+    };
+    let field = |label: &str, value: String| Field {
+        label: label.to_owned(),
+        value,
+    };
+    let place = format!(
+        "{contig}:{}-{}",
+        grouped(other.start() + 1),
+        grouped(other.end())
+    );
+    let mut fields = vec![field("Length", format!("{} bp", grouped(own.len())))];
+    if other != own {
+        fields.insert(0, field("Other part", place));
+        fields.push(field(
+            "Identity",
+            format!("{:.1} %", hit.identity() * 100.0),
+        ));
+    }
+    let strand = if hit.reverse {
+        Strand::Reverse
+    } else {
+        Strand::Forward
+    };
+    Card {
+        track: NO_TRACK,
+        contig,
+        detail: Detail::Feature(Feature::new(name, own, strand)),
+        at,
+        samples: Vec::new(),
+        fields,
+        effects: Changes::default(),
+    }
+}
+
 /// The card of an alignment, with the query, the place on the target and the fields of its line.
 fn card(track: u64, plot: &Plot, index: usize, at: Point) -> Card {
     let hit = &plot.hits[index];
@@ -225,7 +295,24 @@ impl Genie {
                 self.close_menus();
                 return self.open_plot(
                     Shown {
-                        track,
+                        of: Of::Track(track),
+                        window: None,
+                    },
+                    true,
+                );
+            }
+            Plotting::Itself(region) => {
+                self.close_menus();
+                let Some((contig, region)) = self.target(region) else {
+                    return Task::none();
+                };
+                if region.len() > LONGEST {
+                    self.warn(TOO_LONG.to_owned());
+                    return Task::none();
+                }
+                return self.open_plot(
+                    Shown {
+                        of: Of::Region(contig, region),
                         window: None,
                     },
                     true,
@@ -277,16 +364,19 @@ impl Genie {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
-        let paf = session
-            .tracks
-            .iter()
-            .any(|track| track.id == shown.track && track.source.is_paf());
-        if !paf {
+        let known = match shown.of {
+            Of::Track(id) => session
+                .tracks
+                .iter()
+                .any(|track| track.id == id && track.source.is_paf()),
+            Of::Region(contig, _) => contig < session.reference.assembly.contigs().len(),
+        };
+        if !known {
             return Task::none();
         }
         let before = session.visit();
         match &mut session.plot {
-            Some(plot) if plot.track == shown.track => {
+            Some(plot) if plot.of == shown.of => {
                 plot.shown = true;
                 plot.window = shown.window;
             }
@@ -305,8 +395,10 @@ impl Genie {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
-        let Some(id) = session.plot.as_ref().map(|plot| plot.track) else {
-            return Task::none();
+        let id = match session.plot.as_ref().map(|plot| plot.of) {
+            Some(Of::Track(id)) => id,
+            Some(Of::Region(contig, region)) => return self.compare_region(contig, region),
+            None => return Task::none(),
         };
         let Some(track) = session.tracks.iter().find(|track| track.id == id) else {
             session.plot = None;
@@ -328,6 +420,26 @@ impl Genie {
         let reference = Arc::clone(&session.reference);
         Task::perform(
             async move { read(&source, &rules, &reference).map(Arc::new) },
+            move |result| Message::Plot(Plotting::Read(reading, result)),
+        )
+    }
+
+    /// Compares the region of the dot plot that shows with itself, when it was not done before.
+    fn compare_region(&mut self, contig: usize, region: Region) -> Task<Message> {
+        let Some(session) = &mut self.session else {
+            return Task::none();
+        };
+        let reference = Arc::clone(&session.reference);
+        let Some(plot) = session.plot.as_mut() else {
+            return Task::none();
+        };
+        if !plot.shown || plot.reading > 0 {
+            return Task::none();
+        }
+        let reading = READINGS.fetch_add(1, Ordering::Relaxed) + 1;
+        plot.reading = reading;
+        Task::perform(
+            async move { compare(&reference, contig, region).map(Arc::new) },
             move |result| Message::Plot(Plotting::Read(reading, result)),
         )
     }
@@ -366,9 +478,10 @@ impl Genie {
         };
         let place = (pointer.local.x, pointer.local.y);
         plot.chosen = plot.hit_at(&data, size, place);
-        let card = plot
-            .chosen
-            .map(|index| card(plot.track, &data, index, pointer.at));
+        let card = plot.chosen.map(|index| match plot.of {
+            Of::Track(track) => card(track, &data, index, pointer.at),
+            Of::Region(_, region) => part_card(region, &data, index, pointer.at),
+        });
         self.point_at(0, card)
     }
 
@@ -391,9 +504,15 @@ impl Genie {
             }
             return Task::none();
         }
-        match plot.hit_at(&data, size, to) {
-            Some(index) => self.go_to_alignment(&data, index),
-            None => Task::none(),
+        let of = plot.of;
+        match (plot.hit_at(&data, size, to), of) {
+            (Some(index), Of::Track(_)) => self.go_to_alignment(&data, index),
+            (Some(index), Of::Region(contig, region)) => {
+                let hit = data.hits[index];
+                let parts = [hit.on_target, hit.on_query].map(|part| moved(region, part));
+                self.go_to_parts(contig, parts)
+            }
+            (None, _) => Task::none(),
         }
     }
 
@@ -411,6 +530,31 @@ impl Genie {
             session.history.record(before);
         }
         self.drop_hover();
+    }
+
+    /// Shows two parts of a contig that are alike in the tracks. Parts that share bases show in
+    /// one view, and other parts show side by side.
+    fn go_to_parts(&mut self, contig: usize, [one, other]: [Region; 2]) -> Task<Message> {
+        self.drop_hover();
+        let target = |region| Target {
+            contig,
+            span: Span::Region(region),
+        };
+        if one.overlaps(other) {
+            let start = one.start().min(other.start());
+            let end = one.end().max(other.end());
+            return self.go_to(target(Region::between(start, end)));
+        }
+        let width = self.width;
+        let Some(session) = &mut self.session else {
+            return Task::none();
+        };
+        let before = session.visit();
+        session.hide_plot();
+        session.split(&[target(one), target(other)], width);
+        session.history.record(before);
+        self.drop_cards();
+        self.fetch()
     }
 
     /// Shows the place of an alignment on its target in the tracks.
@@ -434,14 +578,21 @@ impl Genie {
 
 /// The dot plot with its bar, in place of the tracks.
 pub(super) fn plot_view<'a>(session: &'a Session, plot: &'a DotPlot) -> Element<'a, Message> {
-    let name = session
-        .tracks
-        .iter()
-        .find(|track| track.id == plot.track)
-        .map_or("", |track| track.name.as_str());
+    let name = match plot.of {
+        Of::Track(id) => session
+            .tracks
+            .iter()
+            .find(|track| track.id == id)
+            .map_or_else(String::new, |track| track.name.clone()),
+        Of::Region(contig, region) => session.region_text(contig, region),
+    };
+    let itself = matches!(plot.of, Of::Region(..));
     let body: Element<'a, Message> = match &plot.plot {
+        None if itself => hint(format!("Comparing {name} with itself…")),
         None => hint(format!("Reading the alignments of {name}…")),
         Some(Err(error)) => hint(error.clone()),
+        // The first line is the region itself.
+        Some(Ok(data)) if itself && data.hits.len() < 2 => hint(NO_COPIES.to_owned()),
         Some(Ok(data)) if data.hits.is_empty() && plot.rules.is_empty() => {
             hint(NO_ALIGNMENTS.to_owned())
         }
@@ -457,7 +608,7 @@ pub(super) fn plot_view<'a>(session: &'a Session, plot: &'a DotPlot) -> Element<
         })
         .into(),
     };
-    column![bar(plot, name), hairline(), body].into()
+    column![bar(plot, &name), hairline(), body].into()
 }
 
 fn hint<'a>(words: String) -> Element<'a, Message> {
@@ -470,12 +621,22 @@ fn hint<'a>(words: String) -> Element<'a, Message> {
 
 /// The bar over the plot, with its name, its counts, the colors, the whole plot and close.
 fn bar<'a>(plot: &DotPlot, name: &str) -> Element<'a, Message> {
+    let itself = matches!(plot.of, Of::Region(..));
     let counts = plot.data().map(|data| {
-        let words = [
-            counted(data.hits.len(), "alignment", "alignments"),
-            counted(data.queries.len(), "query", "queries"),
-            counted(data.targets.len(), "target", "targets"),
-        ];
+        let words = if itself {
+            // Each pair of parts shows on both sides of the line of the region.
+            vec![counted(
+                data.hits.len() / 2,
+                "pair of parts",
+                "pairs of parts",
+            )]
+        } else {
+            vec![
+                counted(data.hits.len(), "alignment", "alignments"),
+                counted(data.queries.len(), "query", "queries"),
+                counted(data.targets.len(), "target", "targets"),
+            ]
+        };
         text(words.join(" · ")).size(11).style(style::muted)
     });
     let (legend, switch, other) = match plot.coloring {
@@ -515,16 +676,19 @@ fn bar<'a>(plot: &DotPlot, name: &str) -> Element<'a, Message> {
     } else {
         ("Dot plot", "Synteny view")
     };
-    let title = text(format!("{view} · {name}"))
-        .font(font::UI_STRONG)
-        .size(12);
+    let words = if itself {
+        format!("{view} · {name} with itself")
+    } else {
+        format!("{view} · {name}")
+    };
+    let title = text(words).font(font::UI_STRONG).size(12);
     let views = Message::Plot(Plotting::Synteny(!plot.synteny));
     let row = row![title]
         .push(counts)
         .push(space::horizontal())
         .push(text(legend).size(11).style(style::muted))
         .push(ghost(switch, Some(Message::Plot(Plotting::Color(other)))))
-        .push(ghost(other_view, Some(views)))
+        .push((!itself).then(|| ghost(other_view, Some(views))))
         .push(ghost("Whole plot", whole))
         .push(close)
         .spacing(8)
@@ -547,7 +711,7 @@ mod tests {
     use iced::Point;
     use iced_test::simulator;
 
-    use super::{Plotting, read};
+    use super::{Of, Plotting, compare, read};
     use crate::app::{Change, Filtering, Genie, Message};
     use crate::reference::Reference;
     use crate::scene::Pointer;
@@ -594,7 +758,7 @@ mod tests {
         let track = session
             .tracks
             .iter()
-            .find(|track| track.id == plot.track)
+            .find(|track| Of::Track(track.id) == plot.of)
             .unwrap();
         let result = read(&track.source, &plot.rules, &session.reference).map(Arc::new);
         let reading = plot.reading;
@@ -632,6 +796,106 @@ mod tests {
 
     fn window(genie: &Genie) -> Option<genie_core::dotplot::Window> {
         genie.session.as_ref()?.plot.as_ref()?.window
+    }
+
+    /// A genie with a contig of 3,000 bases. Its bases 501-900 come again at 2,001-2,400.
+    fn copies(scratch: &Scratch) -> Genie {
+        let mut state: u64 = 11;
+        let mut bases: String = (0..3_000)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(9);
+                char::from(b"ACGT"[(state >> 60) as usize & 3])
+            })
+            .collect();
+        let copy = bases[500..900].to_owned();
+        bases.replace_range(2_000..2_400, &copy);
+        // The bases next to the two copies differ, so the copies have clear ends.
+        for (at, base) in [(499, "A"), (900, "A"), (1_999, "C"), (2_400, "C")] {
+            bases.replace_range(at..=at, base);
+        }
+        let mut genie = Genie::default();
+        genie.settings.motion = false;
+        let reference = scratch.reference(&[("chr1", &bases)]);
+        let _ = genie.update(Message::Opened(Ok(reference)));
+        let _ = genie.update(Message::Resized(1_000.0));
+        genie
+    }
+
+    /// Compares the region of the plot with itself at once, as the task of the plot would.
+    fn compare_now(genie: &mut Genie) {
+        let session = genie.session.as_ref().unwrap();
+        let plot = session.plot.as_ref().unwrap();
+        let Of::Region(contig, region) = plot.of else {
+            panic!("not a region");
+        };
+        let result = compare(&session.reference, contig, region).map(Arc::new);
+        let reading = plot.reading;
+        let _ = genie.update(Message::Plot(Plotting::Read(reading, result)));
+    }
+
+    /// The place in the plot of a place in the 3,000 bases of [`copies`].
+    fn at(across: f32, down: f32) -> (f32, f32) {
+        (
+            120.0 + across / 3_000.0 * 872.0,
+            18.0 + down / 3_000.0 * 574.0,
+        )
+    }
+
+    #[test]
+    fn the_view_shows_its_copies_against_itself() {
+        let scratch = Scratch::new("dotplot-itself");
+        let mut genie = copies(&scratch);
+        let _ = genie.update(Message::CopyMenu(None, Point::new(300.0, 60.0)));
+        assert!(shows(&genie, "Dot plot with itself"));
+        let _ = genie.update(Message::Plot(Plotting::Itself(None)));
+        assert!(shows(&genie, "Comparing chr1:1-3,000 with itself…"));
+        compare_now(&mut genie);
+        assert!(shows(&genie, "Dot plot · chr1:1-3,000 with itself"));
+        assert!(shows(&genie, "1 pair of parts"));
+        assert!(!shows(&genie, "Synteny view"));
+        // The copy at 2,001-2,400 across is the part at 501-900 down.
+        let (x, y) = at(2_200.0, 700.0);
+        point(&mut genie, x, y);
+        assert!(shows(&genie, "Copy"));
+        assert!(shows(&genie, "chr1:501-900"));
+        assert!(shows(&genie, "100.0 %"));
+        let _ = genie.update(Message::Plot(Plotting::Pressed));
+        let _ = genie.update(Message::Plot(Plotting::Released));
+        let session = genie.session.as_ref().unwrap();
+        assert!(session.shown_plot().is_none());
+        assert_eq!(session.count(), 2, "the two parts show side by side");
+        let places: Vec<u64> = (0..2)
+            .map(|panel| session.view(panel).1.visible().start())
+            .collect();
+        assert_eq!(places, [2_000, 500]);
+        // Back shows the plot again without a new comparison.
+        let _ = genie.update(Message::Command(Command::Back));
+        assert!(shows(&genie, "1 pair of parts"));
+    }
+
+    #[test]
+    fn long_regions_and_regions_without_copies_say_so() {
+        let scratch = Scratch::new("dotplot-none");
+        let mut genie = copies(&scratch);
+        let _ = genie.update(Message::LocusEdited("chr1:1-400".to_owned()));
+        let _ = genie.update(Message::LocusSubmitted);
+        let _ = genie.update(Message::Plot(Plotting::Itself(None)));
+        compare_now(&mut genie);
+        assert!(shows(&genie, super::NO_COPIES));
+        let record = FaiRecord {
+            name: "chr1".to_owned(),
+            length: 600_000,
+            offset: 6,
+            line_bases: 60,
+            line_width: 61,
+        };
+        let long = Reference::fasta(PathBuf::from("ref.fa"), vec![record]).unwrap();
+        let _ = genie.update(Message::Opened(Ok(Arc::new(long))));
+        let _ = genie.update(Message::Plot(Plotting::Itself(None)));
+        assert!(shows(&genie, super::TOO_LONG));
+        assert!(genie.session.as_ref().unwrap().shown_plot().is_none());
     }
 
     #[test]

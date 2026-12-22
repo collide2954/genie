@@ -706,6 +706,13 @@ A dot plot compares two assemblies with the alignments of a [PAF file](#paf-alig
 - The plot shows only the alignments that the filter of the track keeps. Examples are the alignments with **Identity (%)** at least 95, or with **Type** primary. When the filter changes, genie reads the file again.
 - Click × at the right of the bar to show the tracks again.
 
+A dot plot can also compare a region with itself. It shows tandem repeats, inverted copies and segmental duplications.
+
+- Right-click the ruler and click **Dot plot with itself** for the view. For a region in the annotations, right-click the region. The palette also has **Show the dot plot of the view with itself**. The region can have up to 500 kb.
+- The long line is the region itself. Each other line is a pair of parts that are alike, and it shows on both sides of the long line. A line that goes up is a copy on the other strand. A tandem repeat shows as lines next to each other, and the distance between them is its period.
+- genie joins words that the two parts have in common. A word has 10 bases in a region up to 2 kb, and up to 20 bases in a longer region. A part under 20 bases does not show. In a region over 20 kb, the limit is a thousandth of the region.
+- Put the pointer on a line to see where the other part is, and the length and the identity of the two parts. Click the line to show the two parts side by side in the tracks. Back returns to the plot.
+
 ### Synteny view
 
 Click **Synteny view** in the bar of the dot plot to see the same alignments in two rows. The targets are in the top row and the queries in the bottom row, in the order of the plot. A band joins the two parts of each alignment. The band of a reverse alignment crosses over itself, so an inversion shows as a cross.

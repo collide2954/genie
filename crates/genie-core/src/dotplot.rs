@@ -55,11 +55,19 @@ pub struct Window {
     pub down: Region,
 }
 
-/// A dot plot as the history keeps it, with the track of the plot and the part of the plot in
-/// view.
+/// What a dot plot compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Of {
+    /// The sequences of the alignments of a PAF track, which has this number.
+    Track(u64),
+    /// A region of a contig with itself.
+    Region(usize, Region),
+}
+
+/// A dot plot as the history keeps it, with what it compares and the part of the plot in view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Shown {
-    pub track: u64,
+    pub of: Of,
     /// The part of the plot in view, or None for the whole plot.
     pub window: Option<Window>,
 }

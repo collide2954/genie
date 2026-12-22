@@ -1,4 +1,5 @@
 pub mod alignment;
+pub mod alike;
 pub mod around;
 mod assembly;
 pub mod association;
