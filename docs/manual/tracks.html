@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -52,6 +52,7 @@
           <li><a href="#depth-ratio">Depth ratio</a></li>
           <li><a href="#variant-review">Variant review</a></li>
           <li><a href="#variant-comparison">Variant comparison</a></li>
+          <li><a href="#variant-reads">Variant reads</a></li>
           <li><a href="#ld">LD</a></li>
           <li><a href="#read-quality">Read quality</a></li>
           <li><a href="#exon-depth">Exon depth</a></li>
@@ -231,6 +232,23 @@
 <li>Samples with the same name compare with each other. When each file has one sample, these two samples compare. Without such samples, only the alleles compare. A genotype with a missing allele matches each genotype that it can be.</li>
 <li>All variants of the other file count, also the ones that its filter hides. genie does not use the confident regions of a truth set. Open their BED file as a track to see which variants are in them.</li>
 <li>Sessions and undo keep the comparison. It stops when one of the two tracks closes. A lifted track cannot compare, and the density in a wide view has no strip.</li>
+</ul>
+<h2 id="variant-reads">Variant reads</h2>
+<p>A table under the tracks counts the reads that have each variant of a file, in each open read track. With a tumor and a normal sample of the same person, it finds the variants that are only in the tumor.</p>
+<ul>
+<li>Open the variant file and the read files. Right-click the variant track and click <b>Variant reads</b>. The palette also has <b>Show the reads with each variant</b>. The table has the variants that pass the filter of the track, up to 5,000.</li>
+<li>Each read track has a column, for example &quot;38.3 % · 23 of 60&quot;. So 23 of the 60 reads there have an alternate allele. genie compares the bases of a read with the alleles of the variant, also for insertions and deletions. An aligner can put an insertion or a deletion in a repeat at another place. Such a read does not count for the variant.</li>
+<li>Click the name of the normal sample after <b>Normal</b>. genie picks a track with <code>normal</code>, <code>germline</code>, <code>control</code> or <code>blood</code> in its name. The column <b>Found</b> then compares it with the other tracks:
+<ul>
+<li><b>Only in others</b> is a variant with 3 reads or more, and 5 % or more of the reads, in another track. The normal sample has 8 reads or more there, and 2 % of them or less have the variant.</li>
+<li><b>In normal</b> is a variant with 3 reads or more, and 5 % or more of the reads, in the normal sample.</li>
+<li><b>Not sure</b> is a variant of another track for which the normal sample has too few reads, or some reads with the variant.</li>
+<li><b>Few reads</b> is a variant that no track shows with enough reads.</li>
+</ul>
+</li>
+<li>Click <b>Only in others</b> to hide the other variants. Click a row to go to its variant, and click the name of a column to sort the rows by it.</li>
+<li>The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as <code>&lt;DEL&gt;</code>, has no row.</li>
+<li><b>Export…</b> saves the rows as a TSV file, with the counts for each track.</li>
 </ul>
 <h2 id="ld">LD</h2>
 <p>LD (linkage disequilibrium) tells how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.</p>

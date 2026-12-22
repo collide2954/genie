@@ -66,6 +66,12 @@ impl Job {
         self
     }
 
+    /// The same load with all reads, also where down-sampling leaves some of them out.
+    pub fn with_all_reads(mut self) -> Self {
+        self.options.downsample = false;
+        self
+    }
+
     /// Loads a region, and writes to the log how long it took.
     pub fn load(&self, reference: &Reference, region: Region) -> Result<Loaded, String> {
         let started = Instant::now();

@@ -59,6 +59,7 @@ pub(crate) mod reads;
 mod segments;
 mod signal;
 mod species;
+pub mod support;
 mod variants;
 
 pub use against::{Rival, can_compare, differences};
@@ -3855,7 +3856,7 @@ impl Keep {
 
     /// The variants of a region of a file, with what the comparison tells of them when the filter
     /// has a rule on it.
-    fn variants(
+    pub(super) fn variants(
         &self,
         source: &Source,
         file: &VariantFile,

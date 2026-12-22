@@ -13,6 +13,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, Point, Size};
 
+use crate::app::Supporting;
 use crate::app::{
     Agreeing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making, Message,
     Motifing, Picking, Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing,
@@ -188,7 +189,9 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
     } else {
         arranged as f32 * LINK_HEIGHT + SEPARATOR_HEIGHT
     };
-    let table = if track.source.has_variants() || track.source.is_paf() {
+    let table = if track.source.has_variants() {
+        2.0 * LINK_HEIGHT
+    } else if track.source.is_paf() {
         LINK_HEIGHT
     } else {
         0.0
@@ -1081,6 +1084,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     if track.source.has_variants() {
         let open = Message::Table(Tabling::Open(id));
         items = items.push(item("Variant table", open, false, true));
+        let open = Message::Support(Supporting::Open(id));
+        items = items.push(item("Variant reads", open, false, true));
     }
     if can_review(track) {
         let review = Message::Review(Reviewing::Open(id));

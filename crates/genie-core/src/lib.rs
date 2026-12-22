@@ -49,6 +49,7 @@ pub mod segment;
 pub mod signal;
 pub mod species;
 pub mod splicing;
+pub mod support;
 pub mod taxa;
 mod tile;
 pub mod trio;

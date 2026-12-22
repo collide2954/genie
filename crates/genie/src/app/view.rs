@@ -475,7 +475,8 @@ impl Genie {
                 .or_else(|| self.repeat_view(session))
                 .or_else(|| self.profile_view(session))
                 .or_else(|| self.quality_view(session))
-                .or_else(|| self.exon_view(session));
+                .or_else(|| self.exon_view(session))
+                .or_else(|| self.support_view(session));
             if let Some(table) = table {
                 main = main.push(table);
             }

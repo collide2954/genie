@@ -11,11 +11,11 @@ use genie_core::{Span, Target, grouped};
 use genie_formats::fields::Rule;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length, Task};
 
+use super::rows::{self, Line};
 use super::view::hairline;
 use super::{Genie, Message, Session};
 use crate::icon::{self, Icon};
@@ -32,7 +32,6 @@ const NONE_LOW: &str = "All bases of the exons have this depth or more.";
 const TYPE_GENES: &str = "Type the names of genes, with spaces between them, and push Enter.";
 /// The most rows that the table shows. The file of an export has all of them.
 const SHOWN: usize = 500;
-const ROW_HEIGHT: f32 = 20.0;
 const COLUMNS: [(&str, f32); 3] = [("Exon", 190.0), ("Place", 230.0), ("Length", 84.0)];
 const TRACK_WIDTH: f32 = 168.0;
 const GENES_WIDTH: f32 = 220.0;
@@ -162,7 +161,8 @@ impl ExonTable {
     }
 }
 
-fn read_tracks(session: &Session) -> impl Iterator<Item = &Track> {
+/// The shown read tracks on the assembly of the reference.
+pub(super) fn read_tracks(session: &Session) -> impl Iterator<Item = &Track> {
     let tracks = session.tracks.iter();
     tracks.filter(|track| track.source.has_reads() && !track.hidden && track.lift.is_none())
 }
@@ -207,15 +207,6 @@ fn exon_name(exon: &Exon) -> String {
     match exon.number {
         Some(number) => format!("{} exon {number}", exon.name),
         None => exon.name.clone(),
-    }
-}
-
-fn percent(share: f64) -> String {
-    let share = share * 100.0;
-    if share > 0.0 && share < 0.1 {
-        "< 0.1 %".to_owned()
-    } else {
-        format!("{share:.1} %")
     }
 }
 
@@ -374,13 +365,7 @@ fn change(table: &mut ExonTable, exoning: Exoning) {
         }
         Exoning::Cutoff(cutoff) => table.cutoff = cutoff.min(CUTOFFS.len() - 1),
         Exoning::All => table.all = !table.all,
-        Exoning::Sort(column) => {
-            table.sort = match table.sort {
-                Some((sorted, false)) if sorted == column => None,
-                Some((sorted, true)) if sorted == column => Some((column, false)),
-                _ => Some((column, true)),
-            };
-        }
+        Exoning::Sort(column) => table.sort = rows::next_sort(table.sort, column),
         Exoning::Progress(number, progress) if number == table.number => match progress {
             Progress::Found(rows, found) => table.found = Some((rows, found)),
             Progress::Read(done) => table.done = done,
@@ -533,12 +518,12 @@ fn bar<'a>(table: &'a ExonTable, name: &str, rows: &[usize]) -> Element<'a, Mess
     .into()
 }
 
-/// The rows of the table under a row of column names that sort them.
+/// The rows of the table, with a column for each read track.
 fn grid<'a>(
     table: &'a ExonTable,
     session: &'a Session,
     depths: &'a Depths,
-    rows: &[usize],
+    order: &[usize],
     panel: f32,
 ) -> Element<'a, Message> {
     let mut columns: Vec<(String, f32)> = COLUMNS
@@ -546,29 +531,8 @@ fn grid<'a>(
         .map(|(name, width)| ((*name).to_owned(), *width))
         .collect();
     columns.extend(read_tracks(session).map(|track| (track.name.clone(), TRACK_WIDTH)));
-    let widths: Vec<f32> = columns.iter().map(|(_, width)| *width).collect();
-    let total = widths.iter().sum::<f32>().max(panel);
-    let head = row(columns.into_iter().enumerate().map(|(at, (name, width))| {
-        let arrow = match table.sort {
-            Some((column, false)) if column == at => " ▲",
-            Some((column, true)) if column == at => " ▼",
-            _ => "",
-        };
-        let words = text(format!("{name}{arrow}"))
-            .font(font::UI_STRONG)
-            .size(11)
-            .wrapping(Wrapping::None);
-        button(words)
-            .width(width)
-            .height(ROW_HEIGHT)
-            .padding([2, 6])
-            .clip(true)
-            .style(style::ghost)
-            .on_press(Message::Exons(Exoning::Sort(at)))
-            .into()
-    }));
     let counting = session.counting();
-    let lines = rows.iter().take(SHOWN).map(|&index| {
+    let lines = order.iter().take(SHOWN).map(|&index| {
         let exon = &depths.exons[index];
         let contig = &session.reference.assembly.contigs()[exon.contig].name;
         let mut cells = vec![
@@ -576,42 +540,23 @@ fn grid<'a>(
             format!("{contig}:{}", counting.range(exon.region)),
             format!("{} bp", grouped(exon.region.len())),
         ];
-        cells.extend(depths.rows[index].iter().enumerate().map(|(track, depth)| {
-            match (depth, table.low(depths, index, track)) {
+        let tracks = depths.rows[index].iter().enumerate();
+        cells.extend(tracks.map(
+            |(track, depth)| match (depth, table.low(depths, index, track)) {
                 (Some(depth), Some(low)) => {
-                    format!("{:.0}× · {} low", depth.mean, percent(low))
+                    format!("{:.0}× · {} low", depth.mean, rows::percent(low))
                 }
                 _ => "–".to_owned(),
-            }
-        }));
-        let cells = row(cells.into_iter().zip(&widths).map(|(cell, width)| {
-            container(text(cell).size(11).wrapping(Wrapping::None))
-                .width(*width)
-                .height(ROW_HEIGHT)
-                .padding([2, 6])
-                .clip(true)
-                .into()
-        }));
-        let chosen = table.chosen == Some(index);
-        button(cells)
-            .width(Length::Fill)
-            .padding(0)
-            .style(if chosen { style::chosen } else { style::ghost })
-            .on_press(Message::Exons(Exoning::Go(index)))
-            .into()
+            },
+        ));
+        Line {
+            cells,
+            chosen: table.chosen == Some(index),
+            go: Message::Exons(Exoning::Go(index)),
+        }
     });
-    let bar = || Scrollbar::new().width(6).scroller_width(6).margin(0);
-    let body = scrollable(Column::with_children(lines).width(total))
-        .direction(Direction::Vertical(bar()))
-        .style(style::scrollbar)
-        .width(total)
-        .height(Length::Fill);
-    scrollable(column![head, body].width(total).height(Length::Fill))
-        .direction(Direction::Horizontal(bar()))
-        .style(style::scrollbar)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    let sorts = |column| Message::Exons(Exoning::Sort(column));
+    rows::grid(columns, lines, panel, table.sort, sorts)
 }
 
 #[cfg(test)]

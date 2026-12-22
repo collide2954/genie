@@ -514,6 +514,21 @@ Two files can have the calls of the same samples, for example your calls and a t
 - All variants of the other file count, also the ones that its filter hides. genie does not use the confident regions of a truth set. Open their BED file as a track to see which variants are in them.
 - Sessions and undo keep the comparison. It stops when one of the two tracks closes. A lifted track cannot compare, and the density in a wide view has no strip.
 
+## Variant reads
+
+A table under the tracks counts the reads that have each variant of a file, in each open read track. With a tumor and a normal sample of the same person, it finds the variants that are only in the tumor.
+
+- Open the variant file and the read files. Right-click the variant track and click **Variant reads**. The palette also has **Show the reads with each variant**. The table has the variants that pass the filter of the track, up to 5,000.
+- Each read track has a column, for example "38.3 % · 23 of 60". So 23 of the 60 reads there have an alternate allele. genie compares the bases of a read with the alleles of the variant, also for insertions and deletions. An aligner can put an insertion or a deletion in a repeat at another place. Such a read does not count for the variant.
+- Click the name of the normal sample after **Normal**. genie picks a track with `normal`, `germline`, `control` or `blood` in its name. The column **Found** then compares it with the other tracks:
+  - **Only in others** is a variant with 3 reads or more, and 5 % or more of the reads, in another track. The normal sample has 8 reads or more there, and 2 % of them or less have the variant.
+  - **In normal** is a variant with 3 reads or more, and 5 % or more of the reads, in the normal sample.
+  - **Not sure** is a variant of another track for which the normal sample has too few reads, or some reads with the variant.
+  - **Few reads** is a variant that no track shows with enough reads.
+- Click **Only in others** to hide the other variants. Click a row to go to its variant, and click the name of a column to sort the rows by it.
+- The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as `<DEL>`, has no row.
+- **Export…** saves the rows as a TSV file, with the counts for each track.
+
 ## LD
 
 LD (linkage disequilibrium) tells how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.

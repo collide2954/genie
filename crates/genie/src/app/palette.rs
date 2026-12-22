@@ -294,6 +294,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
             Message::Table(Tabling::Open(id)),
         ),
         (
+            track.source.has_variants(),
+            "Show the reads with each variant",
+            Message::Support(super::Supporting::Open(id)),
+        ),
+        (
             track.source.is_paf(),
             "Show the dot plot",
             Message::Plot(super::Plotting::Open(id)),
