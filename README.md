@@ -49,7 +49,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 - RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts.
 - Type a gene name, for example BRCA1, in the locus box to go to the gene.
 - Type the name of a variant, for example `rs6265`, `NM_000546.6:c.215C>G`, `TP53:p.Pro72Arg` or `chr17:g.7676154G>C`, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.
-- If no open track has the variant, click **Ask Ensembl** next to the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.
+- If no open track has the variant, click **Ask Ensembl** under the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.
 - The overview strip shows the chromosome bands. Put the pointer on a band to see its name. If a genome has no band data, the strip is a plain bar.
 - genie uses the contig names of the genome. A track that uses `1`, `NC_000001.11` or `CM000663.2` shows on `chr1` of hg38.
 - The label left of the locus box shows the open genome. Click the label to open a different genome or a reference file.

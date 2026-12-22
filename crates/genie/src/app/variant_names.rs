@@ -1,5 +1,5 @@
 //! The names of variants in the locus box. genie finds an HGVS name on the transcripts of the open
-//! tracks. When no open track has a variant, a button next to the box asks Ensembl. One click
+//! tracks. When no open track has a variant, a button under the box asks Ensembl. One click
 //! sends one name.
 
 use std::sync::Arc;
@@ -170,8 +170,8 @@ impl Genie {
         )
     }
 
-    /// Goes to the place of a variant on the open transcripts. Without one place, the title bar
-    /// tells why.
+    /// Goes to the place of a variant on the open transcripts. Without one place, a message under
+    /// the box tells why.
     pub(super) fn variant_placed(&mut self, text: String, places: &[Place]) -> Task<Message> {
         // An answer for a text that is not in the box any more is too late.
         if self.looking.is_none() && self.draft.as_ref() != Some(&text) {
@@ -217,7 +217,7 @@ impl Genie {
         self.locus_error = Some(error);
     }
 
-    /// Whether the button that asks Ensembl shows next to the locus box.
+    /// Whether the button that asks Ensembl shows under the locus box.
     pub(super) fn offers_ensembl(&self) -> bool {
         self.locus_error.is_some()
             && self

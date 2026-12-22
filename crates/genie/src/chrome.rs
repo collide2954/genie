@@ -169,9 +169,6 @@ pub const LOCUS: &str = "locus";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocusField {
     pub value: String,
-    pub error: Option<String>,
-    /// Whether a button after the error asks Ensembl for the variant in the box.
-    pub ask: bool,
     pub back: bool,
     pub forward: bool,
     pub genome: String,
@@ -357,7 +354,7 @@ pub fn title_bar<'a>(
                 .as_ref()
                 .map(|field| genome_label(field.genome.clone(), field.about.clone())),
         )
-        .push(locus.map(|field| locus_box(field, keys)))
+        .push(locus.map(|field| locus_box(&field, keys)))
         .spacing(NAVIGATION_GAP)
         .align_y(Alignment::Center);
     let mut bar = row![
@@ -429,7 +426,7 @@ fn locus_width(value: &str, room: u16) -> f32 {
     wanted.min(f32::from(room).max(LOCUS_MIN_WIDTH))
 }
 
-fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
+fn locus_box<'a>(field: &LocusField, keys: &Keys) -> Element<'a, Message> {
     let input = text_input("Locus", &field.value)
         .id(LOCUS)
         .font(font::MONO)
@@ -444,17 +441,6 @@ fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
         tip(input, words, tooltip::Position::Bottom),
         zoom(field.hidden, keys)
     ]
-    .push(
-        field
-            .error
-            .map(|error| text(error).size(11).style(style::muted)),
-    )
-    .push(field.ask.then(|| {
-        button(text("Ask Ensembl").size(11))
-            .padding([1, 6])
-            .style(style::ghost)
-            .on_press(Message::VariantAsked)
-    }))
     .spacing(8)
     .align_y(Alignment::Center)
     .into()
@@ -698,11 +684,9 @@ mod tests {
         );
     }
 
-    fn field(value: &str, error: Option<&str>) -> LocusField {
+    fn field(value: &str) -> LocusField {
         LocusField {
-            ask: false,
             value: value.to_owned(),
-            error: error.map(str::to_owned),
             back: false,
             forward: false,
             genome: "hg38".to_owned(),
@@ -717,7 +701,7 @@ mod tests {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         let label = ui.find(selector::id(GENOME)).unwrap().bounds();
         let locus = ui.find(selector::id(LOCUS)).unwrap().bounds();
@@ -733,10 +717,9 @@ mod tests {
     #[test]
     fn back_and_forward_buttons_work_when_there_are_steps() {
         let steps = LocusField {
-            ask: false,
             back: true,
             forward: true,
-            ..field("chr1:1-4", None)
+            ..field("chr1:1-4")
         };
         for (id, command) in [("back", Command::Back), ("forward", Command::Forward)] {
             let mut ui = simulator(title_bar(
@@ -752,7 +735,7 @@ mod tests {
             let mut ui = simulator(title_bar(
                 Controls::Custom,
                 Icon::Monitor,
-                Some(field("chr1:1-4", None)),
+                Some(field("chr1:1-4")),
             ));
             ui.click(selector::id(id)).unwrap();
             let messages: Vec<Message> = ui.into_messages().collect();
@@ -765,7 +748,7 @@ mod tests {
 
     #[test]
     fn the_brand_opens_the_app_menu() {
-        for locus in [None, Some(field("chr1:1-4", None))] {
+        for locus in [None, Some(field("chr1:1-4"))] {
             let mut ui = simulator(title_bar(Controls::Custom, Icon::Monitor, locus));
             ui.click(selector::id("app-menu")).unwrap();
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::AppMenu]);
@@ -774,7 +757,7 @@ mod tests {
 
     #[test]
     fn the_help_button_shows_the_keys_and_mouse_list() {
-        for locus in [None, Some(field("chr1:1-4", None))] {
+        for locus in [None, Some(field("chr1:1-4"))] {
             let mut ui = simulator(title_bar(Controls::Custom, Icon::Monitor, locus));
             ui.click(selector::id("help")).unwrap();
             assert_eq!(
@@ -795,7 +778,7 @@ mod tests {
             let mut ui = simulator(title_bar(
                 Controls::Custom,
                 Icon::Monitor,
-                Some(field("chr1:1-4", None)),
+                Some(field("chr1:1-4")),
             ));
             ui.click(selector::id(id)).unwrap();
             assert_eq!(
@@ -812,14 +795,14 @@ mod tests {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         assert!(ui.find("chr1:1-4").is_ok());
     }
 
     #[test]
     fn the_tracks_button_opens_the_track_menu_once_a_reference_is_open() {
-        let open = Some(field("chr1:1-4", None));
+        let open = Some(field("chr1:1-4"));
         let mut ui = simulator(title_bar(Controls::Custom, Icon::Monitor, open));
         ui.click(selector::id("catalog")).unwrap();
         assert_eq!(
@@ -835,7 +818,7 @@ mod tests {
     #[test]
     fn the_locus_box_grows_to_show_several_loci() {
         let width = |value: &str| {
-            let bar = title_bar(Controls::Custom, Icon::Monitor, Some(field(value, None)));
+            let bar = title_bar(Controls::Custom, Icon::Monitor, Some(field(value)));
             let mut ui =
                 iced_test::Simulator::with_size(iced::Settings::default(), (1280.0, 300.0), bar);
             ui.find(selector::id(LOCUS)).unwrap().bounds().width
@@ -853,9 +836,8 @@ mod tests {
         let two = "chr17:43,044,295-43,125,364 chr13:32,315,508-32,400,268";
         let window = 1024.0;
         let locus = LocusField {
-            ask: false,
             room: locus_room(Controls::Custom, window),
-            ..field(two, None)
+            ..field(two)
         };
         let bar = title_bar(Controls::Custom, Icon::Monitor, Some(locus));
         let mut ui =
@@ -880,10 +862,9 @@ mod tests {
         for controls in [Controls::Custom, Controls::Native] {
             for window in [880.0, 960.0, 1_000.0, 1_280.0] {
                 let locus = LocusField {
-                    ask: false,
                     room: locus_room(controls, window),
                     hidden: hidden(controls, window),
-                    ..field(one, None)
+                    ..field(one)
                 };
                 let bar = title_bar(controls, Icon::Monitor, Some(locus));
                 let mut ui = iced_test::Simulator::with_size(
@@ -905,10 +886,9 @@ mod tests {
         assert_eq!([count(1_280.0), count(996.0), count(995.0)], [0, 0, 1]);
         assert_eq!([count(960.0), count(720.0)], [2, 5]);
         let locus = LocusField {
-            ask: false,
             room: locus_room(Controls::Custom, 960.0),
             hidden: count(960.0),
-            ..field("chr17:43,044,295-43,125,364", None)
+            ..field("chr17:43,044,295-43,125,364")
         };
         let bar = title_bar(Controls::Custom, Icon::Monitor, Some(locus));
         let mut ui =
@@ -935,10 +915,9 @@ mod tests {
             assert_eq!(hidden(controls, 1280.0), 0, "{controls:?}");
             for value in [one, two] {
                 let locus = LocusField {
-                    ask: false,
                     room: locus_room(controls, window),
                     hidden: hidden(controls, window),
-                    ..field(value, None)
+                    ..field(value)
                 };
                 let bar = title_bar(controls, Icon::Monitor, Some(locus));
                 let mut ui = iced_test::Simulator::with_size(
@@ -963,11 +942,7 @@ mod tests {
     #[test]
     fn locus_field_starts_at_the_exported_position() {
         for controls in [Controls::Custom, Controls::Native] {
-            let mut ui = simulator(title_bar(
-                controls,
-                Icon::Monitor,
-                Some(field("chr1", None)),
-            ));
+            let mut ui = simulator(title_bar(controls, Icon::Monitor, Some(field("chr1"))));
             let bounds = ui.find(selector::id(LOCUS)).unwrap().bounds();
             assert!((bounds.x - locus_x(controls)).abs() < 0.5, "{controls:?}");
         }
@@ -978,7 +953,7 @@ mod tests {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         ui.click(selector::id(LOCUS)).unwrap();
         let _ = ui.typewrite("0");
@@ -993,22 +968,11 @@ mod tests {
     }
 
     #[test]
-    fn locus_errors_show_beside_the_box() {
-        let error = "The assembly has no contig \"chr9\".";
-        let mut ui = simulator(title_bar(
-            Controls::Custom,
-            Icon::Monitor,
-            Some(field("chr9", Some(error))),
-        ));
-        assert!(ui.find(error).is_ok());
-    }
-
-    #[test]
     fn save_button_shows_with_a_locus() {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         ui.click(selector::id("save")).unwrap();
         assert_eq!(
@@ -1024,7 +988,7 @@ mod tests {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         ui.click(selector::id("regions")).unwrap();
         assert_eq!(
@@ -1055,7 +1019,7 @@ mod tests {
         let mut ui = simulator(title_bar(
             Controls::Custom,
             Icon::Monitor,
-            Some(field("chr1:1-4", None)),
+            Some(field("chr1:1-4")),
         ));
         ui.click(selector::id("export")).unwrap();
         assert_eq!(

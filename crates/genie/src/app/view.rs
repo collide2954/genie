@@ -192,8 +192,6 @@ impl Genie {
             let genome = reference.label();
             LocusField {
                 value: self.draft.clone().unwrap_or_else(|| session.locus()),
-                error: self.locus_error.clone(),
-                ask: self.offers_ensembl(),
                 back: session.history.can_go_back(),
                 forward: session.history.can_go_forward(),
                 genome,
@@ -391,12 +389,26 @@ impl Genie {
         ))
     }
 
+    /// The list under the locus box. It has the message about the text in the box, the button that
+    /// asks Ensembl, and the names that the text can become.
     fn suggestion_menu(&self) -> Option<Element<'_, Message>> {
         let session = self.session.as_ref()?;
         let suggestions = self.suggestions();
-        if suggestions.is_empty() {
+        if suggestions.is_empty() && self.locus_error.is_none() {
             return None;
         }
+        let error = self.locus_error.as_deref().map(|error| {
+            container(text(error).size(12).style(style::muted))
+                .width(Length::Fill)
+                .padding([3, 8])
+        });
+        let ask = self.offers_ensembl().then(|| {
+            button(text("Ask Ensembl").size(12))
+                .width(Length::Fill)
+                .padding([3, 8])
+                .style(style::ghost)
+                .on_press(Message::VariantAsked)
+        });
         let contigs = session.reference.assembly.contigs();
         let rows = suggestions
             .into_iter()
@@ -431,7 +443,8 @@ impl Genie {
                 .on_press(Message::SuggestionChosen(position))
                 .into()
             });
-        let menu = container(column(rows).spacing(1))
+        let menu = container(column![].push(error).push(ask).extend(rows).spacing(1))
+            .id("locus-menu")
             .width(chrome::LOCUS_WIDTH)
             .padding(4)
             .style(style::menu);

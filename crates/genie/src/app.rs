@@ -7109,6 +7109,23 @@ ORIGIN
         (start..end).contains(&position) && end - start < 10_000
     }
 
+    /// A message shows in the list under the box. So a long message takes no room from the buttons
+    /// of the title bar.
+    #[test]
+    fn locus_messages_show_under_the_box() {
+        let mut genie = human_genome();
+        for name in ["NM_000546.6:c.215C>G", "chr9"] {
+            typed(&mut genie, name);
+            let error = genie.locus_error.clone().unwrap();
+            assert!(shows(&genie, &error), "{error}");
+            let menu = bounds(&genie, "locus-menu");
+            assert!(menu.y >= crate::chrome::BAR_HEIGHT, "{menu:?}");
+            assert!(menu.width <= crate::chrome::LOCUS_WIDTH, "{menu:?}");
+        }
+        let _ = genie.update(Message::LocusEdited(String::new()));
+        assert!(genie.locus_error.is_none());
+    }
+
     /// The name goes out after a click on the button, and a new text in the box takes the button
     /// away.
     #[test]
