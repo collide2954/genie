@@ -343,6 +343,18 @@ The BLAT server of UCSC finds where a sequence aligns in the whole genome, also 
 - Click a chromosome on the ruler or on a track to show it. Drag across a part of a chromosome to show that region. Put the pointer on the data to see its card.
 - Back and forward return to the whole-genome view. Sessions keep it.
 
+## Circular view
+
+The circular view shows the main chromosomes around a circle, or one contig that closes a circle. Use it for the translocations of a tumor, and for plasmids, bacteria and mitochondria.
+
+- Right-click the ruler and click **Circular view**, or use **Show the circular view** in the palette. The view is in place of the tracks. A contig of 20 Mb or less opens alone. **Genome** and the name of the contig in the bar change between the two.
+- The open tracks are rings, in their order from the outside. Signals, coverage and variants show as bars from 0 to the highest value. The highest hundredth of the values is cut, so that one peak does not make the others flat.
+- Features show as arrows when a track has 3,000 of them or less. Else the ring shows how many there are. Around a single contig, each feature has its name.
+- Deletions, duplications, inversions and breakends of VCF files are curves in the middle, and so are the links of BEDPE files. The legend tells their colors and how many there are. A track shows up to 2,000 of them. In a genome, a link within 0.1 % of the circle does not show, which is about 3 Mb in human.
+- Put the pointer on a part of the circle to see what it is. Click a feature or a place to go there. A click on a curve shows its two ends side by side, or in one view when they are 100 kb apart or less.
+- genie does not read the structural variants of a file on a server that is larger than 8 MB.
+- **Export…** saves the circle as a PNG or SVG image.
+
 ## Annotations
 
 - Click the bookmark button to show the annotations. Push Ctrl+D (Cmd+D on macOS) to add the view as a region. To add a range, hold Shift and drag on the ruler.

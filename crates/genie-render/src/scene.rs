@@ -162,6 +162,12 @@ pub enum Primitive {
         corners: [(f32, f32); 4],
         paint: Paint,
     },
+    /// A line through points when it has a width, else a filled outline with corners at the points.
+    Path {
+        points: Vec<(f32, f32)>,
+        width: Option<f32>,
+        paint: Paint,
+    },
 }
 
 impl Primitive {
@@ -185,10 +191,8 @@ impl Primitive {
             | Self::Note { y, .. } => *y,
             Self::Arc { base, .. } => *base,
             Self::Line { from, to, .. } => from.1.min(to.1),
-            Self::Ribbon { corners, .. } => corners
-                .iter()
-                .map(|corner| corner.1)
-                .fold(f32::INFINITY, f32::min),
+            Self::Ribbon { corners, .. } => top(corners),
+            Self::Path { points, .. } => top(points),
         }
     }
 
@@ -210,9 +214,22 @@ impl Primitive {
                     corner.1 += by;
                 }
             }
+            Self::Path { points, .. } => {
+                for point in points {
+                    point.1 += by;
+                }
+            }
         }
         self
     }
+}
+
+/// The height of the highest of some points.
+fn top(points: &[(f32, f32)]) -> f32 {
+    points
+        .iter()
+        .map(|point| point.1)
+        .fold(f32::INFINITY, f32::min)
 }
 
 /// The marks of a lane of this height with another size for the ranges of values at its right. A
@@ -349,13 +366,18 @@ mod tests {
                 corners: [(1.0, 2.0), (3.0, 2.0), (3.0, 2.0), (1.0, 2.0)],
                 paint: Paint::Muted,
             },
+            Primitive::Path {
+                points: vec![(1.0, 7.0), (3.0, 2.0), (3.0, 5.0)],
+                width: None,
+                paint: Paint::Muted,
+            },
         ];
         assert_eq!(
             primitives.clone().map(|primitive| primitive.anchor()),
-            [2.0; 8]
+            [2.0; 9]
         );
         let tops = primitives.map(|primitive| primitive.lowered(10.0).anchor());
-        assert_eq!(tops, [12.0; 8]);
+        assert_eq!(tops, [12.0; 9]);
     }
 
     #[test]

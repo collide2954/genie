@@ -63,6 +63,11 @@ pub fn scene(viewport: Viewport, height: f32, bands: &[Band]) -> Vec<Primitive> 
     primitives
 }
 
+/// The paint of a band with this stain, for a drawing of the bands in another shape.
+pub fn stain(stain: Stain) -> Paint {
+    Paint::Stain(ink(stain).0)
+}
+
 fn ink(stain: Stain) -> (u8, f32) {
     match stain {
         Stain::Gneg => (0, BAND_HEIGHT),

@@ -264,7 +264,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
             let mut marks: Option<Frame> = None;
             for primitive in &self.primitives {
                 match primitive {
-                    Primitive::Chevron { .. } | Primitive::Arc { .. } | Primitive::Line { .. } => {
+                    Primitive::Chevron { .. }
+                    | Primitive::Arc { .. }
+                    | Primitive::Line { .. }
+                    | Primitive::Path { width: Some(_), .. } => {
                         let frame =
                             marks.get_or_insert_with(|| Frame::with_bounds(renderer, bounds));
                         stroke_mark(frame, primitive, bounds, look);
@@ -272,15 +275,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                     Primitive::Ribbon { corners, paint } => {
                         let frame =
                             marks.get_or_insert_with(|| Frame::with_bounds(renderer, bounds));
-                        let at = |(x, y): (f32, f32)| Point::new(bounds.x + x, bounds.y + y);
-                        let path = Path::new(|builder| {
-                            builder.move_to(at(corners[0]));
-                            for corner in &corners[1..] {
-                                builder.line_to(at(*corner));
-                            }
-                            builder.close();
-                        });
-                        frame.fill(&path, color(*paint, look));
+                        frame.fill(&outline(corners, bounds, true), color(*paint, look));
+                    }
+                    Primitive::Path { points, paint, .. } => {
+                        let frame =
+                            marks.get_or_insert_with(|| Frame::with_bounds(renderer, bounds));
+                        frame.fill(&outline(points, bounds, true), color(*paint, look));
                     }
                     Primitive::Rect {
                         x,
@@ -354,6 +354,23 @@ pub fn visible(bounds: Rectangle, viewport: &Rectangle) -> Option<Rectangle> {
     bounds.intersection(viewport)
 }
 
+/// The path through points of a scene. A closed one goes back to its first point.
+fn outline(points: &[(f32, f32)], bounds: Rectangle, closed: bool) -> Path {
+    Path::new(|builder| {
+        for (index, (x, y)) in points.iter().enumerate() {
+            let point = Point::new(bounds.x + x, bounds.y + y);
+            if index == 0 {
+                builder.move_to(point);
+            } else {
+                builder.line_to(point);
+            }
+        }
+        if closed {
+            builder.close();
+        }
+    })
+}
+
 fn stroke_mark(frame: &mut Frame, primitive: &Primitive, bounds: Rectangle, look: Look) {
     let (path, width, paint) = match primitive {
         Primitive::Chevron {
@@ -402,6 +419,11 @@ fn stroke_mark(frame: &mut Frame, primitive: &Primitive, bounds: Rectangle, look
             );
             (path, *width, *paint)
         }
+        Primitive::Path {
+            points,
+            width: Some(width),
+            paint,
+        } => (outline(points, bounds, false), *width, *paint),
         _ => return,
     };
     let stroke = Stroke::default()

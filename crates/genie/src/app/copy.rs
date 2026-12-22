@@ -10,10 +10,10 @@ use crate::menu;
 use crate::reference::Reference;
 use crate::shortcuts::Command;
 
-use super::{Copying, Genie, Message, Plotting, Priming};
+use super::{Circling, Copying, Genie, Message, Plotting, Priming};
 
 /// The two copy items, a separator, and the items of the dot plot and of primer design.
-pub(super) const MENU_HEIGHT: f32 = 106.0;
+pub(super) const MENU_HEIGHT: f32 = 128.6;
 const SEQUENCE_LIMIT: u64 = 1_000_000;
 const TOO_LONG: &str = "genie copies up to 1 Mb of sequence. Zoom in, or choose a smaller region.";
 
@@ -75,6 +75,12 @@ impl Genie {
             menu::item(
                 "Dot plot with itself",
                 Message::Plot(Plotting::Itself(region)),
+                false,
+                true
+            ),
+            menu::item(
+                "Circular view",
+                Message::Circle(Circling::Toggle),
                 false,
                 true
             ),

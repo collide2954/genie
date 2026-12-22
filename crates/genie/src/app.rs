@@ -49,6 +49,7 @@ mod assemblies;
 mod blat;
 mod caching;
 mod cells;
+mod circle;
 #[cfg(test)]
 mod clips;
 mod consensus;
@@ -113,6 +114,7 @@ pub(crate) use around::Surrounding;
 pub(crate) use assemblies::Assembling;
 pub(crate) use blat::Blatting;
 pub(crate) use cells::Celling;
+pub(crate) use circle::Circling;
 pub(crate) use consensus::Agreeing;
 pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
@@ -241,6 +243,8 @@ pub struct Genie {
     protein: Option<protein::ProteinPanel>,
     /// The expression of the two alleles of each gene.
     alleles: Option<allelic::AlleleTable>,
+    /// The circular view in place of the tracks.
+    circle: Option<circle::CircleView>,
     /// The depth of the read tracks on the exons of a feature track.
     exons: Option<exons::ExonTable>,
     /// The reads with each variant of a variant track.
@@ -390,6 +394,7 @@ impl Default for Genie {
             quality: None,
             protein: None,
             alleles: None,
+            circle: None,
             exons: None,
             support: None,
             folded: None,
@@ -1002,6 +1007,8 @@ pub enum Message {
     Protein(Proteining),
     /// The expression of the two alleles of each gene.
     Alleles(Balancing),
+    /// The circular view of the genome or of a contig.
+    Circle(Circling),
     /// The depth of the read tracks on the exons of a feature track.
     Exons(Exoning),
     /// The reads with each variant of a variant track.
@@ -1361,10 +1368,11 @@ impl Genie {
         let folded = self.refresh_folded();
         let protein = self.refresh_protein();
         let alleles = self.refresh_alleles();
+        let circle = self.refresh_circle();
         self.answer();
         self.stats.update = started.elapsed();
         Task::batch([
-            task, own, plot, around, exons, support, folded, protein, alleles,
+            task, own, plot, around, exons, support, folded, protein, alleles, circle,
         ])
     }
 
@@ -1427,6 +1435,7 @@ impl Genie {
             | Message::Quality(_)
             | Message::Protein(_)
             | Message::Alleles(_)
+            | Message::Circle(_)
             | Message::Exons(_)
             | Message::Support(_)
             | Message::Folded(_)
@@ -1553,6 +1562,7 @@ impl Genie {
             Message::Folded(folding) => self.folding(folding),
             Message::Protein(proteining) => self.proteining(proteining),
             Message::Alleles(balancing) => self.balancing(balancing),
+            Message::Circle(circling) => self.circling(circling),
             Message::Report(reporting) => self.reporting(reporting),
             Message::Quality(judging) => {
                 self.judging(judging);

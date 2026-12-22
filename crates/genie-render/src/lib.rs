@@ -3,6 +3,7 @@ pub mod around;
 pub mod bands;
 pub mod card;
 pub mod cells;
+pub mod circle;
 pub mod consensus;
 pub mod contacts;
 pub mod controls;

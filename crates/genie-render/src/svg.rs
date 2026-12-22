@@ -561,6 +561,18 @@ pub fn draw(svg: &mut Svg, primitives: &[Primitive], (left, top): (f32, f32), lo
                 let points = corners.map(|(x, y)| (left + x, top + y));
                 svg.polygon(&points, color(*paint));
             }
+            Primitive::Path {
+                points,
+                width,
+                paint,
+            } => {
+                let moved = points.iter().map(|(x, y)| (left + x, top + y));
+                let points: Vec<(f32, f32)> = moved.collect();
+                match width {
+                    Some(width) => svg.stroke(&points, color(*paint), *width),
+                    None => svg.polygon(&points, color(*paint)),
+                }
+            }
         }
     }
     if crisp {

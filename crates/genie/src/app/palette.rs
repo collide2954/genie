@@ -410,7 +410,7 @@ fn ld_actions(track: &Track) -> Vec<Action> {
 
 /// The actions of the bases of the reference, which find a sequence, BLAT a sequence, compare the
 /// view with itself and design primers.
-fn sequence_actions(keys: &Keys) -> [Action; 4] {
+fn sequence_actions(keys: &Keys) -> [Action; 5] {
     [
         running("Find a sequence…", Command::Find, keys),
         Action::new("BLAT a sequence…", "", Message::Blat(Blatting::Open(None))),
@@ -418,6 +418,11 @@ fn sequence_actions(keys: &Keys) -> [Action; 4] {
             "Show the dot plot of the view with itself",
             "",
             Message::Plot(super::Plotting::Itself(None)),
+        ),
+        Action::new(
+            "Show the circular view",
+            "",
+            Message::Circle(super::Circling::Toggle),
         ),
         Action::new(
             "Design primers for the view…",

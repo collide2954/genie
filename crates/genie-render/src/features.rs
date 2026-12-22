@@ -611,7 +611,8 @@ mod tests {
                 | Primitive::Note { .. }
                 | Primitive::Arc { .. }
                 | Primitive::Line { .. }
-                | Primitive::Ribbon { .. } => {
+                | Primitive::Ribbon { .. }
+                | Primitive::Path { .. } => {
                     panic!("features have no range labels, arcs, lines or bands")
                 }
             };

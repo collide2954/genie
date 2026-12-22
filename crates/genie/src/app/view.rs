@@ -466,6 +466,8 @@ impl Genie {
             super::dotplot::plot_view(session, plot)
         } else if let Some(exons) = self.folded_view(session) {
             exons
+        } else if let Some(circle) = self.circle_view(session) {
+            circle
         } else {
             let mut main = column![self.browser(session)];
             if let Some(bar) = self.review_bar(session) {

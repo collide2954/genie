@@ -41,6 +41,7 @@ mod against;
 pub mod allelic;
 pub mod around;
 mod cells;
+pub mod circle;
 mod columns;
 mod consensus;
 mod contacts;

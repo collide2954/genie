@@ -7,6 +7,7 @@ pub mod association;
 mod band;
 pub mod binding;
 pub mod cells;
+pub mod circle;
 pub mod codon;
 pub mod compare;
 pub mod composition;
