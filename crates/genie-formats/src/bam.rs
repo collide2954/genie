@@ -703,6 +703,59 @@ pub mod tests {
         }
     }
 
+    /// A scan gives the reads of one contig that touch a region, with the bytes of each record.
+    #[test]
+    fn scans_give_the_reads_of_a_region() {
+        let mut bytes = head(&[("chr1", 1_000), ("chr2", 1_000)]);
+        let on = |contig: i32, start, name| {
+            let mut record = read(start, name, 0, &[(4, 0)], "ACGT");
+            record[4..8].copy_from_slice(&contig.to_le_bytes());
+            record
+        };
+        let records = [
+            on(0, 100, "a"),
+            on(0, 200, "b"),
+            on(1, 100, "c"),
+            on(1, 107, "d"),
+            on(-1, 100, "e"),
+        ];
+        bytes.extend(records.concat());
+        let found = |contig: &str, region| {
+            let mut names = Vec::new();
+            let mut sizes = 0;
+            let header = super::scan(
+                &mut bytes.as_slice(),
+                contig,
+                region,
+                |record, alignment| {
+                    names.push(alignment.name);
+                    sizes += record.len() + 4;
+                    Ok(())
+                },
+            );
+            assert_eq!(header.unwrap().references.len(), 2);
+            (names.concat(), sizes)
+        };
+        let size = records[0].len();
+        assert_eq!(
+            found("chr1", Region::between(0, 1_000)),
+            ("ab".to_owned(), 2 * size)
+        );
+        assert_eq!(
+            found("chr1", Region::between(103, 150)),
+            ("a".to_owned(), size)
+        );
+        assert_eq!(
+            found("chr2", Region::between(0, 107)),
+            ("c".to_owned(), size)
+        );
+        assert_eq!(
+            found("chr2", Region::between(104, 108)),
+            ("d".to_owned(), size)
+        );
+        assert_eq!(found("chr3", Region::between(0, 1_000)), (String::new(), 0));
+    }
+
     #[test]
     fn small_tags_keep_their_text_and_long_or_shown_ones_stay_out() {
         let mut aux = Vec::new();

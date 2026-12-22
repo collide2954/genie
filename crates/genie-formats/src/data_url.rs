@@ -43,7 +43,7 @@ fn unbase64(text: &str) -> Option<Vec<u8>> {
                 b'/' => 63,
                 _ => return None,
             };
-            group = (group << 6) | u32::from(value);
+            group = group * 64 + u32::from(value);
         }
         group <<= 6 * (4 - chunk.len());
         let [_, first, second, third] = group.to_be_bytes();
@@ -86,6 +86,7 @@ mod tests {
         for (url, bytes) in [
             ("plain", &b"plain"[..]),
             ("data:,a%20b%2", b"a b%2"),
+            ("data:,a%2Fb%7e", b"a/b~"),
             ("data:text/plain;base64,aGk=", b"hi"),
             ("data:;BASE64,/+8A", &[0xFF, 0xEF, 0]),
         ] {
