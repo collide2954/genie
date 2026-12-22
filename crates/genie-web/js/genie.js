@@ -28,6 +28,8 @@
   const BROWSER_STEP = 100;
   // How long the hint about the wheel shows, in milliseconds.
   const HINT_TIME = 1500;
+  // The width of a menu that has only the link, in pixels.
+  const LINK_WIDTH = 190;
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   // A press that moves fewer pixels than this is a click.
   const CLICK = 4;
@@ -155,6 +157,49 @@
       bytes[index] = binary.charCodeAt(index);
     }
     return bytes;
+  }
+
+  // The number of the viewers that the page made. A link names a viewer by its number.
+  let made = 0;
+
+  // Gives the part of a link after # that shows a locus in a viewer of the page. The first viewer
+  // needs no number.
+  function fragment(number, locus) {
+    const bare = encodeURIComponent(locus.replace(/,/g, '')).replace(/%3A/g, ':');
+    return '#genie' + (number > 1 ? number : '') + '=' + bare;
+  }
+
+  // Gives the locus that the address of the page has for a viewer, or null.
+  function linked(number) {
+    const found = /^#genie(\d*)=(.+)$/.exec(location.hash);
+    if (!found || Number(found[1] || 1) !== number) {
+      return null;
+    }
+    try {
+      return decodeURIComponent(found[2]);
+    } catch {
+      return null;
+    }
+  }
+
+  // Puts text on the clipboard. A page without the clipboard of the browser copies the text from
+  // a field that nobody sees.
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.cssText = 'position: fixed; opacity: 0';
+      document.body.append(area);
+      area.select();
+      const copied = document.execCommand('copy');
+      area.remove();
+      if (!copied) {
+        throw new Error('The browser did not copy the link.');
+      }
+    }
   }
 
   // Gives the bytes of percent-encoded text, as in a data URL without base64.
@@ -785,6 +830,8 @@
           this.unmenu();
         }
       };
+      made += 1;
+      this.place = made;
       this.host = document.createElement('div');
       this.host.className = 'genie-viewer';
       this.host.tabIndex = 0;
@@ -802,7 +849,6 @@
       this.page = document.createElement('div');
       this.hint = document.createElement('div');
       this.hint.className = 'hint';
-      this.hint.textContent = (MAC ? 'Cmd' : 'Ctrl') + '+wheel to zoom';
       // The views of the options, the view that shows from 0, and the bar that steps through them.
       this.views = Array.isArray(options.views) ? options.views : [];
       this.at = 0;
@@ -820,6 +866,7 @@
         goto: (locus) => this.ready.then(() => this.goto(locus)),
         view: (number) => this.ready.then(() => this.view(number)),
         locus: () => this.locus(),
+        link: () => this.link(),
         setTheme: (theme) => this.setTheme(theme),
         toSvg: (options) => this.ready.then(() => this.svg(options || {})),
         toPng: (options) => this.ready.then(() => this.png(options || {})),
@@ -875,7 +922,35 @@
       this.listen();
       this.paint();
       this.stepped();
+      this.follow();
       return this.handle;
+    }
+
+    // Shows the locus that the address of the page has for this viewer. A link with a wrong locus
+    // leaves the view as it is.
+    follow() {
+      const locus = linked(this.place);
+      if (locus === null || !this.number) {
+        return;
+      }
+      try {
+        this.goto(locus);
+        this.host.scrollIntoView({ block: 'nearest' });
+      } catch (fault) {
+        report(fault);
+      }
+    }
+
+    // The address of the page with the locus of the view. It is empty before the viewer is ready
+    // and after it closes.
+    link() {
+      const locus = this.locus();
+      return locus && location.href.replace(/#.*$/, '') + fragment(this.place, locus);
+    }
+
+    // Puts the link to the view on the clipboard and tells how it went.
+    copyLink() {
+      copy(this.link()).then(() => this.tip('Link copied'), (fault) => this.tip(fault.message));
     }
 
     // The width of the view, from the options or from the element.
@@ -900,6 +975,7 @@
       host.addEventListener('keydown', (event) => this.key(event));
       host.addEventListener('contextmenu', (event) => this.context(event));
       host.addEventListener('blur', () => this.ring(true));
+      window.addEventListener('hashchange', () => this.follow(), { signal: this.stop.signal });
       if (!(Number(this.options.width) >= 1) && typeof ResizeObserver === 'function') {
         this.observer = new ResizeObserver(() => this.resize());
         this.observer.observe(host);
@@ -1072,18 +1148,20 @@
       this.shown = 'null';
     }
 
-    // A right click on a lane opens the menu of its track, as in the app.
+    // A right click on a lane opens the menu of its track, as in the app. Each menu ends with the
+    // link to the view, and at another place of the page the menu has only the link.
     context(event) {
       if (!this.number) {
         return;
       }
       const box = this.page.getBoundingClientRect();
       const track = this.module.lane(this.number, event.clientY - box.top);
-      if (track === null) {
-        return;
-      }
       this.unhover();
-      this.showMenu(this.module.menu(this.number, track), track, event.clientX, event.clientY);
+      const link = { kind: 'choice', words: 'Copy link to this view', act: { copyLink: true } };
+      const words = track === null ? null : this.module.menu(this.number, track);
+      const items = words ? words.items.concat({ kind: 'separator' }, link) : [link];
+      const menu = Object.assign({ width: LINK_WIDTH }, words, { items: items });
+      this.showMenu(menu, track, event.clientX, event.clientY);
     }
 
     // Shows a menu of a track at a point of the window, in the place where the app shows it.
@@ -1118,6 +1196,11 @@
     // the samples of the track closes the kept card, as in the app. After a range with a wrong
     // number, the menu stays open and tells what its fields need.
     act(track, act) {
+      if (act.copyLink) {
+        this.unmenu();
+        this.copyLink();
+        return;
+      }
       const wrong = act.range && this.menu ? this.menu.querySelector('.wrong') : null;
       try {
         this.module.act(this.number, track, act);
@@ -1157,7 +1240,7 @@
         event.preventDefault();
         this.pan(-event.deltaY * lines);
       } else if (event.deltaY !== 0) {
-        this.tip();
+        this.tip((MAC ? 'Cmd' : 'Ctrl') + '+wheel to zoom');
       }
     }
 
@@ -1195,8 +1278,9 @@
       }
     }
 
-    // Shows the hint about the wheel for a short time.
-    tip() {
+    // Shows a hint for a short time.
+    tip(words) {
+      this.hint.textContent = words;
       this.hint.classList.add('shown');
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.hint.classList.remove('shown'), HINT_TIME);

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A link shows a place in a viewer of the page</title>
+</head>
+<body>
+<pre id="result">waiting</pre>
+<div id="first" style="width: 400px"></div>
+<div id="second" style="width: 400px"></div>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  history.replaceState(null, '', '#genie2=chr17:1011-1030');
+  const options = {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT' },
+    locus: 'chr17:1,001-1,020',
+    tracks: [{ name: 'genes', type: 'bed', data: 'chr17\t1004\t1016\tA\n' }],
+  };
+  const first = genie.mount(document.getElementById('first'), options);
+  const second = genie.mount(document.getElementById('second'), options);
+  const root = (name) => document.querySelector('#' + name + ' .genie-viewer').shadowRoot;
+  const address = location.href.replace(/#.*$/, '');
+  const moved = () => new Promise((done) => {
+    window.addEventListener('hashchange', () => setTimeout(done), { once: true });
+  });
+  // Right-clicks a viewer at a height of its page and gives the words of the menu.
+  const rightClick = (name, y) => {
+    const page = root(name).querySelector('svg').getBoundingClientRect();
+    const host = document.querySelector('#' + name + ' .genie-viewer');
+    const at = { bubbles: true, clientX: page.left + 200, clientY: page.top + y };
+    host.dispatchEvent(new MouseEvent('contextmenu', at));
+    return Array.from(root(name).querySelectorAll('.menu .item')).map((item) => item.textContent);
+  };
+  check.equal('a viewer that is not ready has no link', first.link(), '');
+  Promise.all([first.ready, second.ready]).then(() => {
+    check.equal('the link leaves the other viewer alone', first.locus(), 'chr17:1,001-1,020');
+    check.equal('the link shows its place', second.locus(), 'chr17:1,011-1,030');
+    check.equal('the first viewer has no number', first.link(), address + '#genie=chr17:1001-1020');
+    check.equal('the second viewer has a number', second.link(), address + '#genie2=chr17:1011-1030');
+    const wait = moved();
+    location.hash = '#genie=chr17:1021-1040';
+    return wait;
+  }).then(() => {
+    check.equal('a new address moves the viewer', first.locus(), 'chr17:1,021-1,040');
+    const wait = moved();
+    location.hash = '#genie=nowhere:1-5';
+    return wait;
+  }).then(() => {
+    check.equal('a wrong locus leaves the view as it is', first.locus(), 'chr17:1,021-1,040');
+    check.equal('the ruler has a menu with the link', rightClick('first', 8).join(), 'Copy link to this view');
+    const height = root('first').querySelector('svg').getBoundingClientRect().height;
+    const items = rightClick('first', height - 8);
+    check.truthy('the menu of a track has more items', items.length > 1, items.join());
+    check.equal('the menu of a track ends with the link', items[items.length - 1], 'Copy link to this view');
+    root('first').querySelector('.menu .item:last-child').click();
+    check.equal('a click closes the menu', root('first').querySelector('.menu'), null);
+    return new Promise((done) => setTimeout(done, 200));
+  }).then(() => {
+    const words = root('first').querySelector('.hint').textContent;
+    check.truthy('a hint tells how the copy went', /^Link copied$|did not copy/.test(words), words);
+  }).catch((error) => {
+    check.fail('links show their place', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

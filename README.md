@@ -48,6 +48,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 - genie gets the genome files from the UCSC Genome Browser download server. It reads the sequence over the web, as for other [files on the web](#files-on-the-web).
 - RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts.
 - Type a gene name, for example BRCA1, in the locus box to go to the gene.
+- Paste a link to a view of a web page of genie in the locus box to go to its locus.
 - Type the name of a variant, for example `rs6265`, `NM_000546.6:c.215C>G`, `TP53:p.Pro72Arg` or `chr17:g.7676154G>C`, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.
 - If no open track has the variant, click **Ask Ensembl** under the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.
 - The overview strip shows the chromosome bands. Put the pointer on a band to see its name. If a genome has no band data, the strip is a plain bar.
@@ -894,6 +895,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 - `ready`: a promise that resolves when the viewer shows its page, or rejects with the fault.
 - `goto(locus)` goes to a locus, and `locus()` gives the locus that shows.
 - `view(2)` shows the second view of `views`.
+- `link()` gives the address of the page with the locus of the view, for example `page.html#genie=chr17:43044295-43125483`.
 - `setTheme('dark')` and `setTheme('light')` change the theme.
 - `toSvg()` gives the page as SVG, with the fonts of genie in it. `toPng({ scale: 2 })` gives a PNG. Both take a `theme`, and both wait for the data of files on a server.
 - `destroy()` removes the viewer from the page.
@@ -913,6 +915,8 @@ A signal track shows bars or a line, as in the app. The track menu sets the styl
 Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
 
 A right click on the viewer opens only the menus of genie, and the browser shows no menu of its own there. To copy words from a kept card, select them and use Ctrl+C (Cmd+C on a Mac).
+
+To share a view, right-click the viewer and click **Copy link to this view**. The link is the address of the page with the locus after `#genie=`. When somebody opens the link, the viewer shows that place. A page can have more than one viewer. The link of the second one has `#genie2=`, and so on. The link has the locus, but it does not have the changes that you made in a track menu.
 
 Make the scripts with `tools/web.ps1`. The script writes them to `target/web` with their SHA-256 checksums in `SHA256SUMS`. The version of the two scripts must be the same. Each release of genie has these files.
 

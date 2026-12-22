@@ -7216,6 +7216,17 @@ ORIGIN
     }
 
     #[test]
+    fn links_to_a_view_of_a_page_move_the_view() {
+        let mut genie = human_genome();
+        typed(
+            &mut genie,
+            "https://example.org/page.html#genie2=chr1:7000-7100",
+        );
+        assert!(genie.locus_error.is_none());
+        assert!(looks_at(&genie, 7_050), "{:?}", span(&genie));
+    }
+
+    #[test]
     fn genomic_names_and_open_transcripts_move_the_view() {
         let mut genie = human_genome();
         typed(&mut genie, "chr1:g.7000A>G");

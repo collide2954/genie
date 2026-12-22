@@ -136,7 +136,8 @@
     check.equal('a press outside the menu closes it', menu(), null);
     const top = svg.getBoundingClientRect().top + 2;
     check.equal('a right click above the lanes shows no menu of the browser', rightClick(svg, 300, top), false);
-    check.equal('a right click above the lanes opens no menu', menu(), null);
+    check.equal('a right click above the lanes opens the menu with the link', menu().textContent, 'Copy link to this view');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, bubbles: true }));
     check.equal('the page around the viewer keeps the menu of the browser', rightClick(document.body, 300, 500), true);
     const gene = find(315, 'B');
     check.truthy('gene B shows its card', gene >= 0, 'no card');

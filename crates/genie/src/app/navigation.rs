@@ -19,6 +19,28 @@ use super::{
 const SUGGESTIONS: usize = 8;
 const MIN_SWEEP: f64 = 3.0;
 
+/// The locus in a link to a view of a web page of genie, which comes after `#genie=`. The link of
+/// another viewer of the page has its number, as in `#genie2=`. Nothing for another text.
+fn linked_locus(text: &str) -> Option<String> {
+    let (_, rest) = text.trim().split_once("#genie")?;
+    let locus = rest
+        .trim_start_matches(|sign: char| sign.is_ascii_digit())
+        .strip_prefix('=')?;
+    let mut bytes = Vec::with_capacity(locus.len());
+    let mut left = locus.as_bytes();
+    while let [first, rest @ ..] = left {
+        let digits = rest.get(..2).filter(|_| *first == b'%');
+        let code = digits
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
+        bytes.push(code.unwrap_or(*first));
+        left = if code.is_some() { &rest[2..] } else { rest };
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|locus| !locus.is_empty())
+}
+
 fn resolve(session: &Session, text: &str, counting: Counting) -> Option<Target> {
     let assembly = &session.reference.assembly;
     assembly.resolve_counted(text, counting).ok().or_else(|| {
@@ -341,6 +363,7 @@ impl Genie {
             return Task::none();
         };
         let text = self.draft.take().unwrap_or_else(|| session.loci(counting));
+        let text = linked_locus(&text).unwrap_or(text);
         if text.split_whitespace().nth(1).is_some() {
             return self.submit_many(text, counting);
         }
@@ -722,5 +745,33 @@ impl Genie {
             }
         });
         self.fetch()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::linked_locus;
+
+    #[test]
+    fn links_to_a_view_have_a_locus() {
+        for (link, locus) in [
+            (
+                "https://example.org/page.html#genie=chr17:5-90",
+                "chr17:5-90",
+            ),
+            (" file:///page.html#genie12=chr1:1-5 ", "chr1:1-5"),
+            ("page.html#genie=HLA%7CA%2901:1-5", "HLA|A)01:1-5"),
+            ("page.html#genie=100%:1-5", "100%:1-5"),
+        ] {
+            assert_eq!(linked_locus(link).as_deref(), Some(locus), "{link}");
+        }
+        for other in [
+            "chr17:5-90",
+            "page.html#genie",
+            "page.html#genie=",
+            "page.html#sec-genie",
+        ] {
+            assert_eq!(linked_locus(other), None, "{other}");
+        }
     }
 }

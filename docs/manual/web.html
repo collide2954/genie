@@ -121,6 +121,7 @@
 <li><code>ready</code>: a promise that resolves when the viewer shows its page, or rejects with the fault.</li>
 <li><code>goto(locus)</code> goes to a locus, and <code>locus()</code> gives the locus that shows.</li>
 <li><code>view(2)</code> shows the second view of <code>views</code>.</li>
+<li><code>link()</code> gives the address of the page with the locus of the view, for example <code>page.html#genie=chr17:43044295-43125483</code>.</li>
 <li><code>setTheme('dark')</code> and <code>setTheme('light')</code> change the theme.</li>
 <li><code>toSvg()</code> gives the page as SVG, with the fonts of genie in it. <code>toPng({ scale: 2 })</code> gives a PNG. Both take a <code>theme</code>, and both wait for the data of files on a server.</li>
 <li><code>destroy()</code> removes the viewer from the page.</li>
@@ -133,6 +134,7 @@
 <p>A signal track shows bars or a line, as in the app. The track menu sets the style, the range and the shared scale. The data is a bedGraph file, a bigWig file, or the part of a signal file from <code>genie page</code> or the export dialog.</p>
 <p>Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and <code>genie image</code> draws the tracks as the options set them.</p>
 <p>A right click on the viewer opens only the menus of genie, and the browser shows no menu of its own there. To copy words from a kept card, select them and use Ctrl+C (Cmd+C on a Mac).</p>
+<p>To share a view, right-click the viewer and click <b>Copy link to this view</b>. The link is the address of the page with the locus after <code>#genie=</code>. When somebody opens the link, the viewer shows that place. A page can have more than one viewer. The link of the second one has <code>#genie2=</code>, and so on. The link has the locus, but it does not have the changes that you made in a track menu.</p>
 <p>Make the scripts with <code>tools/web.ps1</code>. The script writes them to <code>target/web</code> with their SHA-256 checksums in <code>SHA256SUMS</code>. The version of the two scripts must be the same. Each release of genie has these files.</p>
 <h3 id="files-on-a-server">Files on a server</h3>
 <p>A track can have the address of its file in <code>url</code>, in place of its data. The page then reads the file from the server, as the app does with <a href="files.html#files-on-the-web">files on the web</a>.</p>
