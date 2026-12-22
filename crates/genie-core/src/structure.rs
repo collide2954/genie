@@ -1,6 +1,8 @@
 //! The structure of a protein from its alpha carbons. It has the helices and the strands, and the
 //! chain that has the amino acids of a transcript.
 
+use std::collections::HashMap;
+
 /// The place of an atom in ångström.
 pub type Point = [f32; 3];
 
@@ -69,16 +71,16 @@ fn fold(five: &[Residue]) -> Fold {
     if !five.windows(2).all(|pair| is_next(&pair[0], &pair[1])) {
         return Fold::Coil;
     }
-    let far = |place: &(usize, usize, f32, f32)| distance(five[place.0].at, five[place.1].at);
-    if SHAPE
-        .iter()
-        .all(|place| (far(place) - place.2).abs() < HELIX)
-    {
+    let is_near = |wanted: fn(&(usize, usize, f32, f32)) -> f32, most: f32| {
+        SHAPE.iter().all(|place| {
+            let far = distance(five[place.0].at, five[place.1].at);
+            let wanted = wanted(place);
+            (wanted - most..wanted + most).contains(&far)
+        })
+    };
+    if is_near(|place| place.2, HELIX) {
         Fold::Helix
-    } else if SHAPE
-        .iter()
-        .all(|place| (far(place) - place.3).abs() < STRAND)
-    {
+    } else if is_near(|place| place.3, STRAND) {
         Fold::Strand
     } else {
         Fold::Coil
@@ -137,19 +139,47 @@ fn matches(residues: &[Residue], protein: &[u8], shift: i32) -> (usize, usize) {
     })
 }
 
+/// The amino acids in a row that a chain and a protein must share at a shift.
+const SEED: usize = 4;
+/// The most places of a seed in the protein.
+const MANY: usize = 200;
+/// The most shifts of a chain that genie compares over all of its amino acids.
+const TRIED: usize = 8;
+
+/// The shifts with the most seeds, which are short pieces that a chain and a protein share. The
+/// numbers of the file come first, so that they win against a shift that is as good.
+fn shifts(residues: &[Residue], seeds: &HashMap<&[u8], Vec<i32>>) -> Vec<i32> {
+    let mut votes: HashMap<i32, usize> = HashMap::new();
+    for four in residues.windows(SEED) {
+        let aminos: Vec<u8> = four.iter().map(|residue| residue.amino).collect();
+        let is_run = four
+            .windows(2)
+            .all(|pair| pair[0].number.checked_add(1) == Some(pair[1].number));
+        let places = seeds.get(aminos.as_slice()).filter(|_| is_run);
+        for place in places.into_iter().flatten() {
+            if let Some(shift) = place.checked_sub(four[0].number) {
+                *votes.entry(shift).or_default() += 1;
+            }
+        }
+    }
+    let mut votes: Vec<(i32, usize)> = votes.into_iter().collect();
+    votes.sort_unstable_by_key(|(shift, count)| (std::cmp::Reverse(*count), *shift));
+    let best = votes.into_iter().take(TRIED).map(|(shift, _)| shift);
+    std::iter::once(0).chain(best).collect()
+}
+
 /// Finds the chain of a structure with the amino acids of a protein. The numbers of a file can
 /// start at another place than the protein, and some amino acids can be mutated.
 pub fn place(model: &Model, protein: &[u8]) -> Option<Placed> {
-    let length = i32::try_from(protein.len()).ok()?;
+    let mut seeds: HashMap<&[u8], Vec<i32>> = HashMap::new();
+    for (seed, place) in protein.windows(SEED).zip(1..) {
+        seeds.entry(seed).or_default().push(place);
+    }
+    // A piece at more places than this does not show which shift is right.
+    seeds.retain(|_, places| places.len() <= MANY);
     let mut best: Option<Placed> = None;
     for (chain, found) in model.chains.iter().enumerate() {
-        let numbers = found.residues.iter().map(|residue| residue.number);
-        let (Some(first), Some(last)) = (numbers.clone().min(), numbers.max()) else {
-            continue;
-        };
-        // The numbers of the file come first, so that they win against a shift that is as good.
-        let shifts = 1_i32.saturating_sub(last)..=length.saturating_sub(first);
-        for shift in std::iter::once(0).chain(shifts) {
+        for shift in shifts(&found.residues, &seeds) {
             let (same, all) = matches(&found.residues, protein, shift);
             if best.is_none_or(|best| same > best.same) {
                 best = Some(Placed {
@@ -234,6 +264,27 @@ mod tests {
         assert_eq!(folds(&[]), []);
     }
 
+    /// A helix and a strand can differ from the perfect ones. With a rise of 1.9, a helix is still
+    /// one, and with 2.6 it is none.
+    #[test]
+    fn folds_can_be_a_little_different() {
+        let turn = |degrees: f32, rise: f32| {
+            let point = |index: usize| {
+                let turn = (index as f32 * degrees).to_radians();
+                [2.3 * turn.cos(), 2.3 * turn.sin(), index as f32 * rise]
+            };
+            words((0..5).map(point).collect())
+        };
+        assert_eq!(turn(100.0, 1.9), "HHHHH");
+        assert_eq!(turn(100.0, 2.6), ".....");
+        // The strand goes forward by 3.0 in place of 3.3.
+        let flat = |index: usize| {
+            let side = if index.is_multiple_of(2) { 1.1 } else { -1.1 };
+            [side, 0.0, index as f32 * 3.0]
+        };
+        assert_eq!(words((0..5).map(flat).collect()), ".SSS.");
+    }
+
     /// A gap ends a helix and a strand.
     #[test]
     fn gaps_end_a_fold() {
@@ -303,6 +354,63 @@ mod tests {
         assert_eq!(place(&first, PROTEIN).map(|placed| placed.shift), Some(-49));
         let last = model(vec![chain("A", -9, "PENNVLSPLP")]);
         assert_eq!(place(&last, PROTEIN).map(|placed| placed.shift), Some(36));
+    }
+
+    /// A large structure takes no more time than a small one for each amino acid.
+    #[test]
+    fn large_structures_are_fast() {
+        let letters = b"ACDEFGHIKLMNPQRSTVWY";
+        let mut seed = 7_u64;
+        let mut protein = |count: usize| -> String {
+            let next = |_| {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                char::from(letters[(seed >> 40) as usize % letters.len()])
+            };
+            (0..count).map(next).collect()
+        };
+        let own = protein(30_000);
+        let mut chains: Vec<Chain> = (0..20).map(|_| chain("X", 1, &protein(2_000))).collect();
+        chains.push(chain("Y", 7, &own[20_000..22_000]));
+        // Without the seeds, this needs more than a billion comparisons.
+        let start = std::time::Instant::now();
+        let placed = place(&model(chains), own.as_bytes()).unwrap();
+        assert_eq!(
+            (placed.chain, placed.shift, placed.same),
+            (20, 19_994, 2_000)
+        );
+        assert!(start.elapsed().as_secs() < 5);
+    }
+
+    /// A protein can have a domain two times. The numbers of the file tell which one it is. Else it
+    /// is the first one.
+    #[test]
+    fn repeated_domains_keep_their_numbers() {
+        let protein = b"MSDPSVEPPLSQETGGGSDPSVEPPLSQET";
+        let shift = |first| {
+            let placed = place(&model(vec![chain("A", first, "SDPSVEPPLSQET")]), protein);
+            placed.map(|placed| (placed.shift, placed.same))
+        };
+        assert_eq!(shift(2), Some((0, 13)));
+        assert_eq!(shift(18), Some((0, 13)));
+        assert_eq!(shift(100), Some((-98, 13)));
+    }
+
+    /// A gap in the numbers of a chain is no run, and a repeat of one amino acid has no seed.
+    #[test]
+    fn seeds_are_runs_of_the_chain() {
+        let mut gapped = chain("A", 101, "MEEPQSDPSVEPPLSQ");
+        for (residue, number) in gapped.residues.iter_mut().zip((101..).step_by(2)) {
+            residue.number = number;
+        }
+        assert_eq!(place(&model(vec![gapped]), PROTEIN), None);
+        let same = "K".repeat(300);
+        let own = place(&model(vec![chain("A", 1, &same)]), same.as_bytes());
+        assert_eq!(
+            own.map(|placed| (placed.shift, placed.same)),
+            Some((0, 300))
+        );
+        let moved = place(&model(vec![chain("A", 500, &same)]), same.as_bytes());
+        assert_eq!(moved, None);
     }
 
     /// Ten amino acids and 70 % of them must be the same.
