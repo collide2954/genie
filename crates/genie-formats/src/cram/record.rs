@@ -639,16 +639,16 @@ fn known(bases: &mut [u8]) -> bool {
     whole
 }
 
-/// The tags of a read and their bytes as BAM holds them, with its read group. The MM tag counts the
-/// bases of the read. So a read has no modified bases when it has a hard clip, or bases that nobody
-/// knows (`whole` is false).
+/// The tags of a read and their bytes as BAM holds them, with its read group after the tag bytes
+/// `aux` of its record. The MM tag counts the bases of the read. So a read has no modified bases
+/// when it has a hard clip, or bases that nobody knows (`whole` is false).
 fn tags(
     raw: &Raw,
+    mut aux: Vec<u8>,
     groups: &[String],
     (cigar, sequence): (&[(Op, u32)], &[u8]),
     whole: bool,
 ) -> (Tags, Vec<u8>) {
-    let mut aux = raw.aux.clone();
     if let Some(group) = usize::try_from(raw.group)
         .ok()
         .and_then(|index| groups.get(index))
@@ -665,6 +665,56 @@ fn tags(
     (tags, aux)
 }
 
+/// The read of a record, with the number of its reference and its tag bytes as BAM holds them.
+/// The read takes the name, the qualities and the tag bytes of the record and does not copy them.
+fn alignment(
+    mut raw: Raw,
+    groups: &[String],
+    reference: &Bases,
+    substitutions: &[[u8; 4]; 5],
+) -> (i32, Alignment, Vec<u8>) {
+    let (cigar, mut sequence) = if raw.mapped() {
+        rebuild(&raw, reference, substitutions)
+    } else {
+        (Vec::new(), std::mem::take(&mut raw.bases))
+    };
+    if raw.cf & NO_SEQUENCE != 0 {
+        sequence.clear();
+    }
+    let whole = known(&mut sequence);
+    let aux = std::mem::take(&mut raw.aux);
+    let (tags, aux) = tags(&raw, aux, groups, (&cigar, &sequence), whole);
+    let mate = (raw.mate_reference >= 0 && raw.mate_position >= 1).then(|| Mate {
+        contig: raw.mate_reference as usize,
+        start: (raw.mate_position - 1) as u64,
+        insert: raw.tlen.unwrap_or(0),
+    });
+    let qualities = if raw.cf & QUALITIES != 0 && raw.qualities.first() != Some(&0xFF) {
+        raw.qualities
+    } else {
+        Vec::new()
+    };
+    let read = Alignment {
+        name: text(raw.name),
+        start: u64::try_from(raw.position - 1).unwrap_or(0),
+        flags: raw.flags,
+        mapq: raw.mapq,
+        cigar,
+        bases: sequence,
+        qualities,
+        mate,
+        tags,
+    };
+    (raw.reference, read, aux)
+}
+
+/// The name of a read as text. A name of UTF-8 bytes keeps its memory. Other bytes become
+/// `U+FFFD`, as `String::from_utf8_lossy` gives them.
+fn text(name: Vec<u8>) -> String {
+    String::from_utf8(name)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+}
+
 /// The reads of a slice with the numbers of their references. Each read also has its tags as BAM
 /// holds them, with its read group. With `only`, genie builds just the reads of that reference, so
 /// it needs only the bases of that reference.
@@ -678,65 +728,40 @@ pub(crate) fn decode(
 ) -> Result<Vec<(i32, Alignment, Vec<u8>)>, Error> {
     let mut records = raw_records(header, slice, blocks, LIMIT)?;
     link_mates(&mut records)?;
-    let wanted: Vec<&Raw> = records
-        .iter()
-        .filter(|raw| only.is_none_or(|id| raw.reference == id))
-        .collect();
-    let bases = references(cram, header, slice, blocks, &wanted, fetch)?;
+    records.retain(|raw| only.is_none_or(|id| raw.reference == id));
+    let bases = {
+        let wanted: Vec<&Raw> = records.iter().collect();
+        references(cram, header, slice, blocks, &wanted, fetch)?
+    };
     let empty = Bases {
         start: 0,
         letters: Vec::new(),
         outside: b'N',
     };
-    let mut reads = Vec::with_capacity(wanted.len());
-    for raw in wanted {
-        let (cigar, mut sequence) = if raw.mapped() {
-            rebuild(
-                raw,
-                bases.get(&raw.reference).unwrap_or(&empty),
-                &header.substitutions,
-            )
-        } else {
-            (Vec::new(), raw.bases.clone())
-        };
-        if raw.cf & NO_SEQUENCE != 0 {
-            sequence.clear();
-        }
-        let whole = known(&mut sequence);
-        let (tags, aux) = tags(raw, &cram.groups, (&cigar, &sequence), whole);
-        let mate = (raw.mate_reference >= 0 && raw.mate_position >= 1).then(|| Mate {
-            contig: raw.mate_reference as usize,
-            start: (raw.mate_position - 1) as u64,
-            insert: raw.tlen.unwrap_or(0),
-        });
-        let alignment = Alignment {
-            name: String::from_utf8_lossy(&raw.name).into_owned(),
-            start: u64::try_from(raw.position - 1).unwrap_or(0),
-            flags: raw.flags,
-            mapq: raw.mapq,
-            cigar,
-            bases: sequence,
-            qualities: if raw.cf & QUALITIES != 0 && raw.qualities.first() != Some(&0xFF) {
-                raw.qualities.clone()
-            } else {
-                Vec::new()
-            },
-            mate,
-            tags,
-        };
-        reads.push((raw.reference, alignment, aux));
-    }
-    Ok(reads)
+    // Each read takes the memory of its record. So the reads need little more memory than the
+    // records, which take the room of the slice or less.
+    Ok(records
+        .into_iter()
+        .map(|raw| {
+            let reference = bases.get(&raw.reference).unwrap_or(&empty);
+            alignment(raw, &cram.groups, reference, &header.substitutions)
+        })
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
+    use genie_core::alignment::{Alignment, Mate};
+
     use super::super::bits::LIMIT;
     use super::super::encoding::{Encoding, Huffman, Number};
     use super::super::{Compression, Error, Slice};
-    use super::{Bases, Feature, Op, REVERSE, Raw, known, push, raw_records, rebuild, tags};
+    use super::{
+        Bases, Feature, NO_SEQUENCE, Op, QUALITIES, REVERSE, Raw, UNMAPPED, alignment, known, push,
+        raw_records, rebuild, tags, text,
+    };
 
     const ROOM: usize = 1 << 20;
 
@@ -842,7 +867,7 @@ mod tests {
                 flags,
                 ..read.clone()
             };
-            let (tags, bytes) = tags(&read, &groups, (cigar, b"ACGCGCG"), whole);
+            let (tags, bytes) = tags(&read, read.aux.clone(), &groups, (cigar, b"ACGCGCG"), whole);
             assert_eq!(tags.group.as_deref(), Some("second"));
             assert_eq!(bytes, [&read.aux[..], b"RGZsecond\0"].concat());
             tags.mods.calls.iter().map(|call| call.at).collect()
@@ -876,6 +901,103 @@ mod tests {
 
     fn records(header: &Compression, count: usize) -> Result<Vec<Raw>, Error> {
         raw_records(header, &slice(count), &[], ROOM)
+    }
+
+    /// A mapped record of 4 bases at the first base of the reference.
+    fn record() -> Raw {
+        records(&reads(4, None), 1).unwrap().remove(0)
+    }
+
+    /// The read of a record on the reference ACGT.
+    fn read_of(record: Raw) -> (i32, Alignment, Vec<u8>) {
+        let reference = Bases {
+            start: 0,
+            letters: b"ACGT".to_vec(),
+            outside: b'N',
+        };
+        alignment(record, &[], &reference, &[[b'N'; 4]; 5])
+    }
+
+    /// A read takes the name, the qualities and the tag bytes of its record, and an unmapped read
+    /// also takes its bases. It does not copy them, so the reads need little more memory than the
+    /// records of a slice.
+    #[test]
+    fn reads_take_the_memory_of_their_records() {
+        let mut mapped = record();
+        mapped.cf = QUALITIES;
+        mapped.name = b"r1".to_vec();
+        mapped.qualities = vec![30; 4];
+        mapped.aux = b"XAZx\0".to_vec();
+        let places = (
+            mapped.name.as_ptr(),
+            mapped.qualities.as_ptr(),
+            mapped.aux.as_ptr(),
+        );
+        let (id, read, aux) = read_of(mapped);
+        assert_eq!(
+            (read.name.as_ptr(), read.qualities.as_ptr(), aux.as_ptr()),
+            places
+        );
+        assert_eq!((id, read.name.as_str(), read.start), (0, "r1", 0));
+        assert_eq!(read.bases, b"ACGT");
+        let mut alone = record();
+        alone.flags = UNMAPPED;
+        alone.bases = b"TTGA".to_vec();
+        let place = alone.bases.as_ptr();
+        let read = read_of(alone).1;
+        assert_eq!(
+            (read.bases.as_ptr(), &read.bases[..]),
+            (place, &b"TTGA"[..])
+        );
+    }
+
+    /// A read keeps the qualities of its record when the record says that it has them, and they
+    /// do not start with `0xFF`. A read without its sequence has no bases.
+    #[test]
+    fn reads_keep_the_qualities_that_their_records_have() {
+        let qualities = |cf: i32, first: u8| {
+            let mut kept = record();
+            kept.cf = cf;
+            kept.qualities = vec![first, 30, 30, 30];
+            read_of(kept).1.qualities.len()
+        };
+        assert_eq!(qualities(QUALITIES, 30), 4);
+        assert_eq!(qualities(0, 30), 0);
+        assert_eq!(qualities(QUALITIES, 0xFF), 0);
+        let mut bare = record();
+        bare.cf = NO_SEQUENCE;
+        assert_eq!(read_of(bare).1.bases, [0; 0]);
+    }
+
+    /// A read has a mate when its record gives the reference of the mate and a first base of 1 or
+    /// more.
+    #[test]
+    fn reads_have_mates_where_their_records_place_them() {
+        let mate = |contig: i32, place: i64| {
+            let mut paired = record();
+            paired.mate_reference = contig;
+            paired.mate_position = place;
+            paired.tlen = Some(5);
+            read_of(paired).1.mate
+        };
+        let at = |contig: usize, start: u64| {
+            Some(Mate {
+                contig,
+                start,
+                insert: 5,
+            })
+        };
+        assert_eq!(mate(0, 1), at(0, 0));
+        assert_eq!(mate(2, 9), at(2, 8));
+        assert_eq!(mate(-1, 7), None);
+        assert_eq!(mate(2, 0), None);
+    }
+
+    /// A name with bytes that are not UTF-8 gets `U+FFFD` in their place.
+    #[test]
+    fn names_that_are_not_utf8_get_replacement_characters() {
+        assert_eq!(text(b"r1".to_vec()), "r1");
+        assert_eq!(text(b"r\xFF1".to_vec()), "r\u{FFFD}1");
     }
 
     #[test]
