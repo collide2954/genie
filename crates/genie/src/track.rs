@@ -25,7 +25,7 @@ use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Assembly, Feature, Named, Names, Region, Strand, Viewport};
 use genie_formats::features::Kind;
 use genie_formats::fields::{self, Field, Rule};
-use genie_formats::{bbi, bed, bedmethyl, gff, gzip, htsget, tabix, vcf};
+use genie_formats::{bbi, bed, bedmethyl, gfa, gff, gzip, htsget, tabix, vcf};
 use genie_render::alignments::{self, Look, MethylationLane};
 use genie_render::consensus::Lane;
 use genie_render::features::Mode;
@@ -49,6 +49,7 @@ pub mod domains;
 pub mod exons;
 mod features;
 mod fragments;
+pub mod graphs;
 mod gwas;
 mod job;
 pub mod junctions;
@@ -75,6 +76,7 @@ pub use contacts::{ContactFile, Showing};
 pub use domains::DomainFile;
 pub use features::FeatureFile;
 pub use fragments::FragmentFile;
+pub use graphs::GraphFile;
 pub use gwas::GwasFile;
 pub use job::Job;
 pub use junctions::JunctionFile;
@@ -211,6 +213,14 @@ impl Source {
         match &self.format {
             Format::Contacts(file) => (file.normalizations(), file.normalization(choice)),
             _ => (&[], 0),
+        }
+    }
+
+    /// The graph of a file with a pangenome.
+    pub fn graph(&self) -> Option<&GraphFile> {
+        match &self.format {
+            Format::Variants(VariantFile::Graph(file)) => Some(file),
+            _ => None,
         }
     }
 
@@ -773,6 +783,8 @@ pub struct Plot {
     pub consensus: bool,
     /// Whether a read track shows a Sashimi plot of its coverage and its splice junctions.
     pub sashimi: bool,
+    /// Whether a variant track shows its variants as a graph in a lane.
+    pub graph: bool,
     /// Whether a read track shows its isoforms, with a row for each chain of splice junctions of
     /// its reads in place of the reads.
     pub isoforms: bool,
@@ -816,6 +828,7 @@ impl Default for Plot {
             range: None,
             consensus: false,
             sashimi: false,
+            graph: false,
             isoforms: false,
             cells: false,
             junction_reads: 1,
@@ -2153,6 +2166,11 @@ impl Track {
         });
         let arrangement = Arrangement::plain(source.samples().len());
         let rows = Arc::new(Rows::new(&arrangement, row_size(&source)));
+        let graph = source.graph();
+        if let Some(graph) = graph {
+            graph.choose(assembly);
+        }
+        let graph = graph.is_some();
         Self {
             id,
             name: source.name.clone(),
@@ -2167,6 +2185,7 @@ impl Track {
             options: Options::default(),
             plot: Plot {
                 range,
+                graph,
                 ..Plot::default()
             },
             height: None,
@@ -2765,6 +2784,8 @@ pub enum Change {
     Consensus,
     /// Show the reads of a track as a Sashimi plot, or show the reads again.
     Sashimi,
+    /// Shows the variants of a track as a graph in a lane, or removes the lane.
+    Graph,
     /// Show the isoforms of the reads of a track, or show the reads again.
     Isoforms,
     /// Show a lane with the coverage of each cell type of a track, or show the reads again.
@@ -2832,6 +2853,7 @@ pub fn change(tracks: &mut Vec<Track>, id: u64, change: Change) {
         | Change::Mods
         | Change::Consensus
         | Change::Sashimi
+        | Change::Graph
         | Change::Isoforms
         | Change::CellLanes
         | Change::Splicing(_)
@@ -2927,6 +2949,7 @@ fn replot(plot: &mut Plot, change: Change) {
         Change::Pairs => plot.look.pairs = !plot.look.pairs,
         Change::Mods => plot.look.mods = !plot.look.mods,
         Change::Consensus => plot.consensus = !plot.consensus,
+        Change::Graph => plot.graph = !plot.graph,
         Change::Sashimi => {
             plot.sashimi = !plot.sashimi;
             plot.isoforms &= !plot.sashimi;
@@ -3082,6 +3105,7 @@ pub fn contig_names(names: &[String], assembly: &Assembly) -> Vec<Option<String>
 pub fn is_track(location: &Location) -> bool {
     let name = location.name();
     location.htsget().is_some()
+        || gfa::is_name(&name)
         || is_bam(&name)
         || is_cram(&name)
         || is_vcf(&name)
@@ -3386,6 +3410,9 @@ pub fn open_with(
         Format::Features(FeatureFile::records(reading)?)
     } else if is_vcf(&name) || is_bcf(&name) {
         Format::Variants(VariantFile::open(reading, &name, index)?)
+    } else if gfa::is_name(&name) {
+        let file = GraphFile::open(reading, &name)?;
+        Format::Variants(VariantFile::Graph(Box::new(file)))
     } else if is_bigbed(&name) || is_bigwig(&name) {
         open_bbi(reading, &name, crate::catalog::label(&location.to_string()))?
     } else if is_hic(&name) {

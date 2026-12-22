@@ -22,6 +22,7 @@ pub mod epiallele;
 mod feature;
 pub mod fold;
 pub mod gene;
+pub mod graph;
 pub mod haplotag;
 pub mod hgvs;
 mod history;

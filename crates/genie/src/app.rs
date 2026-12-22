@@ -66,6 +66,8 @@ mod find;
 mod folded;
 mod genes;
 mod gnomad;
+#[cfg(test)]
+mod graphs;
 mod guides;
 mod hover;
 mod hubs;

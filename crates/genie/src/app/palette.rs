@@ -359,14 +359,20 @@ fn view_actions(track: &Track) -> Vec<Action> {
 /// The most samples of a variant track whose B-allele frequency the palette offers.
 const FRACTION_ACTIONS: usize = 500;
 
-/// The actions that show the B-allele frequency of a sample of a variant track, and that
-/// remove the lane.
+/// The actions that show the graph lane of a variant track or the B-allele frequency of a sample,
+/// and that remove the lanes.
 fn fraction_actions(track: &Track) -> Vec<Action> {
     if !track.source.has_variants() {
         return Vec::new();
     }
     let (id, name) = (track.id, track.name.as_str());
     let change = move |sample| Message::TrackChanged(id, Change::Baf(sample));
+    let words = if track.plot.graph {
+        "Remove the graph lane"
+    } else {
+        "Show the variants as a graph"
+    };
+    let graph = Action::new(words, name, Message::TrackChanged(id, Change::Graph));
     let mut actions: Vec<Action> = track
         .source
         .samples()
@@ -382,6 +388,7 @@ fn fraction_actions(track: &Track) -> Vec<Action> {
         let words = "Remove the B-allele frequency lane";
         actions.push(Action::new(words, name, change(None)));
     }
+    actions.push(graph);
     actions
 }
 

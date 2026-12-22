@@ -71,6 +71,11 @@ pub enum Reason {
     BadSignals,
     NotStructure,
     LargeStructure,
+    GfaVersion,
+    UnknownSegment,
+    OverlapGraph,
+    LargeGraph,
+    NoGraphReference,
 }
 
 impl fmt::Display for Error {
@@ -186,6 +191,19 @@ impl fmt::Display for Reason {
             Self::BadSignals => "the values of the signal are not valid",
             Self::NotStructure => "the file has no alpha carbon of a protein",
             Self::LargeStructure => "the structure has more than 100,000 amino acids",
+            Self::GfaVersion => "genie reads GFA files of version 1",
+            Self::UnknownSegment => "the line names a segment that is not in the file",
+            Self::OverlapGraph => {
+                "the segments overlap, as in the graph of an assembly, and genie reads the graphs of \
+                 pangenomes"
+            }
+            Self::LargeGraph => {
+                "the graph has more than 1 GB of bases or 200 million steps, so make a graph of one \
+                 chromosome or of a region"
+            }
+            Self::NoGraphReference => {
+                "the graph has no walks, no paths and no places on a reference"
+            }
         })
     }
 }

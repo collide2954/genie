@@ -1536,7 +1536,9 @@ fn variants_detail(
     let top = arcs + super::view::strips(track);
     let room = super::view::fraction_height(data);
     let ld = super::view::ld_height(track, panel, contig);
-    let under = y - top - variants::SITE_HEIGHT;
+    let graph = super::view::graph_height(track);
+    let above = y - top - variants::SITE_HEIGHT;
+    let under = above - graph;
     if y < arcs {
         let name = &session.reference.assembly.contigs()[contig].name;
         let breakends = variants::Breakends::new(&calls.variants, name);
@@ -1548,6 +1550,11 @@ fn variants_detail(
             None,
         ));
     }
+    if (0.0..graph).contains(&above) {
+        let index = genie_render::graph::hit(viewport, &calls.variants, (x, above))?;
+        let variant = calls.variants[index].clone();
+        return Some(variant_detail(session, (track, contig), variant, None));
+    }
     if (0.0..room).contains(&under) {
         return fraction_detail(track, data, viewport, (x, under));
     }
@@ -1555,7 +1562,11 @@ fn variants_detail(
         let data = super::view::ld_data(track, panel, contig)?;
         return ld_detail(session, (contig, data), viewport, (x, under - room));
     }
-    let y = if under >= room + ld { y - room - ld } else { y };
+    let y = if under >= room + ld {
+        y - graph - room - ld
+    } else {
+        y
+    };
     let rows = &track.rows;
     let below = (y - top).max(0.0);
     let (index, line) = variants::hit(viewport, &calls.variants, mode, rows, x, below)?;
@@ -1831,6 +1842,8 @@ pub(super) async fn pick(tracks: bool) -> Option<PathBuf> {
                     "cnr",
                     "hic",
                     "mcool",
+                    "gfa",
+                    "rgfa",
                     "cool",
                     "tab",
                     "paf",

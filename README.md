@@ -120,6 +120,7 @@ A dialog shows the tracks of the hub for the open genome, in their groups: super
 | Signal track | bigWig (`.bw`), bedGraph (plain, gzip or bgzip), and bedMethyl from modkit (plain, gzip or bgzip) |
 | Interaction track | bigInteract (`.bb`), BEDPE (`.bedpe`, plain or gzip, up to 50 MB), and loop lists of Juicer and HiCCUPS (`.txt`, plain or gzip) |
 | Junction track | STAR splice junctions (`SJ.out.tab`), and junction BED files of TopHat and regtools. Plain or gzip, up to 50 MB |
+| Pangenome graph | GFA 1 (`.gfa`, `.rgfa`) from `minigraph`, Minigraph-Cactus, PGGB and `vg`, plain or gzip |
 | Hi-C track | Juicer `.hic` (versions 6 to 9), and cooler `.cool` and `.mcool`, as from the 4D Nucleome project |
 | Fragment track | Fragment files of Cell Ranger ATAC (`fragments.tsv.gz`), with a tabix index, or plain or gzip up to 256 MB. See [Single-cell](#single-cell) |
 | Table track | Tab-separated tables compressed with bgzip and indexed with `tabix -s -b -e`, for example the CADD scores (`.tsv.gz`, `.txt.gz` and others, with `.tbi` or `.csi`) |
@@ -565,6 +566,20 @@ A table under the tracks counts the reads that have each variant of a file, in e
 - Click **Only in others** to hide the other variants. Click a row to go to its variant, and click the name of a column to sort the rows by it.
 - The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as `<DEL>`, has no row.
 - **Export…** saves the rows as a TSV file, with the counts for each track.
+
+## Pangenome graphs
+
+A pangenome graph has the genomes of more than one person. Its segments are pieces of sequence, and each haplotype is a walk through them. genie shows such a graph on the genome that is open.
+
+- Open a GFA file as a track. Files from `minigraph`, Minigraph-Cactus, PGGB and `vg` work. genie uses the walks (`W` lines) or the paths (`P` lines) of the haplotypes. A file of `minigraph` has no haplotypes, so genie finds the other ways from its links.
+- Each place where a haplotype leaves the reference is a bubble. A bubble shows as a variant, with its other sequences as alleles, and each haplotype has a row. So filters, cards, the variant table and the comparison with a VCF file work as for other variants.
+- The **graph lane** shows the reference as a bar, and each other allele as a segment over it. A line goes from the start of the bubble to the segment and back to its end. The segment is as wide as its bases, up to 160 pixels. An allele with more haplotypes has thicker lines, and an allele without bases has only the line. Up to four alleles fit over each other. A wide view shows the ones with the most bases.
+- Click **Graph** in the menu of the track to hide the lane. A VCF or BCF track has the same item, which shows its variants as a graph.
+- A web page or a file for the web viewer has the bubbles as variants, without the graph lane.
+- The header of the file names its references (`RS`). Else genie takes the walks with a name such as GRCh38 or CHM13, or the first one. When a file has more than one, genie takes the one whose contigs have the lengths of the open genome.
+- A bubble can be inside a larger one. A haplotype that goes around the larger one has no allele at the smaller one.
+- A card shows the haplotypes with each allele and the names of the segments. An allele longer than 1,000 bases has its length in place of its bases.
+- genie reads all of the file, so a graph of one chromosome or of a region works best. The limit is 4 GB on your computer and 200 MB on the web, with up to 1 GB of bases and 200 million steps. To make a smaller graph, use `vg chunk` or `odgi extract`.
 
 ## LD
 

@@ -80,6 +80,11 @@ fn allele(variant: &Variant) -> Allele {
     }
 }
 
+/// The color of the change of a variant.
+pub(crate) fn allele_paint(variant: &Variant, shade: Shade) -> Paint {
+    Paint::Allele(allele(variant), shade)
+}
+
 fn strength(call: Call) -> u8 {
     match call {
         Call::Missing => 0,
@@ -368,7 +373,7 @@ fn outline(x: f32, y: f32, width: f32, height: f32) -> [Primitive; 4] {
 
 /// The left edge and the width of the marks of a site. The marks are at least `NARROWEST` pixels
 /// wide, around the middle of a short site.
-fn cell(viewport: Viewport, span: Region) -> (f32, f32) {
+pub(crate) fn cell(viewport: Viewport, span: Region) -> (f32, f32) {
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
     let left = px(span.start());
     let extent = px(span.end()) - left;

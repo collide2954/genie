@@ -13,8 +13,8 @@ use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape, hint_m
 use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
 use genie_render::svg::Face;
 use genie_render::{
-    alignments, contacts, features, fractions, ld, links, manhattan, matches, overview, ratio,
-    ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
+    alignments, contacts, features, fractions, graph, ld, links, manhattan, matches, overview,
+    ratio, ruler, samples, sashimi, segments, sequence, signal, species, translation, variants,
 };
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -1389,15 +1389,22 @@ fn variants_body(
     let trios = track.trios_on(contig);
     let mut marks = variants::trio_marks(viewport, found, mode, rows, &trios);
     marks.extend(variants::scene(viewport, found, mode, rows));
+    let graph = graph_height(track);
     let lane = baf.map_or(0.0, fraction_height);
     let linked = ld_data(track, panel, contig);
     let ld = if linked.is_some() { ld::HEIGHT } else { 0.0 };
     primitives.extend(
-        variants::rows_lowered(marks, lane + ld)
+        variants::rows_lowered(marks, graph + lane + ld)
             .into_iter()
             .map(|primitive| primitive.lowered(top)),
     );
     let under = top + variants::SITE_HEIGHT;
+    if track.plot.graph {
+        let size = session.drawing.labels.size;
+        let shown = graph::lane(viewport, found, size).into_iter();
+        primitives.extend(shown.map(|primitive| primitive.lowered(under)));
+    }
+    let under = under + graph;
     if let Some(data) = baf {
         let shown = fraction_lane(session, track, panel, data);
         primitives.extend(shown.into_iter().map(|primitive| primitive.lowered(under)));
@@ -1535,6 +1542,11 @@ fn density_body(
             .map(|primitive| primitive.lowered(density)),
     );
     Body::Scene(primitives, total)
+}
+
+/// The height of the graph lane of a variant track, or 0 without the lane.
+pub(super) fn graph_height(track: &Track) -> f32 {
+    if track.plot.graph { graph::HEIGHT } else { 0.0 }
 }
 
 /// The height of the lane of the B-allele frequencies of a variant track, or 0 without the
@@ -2458,7 +2470,7 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
         Some(Content::Variants(calls)) => {
             let arcs = variants::breakend_height(&calls.variants) + strips(track);
             let ld = ld_height(track, panel, contig);
-            let above = arcs + variants::SITE_HEIGHT + lane + ld;
+            let above = arcs + variants::SITE_HEIGHT + graph_height(track) + lane + ld;
             variants::shape(above, mode, &track.rows)
         }
         Some(Content::Reads(pile)) => read_shape(session, track, (panel, mode, repack), pile),

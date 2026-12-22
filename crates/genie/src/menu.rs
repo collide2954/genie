@@ -503,7 +503,7 @@ fn kind_height(track: &Track) -> f32 {
             .filter(|rows| **rows > 0)
             .map(|rows| *rows as f32 * LINK_HEIGHT + SEPARATOR_HEIGHT)
             .sum();
-        VARIANTS_HEIGHT + lanes
+        VARIANTS_HEIGHT + LINK_HEIGHT + SEPARATOR_HEIGHT + lanes
     } else if track.source.is_bedmethyl() {
         SIGNAL_HEIGHT + choices + LINK_HEIGHT + SEPARATOR_HEIGHT
     } else if matches!(track.source.made(), Some(Made::Gc(_))) {
@@ -979,8 +979,11 @@ fn kind_items<'a>(
             .push(separator())
             .spacing(1)
     } else if track.source.has_variants() {
+        let graph = Message::TrackChanged(id, Change::Graph);
         column(modes)
             .spacing(1)
+            .push(item("Graph", graph, track.plot.graph, true))
+            .push(separator())
             .extend(fraction_items(track))
             .extend(ld_items(track))
     } else if track.source.has_ratio() {

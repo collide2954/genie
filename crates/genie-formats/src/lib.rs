@@ -35,6 +35,7 @@ pub mod fragments;
 pub mod genark;
 pub mod genbank;
 pub mod genepred;
+pub mod gfa;
 pub mod gff;
 #[cfg(feature = "net")]
 pub mod gnomad;

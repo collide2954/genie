@@ -455,6 +455,7 @@ fn plot(section: &Section) -> Plot {
         range: section.value("range").and_then(range),
         consensus: section.value("consensus") == Some("on"),
         sashimi: section.value("sashimi") == Some("on"),
+        graph: section.value("graph") == Some("on"),
         isoforms: section.value("isoforms") == Some("on"),
         cells: section.value("cell lanes") == Some("on"),
         junction_reads: section
@@ -665,6 +666,9 @@ fn plot_entries(plot: &Plot) -> Vec<(&'static str, String)> {
     }
     if plot.consensus {
         entries.push(("consensus", on()));
+    }
+    if plot.graph {
+        entries.push(("graph", on()));
     }
     if plot.sashimi {
         entries.push(("sashimi", on()));
@@ -1456,6 +1460,11 @@ mod tests {
         assert!(text.contains("junction reads = 5"), "{text}");
         assert_eq!(Saved::parse(&text, &base()), Ok(sashimi));
         assert!(!saved().text(&base()).contains("sashimi"));
+        let mut graph = saved();
+        graph.tracks[0].plot.graph = true;
+        let text = graph.text(&base());
+        assert!(text.contains("graph = on"), "{text}");
+        assert_eq!(Saved::parse(&text, &base()), Ok(graph));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use genie_formats::features::Entry;
 use genie_formats::table::Table;
 use genie_formats::{bcf, gzip, htsget, tabix, vcf};
 
+use super::graphs::GraphFile;
 use super::{Loaded, Memo, PLAIN_LIMIT, Scope, density, is_bcf, is_compressed, plain, tabix_index};
 use crate::location::Location;
 
@@ -51,6 +52,8 @@ pub enum VariantFile {
         samples: Vec<String>,
         infos: Vec<(String, String)>,
     },
+    /// The bubbles of a pangenome graph.
+    Graph(Box<GraphFile>),
 }
 
 impl VariantFile {
@@ -137,6 +140,7 @@ impl VariantFile {
             Self::Indexed { index, .. } | Self::Bcf { index, .. } => index.names(),
             Self::Table { table, .. } => table.contigs(),
             Self::Htsget { contigs, .. } => contigs,
+            Self::Graph(file) => &file.contigs,
         }
     }
 
@@ -146,6 +150,7 @@ impl VariantFile {
             | Self::Table { samples, .. }
             | Self::Htsget { samples, .. } => samples,
             Self::Bcf { header, .. } => &header.vcf.samples,
+            Self::Graph(file) => &file.samples,
         }
     }
 
@@ -155,6 +160,7 @@ impl VariantFile {
             | Self::Table { infos, .. }
             | Self::Htsget { infos, .. } => infos,
             Self::Bcf { header, .. } => &header.vcf.infos,
+            Self::Graph(file) => &file.infos,
         }
     }
 
@@ -189,6 +195,7 @@ impl VariantFile {
                     Loaded::signal(region, tally.summaries(), scope.step)
                 }
                 Self::Htsget { .. } => Loaded::signal(region, Vec::new(), scope.step),
+                Self::Graph(file) => density(region, scope.step, file.starts(contig, region)),
             });
         }
         let variants = self.variants(location, contig, region)?;
@@ -252,6 +259,8 @@ impl VariantFile {
                 let table = vcf::read_fractions(text.as_slice(), sample).map_err(failed)?;
                 Ok(Some(table.query(contig, region)))
             }
+            // A graph has no reads.
+            Self::Graph(_) => Ok(Some(Vec::new())),
         }
     }
 
@@ -300,6 +309,7 @@ impl VariantFile {
                 let table = vcf::read_phased(text.as_slice(), sample).map_err(failed)?;
                 Ok(Some(table.query(contig, region)))
             }
+            Self::Graph(_) => Ok(Some(Vec::new())),
         }
     }
 
@@ -342,6 +352,7 @@ impl VariantFile {
                 })?;
                 Ok(table.query(contig, region))
             }
+            Self::Graph(file) => file.variants(contig, region),
         }
     }
 
@@ -350,7 +361,7 @@ impl VariantFile {
         match self {
             Self::Table { .. } if binary => bcf::names(Bgzf::new(location.open()?)),
             Self::Table { .. } => vcf::names(BufReader::new(location.open()?)),
-            Self::Htsget { .. } => return Ok(Vec::new()),
+            Self::Htsget { .. } | Self::Graph(_) => return Ok(Vec::new()),
             Self::Indexed { .. } | Self::Bcf { .. } => {
                 let size = location.size().unwrap_or(u64::MAX);
                 if size > PLAIN_LIMIT {

@@ -13,6 +13,7 @@ pub mod features;
 pub mod figure;
 pub mod folded;
 pub mod fractions;
+pub mod graph;
 pub mod guides;
 pub mod labels;
 pub mod ld;

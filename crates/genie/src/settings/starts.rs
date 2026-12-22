@@ -98,6 +98,7 @@ impl TrackKind {
             Self::Signals => &["style", "scale", "strands", "methylation"],
             Self::Variants => &[
                 "mode",
+                "graph",
                 "label",
                 "group samples",
                 "sort samples",
