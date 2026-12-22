@@ -193,6 +193,25 @@ pub fn post(url: &Url, kind: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
     }
 }
 
+/// Posts a question to a server that can take up to `wait` for its answer. The question has a
+/// connection of its own. The status comes with the body, because a server can tell in the body
+/// why it does not answer.
+pub fn question(
+    url: &Url,
+    kind: &str,
+    body: &[u8],
+    wait: Duration,
+) -> Result<(u16, Vec<u8>), Error> {
+    let _turn = gate().turn(origin(url));
+    #[cfg(feature = "net-budget")]
+    crate::budget::budget().room(url, 1)?;
+    let mut connection = Connection::open(url, wait)?;
+    let (answer, _) = connection
+        .send(url, Request::Post { kind, body })
+        .map_err(|error| failed(url, error))?;
+    Ok((answer.status, answer.body))
+}
+
 /// How long genie waits before it asks a busy server again. It waits the seconds of the
 /// Retry-After of the server, or longer after each try. An error comes after the last try, or
 /// when the server asks for a long wait.
@@ -369,7 +388,7 @@ struct Connection {
 }
 
 impl Connection {
-    fn open(url: &Url) -> Result<Self, Error> {
+    fn open(url: &Url, wait: Duration) -> Result<Self, Error> {
         let host = url.host.trim_start_matches('[').trim_end_matches(']');
         let addresses = (host, url.port)
             .to_socket_addrs()
@@ -390,7 +409,7 @@ impl Connection {
                 let reason = failure.map(|error| format!(" {error}")).unwrap_or_default();
                 remote(format!("genie cannot connect to {host}.{reason}"))
             })?;
-        tcp.set_read_timeout(Some(WAIT))?;
+        tcp.set_read_timeout(Some(wait))?;
         tcp.set_write_timeout(Some(WAIT))?;
         tcp.set_nodelay(true)?;
         let stream = if url.secure {
@@ -503,7 +522,7 @@ fn exchange(url: &Url, request: Request<'_>) -> Result<Answer, Error> {
             Err(error) => return Err(error),
         }
     }
-    let mut connection = Connection::open(url)?;
+    let mut connection = Connection::open(url, WAIT)?;
     let (answer, keep) = connection
         .send(url, request)
         .map_err(|error| failed(url, error))?;
