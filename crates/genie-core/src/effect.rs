@@ -786,7 +786,7 @@ impl Spliced {
 
 /// The place of an exon base from the coding sequence, in the order of the transcript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Exonic {
+pub enum Exonic {
     /// The name c.-N, for N bases before the first coding base.
     Before(u64),
     /// The name c.N, for the coding base N, from 1.
@@ -1392,10 +1392,48 @@ pub fn protein_blocks(transcript: &Feature, (first, last): (u64, u64)) -> Option
     Spliced::coding(transcript, transcript.coding()?)?.aminos(first, last)
 }
 
+/// The position of a c. name on the genome. The place is `offset` bases from an exon base, in the
+/// order of the transcript. A place with an offset must be in the intron next to the exon base.
+/// Nothing when the transcript does not have the place.
+pub fn coding_position(transcript: &Feature, base: Exonic, offset: i64) -> Option<u64> {
+    if !readable(transcript) {
+        return None;
+    }
+    let Places {
+        exons,
+        first,
+        coding,
+    } = Places::new(transcript, transcript.coding()?)?;
+    let place = match base {
+        Exonic::Before(count) => first.checked_sub(count)?,
+        Exonic::Coding(number) if number <= coding => first + number.checked_sub(1)?,
+        Exonic::Coding(_) => return None,
+        Exonic::After(count) => (first + coding).checked_add(count.checked_sub(1)?)?,
+    };
+    // The blocks go in genome order, so a transcript on the reverse strand counts from their end.
+    let before = exons.length.checked_sub(1)?.checked_sub(place)?;
+    let place = if exons.forward { place } else { before };
+    let position = slice(&exons.blocks, place, place + 1).first()?.start();
+    if offset == 0 {
+        return Some(position);
+    }
+    let (found, way) = if offset.is_positive() == exons.forward {
+        let found = position.checked_add(offset.unsigned_abs())?;
+        (found, Region::between(position + 1, found.checked_add(1)?))
+    } else {
+        let found = position.checked_sub(offset.unsigned_abs())?;
+        (found, Region::between(found, position))
+    };
+    let between = |exon: &Region| exon.overlaps(way);
+    let inside = transcript.span().start() <= found && found < transcript.span().end();
+    (inside && !transcript.blocks().iter().any(between)).then_some(found)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Effect, coding_length, effect, protein_blocks, readable};
+    use super::{Effect, Places, coding_length, effect, protein_blocks, readable};
     use crate::codon::complement;
+    use crate::hgvs::Hgvs;
     use crate::{Feature, Region, Strand};
 
     /// A transcript with exons at 100-130 and 200-260 and a coding part from 112 to 230. It has 16
@@ -1494,6 +1532,25 @@ mod tests {
             genome[*position] = base;
         }
         genome
+    }
+
+    /// The c. name of each position leads back to the position, on both strands. The exons start
+    /// and end at different places than the coding part.
+    #[test]
+    fn names_of_positions_lead_back_to_them() {
+        for strand in [Strand::Forward, Strand::Reverse] {
+            let transcript = Feature::new("T", Region::between(100, 260), strand)
+                .with_blocks(vec![Region::between(100, 130), Region::between(200, 260)])
+                .with_coding(Some(Region::between(112, 230)));
+            let places = Places::new(&transcript, Region::between(112, 230)).unwrap();
+            for position in 100..260 {
+                let name = places.name(position).unwrap();
+                let read = Hgvs::parse(&format!("T:c.{name}")).unwrap();
+                let found = read.on(&transcript);
+                let expected = Some(Region::between(position, position + 1));
+                assert_eq!(found, expected, "{name}");
+            }
+        }
     }
 
     fn change(strand: Strand, position: u64, reference: &str, alternate: &str) -> Effect {
