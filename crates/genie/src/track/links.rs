@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use genie_core::Region;
 use genie_core::interaction::Interaction;
 use genie_formats::bedpe::{self, Bedpe};
-use genie_formats::fields::{self, Field};
+use genie_formats::fields::Field;
 use genie_formats::{bbi, gzip};
 
 use super::{Loaded, PLAIN_LIMIT, is_compressed};
@@ -11,8 +11,6 @@ use crate::location::Location;
 
 /// The widest view that loads the links of a bigInteract file.
 const BIG_SPAN: u64 = 50_000_000;
-/// The first column of a BEDPE file after the ten standard columns, counted from 1.
-const EXTRA_COLUMN: usize = 11;
 
 /// A track of links between two regions, from a bigInteract file or a BEDPE file in memory.
 #[derive(Debug)]
@@ -73,24 +71,7 @@ impl LinkFile {
     pub fn fields(&self, link: &Interaction) -> Vec<Field> {
         match self {
             Self::Big { index } => index.link_fields(&link.extra),
-            Self::Table { bedpe } => {
-                let columns = &bedpe.columns;
-                link.extra
-                    .split('\t')
-                    .enumerate()
-                    .filter(|(place, value)| {
-                        fields::shown(value) && !(*place == 0 && bedpe::rgb(value).is_some())
-                    })
-                    .map(|(place, value)| Field {
-                        label: columns
-                            .get(place)
-                            .filter(|name| !name.is_empty())
-                            .cloned()
-                            .unwrap_or_else(|| format!("Column {}", place + EXTRA_COLUMN)),
-                        value: value.to_owned(),
-                    })
-                    .collect()
-            }
+            Self::Table { bedpe } => bedpe::link_fields(link, &bedpe.columns),
         }
     }
 }

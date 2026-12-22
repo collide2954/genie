@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hi-C maps and links show in a page without a sequence</title>
+</head>
+<body data-picture>
+<pre id="result">waiting</pre>
+<div id="viewer" style="width: 800px"></div>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  // A map with two domains of ten bins of 5 kb each, and more contacts for near bins.
+  const lines = ['#genie contacts\t5000\tcounts\tKR'];
+  for (let first = 200; first < 220; first += 1) {
+    for (let second = first; second < 220; second += 1) {
+      const together = Math.floor(first / 10) === Math.floor(second / 10);
+      const count = Math.round((together ? 60 : 9) / (1 + second - first));
+      if (count > 0) {
+        lines.push([first, second - first, count].join('\t'));
+      }
+    }
+  }
+  const viewer = genie.mount(document.getElementById('viewer'), {
+    reference: { name: 'chr8', start: 1000001, length: 100000 },
+    tracks: [
+      { name: 'map.hic', data: lines.join('\n') + '\n' },
+      { name: 'loops.bedpe', color: 'green', data: 'chr8\t1000000\t1005000\tchr8\t1045000\t1050000\tloop\t9\n' },
+    ],
+  });
+  const root = () => document.querySelector('#viewer .genie-viewer').shadowRoot;
+  const point = (x, y) => {
+    const page = root().querySelector('svg').getBoundingClientRect();
+    const at = { bubbles: true, clientX: page.left + x, clientY: page.top + y, pointerType: 'mouse' };
+    document.querySelector('#viewer .genie-viewer').dispatchEvent(new PointerEvent('pointermove', at));
+    return new Promise((done) => setTimeout(() => {
+      const card = root().querySelector('.card');
+      done(card ? card.textContent : '');
+    }, 150));
+  };
+  viewer.ready.then(() => {
+    check.equal('the page shows all of a reference with a length', viewer.locus(), 'chr8:1,000,001-1,100,000');
+    const words = Array.from(root().querySelectorAll('svg text')).map((text) => text.textContent).join(' ');
+    check.truthy('the page has no lane for the sequence', !words.includes('Sequence'), words);
+    check.truthy('the map draws its contacts', root().querySelectorAll('svg rect').length > 100, 'few marks');
+    const height = root().querySelector('svg').getBoundingClientRect().height;
+    return point(20, height - 86);
+  }).then((words) => {
+    check.truthy('a contact shows its card', /Contact/.test(words) && /Normalization KR/.test(words), words);
+    const height = root().querySelector('svg').getBoundingClientRect().height;
+    return point(10, height - 5);
+  }).then((words) => {
+    check.truthy('a link shows its card', /loop/.test(words) && /Distance 45,000 bp/.test(words), words);
+    const other = genie.mount(document.createElement('div'), {
+      reference: { name: 'chr8', length: 1000 },
+      tracks: [{ name: 'map.hic', data: 'HIC' }],
+    });
+    return other.ready.then(() => 'shown', (fault) => fault.message);
+  }).then((words) => {
+    check.truthy('the file of a map tells how to make a cut', /Make the cut with genie page/.test(words), words);
+  }).catch((error) => {
+    check.fail('the page shows a map and links', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

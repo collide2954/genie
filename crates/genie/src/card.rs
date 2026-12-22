@@ -13,7 +13,7 @@ use genie_render::card::{
     EDGE, FIELD_GAP, ITEM_GAP, ITEM_ROW_GAP, LABEL_WIDTH, OFFSET_X, OFFSET_Y, TEXT_SIZE,
     TITLE_SIZE, WIDE, WIDTH, feature_words, genotype, more, short, strand, variant_words,
 };
-use genie_render::card::{amount, consensus_lines, signal_facts};
+use genie_render::card::{amount, consensus_lines, contact_words, link_words, signal_facts};
 pub use genie_render::card::{cigar, insertion_words, modification_line, pair_lines, read_facts};
 use genie_render::consensus::Under;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -971,12 +971,8 @@ fn content(detail: &Detail, counting: Counting) -> (String, Region, Vec<String>)
             wrong,
         } => product_content((forward, reverse), *span, (*strand, *wrong)),
         Detail::Link(link) => {
-            let title = if link.name.is_empty() {
-                "Link".to_owned()
-            } else {
-                link.name.clone()
-            };
-            (title, link.span(), link_lines(link, counting))
+            let (title, lines) = link_words(link, counting);
+            (title, link.span(), lines)
         }
         Detail::Segment {
             sample,
@@ -1005,30 +1001,8 @@ fn association_content(association: &Association, name: &str) -> (String, Region
 
 /// The bins, the distance and the value of a pair of bins of a Hi-C map.
 fn contact_content(pair: &Pair, counting: Counting) -> (String, Region, Vec<String>) {
-    let [first, second] = pair.bins;
-    let distance = second.start().abs_diff(first.start());
-    let mut lines = vec![
-        format!(
-            "Bins {} and {}",
-            counting.range(first),
-            counting.range(second)
-        ),
-        format!(
-            "Distance {} bp · {} bp bins",
-            grouped(distance),
-            grouped(first.len())
-        ),
-        match (pair.value, pair.ratio) {
-            (None, _) => "No contacts".to_owned(),
-            (Some(value), true) => format!("Observed/expected {}", amount(f64::from(value))),
-            (Some(value), false) => format!("Contacts {}", amount(f64::from(value))),
-        },
-    ];
-    let normalization = &pair.normalization;
-    if normalization != genie_formats::hic::NONE && !normalization.is_empty() {
-        lines.push(format!("Normalization {normalization}"));
-    }
-    ("Contact".to_owned(), first.hull(second), lines)
+    let value = pair.value.map(|value| (value, pair.ratio));
+    contact_words(pair.bins, value, &pair.normalization, counting)
 }
 
 fn segment_lines(segment: &Segment, column: &str) -> Vec<String> {
@@ -1038,23 +1012,6 @@ fn segment_lines(segment: &Segment, column: &str) -> Vec<String> {
     }
     let value = format!("{column} {}", amount(f64::from(segment.value)));
     vec![facts.join(" · "), value]
-}
-
-fn link_lines(link: &Interaction, counting: Counting) -> Vec<String> {
-    let place = |region: Region| counting.range(region);
-    let mut lines = Vec::new();
-    match (&link.elsewhere, link.distance()) {
-        (Some(contig), _) => lines.push(format!("Other end {contig}:{}", place(link.far))),
-        (None, Some(distance)) => {
-            lines.push(format!("Ends {} and {}", place(link.near), place(link.far)));
-            lines.push(format!("Distance {} bp", grouped(distance)));
-        }
-        (None, None) => {}
-    }
-    if let Some(value) = link.value {
-        lines.push(format!("Value {}", amount(value)));
-    }
-    lines
 }
 
 fn plural(count: u32, word: &str) -> String {

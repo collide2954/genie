@@ -6,6 +6,8 @@ pub mod server;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use genie_core::contact::ContactMap;
+use genie_core::interaction::Interaction;
 use genie_core::samples::{Arrangement, Choice, Table};
 use genie_core::signal::Summary;
 use genie_core::trio::{self, Trio};
@@ -15,10 +17,10 @@ use genie_formats::features::Kind as FeatureKind;
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
-use genie_formats::{bed, counts, fields, gff, url};
+use genie_formats::{bed, bedpe, counts, fields, gff, url};
 use genie_render::card::{
-    annotations, feature_words, genotype, group_lines, row_call, signal_facts, trio_lines,
-    variant_words,
+    annotations, contact_words, feature_words, genotype, group_lines, link_words, row_call,
+    signal_facts, trio_lines, variant_words,
 };
 use genie_render::features::{self, Mode};
 use genie_render::figure::{
@@ -31,7 +33,7 @@ use genie_render::samples::Rows;
 use genie_render::scene::{Hue, LABEL_SIZE, Primitive};
 use genie_render::signal::{self, Column, Scale};
 use genie_render::svg::{Measure, Picture};
-use genie_render::{bands, guides, labels, rows, sequence, variants};
+use genie_render::{bands, contacts, guides, labels, links, rows, sequence, variants};
 
 use crate::card::Card;
 use crate::menu::Menu;
@@ -42,7 +44,9 @@ use crate::{data, fonts, marks};
 
 /// The types of track files that the viewer shows. A test of the app checks that each type has a
 /// format of track there.
-pub const TYPES: [&str; 7] = ["bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph"];
+pub const TYPES: [&str; 9] = [
+    "bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph", "hic", "bedpe",
+];
 /// The space above and under the data of a lane, as in the compact layout of the app.
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
@@ -59,13 +63,15 @@ pub struct Reference {
     pub name: String,
     /// The position of the first base, from 0.
     pub start: u64,
+    pub length: u64,
+    /// The bases of the piece, or none for a wide piece whose page has only its length.
     pub bases: Vec<u8>,
 }
 
 impl Reference {
     /// The bases of the contig that the piece holds.
     pub fn part(&self) -> Region {
-        Region::between(self.start, self.start + self.bases.len() as u64)
+        Region::between(self.start, self.start + self.length)
     }
 
     /// The bases of the part of a region that the piece holds.
@@ -88,6 +94,10 @@ pub enum Data {
     Reads(Arc<Pile>),
     /// The values of a signal, in the order of their places.
     Signal(Arc<Vec<Summary>>),
+    /// The contacts of a Hi-C map, and the normalization of their values.
+    Contacts(Arc<(ContactMap, String)>),
+    /// The links between two regions, and the names of the columns after column 10.
+    Links(Vec<Interaction>, Vec<String>),
 }
 
 pub struct Track {
@@ -180,6 +190,14 @@ impl Track {
             }
             Data::Reads(pile) => Data::Reads(Arc::clone(pile)),
             Data::Signal(values) => Data::Signal(Arc::clone(values)),
+            Data::Contacts(found) => Data::Contacts(Arc::clone(found)),
+            Data::Links(found, columns) => {
+                let passes = |link: &&Interaction| {
+                    fields::passes(&self.rules, &bedpe::link_fields(link, columns))
+                };
+                let kept = found.iter().filter(passes).cloned().collect();
+                Data::Links(kept, columns.clone())
+            }
         };
         self.values = match (&self.coloring, &self.data) {
             (Some((key, table)), Data::Variants { variants, .. }) => {
@@ -333,16 +351,26 @@ impl Viewer {
             }
         };
         let text = match sequence {
-            Some(bytes) => data::text(bytes)?,
-            None => reference
-                .get("sequence")
-                .and_then(Json::text)
-                .ok_or("The reference has no sequence.")?,
+            Some(bytes) => Some(data::text(bytes)?),
+            None => reference.get("sequence").and_then(Json::text),
         };
-        let bases = bases(&text)?;
-        if bases.is_empty() {
-            return Err("The sequence of the reference is empty.".to_owned());
-        }
+        let (bases, length) = match (text, reference.get("length")) {
+            (Some(text), _) => {
+                let bases = bases(&text)?;
+                if bases.is_empty() {
+                    return Err("The sequence of the reference is empty.".to_owned());
+                }
+                let length = bases.len() as u64;
+                (bases, length)
+            }
+            (None, Some(Json::Number(length))) if *length >= 1.0 && length.fract() == 0.0 => {
+                (Vec::new(), *length as u64)
+            }
+            (None, Some(_)) => {
+                return Err("The length of the reference is not a number of bases.".to_owned());
+            }
+            (None, None) => return Err("The reference has no sequence and no length.".to_owned()),
+        };
         let width = match options.get("width") {
             Some(Json::Number(width)) => *width,
             _ => 800.0,
@@ -350,6 +378,7 @@ impl Viewer {
         let reference = Reference {
             name,
             start: first - 1,
+            length,
             bases,
         };
         let viewport = Viewport::part(reference.part(), width);
@@ -423,7 +452,7 @@ impl Viewer {
     fn add_track(&mut self, options: &Json, bytes: &[u8]) -> Result<(), String> {
         let address = address_of(options, bytes)?;
         let kind = kind_of(options);
-        let signal = matches!(&*kind, "bigwig" | "bedgraph");
+        let plain = matches!(&*kind, "bigwig" | "bedgraph" | "hic" | "bedpe");
         if kind.is_empty() {
             let types = address.map_or(&TYPES[..], |_| &remote::TYPES);
             return Err(format!("The track needs a type, {}.", listed(types, "or")));
@@ -445,15 +474,17 @@ impl Viewer {
         }
         let coloring = coloring(options)?;
         let mode = choice(options, "mode", &features::MODES)?;
-        if mode.is_some() && signal {
+        if mode.is_some() && plain {
             return Err("Only BED, GFF3, GTF, VCF and BAM tracks take mode.".to_owned());
         }
-        let (height, plot) = (height_of(options)?, Plot::of(options, signal)?);
+        let (height, plot) = (height_of(options)?, Plot::of(options, &kind)?);
         let reads = Shown::of(options, &kind)?;
         let colors = match options.get("colors") {
             None => true,
-            Some(Json::Bool(colors)) if kind == "bed" => *colors,
-            Some(Json::Bool(_)) => return Err("Only BED tracks take colors.".to_owned()),
+            Some(Json::Bool(colors)) if matches!(&*kind, "bed" | "bedpe") => *colors,
+            Some(Json::Bool(_)) => {
+                return Err("Only BED and BEDPE tracks take colors.".to_owned());
+            }
             Some(_) => return Err("The colors of a track must be true or false.".to_owned()),
         };
         let rules = rules_of(options)?;
@@ -565,6 +596,11 @@ impl Viewer {
             "bedgraph" => {
                 let text = data::text(bytes)?;
                 Data::Signal(Arc::new(data::bedgraph_signal(&text, contig, part)?))
+            }
+            "hic" => Data::Contacts(Arc::new(data::contact_map(bytes)?)),
+            "bedpe" => {
+                let (links, columns) = data::bedpe_links(&data::text(bytes)?, contig, part)?;
+                Data::Links(links, columns)
             }
             _ => {
                 return Err(format!(
@@ -703,9 +739,11 @@ impl Viewer {
         if band.is_some() {
             y = page.bands(y, height, &[shown]);
         }
-        let piece = [(self.reference.start, &self.reference.bases[..])];
-        let bases = sequence::scene(self.viewport, piece, BASE_HEIGHT, false);
-        y = page.sequence(y, PADDING, &[(bases, Vec::new())], 0);
+        if !self.reference.bases.is_empty() {
+            let piece = [(self.reference.start, &self.reference.bases[..])];
+            let bases = sequence::scene(self.viewport, piece, BASE_HEIGHT, false);
+            y = page.sequence(y, PADDING, &[(bases, Vec::new())], 0);
+        }
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
         let mut names = Vec::with_capacity(self.tracks.len());
@@ -784,6 +822,9 @@ impl Viewer {
                 ]
                 .concat()
             }
+            // A map has the colors of its values, so its track has nothing to choose.
+            Data::Contacts(_) => return None,
+            Data::Links(..) => shared::colors(Some(track.colors), track.hue),
         };
         let filter = shared::filter(&track.rules, track.label.as_deref());
         let width = if filter.is_empty() {
@@ -804,10 +845,13 @@ impl Viewer {
 
     /// The menu of an item of the value of a field in a kept card of a track, as in the app. A
     /// field of the sample table arranges the samples, and another field filters the track. The
-    /// fields of reads have no menu, and the cards of signals have no fields.
+    /// fields of reads have no menu, and the cards of signals and of maps have no fields.
     pub fn field_menu(&self, place: usize, label: &str, item: &str, sample: bool) -> Option<Menu> {
         let track = self.tracks.get(place)?;
-        if matches!(track.data, Data::Reads(_) | Data::Signal(_)) {
+        if matches!(
+            track.data,
+            Data::Reads(_) | Data::Signal(_) | Data::Contacts(_)
+        ) {
             return None;
         }
         let items = if sample {
@@ -998,6 +1042,18 @@ impl Viewer {
                 });
                 (Shape::plain(signal::HEIGHT), body)
             }
+            Data::Contacts(found) => {
+                let height = track.height.unwrap_or(contacts::HEIGHT);
+                let full = track.plot.range.map(|range| range.max);
+                let map = contacts::scene(viewport, &found.0, height, full);
+                (Shape::plain(contacts::HEIGHT), Body::Scene(map))
+            }
+            Data::Links(found, _) => {
+                let height = track.height.unwrap_or(links::HEIGHT);
+                let look = (track.hue, track.colors);
+                let arcs = links::scene(viewport, found, look, height);
+                (Shape::plain(links::HEIGHT), Body::Scene(arcs))
+            }
         }
     }
 
@@ -1011,7 +1067,7 @@ impl Viewer {
             .lanes
             .iter()
             .position(|&(top, height)| y >= top && y < top + height)?;
-        let (top, _) = self.lanes[place];
+        let (top, height) = self.lanes[place];
         let track = self
             .tracks
             .get(place)
@@ -1053,6 +1109,28 @@ impl Viewer {
                     samples: 0,
                     track: place,
                 })
+            }
+            Data::Contacts(found) => {
+                let (map, normalization) = &**found;
+                let (first, second) = contacts::hit(viewport, map, height, x, y - top)?;
+                let bins = [first, second].map(|bin| {
+                    let start = u64::from(bin) * map.bin;
+                    Region::between(start, start + map.bin)
+                });
+                let value = map.value(first, second).map(|value| (value, map.ratio));
+                let (title, span, lines) = contact_words(bins, value, normalization, Counting::One);
+                Some(plain_card(
+                    (title, locus(contig, span), lines),
+                    Vec::new(),
+                    place,
+                ))
+            }
+            Data::Links(found, columns) => {
+                let link = &found[links::hit(viewport, found, height, x, y - top)?];
+                let (title, lines) = link_words(link, Counting::One);
+                let fields = bedpe::link_fields(link, columns);
+                let words = (title, locus(contig, link.span()), lines);
+                Some(plain_card(words, fields, place))
             }
         }
     }
@@ -1149,6 +1227,24 @@ impl Viewer {
             samples: 0,
             track: place,
         })
+    }
+}
+
+/// A card with a title, a locus, lines and fields, and without notes.
+fn plain_card(
+    (title, locus, lines): (String, String, Vec<String>),
+    fields: Vec<Field>,
+    track: usize,
+) -> Card {
+    Card {
+        title,
+        locus,
+        lines,
+        notes: Vec::new(),
+        others: None,
+        fields,
+        samples: 0,
+        track,
     }
 }
 
@@ -1345,15 +1441,15 @@ fn rules_of(options: &Json) -> Result<Vec<Rule>, String> {
     Ok(rules)
 }
 
-/// The counts of the reads of a BAM track, from its option `coverage`. Only BED and VCF tracks
-/// take the rules of the filter, so a rule of another track is an error.
+/// The counts of the reads of a BAM track, from its option `coverage`. Only the tracks
+/// with fields take the rules of the filter, so a rule of another track is an error.
 fn counts_of(options: &Json, kind: &str) -> Result<Option<counts::Counts>, String> {
-    if matches!(kind, "bam" | "cram" | "bigwig" | "bedgraph")
+    if matches!(kind, "bam" | "cram" | "bigwig" | "bedgraph" | "hic")
         && let Some(key) = fields::RULE_KEYS
             .iter()
             .find(|key| options.get(key).is_some())
     {
-        return Err(format!("Only BED and VCF tracks take {key}."));
+        return Err(format!("Only BED, BEDPE and VCF tracks take {key}."));
     }
     match options.get("coverage") {
         None => Ok(None),
@@ -1466,6 +1562,7 @@ pub fn kind_of(options: &Json) -> String {
         "bw" => "bigwig".to_owned(),
         "bdg" => "bedgraph".to_owned(),
         "gff" => "gff3".to_owned(),
+        "cool" | "mcool" => "hic".to_owned(),
         kind => kind.to_owned(),
     }
 }
@@ -1507,6 +1604,7 @@ mod tests {
     use genie_core::alignment::{
         Alignment, DUPLICATE, FIRST, MATE_REVERSE, MATE_UNMAPPED, Mate, PAIRED, SECOND,
     };
+    use genie_core::contact::ContactMap;
     use genie_core::pileup::Coverage;
     use genie_core::samples::Arranging;
     use genie_formats::fields::{Rule, Test};
@@ -1616,7 +1714,7 @@ mod tests {
             ),
             (
                 r#"{"reference": {"name": "chr1"}}"#,
-                "The reference has no sequence.",
+                "The reference has no sequence and no length.",
             ),
             (
                 r#"{"reference": {"name": "chr1", "start": 0, "sequence": "A"}}"#,
@@ -2098,7 +2196,7 @@ mod tests {
     fn the_viewer_shows_each_of_its_types() {
         let bam = bam_data(&[(1, read("r1", 1_008))]);
         let cut = signals::write("chr17", &[]);
-        let samples: [(&str, &[u8]); 7] = [
+        let samples: [(&str, &[u8]); 9] = [
             ("bed", b"chr17\t1010\t1150\tBRCA1-201\t0\t-\n"),
             (
                 "gff3",
@@ -2112,6 +2210,8 @@ mod tests {
             ("bam", &bam),
             ("bigwig", &cut),
             ("bedgraph", SIGNAL.as_bytes()),
+            ("hic", b"#genie contacts\t10\tcounts\tKR\n101\t2\t9\n"),
+            ("bedpe", b"chr17\t1010\t1020\tchr17\t1050\t1060\n"),
         ];
         assert_eq!(samples.map(|(kind, _)| kind), TYPES);
         for (kind, bytes) in samples {
@@ -2392,7 +2492,7 @@ mod tests {
             ),
             (
                 r#"{"name": "a.bam", "least": "MAPQ: 20"}"#,
-                "Only BED and VCF tracks take least.",
+                "Only BED, BEDPE and VCF tracks take least.",
             ),
         ];
         for (options, fault) in faults {
@@ -2485,6 +2585,129 @@ mod tests {
 
     /// A pixel with more than one value has a bar for their mean and a paler one for the highest.
     /// Its card gives the mean, the lowest and the highest value.
+    /// A page of 40 kb at 100 kb without a sequence, with a map of bins of 5 kb and two links.
+    fn wide_page(track: &str) -> Result<Viewer, String> {
+        let options = r#"{"reference": {"name": "chr1", "start": 100001, "length": 40000}}"#;
+        let mut viewer = Viewer::open(options)?;
+        let map = ContactMap {
+            bin: 5_000,
+            contacts: vec![(20, 20, 40.0), (21, 24, 8.0), (27, 27, 30.0)],
+            ratio: false,
+        };
+        let cut = genie_formats::contacts::write(&map, "KR");
+        viewer.add(track, &cut)?;
+        let links = "#c1\ts1\te1\tc2\ts2\te2\tname\tscore\tst1\tst2\tcolor\tFDR\n\
+                     chr1\t105000\t110000\tchr1\t125000\t130000\tloop\t9\t.\t.\t.\t0.01\n\
+                     chr1\t100000\t101000\tchr1\t139000\t140000\t.\t2\t.\t.\t255,0,0\t0.5\n";
+        viewer.add(r#"{"name": "loops.bedpe"}"#, links.as_bytes())?;
+        viewer.page(false, estimate);
+        Ok(viewer)
+    }
+
+    /// The first card of a track that some points of its lane give, with the title and the lines.
+    fn first_card(viewer: &Viewer, track: usize, title: &str) -> Option<Card> {
+        let (top, height) = viewer.lanes[track];
+        let points = (0..height as u32).flat_map(|y| (0..800).step_by(4).map(move |x| (x, y)));
+        points
+            .filter_map(|(x, y)| viewer.card_at(x as f32, top + y as f32 + 0.5))
+            .find(|card| card.title == title && card.lines[0] != "Bins 1-5,000 and 1-5,000")
+    }
+
+    #[test]
+    fn hic_tracks_show_the_contacts_of_a_cut() {
+        let viewer = wide_page(r#"{"name": "map.mcool"}"#).unwrap();
+        assert!((viewer.lanes[0].1 - genie_render::contacts::HEIGHT).abs() < 0.01);
+        // The bin 20 is the first eighth of the page, and its contact with itself is at the bottom.
+        let (top, height) = viewer.lanes[0];
+        let card = viewer.card_at(50.0, top + height - 2.0).unwrap();
+        assert_eq!((card.title.as_str(), card.track), ("Contact", 0));
+        assert_eq!(card.locus, "chr1:100,001-105,000");
+        assert_eq!(card.lines[2..], ["Contacts 40", "Normalization KR"]);
+        assert!(viewer.menu(0).is_none(), "a map has nothing to choose");
+        let typed = wide_page(r#"{"type": "hic", "range": [0, 10], "height": 90}"#).unwrap();
+        assert!((typed.lanes[0].1 - 90.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn hic_tracks_need_a_cut() {
+        let options = r#"{"reference": {"name": "chr1", "length": 100}}"#;
+        let mut viewer = Viewer::open(options).unwrap();
+        for bytes in [&b"HIC\0\x08\0\0\0"[..], b"chr1\t5\t9\n", b"\xff\xfe"] {
+            let error = viewer.add(r#"{"name": "map.hic"}"#, bytes).unwrap_err();
+            assert_eq!(error, genie_formats::contacts::NOT_A_CUT);
+        }
+        for (option, error) in [
+            (
+                "\"style\": \"line\"",
+                "Only bigWig and bedGraph tracks take style.",
+            ),
+            (
+                "\"mode\": \"squished\"",
+                "Only BED, GFF3, GTF, VCF and BAM tracks take mode.",
+            ),
+        ] {
+            let options = format!("{{\"name\": \"map.hic\", {option}}}");
+            assert_eq!(viewer.add(&options, b"").unwrap_err(), error);
+        }
+        let error = viewer.add(r#"{"name": "genes.bed", "range": [0, 1]}"#, b"");
+        assert_eq!(
+            error.unwrap_err(),
+            "Only bigWig, bedGraph and Hi-C tracks take range."
+        );
+    }
+
+    #[test]
+    fn bedpe_tracks_show_their_links_as_arcs() {
+        let mut viewer = wide_page(r#"{"name": "map.hic"}"#).unwrap();
+        let card = first_card(&viewer, 1, "loop").unwrap();
+        assert_eq!(card.locus, "chr1:105,001-130,000");
+        assert_eq!(
+            card.lines,
+            [
+                "Ends 105,001-110,000 and 125,001-130,000",
+                "Distance 20,000 bp",
+                "Value 9"
+            ]
+        );
+        assert_eq!(pairs(&card), [("FDR", "0.01")]);
+        assert!(first_card(&viewer, 1, "Link").is_some());
+        // A rule of the filter keeps the link whose field passes.
+        let rule = genie_formats::fields::rule("most", "FDR: 0.1").unwrap();
+        viewer.act(1, Act::Add(rule)).unwrap();
+        viewer.page(false, estimate);
+        assert!(first_card(&viewer, 1, "Link").is_none());
+        assert!(first_card(&viewer, 1, "loop").is_some());
+        assert!(
+            menu_words(&viewer.menu(1).unwrap())
+                .iter()
+                .any(|words| words.contains("colors"))
+        );
+    }
+
+    #[test]
+    fn a_wide_reference_can_have_a_length_in_place_of_its_bases() {
+        let viewer = wide_page(r#"{"name": "map.hic"}"#).unwrap();
+        assert_eq!(viewer.reference().part(), Region::between(100_000, 140_000));
+        assert_eq!(viewer.locus(), "chr1:100,001-140,000");
+        for (reference, error) in [
+            (
+                r#"{"name": "chr1"}"#,
+                "The reference has no sequence and no length.",
+            ),
+            (
+                r#"{"name": "chr1", "length": 0}"#,
+                "The length of the reference is not a number of bases.",
+            ),
+            (
+                r#"{"name": "chr1", "length": "9"}"#,
+                "The length of the reference is not a number of bases.",
+            ),
+        ] {
+            let options = format!("{{\"reference\": {reference}}}");
+            assert_eq!(Viewer::open(&options).err().as_deref(), Some(error));
+        }
+    }
+
     #[test]
     fn cards_of_signals_give_the_range_of_a_pixel_with_many_values() {
         let mut viewer = viewer();
@@ -2549,7 +2772,7 @@ mod tests {
             ),
             (
                 r#"{"name": "a.bam", "range": [0, 4]}"#,
-                "Only bigWig and bedGraph tracks take range.",
+                "Only bigWig, bedGraph and Hi-C tracks take range.",
             ),
             (
                 r#"{"name": "a.vcf", "scale": "shared"}"#,
@@ -2572,7 +2795,7 @@ mod tests {
             ),
             (
                 r#"{"name": "a.bw", "keep": "Score: 1"}"#,
-                "Only BED and VCF tracks take keep.",
+                "Only BED, BEDPE and VCF tracks take keep.",
             ),
             (
                 r#"{"name": "a.bw", "coverage": "data:,"}"#,
@@ -2756,7 +2979,8 @@ mod tests {
                 .iter()
                 .map(|read| read.alignment.name.clone())
                 .collect(),
-            Data::Signal(_) => Vec::new(),
+            Data::Signal(_) | Data::Contacts(_) => Vec::new(),
+            Data::Links(links, _) => links.iter().map(|link| link.name.clone()).collect(),
         }
     }
 
@@ -2851,14 +3075,15 @@ mod tests {
     fn tracks_need_a_known_type_and_color() {
         let mut viewer = viewer();
         let error = viewer.add("{}", b"").err().unwrap_or_default();
-        let types = "The track needs a type, bed, gff3, gtf, vcf, bam, bigwig or bedgraph.";
+        let types =
+            "The track needs a type, bed, gff3, gtf, vcf, bam, bigwig, bedgraph, hic or bedpe.";
         assert_eq!(error, types);
         let error = viewer
             .add(r#"{"name": "a.xyz"}"#, b"x")
             .err()
             .unwrap_or_default();
         let shown = "genie cannot show tracks of type \"xyz\". It shows bed, gff3, gtf, vcf, bam, \
-             bigwig and bedgraph.";
+             bigwig, bedgraph, hic and bedpe.";
         assert_eq!(error, shown);
         let error = viewer
             .add(r#"{"name": "a.bed", "type": "sam"}"#, b"")
@@ -2881,7 +3106,7 @@ mod tests {
         for (options, fault) in [
             (
                 r#"{"name": "a.vcf", "colors": false}"#,
-                "Only BED tracks take colors.",
+                "Only BED and BEDPE tracks take colors.",
             ),
             (
                 r#"{"name": "a.bed", "colors": "no"}"#,

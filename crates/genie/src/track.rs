@@ -3617,6 +3617,23 @@ pub fn cut(
     }
 }
 
+/// The contacts of a Hi-C file in a region for a page of the web viewer. They have the bins of a
+/// view with `step` bases for each pixel, and the values that a new track shows.
+pub fn cut_contacts(
+    source: &Source,
+    (contig, region): (&str, Region),
+    step: u64,
+) -> Result<Contacts, String> {
+    let Format::Contacts(file) = &source.format else {
+        return Err(format!("{} is not a Hi-C file.", source.name));
+    };
+    let showing = (step, Showing::default());
+    match file.load(source.data(), contig, region, showing)?.content {
+        Content::Contacts(found) => Ok(found),
+        _ => Err(format!("{} has no contacts.", source.name)),
+    }
+}
+
 /// The signal of a track in a region for a page of the web viewer. A lifted track gives it at the
 /// places of the lift. It has each value when there are few enough of them, else summaries.
 pub fn cut_signal(

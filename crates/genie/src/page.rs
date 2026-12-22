@@ -1,8 +1,10 @@
 //! The page command. It writes the options of a page of the web viewer with the data of their
-//! files in them. So the page works from a file and without a server. A BAM or CRAM track gets a
-//! cut of its file, as a BAM file. The cut has the reads of the reference of the page. A bigWig or
-//! bedGraph track gets the values of its file there. A GFF3 or GTF track gets the lines of the
-//! features there. A page whose name ends in `.html` is a web page with the web viewer in it.
+//! files in them. So the page works from a file and without a server.
+//!
+//! A BAM or CRAM track gets a cut of its file, as a BAM file. The cut has the reads of the
+//! reference of the page. A bigWig or bedGraph track gets the values of its file there, and a Hi-C
+//! track gets the contacts there. A GFF3 or GTF track gets the lines of the features there. A page
+//! whose name ends in `.html` is a web page with the web viewer in it.
 
 use std::ffi::OsString;
 use std::fs;
@@ -13,7 +15,7 @@ use std::process::ExitCode;
 use genie_core::{Region, same_contig};
 use genie_formats::features::{self, Kind};
 use genie_formats::json::{self, Json};
-use genie_formats::{gzip, signals};
+use genie_formats::{contacts, gzip, signals};
 use genie_render::svg::base64;
 use genie_web::viewer::{Viewer, kind_of};
 
@@ -24,6 +26,9 @@ pub const USAGE: &str = "Usage: genie page OPTIONS [PAGE]";
 
 const NO_GENOME: &str = "The reads of a CRAM file need the genome. Name its FASTA file with \
     \"genome\" in the reference.";
+
+/// The width of a page in pixels that sets the size of the bins of a Hi-C map.
+const PIXELS: u64 = 1_000;
 
 /// Reads the bytes of a file that the options name.
 type Read<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
@@ -163,7 +168,9 @@ fn has_reads(kind: &str) -> bool {
 /// Other tracks get all of their file.
 fn is_cut(track: &Json) -> bool {
     let kind = kind_of(track);
-    has_reads(&kind) || matches!(kind.as_str(), "bigwig" | "bedgraph") || lines_of(&kind).is_some()
+    has_reads(&kind)
+        || matches!(kind.as_str(), "bigwig" | "bedgraph" | "hic")
+        || lines_of(&kind).is_some()
 }
 
 /// The kind of the lines of a GFF3 or GTF track.
@@ -250,7 +257,8 @@ fn embed(object: &mut Json, key: &str, read: Read<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// Puts a cut of the file of a track in the track. A cut of reads has the reads that the app shows
+/// Puts a cut of the file of a track in the track. A cut of a Hi-C map has the contacts in bins
+/// that fit a page of [`PIXELS`] pixels. A cut of reads has the reads that the app shows
 /// with the defaults of new tracks, and the depth of all reads. It is a BAM file, so the track of
 /// a CRAM file gets the type of a BAM track. A cut of a signal has its values, or summaries when
 /// there are too many values. It is the data of a bigWig track, also for a bedGraph file.
@@ -263,7 +271,7 @@ fn cut(
     if let Some(kind) = lines_of(&kind_of(track)) {
         return cut_lines(track, folder, kind, (contig.as_str(), *part));
     }
-    let reads = has_reads(&kind_of(track));
+    let (reads, map) = (has_reads(&kind_of(track)), kind_of(track) == "hic");
     let Json::Object(pairs) = track else {
         return Ok(());
     };
@@ -296,6 +304,11 @@ fn cut(
         )?;
         let coverage = ("coverage", data_url(&cut.counts));
         ("bam", vec![coverage, ("data", data_url(&cut.bam))])
+    } else if map {
+        let step = part.len().div_ceil(PIXELS);
+        let found = track::cut_contacts(&source, (name, *part), step)?;
+        let data = data_url(&contacts::write(&found.map, &found.normalization));
+        ("hic", vec![("data", data)])
     } else {
         let found = track::cut_signal(&source, None, (name, *part), options)?;
         let data = data_url(&signals::write(contig, &found));
@@ -408,6 +421,32 @@ mod tests {
         } else {
             assert_eq!(found, Err(crate::webpage::MISSING.to_owned()));
         }
+    }
+
+    /// A Hi-C track gets a cut of its map in bins that fit the page. The reference of a wide page
+    /// can have a length in place of its bases.
+    #[test]
+    fn hic_tracks_get_a_cut_of_their_map() {
+        let scratch = Scratch::new("page-hic");
+        let map = include_bytes!("../../genie-formats/tests/data/contacts.hic");
+        let file = scratch.file("map.hic", map);
+        let options = r#"{"reference": {"name": "chr1", "start": 1, "length": 3000},
+            "tracks": [{"name": "map.hic", "path": "map.hic", "range": [0, 20]}]}"#;
+        let page = json::parse(&embedded(options, file.parent().unwrap()).unwrap()).unwrap();
+        let track = &page.get("tracks").and_then(Json::list).unwrap()[0];
+        assert_eq!(
+            track.get("type").and_then(Json::text).as_deref(),
+            Some("hic")
+        );
+        assert!(track.get("path").is_none() && track.get("range").is_some());
+        let data = track.get("data").and_then(Json::text).unwrap();
+        let bytes = bytes_of(&data, "the map").unwrap();
+        let (map, normalization) = genie_web::data::contact_map(&bytes).unwrap();
+        assert_eq!((map.bin, normalization.as_str()), (100, "KR"));
+        assert_eq!(map.value(0, 0), Some(1.0));
+        assert!(Viewer::from_page(&page.write(), &|_| Err(String::new())).is_ok());
+        let wrong = options.replace("map.hic\", \"range", "none.hic\", \"range");
+        assert!(embedded(&wrong, file.parent().unwrap()).is_err());
     }
 
     #[test]

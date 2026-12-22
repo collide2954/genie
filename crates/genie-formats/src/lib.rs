@@ -14,6 +14,7 @@ pub mod blat;
 pub mod budget;
 pub mod chain;
 pub mod columns;
+pub mod contacts;
 pub mod contigs;
 #[cfg(feature = "net")]
 pub mod cool;

@@ -607,7 +607,7 @@ mod tests {
             (
                 r#"{"url": "a.cram", "keep": "x: y"}"#,
                 "",
-                "Only BED and VCF tracks take keep.",
+                "Only BED, BEDPE and VCF tracks take keep.",
             ),
         ] {
             let fault = page.add(options, bytes.as_bytes()).unwrap_err();

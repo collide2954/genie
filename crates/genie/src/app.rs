@@ -11801,12 +11801,12 @@ ORIGIN
 
     #[test]
     fn the_export_dialog_writes_the_file_of_the_web_viewer() {
-        let mut genie = with_links();
+        let mut genie = with_segments();
         let _ = genie.update(Message::Command(Command::Export));
         let _ = genie.update(Message::Figure(Figuring::Output(Output::Viewer)));
         assert_eq!(genie.output, Output::Viewer);
         let note = "1 track is not in the file, because the web viewer shows only features, \
-                    variants, reads and signals.";
+                    variants, reads, signals, Hi-C maps and links.";
         let page = genie.session.as_ref().unwrap().page().unwrap();
         assert_eq!(page.note, note);
         let path = PathBuf::from("/data/view.json");
@@ -11814,10 +11814,11 @@ ORIGIN
         assert!(shows(&genie, &format!("Saved view.json. {note}")));
         let _ = genie.update(Message::PageExported(Ok(path.clone()), String::new()));
         assert!(shows(&genie, "Saved view.json."));
-        // The whole genome is too wide for the web viewer.
+        // The web viewer shows one contig.
         genie.session.as_mut().unwrap().genome = true;
         let _ = genie.update(Message::PagePicked(Some(path)));
-        let fault = "The web viewer shows 1 Mb or less. Zoom in, then export again.";
+        let fault =
+            "The web viewer cannot show the whole genome. Go to a locus, then export again.";
         assert!(shows(&genie, fault));
     }
 
@@ -11851,6 +11852,73 @@ ORIGIN
             (page(&genie).tracks.len(), &*page(&genie).note),
             (1, compared)
         );
+    }
+
+    /// The file has the contacts of the bins in view and the links in view, with their fields. The
+    /// web viewer reads both.
+    #[test]
+    fn pages_hold_the_contacts_and_the_links_in_view() {
+        let scratch = crate::scratch::Scratch::new("web-contacts");
+        let mut genie = Genie::default();
+        genie.settings.motion = false;
+        let reference = scratch.reference(&[("chr1", &"ACGT".repeat(750))]);
+        let _ = genie.update(Message::Opened(Ok(reference)));
+        let _ = genie.update(Message::Resized(1_000.0));
+        let map = include_bytes!("../../genie-formats/tests/data/contacts.hic");
+        let links = "#c1\ts1\te1\tc2\ts2\te2\tname\tscore\tst1\tst2\tFDR\n\
+                     chr1\t100\t200\tchr1\t700\t800\tloop\t9\t.\t.\t0.01\n\
+                     chr1\t2500\t2600\tchr1\t2800\t2900\tfar\t1\t.\t.\t0.5\n";
+        for file in [
+            scratch.file("map.hic", map),
+            scratch.file("loops.bedpe", links),
+        ] {
+            let source = crate::track::open(file).unwrap();
+            let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        }
+        typed(&mut genie, "chr1:1-1000");
+        genie.load_now();
+        let session = genie.session.as_ref().unwrap();
+        let page = session.page().unwrap();
+        assert_eq!((page.tracks.len(), &*page.note), (2, ""));
+        let text = page.text(&session.reference).unwrap();
+        assert!(
+            text.contains("loop") && !text.contains("\\tfar\\t"),
+            "{text}"
+        );
+        let mut viewer =
+            genie_web::viewer::Viewer::from_page(&text, &|_| Err(String::new())).unwrap();
+        viewer.page(false, crate::svg::width);
+        let titles: std::collections::BTreeSet<String> = (0..400)
+            .flat_map(|y| (0..800).step_by(9).map(move |x| (x as f32, y as f32)))
+            .filter_map(|(x, y)| Some(viewer.card_at(x, y)?.title))
+            .collect();
+        assert!(
+            titles.contains("Contact") && titles.contains("loop"),
+            "{titles:?}"
+        );
+        // The page has no virtual 4C, and the note says so.
+        genie.session.as_mut().unwrap().tracks[0].plot.viewpoint = Some(500);
+        let note = genie.session.as_ref().unwrap().page().unwrap().note;
+        assert_eq!(
+            note,
+            "The file does not have the virtual 4C of a Hi-C track."
+        );
+    }
+
+    /// The file of a wide view has the length of its piece of the reference in place of the bases.
+    #[test]
+    fn pages_of_wide_views_have_no_bases() {
+        let mut genie = human_genome();
+        genie.settings.motion = false;
+        typed(&mut genie, "chr1:1-3000000");
+        let session = genie.session.as_ref().unwrap();
+        let text = session.page().unwrap().text(&session.reference).unwrap();
+        assert!(
+            text.contains(r#""length": 3000000"#) && !text.contains("sequence"),
+            "{text}"
+        );
+        let viewer = genie_web::viewer::Viewer::open(&text).unwrap();
+        assert_eq!(viewer.locus(), "chr1:1-3,000,000");
     }
 
     /// The file of the web viewer keeps the groups by haplotype and the lanes of the consensus.

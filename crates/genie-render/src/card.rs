@@ -6,11 +6,12 @@ use genie_core::alignment::{
 };
 use genie_core::compare::Copies;
 use genie_core::consensus::{self, LEAST_READS, Place};
+use genie_core::interaction::Interaction;
 use genie_core::samples::Arrangement;
 use genie_core::signal::Bin;
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{Annotation, Call, Structure, Sv, Variant};
-use genie_core::{Counting, Feature, Strand, grouped};
+use genie_core::{Counting, Feature, Region, Strand, grouped};
 use genie_formats::fields::Field;
 
 use crate::consensus::Under;
@@ -539,6 +540,61 @@ pub fn consensus_lines(under: &Under, reference: Option<u8>, counting: Counting)
     }
     lines.extend(under.place.and_then(votes));
     lines
+}
+
+/// The title, the place and the lines of the card of a pair of bins of a Hi-C map. The value comes
+/// with whether it is a ratio of observed to expected contacts.
+pub fn contact_words(
+    [first, second]: [Region; 2],
+    value: Option<(f32, bool)>,
+    normalization: &str,
+    counting: Counting,
+) -> (String, Region, Vec<String>) {
+    let distance = second.start().abs_diff(first.start());
+    let mut lines = vec![
+        format!(
+            "Bins {} and {}",
+            counting.range(first),
+            counting.range(second)
+        ),
+        format!(
+            "Distance {} bp · {} bp bins",
+            grouped(distance),
+            grouped(first.len())
+        ),
+        match value {
+            None => "No contacts".to_owned(),
+            Some((value, true)) => format!("Observed/expected {}", amount(f64::from(value))),
+            Some((value, false)) => format!("Contacts {}", amount(f64::from(value))),
+        },
+    ];
+    if !matches!(normalization, "" | "NONE") {
+        lines.push(format!("Normalization {normalization}"));
+    }
+    ("Contact".to_owned(), first.hull(second), lines)
+}
+
+/// The title and the lines of the card of a link between two regions.
+pub fn link_words(link: &Interaction, counting: Counting) -> (String, Vec<String>) {
+    let title = if link.name.is_empty() {
+        "Link".to_owned()
+    } else {
+        link.name.clone()
+    };
+    let place = |region: Region| counting.range(region);
+    let mut lines = Vec::new();
+    match (&link.elsewhere, link.distance()) {
+        (Some(contig), _) => lines.push(format!("Other end {contig}:{}", place(link.far))),
+        (None, Some(distance)) => {
+            lines.push(format!("Ends {} and {}", place(link.near), place(link.far)));
+            lines.push(format!("Distance {} bp", grouped(distance)));
+        }
+        (None, None) => {}
+    }
+    if let Some(value) = link.value {
+        lines.push(format!("Value {}", amount(value)));
+    }
+    (title, lines)
 }
 
 /// A number of a card with three digits after the point, or in powers of ten when it is small.

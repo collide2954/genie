@@ -894,7 +894,7 @@
       };
       let sequence = null;
       if (reference && typeof reference === 'object') {
-        opening.reference = { name: reference.name, start: reference.start };
+        opening.reference = { name: reference.name, start: reference.start, length: reference.length };
         if (reference.sequence != null) {
           sequence = bytesOf(reference.sequence, 'the reference');
         }

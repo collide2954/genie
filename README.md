@@ -937,11 +937,11 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 | Option | Use |
 | --- | --- |
-| `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. A short piece of a chromosome keeps the positions of the chromosome. |
+| `reference` | The `name` of the sequence, the `start` of its first base (default 1) and the `sequence` as text, bytes or a data URL. For a wide view, give the `length` in bases in place of the `sequence`. The page then has no lane for the sequence. A short piece of a chromosome keeps the positions of the chromosome. |
 | `locus` | The locus at the start, for example `chr17:43,044,295-43,125,483`. The default is the full reference. |
 | `views` | Views to step through, each with a `locus` and a `caption`. The viewer starts at the first view, in place of `locus`. A bar under the page shows the caption, **Back**, the number of the view and **Next**. An image of `genie image` shows the first view. |
 | `title`, `label` | The words of the first line. `caption: false` removes the line. |
-| `tracks` | The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig and bedGraph files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
+| `tracks` | The tracks, with the options in the next table. The viewer shows BED, GFF3, GTF, VCF, BAM, CRAM, bigWig, bedGraph, Hi-C and BEDPE files. The data of a CRAM file comes from a server, or as BAM data from `genie page` and the export dialog. |
 | `samples` | A sample table for the VCF tracks, with a `name` and `data`, as in the app. |
 | `regions` | The regions, which show as bands under the ruler. Each has a `locus`, and can have a `name`, a `color` and a `note`. A region with a color shows through all tracks. The card of its band shows the note. |
 | `width`, `height` | A fixed width and height in pixels. Without a width, the viewer fills its element and follows its width. A page that is higher than `height` scrolls. |
@@ -951,7 +951,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 | Track option | Use |
 | --- | --- |
-| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` is `bed`, `gff3`, `gtf`, `vcf`, `bam`, `bigwig` or `bedgraph`. Give it when the name does not end in such an extension, or in `.gff`, `.bw` or `.bdg`. |
+| `name`, `data` | The name of the file and its data: text, bytes or a data URL, plain or gzip. `type` is `bed`, `gff3`, `gtf`, `vcf`, `bam`, `bigwig`, `bedgraph`, `hic` or `bedpe`. Give it when the name does not end in such an extension, or in `.gff`, `.bw` or `.bdg`. |
 | `url`, `index` | The address of the file on a server, in place of `data`. `index` is the address of the index of a BAM or CRAM file. See [Files on a server](#files-on-a-server). |
 | `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
@@ -959,9 +959,9 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `group` | With `phase`, the reads of a BAM or CRAM track show in groups by haplotype, from their HP tags. |
 | `consensus` | With `true`, lanes show the [consensus](#consensus) of the reads of a BAM or CRAM track. Reads in groups have a lane for each haplotype. |
 | `style` | How a signal track shows its values: `bars` (default) or `line`. |
-| `range` | The range of a signal track, as a list of the lowest and the highest value, for example `[0, 50]`. Without it, the range fits the values in view. |
+| `range` | The range of a signal track, as a list of the lowest and the highest value, for example `[0, 50]`. Without it, the range fits the values in view. For a Hi-C track, the highest value has the full color. |
 | `scale` | With `shared`, a signal track has the same range as the other tracks with this option. The default is `own`. |
-| `colors` | The colors of the file of a BED track, which show by default. With `false`, the features show in the color of the track. |
+| `colors` | The colors of the file of a BED or BEDPE track, which show by default. With `false`, the features show in the color of the track. |
 | `columns` | The names of the columns after the twelfth of a BED track, as a list. The cards, the filter and `label` use these names. A column without a name has its number, such as `Column 13`. |
 | `keep`, `hide` | Rules of the filter, such as `'IMPACT: HIGH'`. A rule or a list of rules. |
 | `least`, `most` | Rules that keep the values of a field that are at least or at most a number, such as `'AF: 0.01'`. |
@@ -993,6 +993,8 @@ A BAM track shows the coverage and the reads under it, as in the app. Its data i
 The menu of a read track has **Group by phase**, when the reads have haplotypes, and **Consensus**. They show the reads of each haplotype and the consensus of its reads, as in the app.
 
 A signal track shows bars or a line, as in the app. The track menu sets the style, the range and the shared scale. The data is a bedGraph file, a bigWig file, or the part of a signal file from `genie page` or the export dialog.
+
+A Hi-C track shows the contacts as a triangle, and a BEDPE track shows its links as arcs, as in the app. The data of a Hi-C track is a cut from `genie page` or the export dialog, because the viewer cannot read the file of a map. A view of a map is often wider than 1 Mb. Such a page has no bases of the reference.
 
 Click the name of a track, or right-click its lane, to open the track menu of the app. It sets the mode and the color of the track, and it removes the rules of the filter. In a kept card, click a value to open the menu of its field, as in the app. The menu keeps or hides the features or variants with the value, or keeps the numbers above or under a bound. It can also name the features by the field, or group, sort and color the samples by a field of the sample table. The options of the page set the tracks at the start, and `genie image` draws the tracks as the options set them.
 
@@ -1049,6 +1051,7 @@ genie page brca1.json page.json
 - The cut has the reads that a new track shows with the first values of the settings. The cut of a CRAM file is a BAM file.
 - The reads of a CRAM file need the bases of the genome that they were aligned to. Name the FASTA file of the genome with `genome` in the reference, as in the example below. The page does not keep the genome.
 - For a bigWig or bedGraph track, the page has the values of the file at the reference. The reference can have any length. With more than 100,000 values, the page has the lowest, the highest and the mean value of longer spans. So a signal takes less than 1 MB of the page.
+- For a Hi-C track (`.hic`, `.cool` or `.mcool`), the page has the contacts of the file at the reference. The size of the bins fits a page of 1,000 pixels.
 - For a GFF3 or GTF track, the page has the lines of the file for the features at the reference. A transcript that crosses the reference keeps all of its lines. So a page of one gene takes only a small part of a large file, such as the GFF3 file of GENCODE.
 - A track with a `url` stays as it is. The browser reads its file from the server.
 - Without the second file, genie writes the page to the output.

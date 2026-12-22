@@ -5,11 +5,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use genie_core::contact::ContactMap;
+use genie_core::interaction::Interaction;
 use genie_core::variant::Variant;
 use genie_core::{Counting, Feature, Form, Hue, Item, Locus, Mark, Place, Region, Span};
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::Json;
-use genie_formats::{bed, signals, vcf};
+use genie_formats::{bed, bedpe, contacts, signals, vcf};
 use genie_render::features::MODES;
 use genie_render::signal::Style;
 use iced::Task;
@@ -23,9 +25,12 @@ use crate::webpage;
 
 use super::{Genie, Message, Output, Session};
 
-/// The most bases of a page. Each base is a letter of the file.
+/// The most bases of a page. Each base is a letter of the file. A wider page has the length of its
+/// piece of the reference and no bases.
 const MOST: u64 = 1_000_000;
-const TOO_WIDE: &str = "The web viewer shows 1 Mb or less. Zoom in, then export again.";
+const TOO_WIDE: &str =
+    "The web viewer cannot show the whole genome. Go to a locus, then export again.";
+const VIEWPOINTS: &str = "The file does not have the virtual 4C of a Hi-C track.";
 const FIRST: &str = "The file has only the first locus.";
 const OVERLAID: &str = "The overlaid tracks have lanes of their own in the file, because the web \
     viewer has no overlays.";
@@ -102,12 +107,17 @@ impl Page {
     /// The text of the file, with the bases from the reference, and the reads and the values from
     /// the files of the tracks.
     pub(super) fn text(self, reference: &Reference) -> Result<String, String> {
-        let bases = reference.fetch(self.contig, self.region)?;
-        let piece = object(vec![
+        let mut piece = vec![
             ("name", words(&self.name)),
             ("start", Json::Number((self.region.start() + 1) as f64)),
-            ("sequence", words(&String::from_utf8_lossy(&bases))),
-        ]);
+        ];
+        if self.region.len() > MOST {
+            piece.push(("length", Json::Number(self.region.len() as f64)));
+        } else {
+            let bases = reference.fetch(self.contig, self.region)?;
+            piece.push(("sequence", words(&String::from_utf8_lossy(&bases))));
+        }
+        let piece = object(piece);
         let mut options = self.options;
         options.insert(0, ("reference", piece));
         let length = reference.assembly.contigs()[self.contig].length;
@@ -226,7 +236,7 @@ impl Session {
             name: &self.reference.assembly.contigs()[self.contig].name,
             region: self.viewport.visible(),
         };
-        if self.genome || view.region.len() > MOST {
+        if self.genome {
             return Err(TOO_WIDE.to_owned());
         }
         // An overlay on a hidden track does not show.
@@ -257,7 +267,7 @@ impl Session {
             left_out(shown().count() - tracks.len() - wide, "track").map(|left| {
                 format!(
                     "{left} not in the file, because the web viewer shows only features, variants, \
-                 reads and signals."
+                 reads, signals, Hi-C maps and links."
                 )
             }),
         );
@@ -269,6 +279,8 @@ impl Session {
             shown().any(|track| track.plot.math.is_some() || track.options.against.is_some());
         notes.extend(overlaid.then(|| OVERLAID.to_owned()));
         notes.extend(compared.then(|| COMPARED.to_owned()));
+        let viewpoint = shown().any(|track| track.plot.viewpoint.is_some());
+        notes.extend(viewpoint.then(|| VIEWPOINTS.to_owned()));
         notes.extend((self.count() > 1).then(|| FIRST.to_owned()));
         let mut options = Vec::new();
         options.extend(self.figure.title().map(|title| ("title", words(title))));
@@ -388,17 +400,26 @@ impl View<'_> {
     /// The options of a track, or nothing when the web viewer cannot show the track. `table` is
     /// true when the page has a sample table.
     fn track(&self, track: &Track, table: bool) -> Result<Option<Options>, String> {
-        if !track.source.has_features() && !track.source.has_variants() {
+        let shown = matches!(
+            track.source.format,
+            Format::Features(_) | Format::Variants(_) | Format::Contacts(_) | Format::Links(_)
+        );
+        if !shown {
             return Ok(None);
         }
         let data = self.data(track)?;
-        let mut options = vec![("name", words(&track.name)), color(track.hue)];
+        let mut options = vec![("name", words(&track.name))];
+        if !matches!(track.source.format, Format::Contacts(_)) {
+            options.push(color(track.hue));
+        }
         let mode = MODES.iter().find(|(_, mode)| Some(*mode) == track.mode);
         options.extend(mode.map(|(name, _)| ("mode", words(name))));
         options.extend(track.height.map(|height| ("height", pixels(height))));
         options.extend(match &data.content {
             Content::Features(annotation) => self.features(track, &annotation.features),
             Content::Variants(calls) => self.variants(track, &calls.variants, table),
+            Content::Contacts(found) => self.contacts(track, found),
+            Content::Links(found) => self.links(track, found),
             _ => return Ok(None),
         });
         Ok(Some(options))
@@ -481,6 +502,44 @@ impl View<'_> {
             kind: Kind::Signal(track.lift.clone()),
         };
         Ok((options, Some(pending)))
+    }
+
+    /// The options of a Hi-C track, with the contacts of the bins in view. A range that somebody
+    /// set gives the value with the full color.
+    fn contacts(&self, track: &Track, found: &track::Contacts) -> Options {
+        let map = &found.map;
+        let bins = |position: u64| position.checked_div(map.bin).unwrap_or(0);
+        let shown = bins(self.region.start())..=bins(self.region.end().saturating_sub(1));
+        let kept = map.contacts.iter().filter(|(first, second, _)| {
+            shown.contains(&u64::from(*first)) && shown.contains(&u64::from(*second))
+        });
+        let map = ContactMap {
+            contacts: kept.copied().collect(),
+            ..*map
+        };
+        let mut options = vec![("type", words("hic"))];
+        options.extend(track.plot.range.map(|range| {
+            let ends = [range.min, range.max].map(shortest);
+            ("range", Json::List(ends.to_vec()))
+        }));
+        options.extend(self.labels(track));
+        let cut = contacts::write(&map, &found.normalization);
+        options.push(("data", data_url(&cut)));
+        options
+    }
+
+    /// The options of a track of links, with the links in view as BEDPE lines.
+    fn links(&self, track: &Track, found: &[Interaction]) -> Options {
+        let shown: Vec<(&Interaction, Vec<Field>)> = found
+            .iter()
+            .filter(|link| self.has(link.span()))
+            .map(|link| (link, track::link_fields(&track.source, link)))
+            .collect();
+        let mut options = vec![("type", words("bedpe"))];
+        options.extend((!track.plot.colors).then_some(("colors", Json::Bool(false))));
+        options.extend(self.labels(track));
+        options.push(("data", Json::Text(bedpe::write(self.name, &shown))));
+        options
     }
 
     /// The options of a track of features, with the features in view as BED lines. The columns

@@ -30,14 +30,14 @@ $root = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $root 'target/web'
 $files = @('genie.wasm', 'genie.js', 'genie-wasm.js', 'genie-quarto.js')
 # The most bytes of each file. A page with a viewer loads these files, so they must not grow
-# without a reason. The limits are about a tenth over the sizes of 2026-12-21. A change that needs
+# without a reason. The limits are about a tenth over the sizes of 2026-12-22. A change that needs
 # more bytes also raises the limit here.
 $limits = @{
-    'genie.wasm'       = 1750000
+    'genie.wasm'       = 1940000
     'genie.js'         = 66000
-    'genie-wasm.js'    = 2340000
+    'genie-wasm.js'    = 2590000
     'genie-quarto.js'  = 5700
-    'genie-quarto.zip' = 1290000
+    'genie-quarto.zip' = 1380000
 }
 
 function Find-Browser {

@@ -1,10 +1,12 @@
 //! BEDPE files have links between two regions, as Hi-C and ChIA-PET loop callers write them.
 
+use std::fmt::Write as _;
 use std::io::BufRead;
 
 use genie_core::Region;
 use genie_core::interaction::Interaction;
 
+use crate::fields::{self as card, Field};
 use crate::table::Table;
 use crate::text::lines;
 use crate::{Error, Reason};
@@ -160,6 +162,78 @@ fn parse_with(line: &str, layout: Layout) -> Result<Option<Pair>, Reason> {
     }))
 }
 
+/// The other fields of a link for its card, from its columns after column 10. A column without a
+/// name has its number. A color in column 11 shows on the arc, so it is no field.
+pub fn link_fields(link: &Interaction, columns: &[String]) -> Vec<Field> {
+    let shown =
+        |place: usize, value: &str| card::shown(value) && !(place == 0 && rgb(value).is_some());
+    let name = |place: usize| columns.get(place).filter(|name| !name.is_empty()).cloned();
+    link.extra
+        .split('\t')
+        .enumerate()
+        .filter(|(place, value)| shown(*place, value))
+        .map(|(place, value)| Field {
+            label: name(place).unwrap_or_else(|| format!("Column {}", place + EXTRA + 1)),
+            value: value.to_owned(),
+        })
+        .collect()
+}
+
+/// The BEDPE text of the links of a contig, with the fields of each link. The header names the
+/// fields, and column 11 has the color of the link.
+pub fn write(contig: &str, links: &[(&Interaction, Vec<Field>)]) -> String {
+    let cell = |text: &str| {
+        let text = text.replace(['\t', '\r', '\n'], " ");
+        if text.is_empty() {
+            ".".to_owned()
+        } else {
+            text
+        }
+    };
+    let mut columns: Vec<&str> = Vec::new();
+    for field in links.iter().flat_map(|(_, fields)| fields) {
+        if !columns.contains(&field.label.as_str()) {
+            columns.push(&field.label);
+        }
+    }
+    let mut text = String::from(
+        "#chrom1\tstart1\tend1\tchrom2\tstart2\tend2\tname\tscore\tstrand1\tstrand2\tcolor",
+    );
+    for column in &columns {
+        text.push('\t');
+        text.push_str(&cell(column));
+    }
+    text.push('\n');
+    for (link, fields) in links {
+        let (near, far) = (link.near, link.far);
+        let other = link.elsewhere.as_deref().unwrap_or(contig);
+        let score = link
+            .value
+            .map_or_else(|| ".".to_owned(), |value| value.to_string());
+        let color = link
+            .color
+            .map(|[red, green, blue]| format!("{red},{green},{blue}"));
+        // A write to a string has no faults.
+        let _ = write!(
+            text,
+            "{contig}\t{}\t{}\t{other}\t{}\t{}\t{}\t{score}\t.\t.\t{}",
+            near.start(),
+            near.end(),
+            far.start(),
+            far.end(),
+            cell(&link.name),
+            color.as_deref().unwrap_or("."),
+        );
+        for column in &columns {
+            let value = fields.iter().find(|field| field.label == **column);
+            text.push('\t');
+            text.push_str(&cell(value.map_or("", |field| &field.value)));
+        }
+        text.push('\n');
+    }
+    text
+}
+
 /// A color written as `r,g,b`.
 pub fn rgb(text: &str) -> Option<[u8; 3]> {
     let mut parts = text.split(',').map(|part| part.trim().parse::<u8>().ok());
@@ -231,6 +305,10 @@ pub fn read_table(reader: impl BufRead) -> Result<Bedpe, Error> {
 
 #[cfg(test)]
 mod tests {
+    use genie_core::interaction::Interaction;
+
+    use super::{link_fields, write};
+    use crate::fields::Field;
     use std::io::Cursor;
 
     use genie_core::Region;
@@ -334,5 +412,61 @@ mod tests {
         assert_eq!(link.name, "");
         assert_eq!((link.value, link.color), (Some(241.0), Some([0, 255, 255])));
         assert_eq!(link.extra, "241\t143.514\t1.1e-16");
+    }
+
+    /// The links of a contig read back with their colors, their values and their fields.
+    #[test]
+    fn links_read_back_what_they_write() {
+        let field = |label: &str, value: &str| Field {
+            label: label.to_owned(),
+            value: value.to_owned(),
+        };
+        let loops = Interaction {
+            name: "loop 1".to_owned(),
+            value: Some(12.5),
+            color: Some([200, 0, 10]),
+            ..Interaction::new(Region::between(100, 200), Region::between(900, 1_000), None)
+        };
+        let away = Interaction::new(
+            Region::between(300, 400),
+            Region::between(5, 9),
+            Some("chr2".to_owned()),
+        );
+        let pairs = [
+            (&loops, vec![field("FDR", "0.01"), field("cell\ttype", "")]),
+            (&away, vec![field("cell\ttype", "K562")]),
+        ];
+        let text = write("chr1", &pairs);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[0].ends_with("\tcolor\tFDR\tcell type"));
+        assert_eq!(
+            lines[1],
+            "chr1\t100\t200\tchr1\t900\t1000\tloop 1\t12.5\t.\t.\t200,0,10\t0.01\t."
+        );
+        let found = read_table(Cursor::new(text)).unwrap();
+        let back = found.table.query("chr1", Region::between(0, 10_000));
+        assert_eq!(back.len(), 2);
+        assert_eq!((back[0].color, back[0].value), (loops.color, loops.value));
+        assert_eq!(back[0].name, "loop 1");
+        assert_eq!(
+            link_fields(&back[0], &found.columns),
+            [field("FDR", "0.01")]
+        );
+        assert_eq!(back[1].elsewhere.as_deref(), Some("chr2"));
+        assert_eq!((back[1].near, back[1].far), (away.near, away.far));
+        assert_eq!(
+            link_fields(&back[1], &found.columns),
+            [field("cell type", "K562")]
+        );
+        // A column without a name has its number.
+        assert_eq!(link_fields(&back[1], &[])[0].label, "Column 13");
+        // Words in column 11 are a field, and so is a color in another column.
+        let other = Interaction {
+            extra: "high\t1,2,3".to_owned(),
+            ..away.clone()
+        };
+        let fields = link_fields(&other, &[]);
+        let values: Vec<&str> = fields.iter().map(|field| field.value.as_str()).collect();
+        assert_eq!(values, ["high", "1,2,3"]);
     }
 }

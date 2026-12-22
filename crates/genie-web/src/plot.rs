@@ -23,11 +23,22 @@ pub struct Plot {
 }
 
 impl Plot {
-    /// The look of a track from its options. Only signal tracks take these options.
-    pub fn of(options: &Json, signal: bool) -> Result<Self, String> {
-        let first = KEYS.iter().find(|key| options.get(key).is_some());
-        if !signal && let Some(key) = first {
-            return Err(format!("Only bigWig and bedGraph tracks take {key}."));
+    /// The look of a track of a type from its options. Only signal tracks take these options, but
+    /// a Hi-C track takes a range too. Its highest number is the value with the full color.
+    pub fn of(options: &Json, kind: &str) -> Result<Self, String> {
+        let signal = matches!(kind, "bigwig" | "bedgraph");
+        let ranged = signal || kind == "hic";
+        let wrong = KEYS.iter().find(|key| {
+            let taken = if **key == "range" { ranged } else { signal };
+            options.get(key).is_some() && !taken
+        });
+        if let Some(key) = wrong {
+            let types = if *key == "range" {
+                "bigWig, bedGraph and Hi-C"
+            } else {
+                "bigWig and bedGraph"
+            };
+            return Err(format!("Only {types} tracks take {key}."));
         }
         let range = options.get("range").map(|range| {
             let wrong = "The range of a track must be a list of two numbers, with the lower number \

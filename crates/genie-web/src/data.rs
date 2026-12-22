@@ -4,11 +4,13 @@
 use std::io::Cursor;
 
 use genie_core::alignment::Alignment;
+use genie_core::contact::ContactMap;
+use genie_core::interaction::Interaction;
 use genie_core::signal::Summary;
 use genie_core::variant::Variant;
 use genie_core::{Feature, Region, same_contig};
 use genie_formats::features::{self, Kind};
-use genie_formats::{Error, bam, bbi, bed, bedgraph, gzip, signals, vcf};
+use genie_formats::{Error, bam, bbi, bed, bedgraph, bedpe, contacts, gzip, signals, vcf};
 
 /// The most bytes of the reads of a track that the viewer inflates.
 const MOST_READS: usize = 256 << 20;
@@ -181,6 +183,29 @@ pub fn bigwig_signal(bytes: &[u8], contig: &str, part: Region) -> Result<Vec<Sum
             signals::MOST,
         )
         .map_err(fault)
+}
+
+/// A Hi-C map and the normalization of its values, from a cut of a map that genie-cli or the app
+/// makes. The viewer cannot read the file of a map.
+pub fn contact_map(bytes: &[u8]) -> Result<(ContactMap, String), String> {
+    // The file of a map is no text, so a fault of its bytes also tells how to make a cut.
+    let text = text(bytes).map_err(|_| contacts::NOT_A_CUT.to_owned())?;
+    contacts::read(&text).ok_or_else(|| contacts::NOT_A_CUT.to_owned())
+}
+
+/// The links of BEDPE text with an end on a contig in a part of it, and the names of the columns
+/// after column 10. A link over the part comes too.
+pub fn bedpe_links(
+    text: &str,
+    contig: &str,
+    part: Region,
+) -> Result<(Vec<Interaction>, Vec<String>), String> {
+    let found = bedpe::read_table(text.as_bytes())
+        .map_err(|error| format!("The BEDPE data cannot be read. {error}"))?;
+    let names = found.table.contigs();
+    let name = names.iter().find(|name| same_contig(name, contig));
+    let links = name.map_or_else(Vec::new, |name| found.table.query(name, part));
+    Ok((links, found.columns))
 }
 
 /// The reads of BAM data, such as a cut of a BAM file that genie-cli makes. They are the reads on
