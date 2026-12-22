@@ -156,8 +156,13 @@ impl Session {
                 let (rows, groups) = read_rows((track, pane.panel), pile, (visible, image));
                 let (read, row) = (&pile.reads[at], *rows.get(at)?);
                 let (x, y) = alignments::note_at(viewport, read, row, &groups, (mode, sizes))?;
-                // The rows are under the coverage with a space of one pixel, and under the lanes.
-                let above = sizes.coverage + 1.0 + lanes_height(track, pile) + pile.arc_height();
+                // The rows are under the coverage, the line of left-out reads, a space of one
+                // pixel and the lanes.
+                let above = sizes.coverage
+                    + pile.left_height()
+                    + 1.0
+                    + lanes_height(track, pile)
+                    + pile.arc_height();
                 Some((x, y + above))
             }
             (Content::Variants(calls), Item::Variant(..)) => {

@@ -19,7 +19,7 @@ use genie_render::consensus::{self, Lane, Under};
 use genie_render::features::Mode;
 use genie_render::figure::{Body, Shape};
 use genie_render::rows;
-use genie_render::scene::{LABEL_SIZE, Paint, Primitive};
+use genie_render::scene::LABEL_SIZE;
 
 use crate::data::Reads;
 use crate::viewer::choice;
@@ -29,9 +29,6 @@ pub const WINDOW: u64 = 50;
 pub const KEPT: usize = 100;
 /// The least number of bases between two reads in a row, as in the app.
 const READ_GAP: u64 = 2;
-/// The height of the line of the windows where reads were left out, and of their marks.
-const LEFT_HEIGHT: f32 = 4.0;
-const LEFT_MARK: f32 = 3.0;
 /// The options of what a read track shows. They have the names of sessions.
 const KEYS: [&str; 2] = ["group", "consensus"];
 /// The groups of reads by their names in sessions, and true for the groups by haplotype.
@@ -306,11 +303,7 @@ impl Pile {
     /// The height of the line of the windows where reads were left out. A pile that keeps all
     /// its reads has no line.
     fn left_height(&self) -> f32 {
-        if self.left.is_empty() {
-            0.0
-        } else {
-            LEFT_HEIGHT
-        }
+        alignments::left_height(&self.left)
     }
 
     /// The shape of the lane of the reads in a mode. A collapsed lane shows only the coverage and
@@ -340,7 +333,7 @@ impl Pile {
         let sizes = Sizes::default();
         let base = |position| self.base(position);
         let mut coverage = alignments::coverage(viewport, &self.coverage, base, sizes);
-        coverage.extend(self.left_marks(viewport, sizes.coverage));
+        coverage.extend(alignments::left_marks(viewport, &self.left, sizes.coverage));
         let lanes = self.lanes(shown);
         let mut under = consensus::scene(viewport, lanes, LABEL_SIZE);
         if mode != Mode::Collapsed {
@@ -362,25 +355,6 @@ impl Pile {
         }
     }
 
-    /// The marks of the windows where reads were left out, in a line at a height.
-    fn left_marks(&self, viewport: Viewport, top: f32) -> Vec<Primitive> {
-        let width = viewport.width() as f32;
-        self.left
-            .iter()
-            .filter_map(|(window, _)| {
-                let (left, right) = edges(viewport, *window);
-                let (left, right) = (left.max(-1.0), right.min(width + 1.0));
-                (right >= 0.0 && left <= width).then(|| Primitive::Rect {
-                    x: left,
-                    y: top + (LEFT_HEIGHT - LEFT_MARK) / 2.0,
-                    width: (right - left - 1.0).max(1.0),
-                    height: LEFT_MARK,
-                    paint: Paint::Text,
-                })
-            })
-            .collect()
-    }
-
     /// What is at a point of the lane, in pixels from the top left corner of the lane. The
     /// coverage gives nothing, as in the app.
     pub fn at(
@@ -396,14 +370,7 @@ impl Pile {
         }
         let line = self.left_height();
         if below < line {
-            return self
-                .left
-                .iter()
-                .position(|(window, _)| {
-                    let (left, right) = edges(viewport, *window);
-                    x >= left - 1.0 && x <= right.max(left + 1.0)
-                })
-                .map(Hit::Left);
+            return alignments::left_at(viewport, &self.left, x).map(Hit::Left);
         }
         let y = below - line - 1.0;
         let lanes = self.lanes(shown);
@@ -472,12 +439,6 @@ impl Pile {
         );
         (title, window, vec![line])
     }
-}
-
-/// The left and the right edge of a region in a view, in pixels.
-fn edges(viewport: Viewport, region: Region) -> (f32, f32) {
-    let px = |bp: u64| viewport.to_px(bp as f64) as f32;
-    (px(region.start()), px(region.end()))
 }
 
 /// The windows in the order of their starts, with one count for each window.

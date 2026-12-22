@@ -1534,12 +1534,14 @@ fn fraction_lane(session: &Session, track: &Track, panel: usize, data: &Loaded) 
     fractions::lane(viewport, data.fractions.as_deref(), track.hue, label)
 }
 
-/// The coverage of reads and its height.
+/// The coverage of reads and its height, with the line under it that marks the windows where
+/// down-sampling left reads out.
 fn coverage(session: &Session, viewport: Viewport, pile: &Pile) -> (Vec<Primitive>, f32) {
     let sizes = session.drawing.reads;
     let base = |at| pile.base(at);
-    let primitives = alignments::coverage(viewport, &pile.coverage, base, sizes);
-    (primitives, sizes.coverage)
+    let mut primitives = alignments::coverage(viewport, &pile.coverage, base, sizes);
+    primitives.extend(alignments::left_marks(viewport, &pile.left, sizes.coverage));
+    (primitives, sizes.coverage + pile.left_height())
 }
 
 /// The coverage and the reads of a read track, or its Sashimi plot.
@@ -2335,7 +2337,9 @@ fn read_shape(
 ) -> Shape {
     let (_, viewport) = session.view(panel);
     let sizes = session.drawing.reads;
-    let below = |height: f32| Shape::plain(sizes.coverage + 1.0 + height);
+    // The coverage has the line of the windows where down-sampling left reads out.
+    let top = sizes.coverage + pile.left_height();
+    let below = |height: f32| Shape::plain(top + 1.0 + height);
     if track.plot.sashimi {
         return Shape::plain(sashimi::HEIGHT);
     }
@@ -2350,7 +2354,7 @@ fn read_shape(
         return if above > 0.0 {
             below(above)
         } else {
-            Shape::plain(sizes.coverage)
+            Shape::plain(top)
         };
     }
     let (count, groups) = if repack {
@@ -2361,7 +2365,7 @@ fn read_shape(
     };
     let count = count.max(1);
     let row_height = sizes.row_height(mode);
-    let fixed = sizes.coverage
+    let fixed = top
         + 1.0
         + lanes_height(track, pile)
         + pile.arc_height()

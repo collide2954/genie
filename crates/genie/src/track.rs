@@ -872,6 +872,8 @@ pub struct Annotation {
 #[derive(Debug, PartialEq)]
 pub struct Pile {
     pub coverage: Coverage,
+    /// The windows where down-sampling left reads out, with the number of those reads.
+    pub left: Vec<(Region, u32)>,
     pub reference: Vec<u8>,
     pub offset: u64,
     pub reads: Vec<Read>,
@@ -1536,6 +1538,12 @@ impl Pile {
         }
     }
 
+    /// The height of the line under the coverage that marks the windows where down-sampling left
+    /// reads out.
+    pub fn left_height(&self) -> f32 {
+        alignments::left_height(&self.left)
+    }
+
     pub fn base(&self, position: u64) -> Option<u8> {
         let index = usize::try_from(position.checked_sub(self.offset)?).ok()?;
         self.reference.get(index).copied()
@@ -1730,8 +1738,8 @@ impl Loaded {
         let methylation = methylation.finish(base);
         let region = coverage.region();
         let range = inserts.expected();
-        let reads: Vec<Read> = sampler
-            .finish()
+        let (kept, left) = sampler.finish_with_left();
+        let reads: Vec<Read> = kept
             .into_iter()
             .map(|alignment| {
                 let mut read = Read::new(alignment, &reference, offset, options.clips);
@@ -1789,6 +1797,7 @@ impl Loaded {
             ld: None,
             content: Content::Reads(Box::new(Pile {
                 coverage,
+                left,
                 reference,
                 offset,
                 reads,
@@ -4544,6 +4553,22 @@ mod tests {
         let kept = |length| super::kept_reads(region(0, length));
         assert_eq!([kept(1), kept(90_000), kept(200_000)], [100, 100, 100]);
         assert_eq!([kept(1_500_000), kept(100_000_000)], [13, 1]);
+    }
+
+    #[test]
+    fn piles_keep_the_windows_where_down_sampling_left_reads_out() {
+        let mut gather = Gather::new(region(0, 1_000), 0, Options::default());
+        gather.sampler = genie_core::pileup::Sampler::new(super::WINDOW, 1);
+        for start in [10, 20, 30, 60] {
+            gather.add(alignment(start, vec![(Op::Match, 10)]));
+        }
+        let loaded = Loaded::reads(gather, vec![b'A'; 1_000], 0);
+        let Content::Reads(pile) = &loaded.content else {
+            panic!("expected reads");
+        };
+        assert_eq!(pile.reads.len(), 2);
+        assert_eq!(pile.left, [(region(0, 50), 2)]);
+        assert!((pile.left_height() - genie_render::alignments::LEFT_HEIGHT).abs() < f32::EPSILON);
     }
 
     fn piled(region: Region, alignments: Vec<Alignment>, options: Options) -> Loaded {

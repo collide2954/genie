@@ -101,6 +101,49 @@ fn letter_size(width: f32, height: f32) -> Option<f32> {
     (height >= least).then(|| (height - 2.0).min(width / MONO_ADVANCE).clamp(least, most))
 }
 
+/// The height of the line under the coverage that marks the windows where reads were left out,
+/// and the height of its marks.
+pub const LEFT_HEIGHT: f32 = 4.0;
+pub const LEFT_MARK: f32 = 3.0;
+
+/// The height of the line of the windows where reads were left out. Reads without such windows
+/// have no line.
+pub fn left_height(left: &[(Region, u32)]) -> f32 {
+    if left.is_empty() { 0.0 } else { LEFT_HEIGHT }
+}
+
+/// The marks of the windows where reads were left out, in a line at a height.
+pub fn left_marks(viewport: Viewport, left: &[(Region, u32)], top: f32) -> Vec<Primitive> {
+    let width = viewport.width() as f32;
+    left.iter()
+        .filter_map(|(window, _)| {
+            let (start, end) = window_edges(viewport, *window);
+            let (start, end) = (start.max(-1.0), end.min(width + 1.0));
+            (end >= 0.0 && start <= width).then(|| Primitive::Rect {
+                x: start,
+                y: top + (LEFT_HEIGHT - LEFT_MARK) / 2.0,
+                width: (end - start - 1.0).max(1.0),
+                height: LEFT_MARK,
+                paint: Paint::Text,
+            })
+        })
+        .collect()
+}
+
+/// The window where reads were left out at a point of its line, by its place in the windows.
+pub fn left_at(viewport: Viewport, left: &[(Region, u32)], x: f32) -> Option<usize> {
+    left.iter().position(|(window, _)| {
+        let (start, end) = window_edges(viewport, *window);
+        x >= start - 1.0 && x <= end.max(start + 1.0)
+    })
+}
+
+/// The left and the right edge of a window in a view, in pixels.
+fn window_edges(viewport: Viewport, window: Region) -> (f32, f32) {
+    let px = |bp: u64| viewport.to_px(bp as f64) as f32;
+    (px(window.start()), px(window.end()))
+}
+
 pub fn coverage(
     viewport: Viewport,
     coverage: &Coverage,
@@ -946,9 +989,10 @@ mod tests {
     use genie_core::methylation::Site;
 
     use super::{
-        ArcLook, COVERAGE_HEIGHT, JUNCTION_HEIGHT, LIMIT, Look, Sizes, arc_hit, arc_hit_in, arcs,
-        arcs_in, arcs_looked, coverage, fit, hit, insertion_hit, methylation, methylation_height,
-        methylation_hit, note_at, painted, reads,
+        ArcLook, COVERAGE_HEIGHT, JUNCTION_HEIGHT, LEFT_HEIGHT, LEFT_MARK, LIMIT, Look, Sizes,
+        arc_hit, arc_hit_in, arcs, arcs_in, arcs_looked, coverage, fit, hit, insertion_hit,
+        left_at, left_height, left_marks, methylation, methylation_height, methylation_hit,
+        note_at, painted, reads,
     };
     use crate::features::Mode;
     use crate::scene::{Align, Base, Hue, Paint, Primitive, Shade};
@@ -1044,6 +1088,26 @@ mod tests {
 
     fn view(start: u64, end: u64) -> Viewport {
         Viewport::new(1_000_000, 100.0).show(region(start, end))
+    }
+
+    /// A line under the coverage marks the windows where reads were left out, and a point of the
+    /// line finds its window. The second window is right of the first view.
+    #[test]
+    fn a_line_marks_the_windows_where_reads_were_left_out() {
+        let left = [(region(10, 60), 5), (region(150, 200), 2)];
+        assert!(left_height(&[]).abs() < f32::EPSILON);
+        assert!((left_height(&left) - LEFT_HEIGHT).abs() < f32::EPSILON);
+        let mark = Primitive::Rect {
+            x: 10.0,
+            y: 36.5,
+            width: 49.0,
+            height: LEFT_MARK,
+            paint: Paint::Text,
+        };
+        assert_eq!(left_marks(view(0, 100), &left, 36.0), [mark]);
+        assert_eq!(left_at(view(0, 100), &left, 30.0), Some(0));
+        assert_eq!(left_at(view(0, 100), &left, 80.0), None);
+        assert_eq!(left_at(view(100, 200), &left, 70.0), Some(1));
     }
 
     fn alignment(start: u64, flags: u16, cigar: Vec<(Op, u32)>, bases: &[u8]) -> Alignment {
