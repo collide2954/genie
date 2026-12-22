@@ -325,6 +325,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
         ),
         (
             crate::track::around::can_profile(track),
+            "Show the exon view of the gene in view",
+            Message::Folded(super::Folding::Open(id)),
+        ),
+        (
+            crate::track::around::can_profile(track),
             "Show the depth of the exons",
             Message::Exons(super::Exoning::Open(id)),
         ),

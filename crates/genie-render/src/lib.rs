@@ -10,6 +10,7 @@ pub mod difference;
 pub mod dotplot;
 pub mod features;
 pub mod figure;
+pub mod folded;
 pub mod fractions;
 pub mod guides;
 pub mod labels;

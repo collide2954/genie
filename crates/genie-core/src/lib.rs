@@ -18,6 +18,7 @@ pub mod effect;
 pub mod enzyme;
 pub mod epiallele;
 mod feature;
+pub mod fold;
 pub mod gene;
 pub mod haplotag;
 pub mod hgvs;

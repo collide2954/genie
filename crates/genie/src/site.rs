@@ -61,6 +61,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Read quality",
             "Exon depth",
             "Sashimi plots",
+            "Exon view",
             "Isoforms",
             "Isoform table",
             "Splicing differences",

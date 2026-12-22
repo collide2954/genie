@@ -426,6 +426,7 @@ impl Genie {
         let Some(session) = &mut self.session else {
             return Task::none();
         };
+        self.folded = None;
         let before = session.visit();
         session.hide_plot();
         session.leave_genome(width);

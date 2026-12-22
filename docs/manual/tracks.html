@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -57,6 +57,7 @@
           <li><a href="#read-quality">Read quality</a></li>
           <li><a href="#exon-depth">Exon depth</a></li>
           <li><a href="#sashimi-plots">Sashimi plots</a></li>
+          <li><a href="#exon-view">Exon view</a></li>
           <li><a href="#isoforms">Isoforms</a></li>
           <li><a href="#isoform-table">Isoform table</a></li>
           <li><a href="#splicing-differences">Splicing differences</a></li>
@@ -288,6 +289,15 @@
 <li>Put the pointer on an arc to see the position, reads, strand and intron length of its junction.</li>
 <li>To save the plots as an image, push Ctrl+E (Cmd+E on macOS), click Export… and save a PNG or an SVG file. Put a feature track with the transcripts under the read tracks to show them in the image.</li>
 <li>Click <b>Sashimi plot</b> again to see the reads. Sessions keep the Sashimi plot, the <b>Arcs ≥</b> setting and the shared scale of each track.</li>
+</ul>
+<h2 id="exon-view">Exon view</h2>
+<p>The introns of a gene can be 100 times as long as its exons. The exon view makes them short, so the exons, the junctions and the coverage of RNA-seq reads fill the width.</p>
+<ul>
+<li>Go to a gene. Right-click its track and click <b>Exon view</b>. The palette also has <b>Show the exon view of the gene in view</b>. The view shows in place of the tracks. When more than one gene is in view, it has the gene nearest to the middle.</li>
+<li>The transcripts of the gene are at the top, each with its ID. An exon of any transcript keeps its width. All introns together take at most a fourth of the width of the exons, or a little more for a gene with many short exons.</li>
+<li>Each read track has a Sashimi plot under the transcripts, with its coverage and its junctions. An arc shows for the number of reads that the menu of the track sets. In an intron, the coverage is the mean depth of the bases, so a retained intron shows.</li>
+<li>Click an exon or an intron to show it in the tracks. Click × to go back to the tracks.</li>
+<li><b>Export…</b> saves the view as a PNG or SVG image.</li>
 </ul>
 <h2 id="isoforms">Isoforms</h2>
 <p>The isoforms of a read track with long RNA reads are the groups of reads with the same splice junctions. Examples of long RNA reads are PacBio Iso-Seq and Oxford Nanopore cDNA reads.</p>

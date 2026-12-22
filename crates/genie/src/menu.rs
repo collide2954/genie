@@ -13,12 +13,12 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, Point, Size};
 
-use crate::app::Supporting;
 use crate::app::{
     Agreeing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making, Message,
     Motifing, Picking, Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing,
     Surrounding, Tabling,
 };
+use crate::app::{Folding, Supporting};
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
 use crate::theme::tokens;
@@ -212,7 +212,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         }
         + if has_enzymes(track) { LINK_HEIGHT } else { 0.0 }
         + if crate::track::around::can_profile(track) {
-            2.0 * LINK_HEIGHT
+            3.0 * LINK_HEIGHT
         } else {
             0.0
         }
@@ -1103,6 +1103,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
     if crate::track::around::can_profile(track) {
         let open = Message::Around(Surrounding::Open(id));
         items = items.push(item("Signal around features", open, false, true));
+        let open = Message::Folded(Folding::Open(id));
+        items = items.push(item("Exon view", open, false, true));
         let open = Message::Exons(Exoning::Open(id));
         items = items.push(item("Exon depth", open, false, true));
     }

@@ -60,6 +60,7 @@ mod export;
 mod figure;
 mod filters;
 mod find;
+mod folded;
 mod genes;
 mod gnomad;
 mod guides;
@@ -111,6 +112,7 @@ pub(crate) use dmrs::Dmring;
 pub(crate) use dotplot::Plotting;
 pub(crate) use exons::Exoning;
 pub(crate) use export::{Figuring, Output};
+pub(crate) use folded::Folding;
 pub(crate) use genes::Gening;
 pub(crate) use genie_core::samples::Arranging;
 pub(crate) use genie_render::menu::arranging_words;
@@ -231,6 +233,8 @@ pub struct Genie {
     exons: Option<exons::ExonTable>,
     /// The reads with each variant of a variant track.
     support: Option<support::SupportTable>,
+    /// The exon view of a gene, in place of the tracks.
+    folded: Option<folded::ExonView>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -372,6 +376,7 @@ impl Default for Genie {
             quality: None,
             exons: None,
             support: None,
+            folded: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -980,6 +985,8 @@ pub enum Message {
     Exons(Exoning),
     /// The reads with each variant of a variant track.
     Support(Supporting),
+    /// The exon view of a gene, in place of the tracks.
+    Folded(Folding),
     /// Saves the consensus of the reads of a track.
     Consensus(Agreeing),
     /// The cell table of a single-cell track.
@@ -1328,9 +1335,10 @@ impl Genie {
         let around = self.refresh_around();
         let exons = self.refresh_exons();
         let support = self.refresh_support();
+        let folded = self.refresh_folded();
         self.answer();
         self.stats.update = started.elapsed();
-        Task::batch([task, own, plot, around, exons, support])
+        Task::batch([task, own, plot, around, exons, support, folded])
     }
 
     /// Sends each message to the work that it asks for, with one arm for each kind of message.
@@ -1392,6 +1400,7 @@ impl Genie {
             | Message::Quality(_)
             | Message::Exons(_)
             | Message::Support(_)
+            | Message::Folded(_)
             | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
@@ -1510,6 +1519,7 @@ impl Genie {
             Message::Around(surrounding) => self.surrounding(surrounding),
             Message::Exons(exoning) => self.exoning(exoning),
             Message::Support(supporting) => self.supporting(supporting),
+            Message::Folded(folding) => self.folding(folding),
             Message::Quality(judging) => {
                 self.judging(judging);
                 Task::none()

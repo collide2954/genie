@@ -462,6 +462,8 @@ impl Genie {
     fn session_body<'a>(&'a self, session: &'a Session) -> Element<'a, Message> {
         let main = if let Some(plot) = session.shown_plot() {
             super::dotplot::plot_view(session, plot)
+        } else if let Some(exons) = self.folded_view(session) {
+            exons
         } else {
             let mut main = column![self.browser(session)];
             if let Some(bar) = self.review_bar(session) {

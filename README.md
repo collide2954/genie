@@ -551,6 +551,16 @@ A Sashimi plot shows the coverage of an RNA-seq read track and the splice juncti
 - To save the plots as an image, push Ctrl+E (Cmd+E on macOS), click Export… and save a PNG or an SVG file. Put a feature track with the transcripts under the read tracks to show them in the image.
 - Click **Sashimi plot** again to see the reads. Sessions keep the Sashimi plot, the **Arcs ≥** setting and the shared scale of each track.
 
+## Exon view
+
+The introns of a gene can be 100 times as long as its exons. The exon view makes them short, so the exons, the junctions and the coverage of RNA-seq reads fill the width.
+
+- Go to a gene. Right-click its track and click **Exon view**. The palette also has **Show the exon view of the gene in view**. The view shows in place of the tracks. When more than one gene is in view, it has the gene nearest to the middle.
+- The transcripts of the gene are at the top, each with its ID. An exon of any transcript keeps its width. All introns together take at most a fourth of the width of the exons, or a little more for a gene with many short exons.
+- Each read track has a Sashimi plot under the transcripts, with its coverage and its junctions. An arc shows for the number of reads that the menu of the track sets. In an intron, the coverage is the mean depth of the bases, so a retained intron shows.
+- Click an exon or an intron to show it in the tracks. Click × to go back to the tracks.
+- **Export…** saves the view as a PNG or SVG image.
+
 ## Isoforms
 
 The isoforms of a read track with long RNA reads are the groups of reads with the same splice junctions. Examples of long RNA reads are PacBio Iso-Seq and Oxford Nanopore cDNA reads.
