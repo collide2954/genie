@@ -567,6 +567,19 @@ A table under the tracks counts the reads that have each variant of a file, in e
 - The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as `<DEL>`, has no row.
 - **Export…** saves the rows as a TSV file, with the counts for each track.
 
+## Variant calls
+
+genie can call the small variants of the reads in view. This is for a look at a gene or an amplicon. For a whole genome, use a caller such as DeepVariant, Clair3 or GATK.
+
+- Go to a region of up to 100,000 bases. Right-click a read track and click **Call variants**. The palette also has **Call the variants of the reads in view**. The substitutions, insertions and deletions open as a variant track with the genotype of the sample. When more than one locus is in view, genie calls the first one.
+- The calls use the reads that the track shows, with its MAPQ floor and its filters, and without down-sampling. Secondary alignments and bases with a quality under 10 do not count.
+- The genotype is the one that explains the reads best, for a genome with two copies. A place needs 3 reads and 12 % of the reads with another allele. An insertion or a deletion in a repeat stands at its leftmost place, and the reads must go over the whole repeat. A gap in a longer repeat needs more reads, because sequencers make such errors more often.
+- When the reads have haplotypes, for example from HP tags, and the reads of each haplotype agree, the genotype is phased. The first allele is the one of haplotype 1.
+- A card shows the reads with each allele on the two strands and of the two haplotypes. The column **Filter** has PASS or a reason for care. `LowQual` is a quality under 20, and `LowDepth` is fewer than 8 reads. `StrandBias` means that all reads with the allele are on one strand and the others are not. `Repeat` is a gap in a repeat of 9 copies or more.
+- To compare the calls with the VCF file of another caller, use **Compare with** in the menu of the new track.
+- The file is in the folder `calls` of the cache folder. The same view again replaces its calls. **Export TSV** in the variant table saves them as a table.
+- genie does not call structural variants, copy numbers or variants in a part of the cells. Tests with made-up reads found almost all variants at 30 reads. No comparison with a known human genome has checked the calls yet.
+
 ## Pangenome graphs
 
 A pangenome graph has the genomes of more than one person. Its segments are pieces of sequence, and each haplotype is a walk through them. genie shows such a graph on the genome that is open.

@@ -12,6 +12,7 @@ mod binning;
 pub mod blat;
 #[cfg(feature = "net-budget")]
 pub mod budget;
+pub mod called;
 pub mod chain;
 pub mod columns;
 pub mod contacts;

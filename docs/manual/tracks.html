@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tracks · genie</title>
-<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, pangenome graphs, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, allele expression, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
+<meta name="description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, variant calls, pangenome graphs, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, allele expression, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
 <meta property="og:title" content="Tracks · genie">
-<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, pangenome graphs, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, allele expression, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
+<meta property="og:description" content="The genie manual on tracks, variant table, B-allele frequency, depth ratio, variant review, variant comparison, variant reads, variant calls, pangenome graphs, LD, read quality, exon depth, sashimi plots, exon view, isoforms, isoform table, splicing differences, allele expression, phase reads, epialleles, consensus, repeat expansions, signal around features, single-cell, reference tracks, motif sites, protein domains, protein view, other species, dot plot, liftover and sample groups.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/tracks.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -53,6 +53,7 @@
           <li><a href="#variant-review">Variant review</a></li>
           <li><a href="#variant-comparison">Variant comparison</a></li>
           <li><a href="#variant-reads">Variant reads</a></li>
+          <li><a href="#variant-calls">Variant calls</a></li>
           <li><a href="#pangenome-graphs">Pangenome graphs</a></li>
           <li><a href="#ld">LD</a></li>
           <li><a href="#read-quality">Read quality</a></li>
@@ -253,6 +254,18 @@
 <li>Click <b>Only in others</b> to hide the other variants. Click a row to go to its variant, and click the name of a column to sort the rows by it.</li>
 <li>The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as <code>&lt;DEL&gt;</code>, has no row.</li>
 <li><b>Export…</b> saves the rows as a TSV file, with the counts for each track.</li>
+</ul>
+<h2 id="variant-calls">Variant calls</h2>
+<p>genie can call the small variants of the reads in view. This is for a look at a gene or an amplicon. For a whole genome, use a caller such as DeepVariant, Clair3 or GATK.</p>
+<ul>
+<li>Go to a region of up to 100,000 bases. Right-click a read track and click <b>Call variants</b>. The palette also has <b>Call the variants of the reads in view</b>. The substitutions, insertions and deletions open as a variant track with the genotype of the sample. When more than one locus is in view, genie calls the first one.</li>
+<li>The calls use the reads that the track shows, with its MAPQ floor and its filters, and without down-sampling. Secondary alignments and bases with a quality under 10 do not count.</li>
+<li>The genotype is the one that explains the reads best, for a genome with two copies. A place needs 3 reads and 12 % of the reads with another allele. An insertion or a deletion in a repeat stands at its leftmost place, and the reads must go over the whole repeat. A gap in a longer repeat needs more reads, because sequencers make such errors more often.</li>
+<li>When the reads have haplotypes, for example from HP tags, and the reads of each haplotype agree, the genotype is phased. The first allele is the one of haplotype 1.</li>
+<li>A card shows the reads with each allele on the two strands and of the two haplotypes. The column <b>Filter</b> has PASS or a reason for care. <code>LowQual</code> is a quality under 20, and <code>LowDepth</code> is fewer than 8 reads. <code>StrandBias</code> means that all reads with the allele are on one strand and the others are not. <code>Repeat</code> is a gap in a repeat of 9 copies or more.</li>
+<li>To compare the calls with the VCF file of another caller, use <b>Compare with</b> in the menu of the new track.</li>
+<li>The file is in the folder <code>calls</code> of the cache folder. The same view again replaces its calls. <b>Export TSV</b> in the variant table saves them as a table.</li>
+<li>genie does not call structural variants, copy numbers or variants in a part of the cells. Tests with made-up reads found almost all variants at 30 reads. No comparison with a known human genome has checked the calls yet.</li>
 </ul>
 <h2 id="pangenome-graphs">Pangenome graphs</h2>
 <p>A pangenome graph has the genomes of more than one person. Its segments are pieces of sequence, and each haplotype is a walk through them. genie shows such a graph on the genome that is open.</p>

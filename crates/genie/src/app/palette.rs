@@ -325,6 +325,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
         ),
         (
             track.source.has_reads(),
+            "Call the variants of the reads in view",
+            Message::Calling(super::Calling::Start(id)),
+        ),
+        (
+            track.source.has_reads(),
             "Show the expression of the alleles",
             Message::Alleles(super::Balancing::Open(id)),
         ),

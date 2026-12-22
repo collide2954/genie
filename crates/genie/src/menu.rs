@@ -14,9 +14,9 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Point, Size};
 
 use crate::app::{
-    Agreeing, Balancing, Celling, Dmring, Exoning, Filtering, Isoforming, Judging, Lifting, Making,
-    Message, Motifing, Picking, Plotting, Preferring, Proteining, Ranging, Renaming, Reviewing,
-    Sampling, Splicing, Surrounding, Tabling,
+    Agreeing, Balancing, Calling, Celling, Dmring, Exoning, Filtering, Isoforming, Judging,
+    Lifting, Making, Message, Motifing, Picking, Plotting, Preferring, Proteining, Ranging,
+    Renaming, Reviewing, Sampling, Splicing, Surrounding, Tabling,
 };
 use crate::app::{Folding, Reporting, Supporting};
 use crate::button::button;
@@ -1125,6 +1125,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
         items = items.push(item("Isoform table", open, false, true));
         let open = Message::Quality(Judging::Open(id));
         items = items.push(item("Read quality", open, false, true));
+        let call = Message::Calling(Calling::Start(id));
+        items = items.push(item("Call variants", call, false, true));
         let open = Message::Alleles(Balancing::Open(id));
         items = items.push(item("Allele expression", open, false, true));
     }

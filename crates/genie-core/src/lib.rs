@@ -6,6 +6,7 @@ mod assembly;
 pub mod association;
 mod band;
 pub mod binding;
+pub mod calling;
 pub mod cells;
 pub mod circle;
 pub mod codon;

@@ -59,6 +59,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
             "Variant review",
             "Variant comparison",
             "Variant reads",
+            "Variant calls",
             "Pangenome graphs",
             "LD",
             "Read quality",
@@ -941,7 +942,7 @@ mod tests {
         assert!(
             description("manual/tracks.html")
                 .unwrap()
-                .contains("variant comparison, variant reads, pangenome graphs, LD, ")
+                .contains("variant reads, variant calls, pangenome graphs, LD, ")
         );
         assert_eq!(
             description("manual/index.html").as_deref(),

@@ -49,6 +49,7 @@ mod around;
 mod assemblies;
 mod blat;
 mod caching;
+mod calling;
 mod cells;
 mod circle;
 #[cfg(test)]
@@ -116,6 +117,7 @@ pub(crate) use allelic::Balancing;
 pub(crate) use around::Surrounding;
 pub(crate) use assemblies::Assembling;
 pub(crate) use blat::Blatting;
+pub(crate) use calling::Calling;
 pub(crate) use cells::Celling;
 pub(crate) use circle::Circling;
 pub(crate) use consensus::Agreeing;
@@ -1010,6 +1012,7 @@ pub enum Message {
     Protein(Proteining),
     /// The expression of the two alleles of each gene.
     Alleles(Balancing),
+    Calling(Calling),
     /// The circular view of the genome or of a contig.
     Circle(Circling),
     /// The depth of the read tracks on the exons of a feature track.
@@ -1453,6 +1456,7 @@ impl Genie {
             | Message::Quality(_)
             | Message::Protein(_)
             | Message::Alleles(_)
+            | Message::Calling(_)
             | Message::Circle(_)
             | Message::Exons(_)
             | Message::Support(_)
@@ -1580,6 +1584,7 @@ impl Genie {
             Message::Folded(folding) => self.folding(folding),
             Message::Protein(proteining) => self.proteining(proteining),
             Message::Alleles(balancing) => self.balancing(balancing),
+            Message::Calling(calling) => self.calling(calling),
             Message::Circle(circling) => self.circling(circling),
             Message::Report(reporting) => self.reporting(reporting),
             Message::Quality(judging) => {
