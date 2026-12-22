@@ -83,7 +83,13 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
     (
         "sessions",
         "Sessions and images",
-        &["Undo", "Sessions", "Export", "Images from the command line"],
+        &[
+            "Undo",
+            "Sessions",
+            "Export",
+            "Variant reports",
+            "Images from the command line",
+        ],
     ),
     ("web", "Web viewer", &["Web viewer", "Quarto"]),
     (

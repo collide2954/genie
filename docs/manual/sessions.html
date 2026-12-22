@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sessions and images · genie</title>
-<meta name="description" content="The genie manual on undo, sessions, export and images from the command line.">
+<meta name="description" content="The genie manual on undo, sessions, export, variant reports and images from the command line.">
 <meta property="og:title" content="Sessions and images · genie">
-<meta property="og:description" content="The genie manual on undo, sessions, export and images from the command line.">
+<meta property="og:description" content="The genie manual on undo, sessions, export, variant reports and images from the command line.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/sessions.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -50,6 +50,7 @@
           <li><a href="#undo">Undo</a></li>
           <li><a href="#sessions">Sessions</a></li>
           <li><a href="#export">Export</a></li>
+          <li><a href="#variant-reports">Variant reports</a></li>
           <li><a href="#images-from-the-command-line">Images from the command line</a></li>
         </ul>
       </li>
@@ -104,6 +105,25 @@
 <ul>
 <li>The web viewer makes each page about 2.4 MB larger.</li>
 <li>Only the release builds of genie have the web viewer inside. A build from the source code without it tells you that it cannot save web pages. To build genie with it, make the module with <code>tools/web.ps1</code>, and give the path of <code>target/web/genie.wasm</code> in the environment variable <code>GENIE_WASM</code>.</li>
+</ul>
+<h2 id="variant-reports">Variant reports</h2>
+<p>A report is one web page with a table of the variants of a file. Click a row to see the tracks at its variant in the web viewer. The page holds all the data that it shows, so it opens without a network. You can send it to somebody who has no genie.</p>
+<ul>
+<li>Right-click a variant track and click <b>Save a report…</b>. The palette also has <b>Save a report of the variants…</b>. The report has the variants that pass the filter of the track, up to 1,000. It shows the other shown tracks of the session too.</li>
+<li>The table has the place, the change and the ID of each variant. When the file has them, it also has the first annotation, the calls of up to 4 samples, the quality and the filter. The marks of a <a href="tracks.html#variant-review">variant review</a> have columns too.</li>
+<li>In the page, push the arrow keys in the table to go from row to row. Click the name of a column to sort the rows by it. Type in <b>Find in the table</b> to hide the other rows.</li>
+<li>The page has 200 bases on each side of a variant. For a variant longer than 5,000 bases, it has the bases around the start.</li>
+<li><b>Copy link to this view</b> in the viewer gives a link that opens the page at the same variant.</li>
+</ul>
+<p><code>genie report</code> writes the same page without a window, with a genome or with a session:</p>
+<pre><code>genie report calls.vcf.gz report.html reads.bam genes.gtf.gz --genome genome.fa
+genie report calls.vcf.gz report.html --session work.genie --fields DP,AF</code></pre>
+<ul>
+<li>The first file is a VCF or BCF file, and the second one is the page. The other files are tracks. A BAM or CRAM file needs its index next to it.</li>
+<li><code>--genome</code> takes a FASTA or 2bit file, or the name of a genome in the start view, such as <code>hg38</code>. With <code>--session</code>, the report has the tracks of the session with their settings. When the session has the variant file, the filter of its track counts.</li>
+<li><code>--fields</code> adds a column for each INFO key in the list. <code>--around BASES</code> sets the bases on each side of a variant, from 20 to 10,000. <code>--most ROWS</code> sets the most rows. <code>--title TEXT</code> sets the title.</li>
+<li>The web viewer takes about 2.4 MB of the page. The reads take most of the rest. A report with deep reads and a large number of rows can be too large for a browser.</li>
+<li>On Windows, use <code>genie-cli.exe</code>, as for <code>genie snapshot</code>.</li>
 </ul>
 <h2 id="images-from-the-command-line">Images from the command line</h2>
 <p>To save one image for each region in a BED file, without a window:</p>

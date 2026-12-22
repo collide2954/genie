@@ -11,20 +11,18 @@ use genie_core::support::{Support, allele};
 use genie_core::variant::Variant;
 
 use super::around::{Input, Progress};
-use super::{Content, Format, Job as Load, Keep};
+use super::listing::{self, STOPPED};
+use super::{Content, Job as Load, Keep};
 use crate::reference::Reference;
 
 /// The most variants in a table.
 pub const MOST: usize = 5_000;
-/// The bases of a contig that genie looks for variants in at one time.
-const PIECE: u64 = 5_000_000;
 /// The variants that the threads read between two reports of progress.
 const REPORT: usize = 50;
 const THREADS: usize = 8;
 /// The bases on each side of a variant in a load of reads. They let the loads of a long allele and
 /// of the insertion after it have all the reads there.
 const AROUND: u64 = 1;
-const STOPPED: &str = "Stopped.";
 const FAILED: &str = "A thread that counted reads stopped with a fault.";
 
 /// A variant on a contig of the assembly, with the reads of each read track.
@@ -69,44 +67,26 @@ fn has_bases(variant: &Variant) -> bool {
 /// The variants that pass the filter, in the order of the assembly, and whether the file has more
 /// than [`MOST`] of them.
 fn gather(job: &Job, stop: &AtomicBool) -> Result<(Vec<Row>, bool), String> {
-    let source = &job.variants.source;
-    let Format::Variants(file) = &source.format else {
-        return Err(format!("{} has no variants.", source.name));
-    };
     let mut rows: Vec<Row> = Vec::new();
-    for (contig, entry) in job.reference.assembly.contigs().iter().enumerate() {
-        let Some(name) = job.variants.contigs.get(contig).and_then(Option::as_deref) else {
-            continue;
-        };
-        let judge = job.keep.judge(source, name);
-        let mut start = 0;
-        while start < entry.length {
-            if stop.load(Ordering::Relaxed) {
-                return Err(STOPPED.to_owned());
-            }
-            let piece = Region::between(start, (start + PIECE).min(entry.length));
-            let found = job.keep.variants(source, file, name, piece)?;
-            // A variant that starts before the piece was in the piece before it.
-            let own = found.into_iter().filter(|variant| {
-                variant.span.start() >= piece.start() && has_bases(variant) && judge(variant)
-            });
-            for variant in own {
-                if rows.len() == MOST {
-                    return Ok((rows, true));
-                }
-                rows.push(Row {
-                    contig,
-                    span: variant.span,
-                    id: variant.id,
-                    reference: variant.reference,
-                    alternates: variant.alternates,
-                    support: Vec::new(),
-                });
-            }
-            start = piece.end();
+    let place = (&job.variants, &job.keep);
+    let more = listing::each(place, &job.reference, stop, &mut |contig, variant| {
+        if !has_bases(&variant) {
+            return true;
         }
-    }
-    Ok((rows, false))
+        if rows.len() == MOST {
+            return false;
+        }
+        rows.push(Row {
+            contig,
+            span: variant.span,
+            id: variant.id,
+            reference: variant.reference,
+            alternates: variant.alternates,
+            support: Vec::new(),
+        });
+        true
+    })?;
+    Ok((rows, more))
 }
 
 /// The reads of a track at a variant.

@@ -80,6 +80,9 @@ fn main() -> ExitCode {
     if arguments.first().is_some_and(|first| first == "page") {
         return page::command(&arguments[1..]);
     }
+    if arguments.first().is_some_and(|first| first == "report") {
+        return app::report::command(&arguments[1..]);
+    }
     match app::run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

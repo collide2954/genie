@@ -325,6 +325,8 @@ try {
         Remove-Item -Recurse -Force $tests
     }
     Copy-Item -Recurse (Join-Path $root 'crates/genie-web/js/test') $tests
+    # genie has the script of the reports in itself, so target/web gets it only for the tests.
+    Copy-Item (Join-Path $root 'crates/genie-web/js/genie-report.js') (Join-Path $out 'genie-report.js')
     $pictures = Join-Path $out 'pictures'
     if (Test-Path $pictures) {
         Remove-Item -Recurse -Force $pictures

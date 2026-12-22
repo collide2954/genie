@@ -299,6 +299,11 @@ fn view_actions(track: &Track) -> Vec<Action> {
             Message::Support(super::Supporting::Open(id)),
         ),
         (
+            track.source.has_variants(),
+            "Save a report of the variants…",
+            Message::Report(super::Reporting::Open(id)),
+        ),
+        (
             track.source.is_paf(),
             "Show the dot plot",
             Message::Plot(super::Plotting::Open(id)),

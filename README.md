@@ -865,6 +865,29 @@ With **Web page**, genie saves one HTML file with the view, its data and the [we
 - The web viewer makes each page about 2.4 MB larger.
 - Only the release builds of genie have the web viewer inside. A build from the source code without it tells you that it cannot save web pages. To build genie with it, make the module with `tools/web.ps1`, and give the path of `target/web/genie.wasm` in the environment variable `GENIE_WASM`.
 
+## Variant reports
+
+A report is one web page with a table of the variants of a file. Click a row to see the tracks at its variant in the web viewer. The page holds all the data that it shows, so it opens without a network. You can send it to somebody who has no genie.
+
+- Right-click a variant track and click **Save a report…**. The palette also has **Save a report of the variants…**. The report has the variants that pass the filter of the track, up to 1,000. It shows the other shown tracks of the session too.
+- The table has the place, the change and the ID of each variant. When the file has them, it also has the first annotation, the calls of up to 4 samples, the quality and the filter. The marks of a [variant review](#variant-review) have columns too.
+- In the page, push the arrow keys in the table to go from row to row. Click the name of a column to sort the rows by it. Type in **Find in the table** to hide the other rows.
+- The page has 200 bases on each side of a variant. For a variant longer than 5,000 bases, it has the bases around the start.
+- **Copy link to this view** in the viewer gives a link that opens the page at the same variant.
+
+`genie report` writes the same page without a window, with a genome or with a session:
+
+```bash
+genie report calls.vcf.gz report.html reads.bam genes.gtf.gz --genome genome.fa
+genie report calls.vcf.gz report.html --session work.genie --fields DP,AF
+```
+
+- The first file is a VCF or BCF file, and the second one is the page. The other files are tracks. A BAM or CRAM file needs its index next to it.
+- `--genome` takes a FASTA or 2bit file, or the name of a genome in the start view, such as `hg38`. With `--session`, the report has the tracks of the session with their settings. When the session has the variant file, the filter of its track counts.
+- `--fields` adds a column for each INFO key in the list. `--around BASES` sets the bases on each side of a variant, from 20 to 10,000. `--most ROWS` sets the most rows. `--title TEXT` sets the title.
+- The web viewer takes about 2.4 MB of the page. The reads take most of the rest. A report with deep reads and a large number of rows can be too large for a browser.
+- On Windows, use `genie-cli.exe`, as for `genie snapshot`.
+
 ## Images from the command line
 
 To save one image for each region in a BED file, without a window:

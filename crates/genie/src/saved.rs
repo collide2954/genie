@@ -267,6 +267,28 @@ const SORT_SAMPLES: &str = "sort samples";
 const COLOR_SAMPLES: &str = "color samples";
 
 impl Saved {
+    /// A session with a reference, and with tracks that nobody changed.
+    pub fn plain(
+        (reference, genome): (Location, Option<String>),
+        tracks: impl Iterator<Item = Location>,
+    ) -> Self {
+        Self {
+            reference,
+            sizes: None,
+            genome,
+            locus: None,
+            reading: Reading::default(),
+            tracks: tracks.map(SavedTrack::plain).collect(),
+            regions: Vec::new(),
+            labels: Vec::new(),
+            notes: Vec::new(),
+            features: Vec::new(),
+            hubs: Vec::new(),
+            samples: None,
+            figure: Figure::default(),
+        }
+    }
+
     pub fn parse(text: &str, base: &Path) -> Result<Self, String> {
         let document =
             ini::parse(text).map_err(|error| format!("The session file is not valid. {error}"))?;

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The rows of a report show their variants in the viewer</title>
+</head>
+<body>
+<pre id="result">waiting</pre>
+<header><h1>calls.vcf</h1><span class="count">4 variants</span><span class="label">hg38</span>
+<input type="search"></header>
+<div class="rows" tabindex="0"><table>
+<thead><tr><th><button type="button">Place</button></th><th><button type="button">Gene</button></th>
+<th><button type="button">Quality</button></th></tr></thead>
+<tbody>
+<tr data-contig="chr1" data-start="101" data-end="140"><td>chr1:120</td><td>BETA</td><td>9</td></tr>
+<tr data-contig="chr1" data-start="201" data-end="240"><td>chr1:220</td><td>ALPHA</td><td>1,200</td></tr>
+<tr data-contig="chr2" data-start="101" data-end="140"><td>chr2:120</td><td></td><td>30</td></tr>
+<tr data-contig="chr2" data-start="301" data-end="340"><td>chr2:320</td><td>alpha2</td><td></td></tr>
+</tbody></table></div>
+<div class="genie-figure" style="width: 400px"></div>
+<script>
+  const page = (name, start) => JSON.stringify({
+    reference: { name: name, start: start, sequence: 'ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT' },
+    locus: name + ':' + (start + 10) + '-' + (start + 29),
+  });
+  const add = (type, text) => {
+    const script = document.createElement('script');
+    script.type = type;
+    script.className = 'page';
+    script.textContent = text;
+    document.body.append(script);
+  };
+  add('application/json', page('chr1', 101));
+  add('application/json', page('chr1', 201));
+  add('application/json', page('chr2', 101));
+  add('application/fault', 'reads.bam has no data.');
+  history.replaceState(null, '', '#genie=chr2:115-125');
+</script>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script src="../genie-report.js"></script>
+<script>
+  const rows = () => Array.from(document.querySelectorAll('tbody tr'));
+  const places = () => rows().filter((row) => !row.hidden).map((row) => row.cells[0].textContent).join();
+  const chosen = () => rows().filter((row) => row.getAttribute('aria-selected') === 'true')
+    .map((row) => row.cells[0].textContent).join();
+  const area = document.querySelector('.rows');
+  const press = (key) => area.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true }));
+  const head = (at) => document.querySelectorAll('th button')[at].click();
+  const field = document.querySelector('header input');
+  const find = (words) => {
+    field.value = words;
+    field.dispatchEvent(new Event('input'));
+  };
+  const hosts = () => document.querySelectorAll('.genie-viewer').length;
+  // The locus that a viewer shows is in its link, which the menu copies.
+  const mount = genie.mount;
+  check.equal('a link chooses the row that has its locus', chosen(), 'chr2:120');
+  rows()[1].click();
+  check.equal('a click chooses a row', chosen(), 'chr1:220');
+  check.equal('the page has one viewer at a time', hosts(), 1);
+  press('ArrowDown');
+  check.equal('the arrow keys go to the next row', chosen(), 'chr2:120');
+  press('End');
+  check.equal('End goes to the last row', chosen(), 'chr2:320');
+  check.equal('a row without a view says why', document.querySelector('.fault').textContent, 'reads.bam has no data.');
+  check.equal('a row without a view has no viewer', hosts(), 0);
+  press('ArrowDown');
+  check.equal('the last row has no next row', chosen(), 'chr2:320');
+  press('Home');
+  check.equal('Home goes to the first row', chosen(), 'chr1:120');
+  head(2);
+  check.equal('the largest number comes first, and empty cells last', places(), 'chr1:220,chr2:120,chr1:120,chr2:320');
+  press('ArrowUp');
+  check.equal('the keys follow the order on the screen', chosen(), 'chr2:120');
+  head(2);
+  check.equal('the smallest number comes first', places(), 'chr1:120,chr2:120,chr1:220,chr2:320');
+  head(2);
+  check.equal('the third click gives the order of the file', places(), 'chr1:120,chr1:220,chr2:120,chr2:320');
+  head(1);
+  check.equal('text sorts as text', places(), 'chr1:120,chr2:320,chr1:220,chr2:120');
+  check.equal('the column tells its order', document.querySelectorAll('th')[1].getAttribute('aria-sort'), 'descending');
+  head(0);
+  check.equal('the places sort in the order of the file', places(), 'chr2:320,chr2:120,chr1:220,chr1:120');
+  find('ALPHA');
+  check.equal('words hide the other rows in any letter case', places(), 'chr2:320,chr1:220');
+  check.equal('the count tells how many rows show', document.querySelector('.count').textContent, '2 of 4 variants');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  check.equal('Enter chooses the first row that shows', chosen(), 'chr2:320');
+  find('');
+  check.equal('no words show all rows', document.querySelector('.count').textContent, '4 variants');
+  rows()[2].click();
+  const link = genie.mount(document.createElement('div'), {});
+  link.ready.catch(() => {});
+  link.destroy();
+  const place = document.querySelector('.genie-figure .genie-viewer').shadowRoot;
+  const wait = (test, name) => new Promise((done) => {
+    const start = Date.now();
+    const look = () => (test() || Date.now() - start > 4000 ? done() : setTimeout(look, 20));
+    look();
+  });
+  wait(() => place.querySelector('svg')).then(() => {
+    check.truthy('the viewer of the chosen row shows its page', place.querySelector('svg'), 'no page');
+  }).catch((error) => {
+    check.fail('the rows show their variants', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

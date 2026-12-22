@@ -123,6 +123,20 @@ impl Page {
         Ok(object(options).write())
     }
 
+    /// The page with a part of it in view at the start, and without its first line. The page of a
+    /// report has its words in the table.
+    pub(super) fn close_up(mut self, part: Region) -> Self {
+        let locus = Locus {
+            name: self.name.clone(),
+            span: Span::Region(part),
+        };
+        let locus = Json::Text(Counting::One.write(&locus));
+        self.options.retain(|(key, _)| *key != "title");
+        self.options
+            .extend([("locus", locus), ("caption", Json::Bool(false))]);
+        self
+    }
+
     fn save(self, reference: &Reference, path: PathBuf) -> Result<PathBuf, String> {
         std::fs::write(&path, self.text(reference)?)
             .map_err(|error| format!("The file could not be saved. {error}"))?;

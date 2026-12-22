@@ -18,7 +18,7 @@ use crate::app::{
     Motifing, Picking, Plotting, Preferring, Ranging, Renaming, Reviewing, Sampling, Splicing,
     Surrounding, Tabling,
 };
-use crate::app::{Folding, Supporting};
+use crate::app::{Folding, Reporting, Supporting};
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
 use crate::theme::tokens;
@@ -190,7 +190,7 @@ pub fn height(track: &Track, sections: &[Section]) -> f32 {
         arranged as f32 * LINK_HEIGHT + SEPARATOR_HEIGHT
     };
     let table = if track.source.has_variants() {
-        2.0 * LINK_HEIGHT
+        3.0 * LINK_HEIGHT
     } else if track.source.is_paf() {
         LINK_HEIGHT
     } else {
@@ -1086,6 +1086,8 @@ fn top_items<'a>(track: &Track) -> Column<'a, Message> {
         items = items.push(item("Variant table", open, false, true));
         let open = Message::Support(Supporting::Open(id));
         items = items.push(item("Variant reads", open, false, true));
+        let open = Message::Report(Reporting::Open(id));
+        items = items.push(item("Save a report…", open, false, true));
     }
     if can_review(track) {
         let review = Message::Review(Reviewing::Open(id));

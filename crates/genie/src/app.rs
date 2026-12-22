@@ -83,6 +83,7 @@ mod primers;
 mod quality;
 mod regions;
 mod repeats;
+pub mod report;
 mod review;
 mod rows;
 mod samples;
@@ -129,6 +130,7 @@ pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
 pub(crate) use quality::Judging;
 pub(crate) use repeats::Repeating;
+pub(crate) use report::Reporting;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
 pub(crate) use species::Picking;
@@ -235,6 +237,8 @@ pub struct Genie {
     support: Option<support::SupportTable>,
     /// The exon view of a gene, in place of the tracks.
     folded: Option<folded::ExonView>,
+    /// The report that a thread writes.
+    reporter: Option<report::Reporter>,
     field_draft: Option<String>,
     hubs: Vec<Arc<Hub>>,
     hub_view: Option<hubs::View>,
@@ -377,6 +381,7 @@ impl Default for Genie {
             exons: None,
             support: None,
             folded: None,
+            reporter: None,
             field_draft: None,
             hubs: Vec::new(),
             hub_view: None,
@@ -987,6 +992,8 @@ pub enum Message {
     Support(Supporting),
     /// The exon view of a gene, in place of the tracks.
     Folded(Folding),
+    /// The report of the variants of a track, as a web page.
+    Report(Reporting),
     /// Saves the consensus of the reads of a track.
     Consensus(Agreeing),
     /// The cell table of a single-cell track.
@@ -1401,6 +1408,7 @@ impl Genie {
             | Message::Exons(_)
             | Message::Support(_)
             | Message::Folded(_)
+            | Message::Report(_)
             | Message::Consensus(_)
             | Message::Cells(_) => {
                 return self.pane_message(message);
@@ -1520,6 +1528,7 @@ impl Genie {
             Message::Exons(exoning) => self.exoning(exoning),
             Message::Support(supporting) => self.supporting(supporting),
             Message::Folded(folding) => self.folding(folding),
+            Message::Report(reporting) => self.reporting(reporting),
             Message::Quality(judging) => {
                 self.judging(judging);
                 Task::none()

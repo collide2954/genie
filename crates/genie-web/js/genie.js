@@ -1539,6 +1539,10 @@
         return;
       }
       this.closed = true;
+      // A viewer that takes the place of the last one gets its number too, as in a report.
+      if (this.place === made) {
+        made -= 1;
+      }
       this.stop.abort();
       clearTimeout(this.timer);
       this.unmenu();

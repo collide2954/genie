@@ -208,7 +208,11 @@ fn read_regions(path: &Path) -> Result<Vec<Entry>, String> {
 }
 
 impl Genie {
-    fn open_now(&mut self, saved: Saved, report: &mut dyn FnMut(String)) -> Result<(), String> {
+    pub(super) fn open_now(
+        &mut self,
+        saved: Saved,
+        report: &mut dyn FnMut(String),
+    ) -> Result<(), String> {
         let genome = saved.genome.as_deref().and_then(genome::find);
         let folder = genome
             .as_ref()
@@ -315,7 +319,7 @@ impl Genie {
         }
     }
 
-    fn visit(&mut self, entry: &Entry) -> Result<(), String> {
+    pub(super) fn visit(&mut self, entry: &Entry) -> Result<(), String> {
         let contig = self
             .session
             .as_ref()

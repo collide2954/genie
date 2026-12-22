@@ -52,6 +52,7 @@ mod job;
 pub mod junctions;
 mod lift;
 mod links;
+pub mod listing;
 pub mod made;
 pub mod motifs;
 pub mod ratio;
