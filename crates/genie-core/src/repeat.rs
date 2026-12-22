@@ -5,6 +5,8 @@
 use std::cmp::Ordering;
 use std::ops::Range;
 
+use vstd::prelude::*;
+
 use crate::Region;
 use crate::alignment::{Alignment, Op};
 
@@ -31,16 +33,191 @@ impl Repeat {
     }
 }
 
-fn upper(base: u8) -> u8 {
-    base.to_ascii_uppercase()
+verus! {
+
+/// A byte in upper case, as `u8::to_ascii_uppercase` gives it.
+pub open spec fn spec_upper(base: u8) -> u8 {
+    if b'a' <= base <= b'z' {
+        (base - 32) as u8
+    } else {
+        base
+    }
+}
+
+/// The base at `place` and the base `period` places after it are the same base in upper case.
+/// That base is not N.
+pub open spec fn spec_same(bases: Seq<u8>, period: int, place: int) -> bool {
+    &&& spec_upper(bases[place]) == spec_upper(bases[place + period])
+    &&& spec_upper(bases[place]) != b'N'
+}
+
+/// The `length` bases from `first` are a run of the period. Each base of the run, up to the last
+/// `period` bases, is the same base as the base `period` places after it.
+pub open spec fn spec_run(bases: Seq<u8>, period: int, first: int, length: int) -> bool {
+    &&& 0 <= first
+    &&& period < length
+    &&& first + length <= bases.len()
+    &&& forall|place: int|
+        first <= place < first + length - period ==> #[trigger] spec_same(bases, period, place)
+}
+
+/// Each base of a motif after its first `size` bases is the base `size` places before it.
+pub open spec fn spec_repeats(motif: Seq<u8>, size: int) -> bool {
+    forall|at: int| size <= at < motif.len() ==> #[trigger] motif[at] == motif[at - size]
+}
+
+#[allow(clippy::manual_range_contains)]
+fn upper(base: u8) -> (upper: u8)
+    ensures
+        upper == spec_upper(base),
+{
+    if b'a' <= base && base <= b'z' {
+        base - 32
+    } else {
+        base
+    }
+}
+
+/// Whether the bases at two places are the same base in upper case, other than N.
+fn same(bases: &[u8], place: usize, other: usize) -> (same: bool)
+    requires
+        place < bases@.len(),
+        other < bases@.len(),
+    ensures
+        same == (spec_upper(bases@[place as int]) == spec_upper(bases@[other as int])
+            && spec_upper(bases@[place as int]) != b'N'),
+{
+    let base = upper(bases[place]);
+    base == upper(bases[other]) && base != b'N'
+}
+
+/// Whether each base of a motif after its first `size` bases is the base `size` places before
+/// it.
+fn repeats(motif: &[u8], size: usize) -> (repeats: bool)
+    ensures
+        repeats == spec_repeats(motif@, size as int),
+{
+    let mut at = size;
+    while at < motif.len()
+        invariant
+            size <= at,
+            forall|place: int| size <= place < at ==> #[trigger] motif@[place] == motif@[place - size],
+        decreases motif.len() - at,
+    {
+        if motif[at] != motif[at - size] {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// Whether a motif is not itself copies of a shorter motif, as AT is and ATAT is not.
-fn primitive(motif: &[u8]) -> bool {
-    (1..motif.len())
-        .filter(|&size| motif.len().is_multiple_of(size))
-        .all(|size| (size..motif.len()).any(|at| motif[at] != motif[at - size]))
+fn primitive(motif: &[u8]) -> (primitive: bool)
+    ensures
+        primitive == (forall|size: int|
+            #![trigger spec_repeats(motif@, size)]
+            1 <= size < motif@.len() && motif@.len() as int % size == 0 ==> !spec_repeats(
+                motif@,
+                size,
+            )),
+{
+    let mut size: usize = 1;
+    while size < motif.len()
+        invariant
+            1 <= size,
+            forall|other: int|
+                #![trigger spec_repeats(motif@, other)]
+                1 <= other < size && motif@.len() as int % other == 0 ==> !spec_repeats(
+                    motif@,
+                    other,
+                ),
+        decreases motif.len() - size,
+    {
+        if motif.len().is_multiple_of(size) && repeats(motif, size) {
+            return false;
+        }
+        size += 1;
+    }
+    true
 }
+
+/// The end of the run of the period that starts at `first`. It is the first place after `first`
+/// whose base differs from the base `period` places after it. A run also ends where fewer than
+/// `period` bases come after it.
+fn run_end(bases: &[u8], period: usize, first: usize) -> (end: usize)
+    requires
+        first < bases@.len(),
+        period < bases@.len() - first,
+        spec_same(bases@, period as int, first as int),
+    ensures
+        first < end,
+        end + period <= bases@.len(),
+        forall|place: int| first <= place < end ==> #[trigger] spec_same(bases@, period as int, place),
+{
+    let size = bases.len();
+    let mut at = first + 1;
+    while at < size && period < size - at && same(bases, at, at + period)
+        invariant
+            size == bases@.len(),
+            first < at,
+            at + period <= size,
+            forall|place: int|
+                first <= place < at ==> #[trigger] spec_same(bases@, period as int, place),
+        decreases size - at,
+    {
+        at += 1;
+    }
+    at
+}
+
+/// The runs of a period in the bases, each with its first place and its length. A run starts
+/// at a base that is the same base as the base `period` places after it, other than N. It goes
+/// on while the bases stay the same, and it has the last `period` bases too.
+fn runs(bases: &[u8], period: usize) -> (runs: Vec<(usize, usize)>)
+    requires
+        1 <= period,
+    ensures
+        forall|index: int|
+            #![trigger runs[index]]
+            0 <= index < runs.len() ==> spec_run(
+                bases@,
+                period as int,
+                runs[index].0 as int,
+                runs[index].1 as int,
+            ),
+{
+    let size = bases.len();
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    let mut at: usize = 0;
+    while at < size && period < size - at
+        invariant
+            size == bases@.len(),
+            1 <= period,
+            forall|index: int|
+                #![trigger found[index]]
+                0 <= index < found.len() ==> spec_run(
+                    bases@,
+                    period as int,
+                    found[index].0 as int,
+                    found[index].1 as int,
+                ),
+        decreases size - at,
+    {
+        if same(bases, at, at + period) {
+            let end = run_end(bases, period, at);
+            let length = end - at + period;
+            assert(spec_run(bases@, period as int, at as int, length as int));
+            found.push((at, length));
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+    found
+}
+
+} // verus!
 
 /// The perfect tandem repeats of a sequence that starts at `start`. A repeat is a run of
 /// `LEAST_COPIES` copies or more of a motif of 1 to `MOST_MOTIF` bases, and `LEAST_BASES` bases or
@@ -49,21 +226,7 @@ fn primitive(motif: &[u8]) -> bool {
 pub fn tandem(bases: &[u8], start: u64) -> Vec<Repeat> {
     let mut found = Vec::new();
     for period in 1..=MOST_MOTIF {
-        let mut at = 0;
-        while at + period < bases.len() {
-            let same = |index: usize| {
-                let (a, b) = (upper(bases[index]), upper(bases[index + period]));
-                a == b && a != b'N'
-            };
-            if !same(at) {
-                at += 1;
-                continue;
-            }
-            let first = at;
-            while at + period < bases.len() && same(at) {
-                at += 1;
-            }
-            let length = at - first + period;
+        for (first, length) in runs(bases, period) {
             let motif: Vec<u8> = bases[first..first + period]
                 .iter()
                 .map(|&base| upper(base))
