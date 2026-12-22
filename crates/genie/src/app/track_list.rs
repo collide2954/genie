@@ -7,10 +7,11 @@ use std::collections::BTreeSet;
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, column, container, operation, row, scrollable, space, text, text_input,
+    Column, column, container, operation, row, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
 
+use crate::button::{Button, button};
 use crate::context::Context;
 use crate::grip::Grip;
 use crate::icon::{self, Icon};
@@ -567,7 +568,7 @@ fn grip<'a>(content: impl Into<Element<'a, Message>>, grab: Grab) -> Element<'a,
     .into()
 }
 
-fn eye<'a>(hidden: bool, message: Message) -> button::Button<'a, Message> {
+fn eye<'a>(hidden: bool, message: Message) -> Button<'a, Message> {
     let icon = if hidden { Icon::EyeOff } else { Icon::Eye };
     button(icon::view(icon, 12.0))
         .width(20)
@@ -619,7 +620,9 @@ fn item_view<'a>(item: Item) -> Element<'a, Message> {
                 .id(format!("folder-{name}"))
                 .width(Length::Fill)
                 .clip(true);
-            Context::new(line, move |point| Message::FolderMenu(name.clone(), point)).into()
+            Context::new(line, move |point| Message::FolderMenu(name.clone(), point))
+                .reachable()
+                .into()
         }
     }
 }
@@ -667,5 +670,7 @@ fn row_view<'a>(row: Row) -> Element<'a, Message> {
         .id(format!("row-{id}"))
         .width(Length::Fill)
         .clip(true);
-    Context::new(line, move |point| Message::TrackMenu(id, point)).into()
+    Context::new(line, move |point| Message::TrackMenu(id, point))
+        .reachable()
+        .into()
 }

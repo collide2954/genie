@@ -39,6 +39,7 @@ const MANUAL: [(&str, &str, &[&str]); 10] = [
         "Navigation",
         &[
             "Navigation",
+            "Keyboard and screen readers",
             "Find a sequence",
             "Loci side by side",
             "Whole genome",

@@ -5,11 +5,12 @@ use genie_core::quality::Quality;
 use genie_core::{Region, grouped};
 use genie_render::quality as drawing;
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::view::hairline;
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::theme::tokens;
 use crate::track::{Content, Loaded};

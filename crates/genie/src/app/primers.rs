@@ -11,11 +11,10 @@ use genie_core::primer::{self, PCR, Pair, QPCR, SANGER, Settings};
 use genie_core::{Region, Span, Target, grouped};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::{
-    Column, button, center, column, container, opaque, row, space, text, text_input,
-};
+use iced::widget::{Column, center, column, container, opaque, row, space, text, text_input};
 use iced::{Alignment, Element, Length, Task};
 
+use crate::button::button;
 use crate::card::Detail;
 use crate::icon::{self, Icon};
 use crate::reference::Reference;

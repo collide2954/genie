@@ -4,10 +4,11 @@ use genie_render::bands;
 use genie_render::figure::{CAPTION_HEIGHT, CAPTION_SIZE, Caption, Header, TITLE_SIZE};
 use genie_render::scene::Primitive;
 use iced::widget::{
-    button, center, column, container, opaque, operation, row, space, stack, text, text_input,
+    center, column, container, opaque, operation, row, space, stack, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
 
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::file_name;
 use crate::{export, font, menu, scene, style, svg, track_dialog, webpage};

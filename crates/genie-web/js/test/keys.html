@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The keys reach the tracks, the menus and the cards of a viewer</title>
+</head>
+<body data-picture>
+<pre id="result">waiting</pre>
+<div id="viewer" style="width: 800px"></div>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const viewer = genie.mount(document.getElementById('viewer'), {
+    reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+    tracks: [
+      { name: 'depth.bedgraph', data: 'chr17\t1000\t1200\t3\n' },
+      { name: 'genes.bed', data: 'chr17\t1010\t1060\tA1\t0\t+\nchr17\t1100\t1150\tB2\t0\t-\n' },
+      { name: 'calls.vcf', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'
+        + 'chr17\t1021\trs1\tA\tG\t50\tPASS\tIMPACT=HIGH\n' },
+    ],
+  });
+  const host = document.querySelector('#viewer .genie-viewer');
+  const root = host.shadowRoot;
+  const names = () => Array.from(root.querySelectorAll('button.name'));
+  const voice = () => root.querySelector('.voice').textContent;
+  const press = (key, from) => {
+    (from || root.activeElement || host).dispatchEvent(
+      new KeyboardEvent('keydown', { key: key, bubbles: true, composed: true, cancelable: true }));
+  };
+  const pause = (time) => new Promise((done) => setTimeout(done, time));
+  const title = () => {
+    const card = root.querySelector('.card.kept');
+    return card && card.getAttribute('aria-label');
+  };
+
+  viewer.ready.then(() => pause(50)).then(() => {
+    check.equal('the viewer has a role', host.getAttribute('role'), 'application');
+    check.equal('the name of the viewer has its locus', host.getAttribute('aria-label'), 'Genome browser, chr17:1,001-1,200');
+    check.equal('each track has a button', names().map((name) => name.getAttribute('aria-label')).join(' '),
+      'depth.bedgraph genes.bed calls.vcf');
+    check.equal('a screen reader skips the drawing', root.querySelector('svg').parentNode.getAttribute('aria-hidden'), 'true');
+
+    host.focus();
+    press('n');
+    check.equal('N goes to the first feature', title(), 'A1');
+    check.truthy('a screen reader says the card', voice().startsWith('1 of 2. A1. chr17:1,011-1,060'), voice());
+    press('n');
+    check.equal('N goes to the next feature', title(), 'B2');
+    press('n');
+    check.equal('N starts again after the last feature', title(), 'A1');
+    press('p');
+    check.equal('P goes back', title(), 'B2');
+
+    names()[2].focus();
+    press('n');
+    check.equal('N goes through the track with the focus', title(), 'rs1');
+    const item = root.querySelector('.card .pick');
+    item.focus();
+    press('Enter', item);
+    check.truthy('Enter on a value opens the menu of its field', root.querySelector('.menu'), 'no menu');
+    press('Escape');
+    check.truthy('Escape closes the menu', !root.querySelector('.menu'), 'the menu is open');
+    check.equal('the focus goes back to the value', root.activeElement, item);
+    press('Escape');
+    check.equal('Escape closes the card', title(), null);
+
+    const genes = names()[1];
+    genes.focus();
+    genes.click();
+    const menu = root.querySelector('.menu');
+    check.equal('the menu has the name of its track', menu.getAttribute('aria-label'), 'genes.bed');
+    const items = Array.from(menu.querySelectorAll('button:enabled, input'));
+    check.equal('the first item has the focus', root.activeElement, items[0]);
+    press('ArrowDown');
+    check.equal('Down goes to the next item', root.activeElement, items[1]);
+    press('ArrowUp');
+    press('ArrowUp');
+    check.equal('Up goes from the first item to the last', root.activeElement, items[items.length - 1]);
+    check.equal('the colors have names', Array.from(menu.querySelectorAll('.swatch')).map((swatch) => swatch.getAttribute('aria-label')).join(' '),
+      'blue green orange vermillion purple');
+    check.equal('the chosen color is pressed', menu.querySelector('.swatch[aria-pressed]').getAttribute('aria-label'), 'blue');
+    check.equal('the view stays while the menu is open', viewer.locus(), 'chr17:1,001-1,200');
+    menu.querySelectorAll('.swatch')[1].click();
+    return pause(50);
+  }).then(() => {
+    check.truthy('an item closes the menu', !root.querySelector('.menu'), 'the menu is open');
+    check.equal('the focus goes back to the track', root.activeElement, names()[1]);
+    press('+');
+    return pause(50);
+  }).then(() => {
+    check.equal('the button keeps the focus when the view moves', root.activeElement, names()[1]);
+    check.truthy('the voice waits while the view moves', !voice().startsWith('chr17'), voice());
+    return pause(800);
+  }).then(() => {
+    check.equal('the voice says the new locus', voice(), viewer.locus());
+    check.equal('the name of the viewer has the new locus', host.getAttribute('aria-label'), 'Genome browser, ' + viewer.locus());
+  }).catch((error) => {
+    check.fail('the keys work', error);
+  }).then(check.done);
+</script>
+</body>
+</html>

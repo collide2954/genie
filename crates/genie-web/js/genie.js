@@ -28,6 +28,12 @@
   const BROWSER_STEP = 100;
   // How long the hint about the wheel shows, in milliseconds.
   const HINT_TIME = 1500;
+  // How long a view stays before a screen reader says its locus, in milliseconds.
+  const SAY_TIME = 600;
+  // What a screen reader says about the keys of a viewer.
+  const KEYS =
+    'The arrow keys move the view. Plus and minus zoom. N and P go through the features of a ' +
+    'track. Tab goes to the tracks, and Enter opens the menu of a track.';
   // The width of a menu that has only the link, in pixels.
   const LINK_WIDTH = 190;
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -61,6 +67,14 @@
       font: 11px "genie Inter", sans-serif; color: var(--text); background: var(--surface);
       border: 1px solid var(--line); opacity: 0; transition: opacity 120ms; pointer-events: none; }
     .hint.shown { opacity: 1; }
+    @media (prefers-reduced-motion: reduce) { .hint { transition: none; } }
+    .voice { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+      white-space: nowrap; pointer-events: none; }
+    .name { position: absolute; padding: 0; border: 0; border-radius: var(--item-radius);
+      background: none; pointer-events: none; }
+    .name:focus-visible, .views button:focus-visible, .close:focus-visible, .remove:focus-visible,
+    .pick:focus-visible, .menu .item:focus-visible, .menu .swatch:focus-visible {
+      outline: 1px solid var(--text); outline-offset: 1px; }
     .fault { padding: 8px 10px; font: 12px "genie Inter", sans-serif; color: var(--muted);
       background: var(--surface); border: 1px solid var(--line); white-space: pre-wrap; }
     .views { position: sticky; bottom: 0; display: flex; align-items: center;
@@ -266,6 +280,10 @@
   // of the sample table, and the event.
   function cardOf(look, words, kept, close, pick) {
     const card = part('div', kept ? 'card kept' : 'card');
+    if (kept) {
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-label', words.title);
+    }
     card.style.width = (words.fields.length ? look.card.wide : look.card.width) + 'px';
     const heading = part('div', 'heading');
     heading.append(part('span', null, words.title));
@@ -294,6 +312,7 @@
           const span = part('span', picks ? 'pick' : 'muted', shown);
           if (picks) {
             span.addEventListener('click', (event) => pick(label, item, sample, event));
+            pressable(span);
           }
           cell.append(span);
         });
@@ -320,6 +339,26 @@
     card.style.top = top + 'px';
   }
 
+  // Gives an element of text the keys of a button. It stays text, so that a reader can select it.
+  function pressable(element) {
+    element.tabIndex = 0;
+    element.setAttribute('role', 'button');
+    element.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        const box = element.getBoundingClientRect();
+        const at = { clientX: box.left, clientY: box.bottom };
+        element.dispatchEvent(new MouseEvent('click', at));
+      }
+    });
+  }
+
+  // The words of a card for a screen reader.
+  function spoken(words) {
+    const fields = words.fields.map(([label, value]) => label + ' ' + value);
+    return [words.title, words.locus].concat(words.lines, words.notes, fields).join('. ');
+  }
+
   // Makes a button with a class and words.
   function button(name, words) {
     const element = part('button', name, words);
@@ -335,23 +374,26 @@
     words.items.forEach((item) => {
       if (item.kind === 'choice') {
         const choice = button(item.chosen ? 'item chosen' : 'item', item.words);
+        press(choice, item.chosen);
         choice.addEventListener('click', () => act(item.act));
         menu.append(choice);
       } else if (item.kind === 'swatches') {
         const row = part('div', 'swatches');
-        for (let hue = 0; hue < item.count; hue += 1) {
+        item.names.forEach((name, hue) => {
           const swatch = button(hue === item.chosen ? 'swatch chosen' : 'swatch');
+          swatch.setAttribute('aria-label', name);
+          press(swatch, hue === item.chosen);
           swatch.style.background = 'var(--hue-' + hue + ')';
           swatch.addEventListener('click', () => act({ hue: hue }));
           row.append(swatch);
-        }
+        });
         menu.append(row);
       } else if (item.kind === 'heading') {
         menu.append(part('div', 'heading', item.words));
       } else if (item.kind === 'rule') {
         const row = part('div', 'rule');
         const remove = button('remove');
-        remove.setAttribute('aria-label', 'Remove');
+        remove.setAttribute('aria-label', 'Remove ' + item.words);
         remove.innerHTML = CLOSE;
         remove.addEventListener('click', () => act(item.act));
         row.append(part('span', null, item.words), remove);
@@ -371,11 +413,29 @@
     return menu;
   }
 
+  // Tells a screen reader that a button is the chosen one.
+  function press(element, chosen) {
+    if (chosen) {
+      element.setAttribute('aria-pressed', 'true');
+    }
+  }
+
+  // Moves the focus in a menu with the arrow keys, from an item to the one after or before it.
+  function stepMenu(menu, focused, by) {
+    const items = Array.from(menu.querySelectorAll('button:enabled, input'));
+    const at = items.indexOf(focused);
+    const next = at < 0 ? 0 : (at + by + items.length) % items.length;
+    if (items.length > 0) {
+      items[next].focus();
+    }
+  }
+
   // Makes a text field with a hint and a text.
   function field(hint, text) {
     const input = part('input');
     input.type = 'text';
     input.placeholder = hint;
+    input.setAttribute('aria-label', hint);
     input.value = text;
     input.spellcheck = false;
     return input;
@@ -576,6 +636,18 @@
     // null.
     lane(viewer, y) {
       this.step('genie_lane', viewer, y);
+      return JSON.parse(this.message());
+    }
+
+    // Gives the names of the tracks of a viewer with their boxes on the last page, as JSON text.
+    names(viewer) {
+      this.step('genie_names', viewer);
+      return this.message();
+    }
+
+    // Gives an item of a track in view, with its card, or null.
+    item(viewer, track, at) {
+      this.step('genie_item', viewer, track, at);
       return JSON.parse(this.message());
     }
 
@@ -835,6 +907,9 @@
       this.host = document.createElement('div');
       this.host.className = 'genie-viewer';
       this.host.tabIndex = 0;
+      this.host.setAttribute('role', 'application');
+      this.host.setAttribute('aria-label', 'Genome browser');
+      this.host.setAttribute('aria-description', KEYS);
       if (Number(options.height) > 0) {
         this.host.style.height = Number(options.height) + 'px';
         this.host.style.overflowY = 'auto';
@@ -853,7 +928,17 @@
       this.views = Array.isArray(options.views) ? options.views : [];
       this.at = 0;
       this.bar = this.views.length > 0 ? this.viewBar() : null;
-      this.root.append(this.style, this.page, this.hint);
+      // A button on the name of each track, and the JSON text of the names. The last item that the
+      // keys went to, and what a screen reader says.
+      this.names = document.createElement('div');
+      this.named = '';
+      this.stepAt = null;
+      this.voice = document.createElement('div');
+      this.voice.className = 'voice';
+      this.voice.setAttribute('aria-live', 'polite');
+      // True when the last press was of a key and not of the pointer.
+      this.keyed = false;
+      this.root.append(this.style, this.page, this.names, this.voice, this.hint);
       if (this.bar) {
         this.root.append(this.bar.element);
         this.stepped();
@@ -965,6 +1050,8 @@
 
     listen() {
       const host = this.host;
+      host.addEventListener('pointerdown', () => { this.keyed = false; }, true);
+      host.addEventListener('keydown', () => { this.keyed = true; }, true);
       host.addEventListener('pointerdown', (event) => this.press(event));
       host.addEventListener('pointermove', (event) => this.move(event));
       host.addEventListener('pointerup', (event) => this.release(event));
@@ -1115,12 +1202,15 @@
       if (!this.number) {
         return;
       }
-      const text = this.cardAt(event, true);
+      const words = JSON.parse(this.cardAt(event, true));
       this.unkeep();
-      const words = JSON.parse(text);
-      if (!words) {
-        return;
+      if (words) {
+        this.keepCard(words, event.clientX, event.clientY);
       }
+    }
+
+    // Keeps a card open at a point of the window.
+    keepCard(words, x, y) {
       const pick = (label, item, sample, click) => {
         const picked = { label: label, item: item, sample: Boolean(sample) };
         const menu = this.module.field(this.number, words.track, picked);
@@ -1135,8 +1225,67 @@
       this.kept = card;
       this.keptKey = key(words);
       this.root.append(card);
-      place(this.module.look, card, event.clientX, event.clientY);
+      place(this.module.look, card, x, y);
       this.unhover();
+    }
+
+    // Goes to the next or the previous item of a track in view and keeps its card open. The track
+    // is the one whose name has the focus, or the last one, or the first one with items.
+    stepItem(by) {
+      const names = Array.from(this.names.children);
+      const focused = names.indexOf(this.root.activeElement);
+      const last = this.stepAt && this.stepAt.locus === this.locus() ? this.stepAt : null;
+      const tracks = focused >= 0 ? [focused] : last ? [last.track] : [...names.keys()];
+      const track = tracks.find((place) => this.module.item(this.number, place, 0));
+      if (track === undefined) {
+        this.say('No features in view');
+        return;
+      }
+      const { count } = this.module.item(this.number, track, 0);
+      const before = last && last.track === track ? last.at : by > 0 ? -1 : 0;
+      const at = (before + by + count) % count;
+      const item = this.module.item(this.number, track, at);
+      this.stepAt = { track: track, at: at, locus: this.locus() };
+      const box = this.page.getBoundingClientRect();
+      this.unkeep();
+      this.keepCard(item.card, box.left + item.x, box.top + item.y);
+      this.say(at + 1 + ' of ' + count + '. ' + spoken(item.card));
+    }
+
+    // Gives words to a screen reader.
+    say(words) {
+      clearTimeout(this.saying);
+      this.voice.textContent = words;
+    }
+
+    // Puts a button on the name of each track, for the keys and for screen readers. The pointer
+    // goes through a button to the page. A button keeps the focus when the page draws again.
+    nameTracks() {
+      const text = this.module.names(this.number);
+      if (text === this.named) {
+        return;
+      }
+      this.named = text;
+      const names = JSON.parse(text);
+      while (this.names.children.length > names.length) {
+        this.names.lastChild.remove();
+      }
+      names.forEach(([words, left, top, width, height], track) => {
+        let name = this.names.children[track];
+        if (!name) {
+          name = button('name');
+          name.setAttribute('aria-haspopup', 'dialog');
+          name.addEventListener('click', () => {
+            const box = name.getBoundingClientRect();
+            this.keyed = true;
+            this.showMenu(this.module.menu(this.number, track), track, box.left, box.bottom);
+          });
+          this.names.append(name);
+        }
+        name.setAttribute('aria-label', words);
+        name.style.cssText =
+          'left:' + left + 'px;top:' + top + 'px;width:' + width + 'px;height:' + height + 'px';
+      });
     }
 
     unkeep() {
@@ -1177,18 +1326,31 @@
         menu.addEventListener(type, (inner) => inner.stopPropagation());
       });
       menu.addEventListener('pointerenter', () => this.unhover());
+      menu.setAttribute('role', 'dialog');
+      menu.setAttribute('aria-label', track === null ? 'View' : JSON.parse(this.named)[track][0]);
       this.menu = menu;
+      this.opener = this.root.activeElement;
       this.root.append(menu);
       this.settle = () => placeMenu(module.look, menu, words.width, x, y);
       this.settle();
       document.addEventListener('pointerdown', this.outside, true);
+      if (this.keyed) {
+        stepMenu(menu, null, 0);
+      }
     }
 
+    // Closes the menu. The focus goes back to where it was before the menu took it.
     unmenu() {
       if (this.menu) {
+        const inside = this.menu.contains(this.root.activeElement);
         this.menu.remove();
         this.menu = null;
         document.removeEventListener('pointerdown', this.outside, true);
+        if (inside) {
+          this.ring(this.keyed);
+          const back = this.opener && this.opener.isConnected ? this.opener : this.host;
+          back.focus({ preventScroll: true });
+        }
       }
     }
 
@@ -1215,9 +1377,6 @@
         return;
       }
       this.unmenu();
-      if (act.range) {
-        this.host.focus({ preventScroll: true });
-      }
       if (['add', 'remove', 'label', 'group', 'sort', 'color'].some((name) => name in act)) {
         this.unkeep();
       }
@@ -1250,7 +1409,11 @@
       if (this.menu) {
         if (event.key === 'Escape') {
           this.unmenu();
-          this.host.focus({ preventScroll: true });
+        }
+        const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (by) {
+          event.preventDefault();
+          stepMenu(this.menu, this.root.activeElement, by);
         }
         return;
       }
@@ -1266,6 +1429,8 @@
         '=': () => this.zoom(look.zoom, this.width / 2),
         '-': () => this.zoom(1 / look.zoom, this.width / 2),
         _: () => this.zoom(1 / look.zoom, this.width / 2),
+        n: () => this.stepItem(1),
+        p: () => this.stepItem(-1),
       };
       if (event.key === 'Escape' && this.kept) {
         this.unkeep();
@@ -1443,6 +1608,8 @@
         this.load();
         this.module.step('genie_draw', this.number, this.dark);
         this.page.innerHTML = this.module.message();
+        this.page.setAttribute('aria-hidden', 'true');
+        this.nameTracks();
         // New data can move the lanes under the pointer. The hover card then follows.
         if (this.hovered) {
           this.hover(this.point);
@@ -1453,6 +1620,12 @@
       }
       const locus = this.locus();
       if (locus !== this.told) {
+        // The first page needs no voice, and a view that moves tells its last locus.
+        clearTimeout(this.saying);
+        if (this.told) {
+          this.saying = setTimeout(() => this.say(locus), SAY_TIME);
+        }
+        this.host.setAttribute('aria-label', 'Genome browser, ' + locus);
         this.told = locus;
         if (typeof this.options.onLocus === 'function') {
           try {
@@ -1483,6 +1656,7 @@
       const next = button('Next', 1);
       const words = document.createElement('span');
       words.className = 'words';
+      words.setAttribute('aria-live', 'polite');
       const steps = document.createElement('span');
       steps.className = 'steps';
       steps.append(back, count, next);
@@ -1530,7 +1704,11 @@
       }
       const box = document.createElement('div');
       box.className = 'fault';
+      box.setAttribute('role', 'alert');
       box.textContent = fault && fault.message ? fault.message : String(fault);
+      this.page.removeAttribute('aria-hidden');
+      this.names.replaceChildren();
+      this.named = '';
       this.page.replaceChildren(box);
     }
 
@@ -1545,6 +1723,7 @@
       }
       this.stop.abort();
       clearTimeout(this.timer);
+      clearTimeout(this.saying);
       this.unmenu();
       if (this.observer) {
         this.observer.disconnect();

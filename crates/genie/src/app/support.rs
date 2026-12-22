@@ -14,13 +14,14 @@ use genie_formats::fields::Rule;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::exons::read_tracks;
 use super::rows::{self, Line};
 use super::view::hairline;
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::theme::tokens;

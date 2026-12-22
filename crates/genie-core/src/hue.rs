@@ -17,4 +17,27 @@ impl Hue {
         Self::Vermillion,
         Self::Purple,
     ];
+
+    /// The word for the color.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Blue => "blue",
+            Self::Green => "green",
+            Self::Orange => "orange",
+            Self::Vermillion => "vermillion",
+            Self::Purple => "purple",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Hue;
+
+    /// The options of web pages and the sessions name the colors with these words.
+    #[test]
+    fn hues_have_the_words_of_the_options() {
+        let names = Hue::ALL.map(Hue::name);
+        assert_eq!(names, ["blue", "green", "orange", "vermillion", "purple"]);
+    }
 }

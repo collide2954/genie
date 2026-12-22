@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use genie_core::methylation::{Dmr, DmrRule, dmrs};
 use genie_core::{Region, Span, Target, grouped};
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Column, button, column, container, row, scrollable, space, text};
+use iced::widget::{Column, column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::view::{difference_inputs, hairline, shown_difference};
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::theme::tokens;

@@ -2,10 +2,11 @@
 
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, button, column, container, row, scrollable, text};
+use iced::widget::{Column, column, container, row, scrollable, text};
 use iced::{Element, Length};
 
 use super::Message;
+use crate::button::button;
 use crate::{font, style};
 
 const HEIGHT: f32 = 20.0;

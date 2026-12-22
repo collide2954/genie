@@ -6,10 +6,11 @@ use std::sync::Arc;
 use genie_core::enzyme::{self, Enzyme};
 use genie_render::features::Mode;
 use iced::widget::{
-    Column, Row, button, center, column, container, opaque, operation, row, space, text, text_input,
+    Column, Row, center, column, container, opaque, operation, row, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
 
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::track::{self, Change, Made};
 use crate::{font, style};

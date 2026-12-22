@@ -17,10 +17,11 @@ use genie_render::card::{amount, consensus_lines, contact_words, link_words, sig
 pub use genie_render::card::{cigar, insertion_words, modification_line, pair_lines, read_facts};
 use genie_render::consensus::Under;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, pin, row, scrollable, space, text};
+use iced::widget::{column, container, pin, row, scrollable, space, text};
 use iced::{Alignment as Align, Element, Length, Point, Size};
 
 use crate::app::{Choice, Message, Owning, Regions};
+use crate::button::button;
 use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::{font, style};

@@ -9,7 +9,7 @@ pub use genie_render::menu::{FILTER_WIDTH, MODES, STYLES, WIDTH};
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, column, container, opaque, pin, row, scrollable, space, text, text_input,
+    Column, column, container, opaque, pin, row, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Point, Size};
 
@@ -19,6 +19,7 @@ use crate::app::{
     Surrounding, Tabling,
 };
 use crate::app::{Folding, Reporting, Supporting};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::settings::starts::TrackKind;
 use crate::theme::tokens;

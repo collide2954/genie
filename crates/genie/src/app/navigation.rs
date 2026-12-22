@@ -3,11 +3,13 @@ use std::sync::Arc;
 use genie_core::alignment::Op;
 use genie_core::hgvs::Hgvs;
 use genie_core::{Counting, Named, Region, Span, Target, Viewport};
-use iced::Task;
 use iced::widget::operation;
+use iced::{Point, Task};
 
 use crate::card::{Card, Detail};
 use crate::chrome;
+use crate::focus;
+use crate::scene::Pointer;
 use crate::shortcuts::Command;
 use crate::track::{self, Keep, Lift, Source};
 
@@ -18,6 +20,13 @@ use super::{
 
 const SUGGESTIONS: usize = 8;
 const MIN_SWEEP: f64 = 3.0;
+/// How far from the center of the view and from the top of a track a key looks for a card. The look
+/// goes in steps of some pixels.
+const CARD_STEP: f32 = 2.0;
+const CARD_REACH: u16 = 20;
+const CARD_ROWS: u16 = 400;
+/// The place of such a card under the title bar.
+const CARD_DROP: f32 = 60.0;
 
 /// The locus in a link to a view of a web page of genie, which comes after `#genie=`. The link of
 /// another viewer of the page has its number, as in `#genie2=`. Nothing for another text.
@@ -98,9 +107,10 @@ impl Genie {
             Command::Find => self.open_finder(),
             Command::NextFeature | Command::PreviousFeature => {
                 let forward = command == Command::NextFeature;
-                self.pointed
+                self.track_for_keys()
                     .map_or_else(Task::none, |id| self.jump(id, forward))
             }
+            Command::Card => self.open_center_card(),
             Command::FocusLocus => Task::batch([
                 operation::focus(chrome::LOCUS),
                 operation::select_all(chrome::LOCUS),
@@ -108,6 +118,9 @@ impl Genie {
             Command::Palette => self.open_palette(),
             Command::NextSuggestion | Command::PreviousSuggestion => {
                 let forward = command == Command::NextSuggestion;
+                if self.has_menu() {
+                    return focus::step(forward);
+                }
                 if !self.step_palette(forward) {
                     self.step_highlight(forward);
                 }
@@ -146,6 +159,51 @@ impl Genie {
                 }
                 Task::none()
             }
+        }
+    }
+
+    /// The track that the keys go through, which is the last one that the pointer or a menu was
+    /// on. Without one, it is the first track with features or variants.
+    fn track_for_keys(&self) -> Option<u64> {
+        let tracks = &self.session.as_ref()?.tracks;
+        let pointed = self.pointed;
+        let known = tracks.iter().find(|track| Some(track.id) == pointed);
+        known
+            .or_else(|| {
+                tracks
+                    .iter()
+                    .find(|track| !track.hidden && track.source.can_jump())
+            })
+            .map(|track| track.id)
+    }
+
+    /// Opens the card of the feature, the variant or the read nearest to the center of the view.
+    /// It is of the track that the keys go through.
+    fn open_center_card(&mut self) -> Task<Message> {
+        let Some(id) = self.track_for_keys() else {
+            return Task::none();
+        };
+        let Some(session) = self.session.as_ref().filter(|session| !session.genome) else {
+            return Task::none();
+        };
+        let (_, viewport) = session.view(0);
+        let center = (viewport.width() / 2.0) as f32;
+        let at = Point::new(center, chrome::BAR_HEIGHT + CARD_DROP);
+        let beside = (0..=CARD_REACH).flat_map(|step| {
+            let away = f32::from(step) * CARD_STEP;
+            [center + away, center - away]
+        });
+        let points =
+            beside.flat_map(|x| (0..CARD_ROWS).map(move |row| (x, f32::from(row) * CARD_STEP)));
+        let found = points
+            .map(|(x, y)| Pointer {
+                local: Point::new(x, y),
+                at,
+            })
+            .find(|&pointer| self.card(id, 0, pointer).is_some());
+        match found {
+            Some(pointer) => self.clicked(id, 0, pointer),
+            None => self.inform("Nothing with a card is in the center of the view.".to_owned()),
         }
     }
 

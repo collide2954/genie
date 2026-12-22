@@ -892,6 +892,12 @@ pub const ROWS: &[Row] = &[
         "Goes to the previous feature or variant of the track under the pointer."
     ),
     keys!(
+        "key-card",
+        PLACES,
+        "Open the card in the center",
+        "Opens the card of the feature or the variant in the center of the view."
+    ),
+    keys!(
         "key-add-region",
         PANELS,
         "Add the view to the regions",

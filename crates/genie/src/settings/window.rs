@@ -4,12 +4,13 @@
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Row as Line, TextInput, button, center, column, container, opaque, row, scrollable,
-    space, text, text_input, tooltip,
+    Column, Row as Line, TextInput, center, column, container, opaque, row, scrollable, space,
+    text, text_input, tooltip,
 };
 use iced::{Alignment, Color, Element, Length, Padding, Size};
 
 use crate::app::{Caching, Message, Preferring, Updating};
+use crate::button::button;
 use crate::escape::Escape;
 use crate::icon::{self, Icon};
 use crate::saved::HUES;

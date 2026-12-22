@@ -19,15 +19,17 @@ use genie_render::{
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Text, button, center, column, container, mouse_area, pin, row, scrollable, space,
-    stack, text, text_input, tooltip,
+    Column, Text, center, column, container, mouse_area, pin, row, scrollable, space, stack, text,
+    text_input, tooltip,
 };
 use iced::{Alignment, Border, Element, Length, Padding, Point, Theme, mouse};
 
+use crate::button::button;
 use crate::card;
 use crate::chrome::{self, Controls, LocusField};
 use crate::context::Context;
 use crate::escape::Escape;
+use crate::focus;
 use crate::genome;
 use crate::grip::Grip;
 use crate::icon::{self, Icon};
@@ -260,7 +262,7 @@ impl Genie {
             let dismiss = mouse_area(space().width(Length::Fill).height(Length::Fill))
                 .on_press(Message::MenuDismissed)
                 .on_right_press(Message::MenuDismissed);
-            layers = layers.push(dismiss).push(menu);
+            layers = layers.push(dismiss).push(focus::marker()).push(menu);
         }
         if self.hovering {
             layers = layers.push(drop_hint());
@@ -2270,6 +2272,7 @@ fn handle<'a>(
         Message::Lane(id, Lane::Dropped),
     )
     .on_double_click(Message::Rename(Renaming::Start(id)));
+    let name = Context::new(name, move |at| Message::TrackMenu(id, at)).reachable();
     if beside {
         let buttons = hovered.then(|| {
             container(track_buttons(id))

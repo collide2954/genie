@@ -13,11 +13,12 @@ use genie_formats::paf;
 use genie_render::dotplot::{self as render, Coloring, Marks};
 use genie_render::scene::Primitive;
 use genie_render::synteny;
-use iced::widget::{button, column, container, responsive, row, space, text};
+use iced::widget::{column, container, responsive, row, space, text};
 use iced::{Alignment, Element, Length, Point, Task};
 
 use super::view::hairline;
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::card::{Card, Changes, Detail};
 use crate::icon::{self, Icon};
 use crate::reference::Reference;

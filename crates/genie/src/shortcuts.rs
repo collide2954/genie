@@ -19,6 +19,8 @@ pub enum Command {
     Forward,
     NextFeature,
     PreviousFeature,
+    /// Opens the card of the feature in the center of the view.
+    Card,
     Find,
     AddRegion,
     /// Shows the panel of the annotations, or hides it.
@@ -85,6 +87,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     runs("key-find", Command::Find, "Ctrl+Shift+F"),
     runs("key-next", Command::NextFeature, "Ctrl+F"),
     runs("key-previous", Command::PreviousFeature, "Ctrl+B"),
+    runs("key-card", Command::Card, "Ctrl+Enter"),
     runs("key-add-region", Command::AddRegion, "Ctrl+D"),
     runs("key-regions", Command::Regions, ""),
     runs("key-annotate", Command::Annotate, ""),
@@ -456,6 +459,14 @@ impl Press {
             modifiers,
             repeat,
         })
+    }
+
+    /// The way that a press moves the focus. Tab goes to the next button or field, and Shift+Tab
+    /// goes back.
+    pub fn focus(&self) -> Option<bool> {
+        let tab = self.key == Key::Named(Named::Tab);
+        let held = self.modifiers.command() || self.modifiers.alt() || self.is_of_the_system();
+        (tab && !held).then(|| !self.modifiers.shift())
     }
 
     /// True with a key that the system uses with other keys. An example is the Windows key.

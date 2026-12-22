@@ -9,12 +9,13 @@ use genie_core::{Counting, Region, Span, Target, grouped};
 use iced::widget::scrollable::{Direction, RelativeOffset, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, button, column, container, operation, row, scrollable, space, text, text_input,
+    Column, column, container, operation, row, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
 
 use super::view::hairline;
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::table::Table;

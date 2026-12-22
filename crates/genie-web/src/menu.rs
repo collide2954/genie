@@ -54,10 +54,12 @@ fn item_json(out: &mut String, item: &Item) {
         }
         Item::Swatches(hue) => {
             let chosen = Hue::ALL.iter().position(|each| each == hue).unwrap_or(0);
-            let count = Hue::ALL.len();
+            let names = Hue::ALL
+                .map(|each| format!("\"{}\"", each.name()))
+                .join(",");
             let _ = write!(
                 out,
-                "{{\"kind\":\"swatches\",\"count\":{count},\"chosen\":{chosen}}}"
+                "{{\"kind\":\"swatches\",\"names\":[{names}],\"chosen\":{chosen}}}"
             );
         }
         Item::Heading(words) => {
@@ -341,7 +343,7 @@ mod tests {
                 r#"{"kind":"choice","words":"Collapsed","chosen":false,"act":{"mode":"collapsed"}},"#,
                 r#"{"kind":"separator"},"#,
                 r#"{"kind":"choice","words":"Use file colors","chosen":true,"act":{"colors":true}},"#,
-                r#"{"kind":"swatches","count":5,"chosen":1},"#,
+                r#"{"kind":"swatches","names":["blue","green","orange","vermillion","purple"],"chosen":1},"#,
                 r#"{"kind":"separator"}]}"#
             )
         );

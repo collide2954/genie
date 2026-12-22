@@ -18,12 +18,13 @@ use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::export::is_svg;
 use super::view::hairline;
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::{self, file_name, has_extension};
 use crate::picture::Drawing;

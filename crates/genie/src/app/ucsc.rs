@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use genie_formats::http::Url;
-use iced::widget::{Column, button, column, container, row, space, text};
+use iced::widget::{Column, column, container, row, space, text};
 use iced::{Alignment, Element, Length, Point, Task};
 
+use crate::button::button;
 use crate::catalog::{self, Entry, Group};
 use crate::chrome::{self, Controls};
 use crate::location::Location;

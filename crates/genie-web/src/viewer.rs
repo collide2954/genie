@@ -48,6 +48,8 @@ pub const TYPES: [&str; 9] = [
     "bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph", "hic", "bedpe",
 ];
 /// The space above and under the data of a lane, as in the compact layout of the app.
+/// The most pixels under the top of a lane where the card of an item goes.
+const ITEM_DROP: f32 = 40.0;
 const PADDING: f32 = 2.0;
 /// The number of the colors of sample values, which color the most common values of a key.
 const VALUE_COLORS: usize = 8;
@@ -98,6 +100,16 @@ pub enum Data {
     Contacts(Arc<(ContactMap, String)>),
     /// The links between two regions, and the names of the columns after column 10.
     Links(Vec<Interaction>, Vec<String>),
+}
+
+/// A feature, a variant, a read or a link in view, for the keys of the viewer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stop {
+    pub card: Card,
+    /// The point of the page where the card goes, in pixels.
+    pub at: (f32, f32),
+    /// The number of items of the track in view.
+    pub count: usize,
 }
 
 pub struct Track {
@@ -775,6 +787,57 @@ impl Viewer {
         })
     }
 
+    /// The names of the tracks. Each has its box on the page, as left, top, width and height. The
+    /// page is as it was last drawn.
+    pub fn names(&self) -> impl Iterator<Item = (&str, (f32, f32, f32, f32))> {
+        let names = self.tracks.iter().map(|track| track.name.as_str());
+        names.zip(self.names.iter().copied())
+    }
+
+    /// An item of a track in view. The items count from 0 at the left of the view. The signals and
+    /// the maps have none.
+    pub fn item(&self, place: usize, at: usize) -> Option<Stop> {
+        let track = self.tracks.get(place)?;
+        let track = Some(track).filter(|track| track.words.is_none())?;
+        let &(top, height) = self.lanes.get(place)?;
+        let spans: Vec<Region> = match &track.data {
+            Data::Features(found) => found.iter().map(Feature::span).collect(),
+            Data::Variants { variants, .. } => variants.iter().map(|each| each.span).collect(),
+            Data::Reads(pile) => pile
+                .reads
+                .iter()
+                .map(|read| read.alignment.span())
+                .collect(),
+            Data::Links(found, _) => found.iter().map(Interaction::span).collect(),
+            Data::Signal(_) | Data::Contacts(_) => return None,
+        };
+        let visible = self.viewport.visible();
+        let mut shown: Vec<usize> = (0..spans.len())
+            .filter(|&index| overlaps(spans[index], visible))
+            .collect();
+        shown.sort_by_key(|&index| spans[index].start());
+        let &index = shown.get(at)?;
+        let card = match &track.data {
+            Data::Features(found) => self.feature_card(track, place, &found[index]),
+            Data::Variants { header, variants } => {
+                self.card_of((header, &variants[index]), (track, place), None)
+            }
+            Data::Reads(pile) => {
+                let (title, span, lines, fields) = pile.read_words(index, None);
+                let words = (title, locus(&self.reference.name, span), lines);
+                plain_card(words, fields, place)
+            }
+            Data::Links(found, columns) => self.link_card(&found[index], columns, place),
+            Data::Signal(_) | Data::Contacts(_) => return None,
+        };
+        let left = self.viewport.to_px(spans[index].start() as f64) as f32;
+        Some(Stop {
+            card,
+            at: (left.max(0.0), top + height.min(ITEM_DROP)),
+            count: shown.len(),
+        })
+    }
+
     /// The track whose lane is at a height of the page, as the page was last drawn. A lane has
     /// the space above and under its data.
     pub fn lane_at(&self, y: f32) -> Option<usize> {
@@ -1080,17 +1143,7 @@ impl Viewer {
                 let mode = track.feature_mode(count);
                 let shown = (mode, LABEL_SIZE);
                 let feature = &found[features::hit(viewport, found, &rows, shown, x, y - top)?];
-                let (title, lines) = feature_words(feature, Counting::One);
-                Some(Card {
-                    title,
-                    locus: locus(contig, feature.span()),
-                    lines,
-                    notes: Vec::new(),
-                    others: None,
-                    fields: track.feature_fields(feature),
-                    samples: 0,
-                    track: place,
-                })
+                Some(self.feature_card(track, place, feature))
             }
             Data::Variants { header, variants } => {
                 self.variant_card((header, variants), track, place, (x, y - top))
@@ -1127,12 +1180,21 @@ impl Viewer {
             }
             Data::Links(found, columns) => {
                 let link = &found[links::hit(viewport, found, height, x, y - top)?];
-                let (title, lines) = link_words(link, Counting::One);
-                let fields = bedpe::link_fields(link, columns);
-                let words = (title, locus(contig, link.span()), lines);
-                Some(plain_card(words, fields, place))
+                Some(self.link_card(link, columns, place))
             }
         }
+    }
+
+    fn feature_card(&self, track: &Track, place: usize, feature: &Feature) -> Card {
+        let (title, lines) = feature_words(feature, Counting::One);
+        let words = (title, locus(&self.reference.name, feature.span()), lines);
+        plain_card(words, track.feature_fields(feature), place)
+    }
+
+    fn link_card(&self, link: &Interaction, columns: &[String], place: usize) -> Card {
+        let (title, lines) = link_words(link, Counting::One);
+        let words = (title, locus(&self.reference.name, link.span()), lines);
+        plain_card(words, bedpe::link_fields(link, columns), place)
     }
 
     /// The card of a variant at a point of the lane of a VCF track. The point is in pixels from the
@@ -1144,15 +1206,26 @@ impl Viewer {
         place: usize,
         (x, y): (f32, f32),
     ) -> Option<Card> {
-        let (mode, rows) = (track.variant_mode(header.samples.len()), &track.rows);
+        let mode = track.variant_mode(header.samples.len());
         let arcs = variants::breakend_height(found);
         let (index, line) = if y < arcs {
             let breakends = variants::Breakends::new(found, &self.reference.name);
             (breakends.hit(self.viewport, x, y)?, None)
         } else {
-            variants::hit(self.viewport, found, mode, rows, x, y - arcs)?
+            variants::hit(self.viewport, found, mode, &track.rows, x, y - arcs)?
         };
-        let variant = &found[index];
+        Some(self.card_of((header, &found[index]), (track, place), line))
+    }
+
+    /// The card of a variant of a VCF track. The card of a row of the lane has the call of its
+    /// sample.
+    fn card_of(
+        &self,
+        (header, variant): (&Header, &Variant),
+        (track, place): (&Track, usize),
+        line: Option<usize>,
+    ) -> Card {
+        let rows = &track.rows;
         let (title, change) = variant_words(variant, Counting::One);
         let mut lines: Vec<String> = change.into_iter().collect();
         let sample =
@@ -1185,7 +1258,7 @@ impl Viewer {
         } else {
             fields.extend(vcf::variant_fields(variant, &header.infos, &track.trios));
         }
-        Some(Card {
+        Card {
             title,
             locus: locus(&self.reference.name, variant.span),
             lines,
@@ -1194,7 +1267,7 @@ impl Viewer {
             fields,
             samples,
             track: place,
-        })
+        }
     }
 
     /// The card at a point of the lane of a BAM track. It is of a read, of the consensus, or of a
@@ -1364,13 +1437,15 @@ fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
 pub(crate) fn not_a_color(name: &str) -> String {
     format!("\"{name}\" is not a color. The colors are blue, green, orange, vermillion and purple.")
 }
+/// Tells if a region is in view or at an edge of the view.
+fn overlaps(span: Region, visible: Region) -> bool {
+    span.start() <= visible.end() && span.end() >= visible.start()
+}
+
 /// The rows of the features in view, packed for the view, and the number of rows.
 fn packed(features: &[Feature], visible: Region) -> (Vec<usize>, usize) {
     let shown: Vec<usize> = (0..features.len())
-        .filter(|&index| {
-            let span = features[index].span();
-            span.start() <= visible.end() && span.end() >= visible.start()
-        })
+        .filter(|&index| overlaps(features[index].span(), visible))
         .collect();
     let packed = rows::pack(&shown, |&index| features[index].span(), 0);
     let mut rows = vec![0; features.len()];
@@ -1568,14 +1643,9 @@ pub fn kind_of(options: &Json) -> String {
 }
 
 pub(crate) fn hue(name: &str) -> Option<Hue> {
-    Some(match name.to_ascii_lowercase().as_str() {
-        "blue" => Hue::Blue,
-        "green" => Hue::Green,
-        "orange" => Hue::Orange,
-        "vermillion" => Hue::Vermillion,
-        "purple" => Hue::Purple,
-        _ => return None,
-    })
+    Hue::ALL
+        .into_iter()
+        .find(|hue| name.eq_ignore_ascii_case(hue.name()))
 }
 
 /// The loci of the views in the options of a page. Each view has a locus, and the script of the
@@ -2626,6 +2696,67 @@ mod tests {
         assert!(viewer.menu(0).is_none(), "a map has nothing to choose");
         let typed = wide_page(r#"{"type": "hic", "range": [0, 10], "height": 90}"#).unwrap();
         assert!((typed.lanes[0].1 - 90.0).abs() < 0.01);
+    }
+
+    /// The keys go through the items of a track in view from left to right. Each item has the card
+    /// that a click on it gives.
+    #[test]
+    fn items_of_a_track_come_in_order_with_their_cards() {
+        let genes = b"chr17\t1150\t1190\tlate\t0\t+\nchr17\t1010\t1100\tearly\t0\t-\n";
+        let mut viewer = viewer();
+        viewer.add(r#"{"name": "genes.bed"}"#, genes).unwrap();
+        viewer
+            .add(r#"{"name": "calls.vcf"}"#, VCF.as_bytes())
+            .unwrap();
+        let reads = bam_data(&[(1, read("r1", 1_008))]);
+        viewer.add(r#"{"name": "reads.bam"}"#, &reads).unwrap();
+        viewer
+            .add(r#"{"name": "depth.bedgraph"}"#, SIGNAL.as_bytes())
+            .unwrap();
+        assert!(viewer.item(0, 0).is_none(), "the page is not drawn");
+        viewer.page(false, estimate);
+        let titles = |viewer: &Viewer, track| -> Vec<String> {
+            let items = (0..).map_while(|at| viewer.item(track, at));
+            items.map(|item| item.card.title).collect()
+        };
+        assert_eq!(titles(&viewer, 0), ["early", "late"]);
+        assert_eq!(titles(&viewer, 2), ["r1"]);
+        assert_ne!(titles(&viewer, 1), [""; 0]);
+        assert_eq!(titles(&viewer, 3), [""; 0], "a signal has no items");
+        assert_eq!(titles(&viewer, 9), [""; 0]);
+        for track in 0..3 {
+            let item = viewer.item(track, 0).unwrap();
+            let (top, height) = viewer.lanes[track];
+            assert_eq!(
+                (item.card.track, item.count),
+                (track, titles(&viewer, track).len())
+            );
+            assert!(item.at.0 >= 0.0 && item.at.1 > top && item.at.1 <= top + height);
+            // The same card shows at some point of the lane.
+            let points = (0..height as u32).flat_map(|y| (0..800).map(move |x| (x, y)));
+            let mut cards =
+                points.filter_map(|(x, y)| viewer.card_at(x as f32, top + y as f32 + 0.5));
+            assert!(cards.any(|card| card == item.card), "{:?}", item.card);
+        }
+        // An item that starts to the left of the view has its card at the left edge.
+        viewer.goto("chr17:1,050-1,120").unwrap();
+        viewer.page(false, estimate);
+        let item = viewer.item(0, 0).unwrap();
+        assert_eq!(
+            (item.card.title.as_str(), item.at.0, item.count),
+            ("early", 0.0, 1)
+        );
+        let names: Vec<&str> = viewer.names().map(|(name, _)| name).collect();
+        assert_eq!(
+            names,
+            ["genes.bed", "calls.vcf", "reads.bam", "depth.bedgraph"]
+        );
+        for (place, (_, (left, top, width, height))) in viewer.names().enumerate() {
+            assert_eq!(
+                viewer.name_at(left + width / 2.0, top + height / 2.0),
+                Some(place)
+            );
+        }
     }
 
     #[test]

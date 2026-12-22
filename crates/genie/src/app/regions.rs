@@ -13,11 +13,12 @@ use genie_render::scene::Hue;
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, Row, Stack, button, column, container, mouse_area, operation, pin, row, scrollable,
-    space, text, text_input, tooltip,
+    Column, Row, Stack, column, container, mouse_area, operation, pin, row, scrollable, space,
+    text, text_input, tooltip,
 };
 use iced::{Alignment, Border, Element, Length, Task, Theme, mouse};
 
+use crate::button::button;
 use crate::chrome;
 use crate::context::Context;
 use crate::icon::{self, Icon};

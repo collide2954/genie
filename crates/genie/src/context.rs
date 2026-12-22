@@ -1,12 +1,16 @@
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{self, Tree, Widget};
+use iced::advanced::widget::{self, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, overlay, renderer};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, mouse};
+
+use crate::focus::Focus;
 
 pub struct Context<'a, Message> {
     content: Element<'a, Message>,
     on_open: Box<dyn Fn(Point) -> Message + 'a>,
     button: mouse::Button,
+    /// True when Tab gives the part the focus. Then Enter opens it too.
+    reachable: bool,
 }
 
 impl<'a, Message> Context<'a, Message> {
@@ -18,6 +22,7 @@ impl<'a, Message> Context<'a, Message> {
             content: content.into(),
             on_open: Box::new(on_open),
             button: mouse::Button::Right,
+            reachable: false,
         }
     }
 
@@ -27,12 +32,27 @@ impl<'a, Message> Context<'a, Message> {
     ) -> Self {
         Self {
             button: mouse::Button::Left,
+            reachable: true,
             ..Self::new(content, on_open)
         }
+    }
+
+    /// Makes the keyboard open the part too. The part opens at its lower left corner.
+    pub fn reachable(mut self) -> Self {
+        self.reachable = true;
+        self
     }
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Context<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Focus>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Focus::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
@@ -63,6 +83,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Context<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn widget::Operation,
     ) {
+        if self.reachable {
+            let focus = tree.state.downcast_mut::<Focus>();
+            operation.focusable(None, layout.bounds(), focus);
+        }
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
@@ -79,6 +103,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Context<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if self.reachable && tree.state.downcast_mut::<Focus>().is_pushed(event, shell) {
+            let bounds = layout.bounds();
+            shell.publish((self.on_open)(Point::new(
+                bounds.x,
+                bounds.y + bounds.height,
+            )));
+            shell.capture_event();
+            return;
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -120,6 +153,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Context<'_, Message> {
             cursor,
             viewport,
         );
+        if self.reachable {
+            let focus = tree.state.downcast_ref::<Focus>();
+            focus.draw(renderer, theme, layout.bounds());
+        }
     }
 
     fn mouse_interaction(

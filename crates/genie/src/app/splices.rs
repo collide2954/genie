@@ -9,11 +9,12 @@ use genie_core::splicing::Difference;
 use genie_core::{Counting, Region, Span, Strand, Target, grouped};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, button, column, container, row, scrollable, space, text};
+use iced::widget::{Column, column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::view::{self, hairline};
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::paths::{self, file_name};
 use crate::theme::tokens;

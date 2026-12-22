@@ -81,6 +81,8 @@ mod palette;
 mod preferences;
 mod primers;
 mod quality;
+#[cfg(test)]
+mod reach;
 mod regions;
 mod repeats;
 pub mod report;

@@ -13,11 +13,12 @@ use genie_core::{Feature, Region, Span};
 use genie_formats::bgzf::{self, Bgzf};
 use genie_formats::vcf;
 use iced::advanced::widget::{operate, operation::focusable};
-use iced::widget::{button, container, row, text, text_input, tooltip};
+use iced::widget::{container, row, text, text_input, tooltip};
 use iced::{Alignment, Element, Length, Task};
 
 use super::find::{BAR_HEIGHT, small};
 use super::{Genie, Message, Session};
+use crate::button::button;
 use crate::card;
 use crate::chrome;
 use crate::icon::Icon;

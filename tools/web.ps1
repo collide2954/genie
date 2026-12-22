@@ -34,7 +34,7 @@ $files = @('genie.wasm', 'genie.js', 'genie-wasm.js', 'genie-quarto.js')
 # more bytes also raises the limit here.
 $limits = @{
     'genie.wasm'       = 1940000
-    'genie.js'         = 66000
+    'genie.js'         = 75000
     'genie-wasm.js'    = 2590000
     'genie-quarto.js'  = 5700
     'genie-quarto.zip' = 1380000

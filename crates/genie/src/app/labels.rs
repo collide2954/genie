@@ -6,12 +6,12 @@ use genie_render::labels::{Label, Lane, Part};
 use genie_render::scene::{Hue, Primitive};
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Row, button, column, container, mouse_area, operation, row, space, stack, text, text_input,
-    tooltip,
+    Row, column, container, mouse_area, operation, row, space, stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Length, Task, mouse};
 
 use crate::board::{Board, Touch};
+use crate::button::button;
 use crate::escape::Escape;
 use crate::icon::{self, Icon};
 use crate::menu::Section;

@@ -213,6 +213,9 @@ impl DataColors {
 }
 
 const ON_BASES: [Rgba; 5] = [INK, PAPER, INK, INK, INK];
+/// The gray of N in the light look is dark, with a light letter. People without green cones can
+/// then tell it from the green of A.
+const ON_LIGHT_BASES: [Rgba; 5] = [INK, PAPER, INK, INK, PAPER];
 
 /// The colors that IGV gives A, C, G, T and N, for the light look and for the dark look. The dark
 /// look has a lighter A and C, because its background is dark.
@@ -239,9 +242,9 @@ pub const LIGHT_DATA: DataColors = DataColors {
         Rgba::hex(0x0072B2, 1.0),
         Rgba::hex(0xE69F00, 1.0),
         Rgba::hex(0xD55E00, 1.0),
-        Rgba::hex(0x8C8C8C, 1.0),
+        Rgba::hex(0x5C5C5C, 1.0),
     ],
-    on_bases: ON_BASES,
+    on_bases: ON_LIGHT_BASES,
     hues: [
         Rgba::hex(0x0072B2, 1.0),
         Rgba::hex(0x009E73, 1.0),
@@ -500,6 +503,104 @@ mod tests {
             (0x7B3FA0, PAPER),
         ] {
             assert_eq!(Rgba::hex(back, 1.0).text_on(), text, "{back:06X}");
+        }
+    }
+
+    /// A color as a person sees it who has no red, no green or no blue cones. The matrices are from
+    /// the paper with the DOI 10.1109/TVCG.2009.113. The result has a lightness and two parts for
+    /// the hue. The distance of two colors is near the difference that people see.
+    fn seen(color: Rgba, matrix: &[[f32; 3]; 3]) -> [f32; 3] {
+        let linear = [color.r, color.g, color.b].map(|part| {
+            if part <= 0.04045 {
+                part / 12.92
+            } else {
+                ((part + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let times = |row: &[f32; 3], by: &[f32; 3]| -> f32 {
+            row.iter().zip(by).map(|(one, other)| one * other).sum()
+        };
+        let part = |row: &[f32; 3]| times(row, &linear).clamp(0.0, 1.0);
+        let light = [part(&matrix[0]), part(&matrix[1]), part(&matrix[2])];
+        let cone = |row: [f32; 3]| times(&row, &light).cbrt();
+        let cones = [
+            cone([0.412_22, 0.536_33, 0.051_45]),
+            cone([0.211_90, 0.680_70, 0.107_40]),
+            cone([0.088_30, 0.281_72, 0.629_98]),
+        ];
+        [
+            times(&[0.210_45, 0.793_62, -0.004_07], &cones),
+            times(&[1.978_00, -2.428_59, 0.450_59], &cones),
+            times(&[0.025_90, 0.782_77, -0.808_68], &cones),
+        ]
+    }
+
+    /// The colors of the data stay apart for people with a color blindness. A difference of 0.02 is
+    /// the least that people see.
+    #[test]
+    fn colors_of_the_data_differ_for_people_with_a_color_blindness() {
+        let kinds = [
+            (
+                "all cones",
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            ),
+            (
+                "no red",
+                [
+                    [0.152_29, 1.052_58, -0.204_87],
+                    [0.114_50, 0.786_28, 0.099_22],
+                    [-0.003_88, -0.048_12, 1.052_00],
+                ],
+            ),
+            (
+                "no green",
+                [
+                    [0.367_32, 0.860_65, -0.227_97],
+                    [0.280_09, 0.672_50, 0.047_41],
+                    [-0.011_82, 0.042_94, 0.968_88],
+                ],
+            ),
+            (
+                "no blue",
+                [
+                    [1.255_53, -0.076_75, -0.178_78],
+                    [-0.078_41, 0.930_81, 0.147_60],
+                    [0.004_73, 0.691_37, 0.303_90],
+                ],
+            ),
+        ];
+        for (look, data) in [("light", &LIGHT_DATA), ("dark", &DARK_DATA)] {
+            for (kind, matrix) in &kinds {
+                for (name, colors, least) in [
+                    ("bases", &data.bases[..], 0.07),
+                    ("hues", &data.hues[..], 0.05),
+                    ("categories", &data.categories[..], 0.05),
+                    ("strands", &data.strands[..], 0.04),
+                ] {
+                    for (at, first) in colors.iter().enumerate() {
+                        for (place, second) in colors.iter().enumerate().skip(at + 1) {
+                            let (a, b) = (seen(*first, matrix), seen(*second, matrix));
+                            let squares = a.iter().zip(b).map(|(a, b)| (a - b).powi(2));
+                            let apart = squares.sum::<f32>().sqrt();
+                            let which = format!("{look} {name} {at} and {place}, {kind}");
+                            assert!(apart > least, "{which}: {apart}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Text has the contrast of 4.5 that WCAG 2 asks for on each background of the window.
+    #[test]
+    fn text_has_the_contrast_of_wcag() {
+        for tokens in [LIGHT, DARK] {
+            for back in [tokens.canvas, tokens.surface, tokens.bar, tokens.field] {
+                for color in [tokens.text, tokens.muted] {
+                    let (a, b) = (back.luminance() + 0.05, color.luminance() + 0.05);
+                    assert!(a.max(b) / a.min(b) >= 4.5, "{color:?} on {back:?}");
+                }
+            }
         }
     }
 

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Navigation · genie</title>
-<meta name="description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, annotations and copy.">
+<meta name="description" content="The genie manual on navigation, keyboard and screen readers, find a sequence, loci side by side, whole genome, annotations and copy.">
 <meta property="og:title" content="Navigation · genie">
-<meta property="og:description" content="The genie manual on navigation, find a sequence, loci side by side, whole genome, annotations and copy.">
+<meta property="og:description" content="The genie manual on navigation, keyboard and screen readers, find a sequence, loci side by side, whole genome, annotations and copy.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collide2954.github.io/genie/manual/navigation.html">
 <meta property="og:image" content="https://collide2954.github.io/genie/images/card.png">
@@ -46,6 +46,7 @@
       <li><a href="navigation.html" aria-current="page">Navigation</a>
         <ul>
           <li><a href="#navigation">Navigation</a></li>
+          <li><a href="#keyboard-and-screen-readers">Keyboard and screen readers</a></li>
           <li><a href="#find-a-sequence">Find a sequence</a></li>
           <li><a href="#loci-side-by-side">Loci side by side</a></li>
           <li><a href="#whole-genome">Whole genome</a></li>
@@ -75,6 +76,16 @@
 <li>Push Ctrl+F or Ctrl+B (Cmd on macOS) to go to the next or the previous feature or variant. genie uses the track under the pointer. The search continues on the next contigs. The track menu has the same items.</li>
 <li>genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The annotations and the feature search use this order.</li>
 </ul>
+<h2 id="keyboard-and-screen-readers">Keyboard and screen readers</h2>
+<p>You can use genie without a mouse.</p>
+<ul>
+<li>Tab goes from button to button and to the names of the tracks, and Shift+Tab goes back. A line shows where you are. Enter or the space bar pushes a button. On the name of a track, Enter opens the track menu.</li>
+<li>While a menu or a dialog is open, Tab stays in it. The Up and Down keys also go through its items, and Escape closes it.</li>
+<li>Push Ctrl+F or Ctrl+B to go to the next or the previous feature. Push Ctrl+Enter to open the card of the feature in the center of the view. These keys use the last track that the pointer or a menu was on, and the first track with features at the start.</li>
+<li><a href="settings.html#your-own-keys">Your own keys</a> tells how to change the keys.</li>
+</ul>
+<p>A screen reader cannot read the window of the app, because the toolkit of the app does not support screen readers yet. The <a href="web.html#web-viewer">web viewer</a> works with them. It has a button with the name of each track, and it says the locus and the cards. <b>Web page</b> in the <a href="sessions.html#web-pages">export dialog</a> saves your view as such a page.</p>
+<p>The first colors of genie are safe for people with a color blindness. The tests check this for people without red, green or blue cones. They compare the colors of bases, tracks, samples and strands. The IGV colors of the bases in the <a href="settings.html#look">settings</a> do not have this. With them, G and T look nearly the same to people without green cones.</p>
 <h2 id="find-a-sequence">Find a sequence</h2>
 <ul>
 <li>Push Ctrl+Shift+F (Cmd+Shift+F on macOS), or click <b>Find a sequence…</b> in the logo menu or the palette. A find bar opens under the ruler.</li>

@@ -1,6 +1,7 @@
-use iced::widget::{Column, button, mouse_area, row, space, stack, text};
+use iced::widget::{Column, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, Point};
 
+use crate::button::{Button, button};
 use crate::chrome::{self, Controls};
 use crate::genome;
 use crate::menu;
@@ -41,11 +42,7 @@ fn made_items() -> Vec<Element<'static, Message>> {
 }
 
 /// A row of the genie menu that opens a list beside the menu.
-fn opener(
-    label: &'static str,
-    open: bool,
-    message: Option<Message>,
-) -> button::Button<'static, Message> {
+fn opener(label: &'static str, open: bool, message: Option<Message>) -> Button<'static, Message> {
     button(
         row![
             text(label).size(12),

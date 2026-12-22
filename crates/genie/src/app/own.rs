@@ -8,9 +8,10 @@ use genie_core::{Mark, Model, Place, Region, Strand, ranges_text, read_ranges};
 use genie_formats::{bed, gff};
 use genie_render::palette::nearest;
 use genie_render::scene::Hue;
-use iced::widget::{Column, Row, button, container, row, space, text, text_input};
+use iced::widget::{Column, Row, container, row, space, text, text_input};
 use iced::{Alignment, Element, Length, Point, Task};
 
+use crate::button::button;
 use crate::card::{Card, Changes, Detail, Noted};
 use crate::escape::Escape;
 use crate::icon::{self, Icon};

@@ -1,11 +1,10 @@
 use genie_render::features::Mode;
 use genie_render::scene::Hue;
-use iced::widget::{
-    Column, Row, button, center, column, container, opaque, row, space, text, text_input,
-};
+use iced::widget::{Column, Row, center, column, container, opaque, row, space, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{Drafting, Lane, Message, Ranging};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::menu::{self, GROUPS, JUNCTION_FLOORS, MAPQ_FLOORS, MODES, STYLES, TOGGLES};
 use crate::track::{Change, Toggle, Track};

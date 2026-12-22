@@ -8,6 +8,7 @@ use std::sync::Arc;
 use iced::widget::operation;
 use iced::{Element, Task};
 
+use crate::focus;
 use crate::paths::{self, file_name};
 use crate::settings::drawing::Drawing;
 use crate::settings::rows::{FOLDER, GNOMAD, GTEX, Group, find};
@@ -213,7 +214,7 @@ impl Genie {
         }
         match self.settings.keys.command(press) {
             Some(command) => self.update(Message::Command(command)),
-            None => Task::none(),
+            None => press.focus().map_or_else(Task::none, focus::step),
         }
     }
 

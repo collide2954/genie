@@ -1,9 +1,10 @@
 use std::time::Duration;
 
-use iced::widget::{button, column, container, mouse_area, row, space, text, text_input, tooltip};
+use iced::widget::{column, container, mouse_area, row, space, text, text_input, tooltip};
 use iced::{Alignment, Element, Length, Padding, Size, Task, mouse, window};
 
 use crate::app::{Message, Regions};
+use crate::button::button;
 use crate::icon::{self, Icon};
 use crate::shortcuts::{Command, Keys};
 use crate::theme::tokens;

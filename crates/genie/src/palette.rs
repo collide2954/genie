@@ -1,7 +1,8 @@
-use iced::widget::{Column, button, column, container, opaque, row, space, text, text_input};
+use iced::widget::{Column, column, container, opaque, row, space, text, text_input};
 use iced::{Alignment, Element, Length, Padding};
 
 use crate::app::{Message, Paletting};
+use crate::button::button;
 use crate::style;
 
 pub const LIMIT: usize = 12;

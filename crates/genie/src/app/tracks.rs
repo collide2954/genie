@@ -355,6 +355,17 @@ impl Genie {
         self.hub_view = None;
     }
 
+    /// True while a menu or a dialog is open. The list of the actions has its own keys.
+    pub(super) fn has_menu(&self) -> bool {
+        self.menu.is_some()
+            || self.field.is_some()
+            || self.sequence_menu.is_some()
+            || self.copy_menu.is_some()
+            || self.folder_menu.is_some()
+            || self.address.is_some()
+            || self.popup.is_some_and(|popup| popup != Popup::Palette)
+    }
+
     pub(super) fn open_menu(&mut self, id: u64, at: Point) {
         self.pointed = Some(id);
         self.menu = Some((id, Point::new(at.x, at.y - self.scroll)));

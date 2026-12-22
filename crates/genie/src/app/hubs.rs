@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, center, column, container, opaque, operation, row, scrollable, space, text,
-    text_input,
+    Column, center, column, container, opaque, operation, row, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Padding, Task};
 
+use crate::button::button;
 use crate::genome;
 use crate::hub::{self, Entry, Hub, Wanted};
 use crate::icon::{self, Icon};

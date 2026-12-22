@@ -271,6 +271,19 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 - Push Ctrl+F or Ctrl+B (Cmd on macOS) to go to the next or the previous feature or variant. genie uses the track under the pointer. The search continues on the next contigs. The track menu has the same items.
 - genie sorts the contigs. The numbered chromosomes come first, in number order, for example 1, 2 … 22. Arms such as 2L and 2R and Roman numbers such as II and XVI are numbered chromosomes too. Then come X, Y, W and Z, and then M. The other contigs follow in the order of the file. The annotations and the feature search use this order.
 
+## Keyboard and screen readers
+
+You can use genie without a mouse.
+
+- Tab goes from button to button and to the names of the tracks, and Shift+Tab goes back. A line shows where you are. Enter or the space bar pushes a button. On the name of a track, Enter opens the track menu.
+- While a menu or a dialog is open, Tab stays in it. The Up and Down keys also go through its items, and Escape closes it.
+- Push Ctrl+F or Ctrl+B to go to the next or the previous feature. Push Ctrl+Enter to open the card of the feature in the center of the view. These keys use the last track that the pointer or a menu was on, and the first track with features at the start.
+- [Your own keys](#your-own-keys) tells how to change the keys.
+
+A screen reader cannot read the window of the app, because the toolkit of the app does not support screen readers yet. The [web viewer](#web-viewer) works with them. It has a button with the name of each track, and it says the locus and the cards. **Web page** in the [export dialog](#web-pages) saves your view as such a page.
+
+The first colors of genie are safe for people with a color blindness. The tests check this for people without red, green or blue cones. They compare the colors of bases, tracks, samples and strands. The IGV colors of the bases in the [settings](#look) do not have this. With them, G and T look nearly the same to people without green cones.
+
 ## Find a sequence
 
 - Push Ctrl+Shift+F (Cmd+Shift+F on macOS), or click **Find a sequence…** in the logo menu or the palette. A find bar opens under the ruler.
@@ -984,6 +997,8 @@ The app can write these options from its view (see [Files for the web viewer](#f
 
 Drag the page, or use the arrow keys, to move along the reference. Shift and an arrow key move one page. To zoom, use Ctrl and the wheel (Cmd on a Mac), double-click, or the + and - keys. The wheel alone scrolls the web page. To move with the wheel, turn it to the side or hold Shift. On a phone, move with one finger and zoom with two.
 
+The Tab key goes to the names of the tracks, and Enter opens the menu of a track. The N and P keys go to the next and the previous feature, variant or read of a track in view and open its card. Escape closes the menu or the card. A screen reader says the locus after a move, and the words of the card.
+
 Point at a feature, a variant, a read or a value of a signal to see its card, and click to keep the card open. Escape closes the card.
 
 A VCF track with breakends (BND) shows them as arcs above its sites, as in the app. Two breakends that join each other give one arc, and a breakend to another chromosome gives a stub. Point at an arc or a stub to see the card of its breakend.
@@ -1179,7 +1194,7 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 | Color of C | Six hex digits, such as 009E73 | 0072B2 |
 | Color of G | Six hex digits, such as 009E73 | E69F00 |
 | Color of T | Six hex digits, such as 009E73 | D55E00 |
-| Color of N | Six hex digits, such as 009E73 | 8C8C8C |
+| Color of N | Six hex digits, such as 009E73 | 5C5C5C |
 | Label size | The size of the names of tracks and features, and of the ranges of values | 10 px |
 | Ruler text | The size of the positions on the ruler | 11 px |
 | Track names | Where the names show. Hidden names show while the pointer is on the track | On the tracks |
@@ -1286,6 +1301,7 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 | Find a sequence | Opens the search for a sequence in the reference | Ctrl+Shift+F |
 | Next feature | Goes to the next feature or variant of the track under the pointer | Ctrl+F |
 | Previous feature | Goes to the previous feature or variant of the track under the pointer | Ctrl+B |
+| Open the card in the center | Opens the card of the feature or the variant in the center of the view | Ctrl+Enter |
 | Add the view to the regions | Keeps the place of the view as a region in the annotations | Ctrl+D |
 | Show the annotations | Shows the panel with the annotations, or hides it | None |
 | Add labels to the tracks | Shows the bar for regions, texts, arrows and brackets, or hides it | None |

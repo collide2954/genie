@@ -1,7 +1,8 @@
-use iced::widget::{Column, button, center, column, container, opaque, row, space, text};
+use iced::widget::{Column, center, column, container, opaque, row, space, text};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{Message, Preferring};
+use crate::button::button;
 use crate::chrome;
 use crate::icon::{self, Icon};
 use crate::settings::rows::TIPS;
@@ -206,6 +207,7 @@ fn tracks(settings: &Settings) -> Group {
                 "Next or previous variant in review",
             ),
             ("Click the card".to_owned(), "Keep a card open"),
+            (keys.all(Command::Card), "Open the card in the center"),
             ("Right-click the sequence".to_owned(), "Strand and frames"),
         ],
     )
@@ -237,6 +239,8 @@ fn help(settings: &Settings) -> Group {
             (keys.all(Command::Palette), "Find an action"),
             (keys.all(Command::Settings), "Open the settings"),
             (keys.all(Command::Help), "Show this list"),
+            ("Tab, Shift+Tab".to_owned(), "Go through the buttons"),
+            ("Enter".to_owned(), "Push the button or open the menu"),
             ("Escape".to_owned(), "Close menus and cards"),
         ],
     )

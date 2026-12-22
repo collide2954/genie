@@ -7,9 +7,10 @@
 )]
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 
 use genie_formats::fields;
-use genie_formats::json::Json;
+use genie_formats::json::{Json, quoted};
 use genie_render::svg::Face;
 
 use crate::remote::{Answer, Request};
@@ -290,6 +291,39 @@ pub extern "C" fn genie_name(viewer: u32, x: f32, y: f32) -> bool {
         }
         let place = viewer.name_at(x, y).map(|place| place.to_string());
         answer(or_null(place).as_bytes());
+        Ok(())
+    })
+}
+
+/// Puts the names of the tracks of a viewer in the outbox, as a list in JSON. Each item has the
+/// name and the box of the name on the last page, as left, top, width and height.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_names(viewer: u32) -> bool {
+    step(viewer, |viewer| {
+        let mut out = String::from("[");
+        for (index, (name, (left, top, width, height))) in viewer.names().enumerate() {
+            out.push_str(if index > 0 { ",[" } else { "[" });
+            quoted(&mut out, name);
+            let _ = write!(out, ",{left},{top},{width},{height}]");
+        }
+        out.push(']');
+        answer(out.as_bytes());
+        Ok(())
+    })
+}
+
+/// Puts an item of a track of a viewer in the outbox, as JSON. It has its kept card, the point of
+/// the page where the card goes, and the number of items of the track in view. The items count
+/// from 0 at the left of the view. A track without such an item gives null.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_item(viewer: u32, track: u32, at: u32) -> bool {
+    step(viewer, |viewer| {
+        let found = viewer.item(track as usize, at as usize).map(|item| {
+            let (x, y) = item.at;
+            let (card, count) = (item.card.json(true), item.count);
+            format!("{{\"card\":{card},\"x\":{x},\"y\":{y},\"count\":{count}}}")
+        });
+        answer(or_null(found).as_bytes());
         Ok(())
     })
 }

@@ -11,11 +11,11 @@ use genie_formats::genark::{self, Assembly};
 use genie_formats::http::Url;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, button, center, column, container, opaque, operation, row, scrollable, space, text,
-    text_input,
+    Column, center, column, container, opaque, operation, row, scrollable, space, text, text_input,
 };
 use iced::{Alignment, Element, Length, Task};
 
+use crate::button::button;
 use crate::hub;
 use crate::icon::{self, Icon};
 use crate::location::Location;
