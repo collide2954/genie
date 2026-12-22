@@ -24,6 +24,7 @@ use iced::{Point, Task};
 
 use crate::card::{Card, Changes, Detail, Pair};
 use crate::genome;
+use crate::kept;
 use crate::location::Location;
 use crate::port::Reply;
 use crate::prepare::{self, Check, Step, Work};
@@ -1779,6 +1780,9 @@ fn apply_saved(track: &mut Track, found: &SavedTrack) -> Option<Location> {
 }
 
 pub(super) fn opening(location: Location, cache: Option<&Path>) -> Message {
+    if let Some(copy) = kept::find(cache, &location) {
+        return Message::TrackOpened(track::open_with(location, Some(copy)).map(Arc::new));
+    }
     match prepare::check(&location, cache) {
         Ok(Check::Ready) => Message::TrackOpened(track::open(location).map(Arc::new)),
         Ok(Check::Prepared(prepared)) => {

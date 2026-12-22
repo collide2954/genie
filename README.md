@@ -56,6 +56,8 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 - The label left of the locus box shows the open genome. Click the label to open a different genome or a reference file.
 - genie keeps the small genome files (contig names, bands and genes) in its cache folder. It gets them again after 30 days.
 - To use a genome without a network connection, click the genome label, then click **Use offline**. genie downloads the full sequence into its cache folder (human: about 835 MB). If the download stops, genie continues it the next time. Click **Remove offline copy** to delete the sequence. If the open genome reads from the offline copy, genie first changes it to the sequence on UCSC.
+- To use the open tracks from the web without a network connection, click the genome label, then click the item **Use … tracks offline**. genie tells the size of the files, and **Download** starts the copy. For one track, use **Use offline** in the menu of the track. A copy that stopped goes on the next time. The tracks open from their copies until you click **Remove offline copy** in the menu of a track. **Remove copies** in the genome menu removes the copies of tracks that are not open.
+- You can bring a genome and its tracks to a computer without a network. Copy the folders `genomes` and `kept` from your cache folder to the cache folder of genie on that computer. **Cache folder** in the [settings](#settings) shows the place. The folder `genomes` has the sequence, the genes and the names of each genome, and the folder `kept` has the copies of the tracks. Then open the genome there. The tracks open from a session, from the UCSC tracks or by their addresses.
 - Sessions and the recent list keep the genome.
 
 ### NCBI assemblies
@@ -154,8 +156,8 @@ While genie prepares a file, the track shows the step and the progress, for exam
 
 genie keeps the copies and indexes until you clear them. **Cache** in the [settings](#settings) shows the space that they use. Click **Clear** to remove them. genie keeps the files of open tracks. If a track file changes, genie prepares it again.
 
-- **Cache limit** sets the largest size of the copies and indexes in GB. Over the limit, genie removes the ones that you used longest ago. It does this after it prepares a file and when you close it. The downloaded genomes do not count.
-- To keep the cache on another drive, click **Change…** at **Cache folder** and pick a folder. genie makes the folder `genie` in it. The old folder keeps its files. To take your downloaded genomes along, move the folder `genomes` from the old cache folder to the new one.
+- **Cache limit** sets the largest size of the copies and indexes in GB. Over the limit, genie removes the ones that you used longest ago. It does this after it prepares a file and when you close it. The downloaded genomes and the offline copies of tracks do not count.
+- To keep the cache on another drive, click **Change…** at **Cache folder** and pick a folder. genie makes the folder `genie` in it. The old folder keeps its files. To take your downloaded genomes and the offline copies of tracks along, move the folders `genomes` and `kept` from the old cache folder to the new one.
 - When the picked folder is not there at the start, genie says so and uses the cache folder of the system.
 
 You can also prepare files yourself, for example to use them in other programs. To prepare a BED track:

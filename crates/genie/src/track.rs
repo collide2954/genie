@@ -123,7 +123,7 @@ pub enum Format {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
     pub data: Location,
-    pub index: Location,
+    pub index: Option<Location>,
 }
 
 #[derive(Debug)]
@@ -143,6 +143,22 @@ impl PartialEq for Source {
 impl Source {
     pub fn data(&self) -> &Location {
         self.data.as_ref().unwrap_or(&self.location)
+    }
+
+    /// The places where the index of the file can be. A file that has its index inside, or that
+    /// genie reads whole, has none.
+    pub fn indexes(&self) -> Vec<Location> {
+        let ends: &[&str] = match &self.format {
+            Format::Reads(file) if file.is_cram() => &["crai"],
+            Format::Reads(_) => &["bai", "csi"],
+            _ if is_compressed(&self.name) || is_bcf(&self.name) => &["tbi", "csi"],
+            _ => &[],
+        };
+        let beside = ends
+            .iter()
+            .map(|end| self.location.with_suffix(&format!(".{end}")));
+        let instead = ends.iter().map(|end| self.location.with_extension(end));
+        beside.chain(instead.filter(|_| self.has_reads())).collect()
     }
 
     pub fn contigs(&self) -> &[String] {
@@ -3359,7 +3375,7 @@ pub fn open_with(
         });
     }
     let (data, index) = match prepared {
-        Some(Prepared { data, index }) => (Some(data), Some(index)),
+        Some(Prepared { data, index }) => (Some(data), index),
         None => (None, None),
     };
     let reading = data.as_ref().unwrap_or(&location);
@@ -3436,23 +3452,28 @@ impl Typed {
     }
 }
 
-/// Opens a track with a file type from a track hub, and with the index that the hub names.
+/// Opens a track with a file type from a track hub, and with the index that the hub names. A copy
+/// of the file on this computer comes with its own index.
 pub fn open_typed(
     location: Location,
     typed: Typed,
     index: Option<&Location>,
+    copy: Option<Prepared>,
 ) -> Result<Source, String> {
     let name = location.name();
+    let (data, own) = copy.map_or((None, None), |copy| (Some(copy.data), copy.index));
+    let reading = data.as_ref().unwrap_or(&location);
+    let index = if data.is_some() { own.as_ref() } else { index };
     let format = match typed {
-        Typed::Big => open_bbi(&location, &name, None)?,
-        Typed::Bam => Format::Reads(ReadFile::open_bam(&location, &name, index)?),
-        Typed::Cram => Format::Reads(ReadFile::open_cram(&location, &name, index)?),
-        Typed::Vcf => Format::Variants(VariantFile::open(&location, &name, index)?),
-        Typed::Hic => Format::Contacts(ContactFile::open(&location, &name)?),
+        Typed::Big => open_bbi(reading, &name, None)?,
+        Typed::Bam => Format::Reads(ReadFile::open_bam(reading, &name, index)?),
+        Typed::Cram => Format::Reads(ReadFile::open_cram(reading, &name, index)?),
+        Typed::Vcf => Format::Variants(VariantFile::open(reading, &name, index)?),
+        Typed::Hic => Format::Contacts(ContactFile::open(reading, &name)?),
     };
     Ok(Source {
         location,
-        data: None,
+        data,
         name,
         format,
     })
@@ -5845,7 +5866,7 @@ ORIGIN
         let at = |path: &str| Location::parse(&server.url(path)).unwrap();
         let open = |path: &str, kind: &str, index: Option<&str>| {
             let typed = Typed::of(kind).unwrap();
-            open_typed(at(path), typed, index.map(at).as_ref())
+            open_typed(at(path), typed, index.map(at).as_ref(), None)
         };
         assert!(open("/data/1", "bigGenePred", None).unwrap().is_bigbed());
         assert!(open("/data/2", "bigWig", None).unwrap().has_signal());
@@ -6133,7 +6154,7 @@ ORIGIN
         let loaded = load(&source, "chr1", window, options, 1, true, no_reference).unwrap();
         assert_eq!(lanes_of(&loaded)[0], "panTro6");
         let typed = Typed::of("bigMaf").unwrap();
-        let hub = open_typed(Location::File(fixture("species.bb")), typed, None).unwrap();
+        let hub = open_typed(Location::File(fixture("species.bb")), typed, None, None).unwrap();
         assert!(hub.has_species());
 
         // A bigMaf file can also have an extension of its own.
@@ -6436,7 +6457,7 @@ ORIGIN
         let index = scratch.file("copy.tbi", fs::read(fixture("genes.gff3.gz.tbi")).unwrap());
         let prepared = Prepared {
             data: Location::File(copy),
-            index: Location::File(index),
+            index: Some(Location::File(index)),
         };
         let source = open_with(PathBuf::from("/data/genes.gff3"), Some(prepared)).unwrap();
         assert_eq!(source.location, PathBuf::from("/data/genes.gff3").into());
@@ -6472,7 +6493,7 @@ ORIGIN
         assert!(open(reads.clone()).is_err());
         let prepared = Prepared {
             data: Location::File(reads.clone()),
-            index: Location::File(index),
+            index: Some(Location::File(index)),
         };
         let source = open_with(reads, Some(prepared)).unwrap();
         let reference = |window: Region| Ok(vec![b'A'; window.len() as usize]);

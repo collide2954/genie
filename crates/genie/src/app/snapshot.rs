@@ -16,6 +16,7 @@ use genie_formats::{bed, http};
 use crate::export;
 use crate::font;
 use crate::genome;
+use crate::kept;
 use crate::location::Location;
 use crate::paths::{self, file_name};
 use crate::prepare::{self, Check, Step};
@@ -301,6 +302,9 @@ impl Genie {
         location: Location,
         report: &mut dyn FnMut(String),
     ) -> Result<track::Source, String> {
+        if let Some(copy) = kept::find(self.cache.as_deref(), &location) {
+            return track::open_with(location, Some(copy));
+        }
         match prepare::check(&location, self.cache.as_deref())? {
             Check::Ready => track::open(location),
             Check::Prepared(prepared) => track::open_with(location, Some(prepared)),

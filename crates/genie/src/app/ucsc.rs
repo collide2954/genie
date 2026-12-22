@@ -7,8 +7,9 @@ use iced::{Alignment, Element, Length, Point, Task};
 use crate::button::button;
 use crate::catalog::{self, Entry, Group};
 use crate::chrome::{self, Controls};
+use crate::kept;
 use crate::location::Location;
-use crate::track::{self, Source};
+use crate::track::Source;
 use crate::{menu, style};
 
 use super::hubs::Hubbing;
@@ -108,8 +109,9 @@ impl Genie {
             }
         };
         self.busy += 1;
+        let cache = self.cache.clone();
         Task::perform(
-            async move { track::open(Location::Url(url)).map(Arc::new) },
+            async move { kept::open(Location::Url(url), cache.as_deref()).map(Arc::new) },
             move |result| Message::CatalogOpened(index, result),
         )
     }

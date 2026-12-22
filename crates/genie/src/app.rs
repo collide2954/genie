@@ -24,6 +24,7 @@ use crate::card::{Card, Changes};
 use crate::chrome::{self, Action};
 use crate::export::Figure;
 use crate::hub::Hub;
+use crate::kept::Wanted;
 use crate::location::Location;
 use crate::motion::{self, Transition};
 use crate::port::{Order, Reply};
@@ -1134,11 +1135,26 @@ pub enum Offline {
     Stop,
     Remove,
     Online(String, Result<Arc<Reference>, String>),
+    /// Asks for the size of the files of these web tracks.
+    Ask(Vec<u64>),
+    Measured(Result<Vec<Wanted>, String>),
+    /// Copies the files of tracks to this computer.
+    Keep(Vec<Wanted>),
+    Kept(Arc<Source>),
+    /// Opens a track from the web again, then removes its copy.
+    Leave(u64),
+    Left(u64, Result<Arc<Source>, String>),
+    /// Removes the copies that no open track reads.
+    Clear,
+    Cleared(u64),
 }
 
 #[derive(Debug)]
 struct Download {
-    genome: String,
+    /// What genie downloads, as the name of a genome or of a track.
+    label: String,
+    /// More than one track.
+    many: bool,
     done: u64,
     size: u64,
     stop: Arc<AtomicBool>,

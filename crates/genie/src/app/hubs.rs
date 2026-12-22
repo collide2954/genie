@@ -10,8 +10,9 @@ use crate::button::button;
 use crate::genome;
 use crate::hub::{self, Entry, Hub, Wanted};
 use crate::icon::{self, Icon};
+use crate::kept;
 use crate::location::Location;
-use crate::track::{self, Change, Declared, Source, Typed};
+use crate::track::{Change, Declared, Source, Typed};
 use crate::{font, style};
 
 use super::{Genie, Message, Popup, Status};
@@ -196,9 +197,12 @@ impl Genie {
         }
         self.hub_adding.push(data.clone());
         self.busy += 1;
-        let at = data.clone();
+        let (at, cache) = (data.clone(), self.cache.clone());
         Task::perform(
-            async move { track::open_typed(at, typed, found.as_ref()).map(Arc::new) },
+            async move {
+                let opened = kept::open_typed(at, typed, found.as_ref(), cache.as_deref());
+                opened.map(Arc::new)
+            },
             move |result| Message::Hub(Hubbing::Added(data.clone(), result)),
         )
     }
@@ -257,8 +261,12 @@ impl Genie {
         (typed, index): (Typed, Option<Location>),
     ) -> Task<Message> {
         self.busy += 1;
+        let cache = self.cache.clone();
         Task::perform(
-            async move { track::open_typed(location, typed, index.as_ref()).map(Arc::new) },
+            async move {
+                let opened = kept::open_typed(location, typed, index.as_ref(), cache.as_deref());
+                opened.map(Arc::new)
+            },
             Message::TrackOpened,
         )
     }
@@ -669,7 +677,7 @@ mod tests {
         let _ = genie.update(toggle.clone());
         assert!(shows(&genie, "Opening…"));
         let data = genie.hubs[0].tracks[0].data.clone().unwrap();
-        let source = track::open_typed(data.clone(), Typed::Big, None).map(Arc::new);
+        let source = track::open_typed(data.clone(), Typed::Big, None, None).map(Arc::new);
         let _ = genie.update(Message::Hub(Hubbing::Added(data, source)));
         let tracks = &genie.session.as_ref().unwrap().tracks;
         assert_eq!(tracks.len(), 1);
@@ -796,7 +804,7 @@ mod tests {
         load(&mut genie, &location, wanted);
         let _ = genie.update(Message::Hub(Hubbing::Toggle(0)));
         let data = genie.hubs[0].tracks[0].data.clone().unwrap();
-        let opened = || track::open_typed(data.clone(), Typed::Big, None).map(Arc::new);
+        let opened = || track::open_typed(data.clone(), Typed::Big, None, None).map(Arc::new);
         let _ = genie.update(Message::Hub(Hubbing::Added(data.clone(), opened())));
         let saved = genie.saved().unwrap();
         assert_eq!(saved.hubs, std::slice::from_ref(&location));

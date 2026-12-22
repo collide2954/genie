@@ -40,7 +40,7 @@ impl Genie {
     }
 
     /// The files of the open tracks.
-    fn in_use(&self) -> Vec<PathBuf> {
+    pub(super) fn in_use(&self) -> Vec<PathBuf> {
         let tracks = self.session.iter().flat_map(|session| &session.tracks);
         let files = tracks.filter_map(|track| track.source.data().path());
         files.map(Path::to_owned).collect()

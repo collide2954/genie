@@ -18,6 +18,7 @@ mod help;
 mod hub;
 mod icon;
 mod image;
+mod kept;
 mod location;
 mod logger;
 mod menu;

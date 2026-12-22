@@ -2961,6 +2961,7 @@ pub(super) fn sections(session: &Session, track: &Track) -> Vec<Section> {
 pub(super) fn links(session: &Session, track: &Track) -> Vec<Section> {
     let mut sections = kind_links(session, track);
     sections.push(folder_section(session, track));
+    sections.extend(super::offline::section(track));
     sections
 }
 

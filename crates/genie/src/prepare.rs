@@ -153,8 +153,13 @@ fn key(location: &Location, size: u64) -> String {
             parts.push(modified.as_nanos().to_le_bytes().to_vec());
         }
     }
+    hash(&parts)
+}
+
+/// The name of a folder of the cache for the words that tell a file from the others.
+pub fn hash(parts: &[Vec<u8>]) -> String {
     let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
-    for part in &parts {
+    for part in parts {
         for byte in part.iter().chain([&0xFF]) {
             hash ^= u64::from(*byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
@@ -192,8 +197,18 @@ fn done(folder: &Path, location: &Location) -> Option<Prepared> {
     let _ = marker.and_then(|marker| marker.set_modified(SystemTime::now()));
     Some(Prepared {
         data,
-        index: Location::File(index),
+        index: Some(Location::File(index)),
     })
+}
+
+/// The index that genie made for a file that it prepared.
+pub fn index_beside(data: &Path) -> Option<PathBuf> {
+    let folder = data.parent()?;
+    let text = fs::read_to_string(folder.join(MARKER)).ok()?;
+    let index = text
+        .lines()
+        .find_map(|line| line.strip_prefix("index = "))?;
+    Some(folder.join(index.trim())).filter(|index| index.is_file())
 }
 
 /// When genie used a folder of the cache last.
@@ -206,8 +221,8 @@ fn last_use(path: &Path) -> SystemTime {
 
 /// The folders and files that genie made for track files. Their names start with the key of the
 /// track file. Other files in the folder are not from genie, so genie leaves them alone.
-fn made(cache: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(cache.join(ROOT)) else {
+pub fn made(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
     };
     let is_key =
@@ -220,11 +235,12 @@ fn made(cache: &Path) -> Vec<PathBuf> {
 }
 
 pub fn usage(cache: &Path) -> u64 {
-    made(cache).iter().map(|path| size(path)).sum()
+    let made = made(&cache.join(ROOT));
+    made.iter().map(|path| size(path)).sum()
 }
 
 /// Removes a folder or a file, and gives the bytes that this frees.
-fn remove(path: &Path) -> u64 {
+pub fn remove(path: &Path) -> u64 {
     let bytes = size(path);
     let removed = if path.is_dir() {
         fs::remove_dir_all(path)
@@ -235,13 +251,13 @@ fn remove(path: &Path) -> u64 {
 }
 
 /// True for the folder of a file that is in use.
-fn is_in_use(path: &Path, used: &[PathBuf]) -> bool {
+pub fn is_in_use(path: &Path, used: &[PathBuf]) -> bool {
     used.iter().any(|file| file.starts_with(path))
 }
 
 /// Removes what genie prepared, without the files in use. Gives the bytes that this frees.
 pub fn clear(cache: &Path, used: &[PathBuf]) -> u64 {
-    let unused = made(cache)
+    let unused = made(&cache.join(ROOT))
         .into_iter()
         .filter(|path| !is_in_use(path, used));
     unused.map(|path| remove(&path)).sum()
@@ -250,7 +266,7 @@ pub fn clear(cache: &Path, used: &[PathBuf]) -> u64 {
 /// Removes what genie used longest ago, until the rest has `most` bytes or less. The files in
 /// use stay. Gives the bytes that this frees.
 pub fn trim(cache: &Path, used: &[PathBuf], most: u64) -> u64 {
-    let mut paths = made(cache);
+    let mut paths = made(&cache.join(ROOT));
     paths.sort_by_cached_key(|path| last_use(path));
     let before: u64 = paths.iter().map(|path| size(path)).sum();
     let mut left = before;
@@ -263,7 +279,7 @@ pub fn trim(cache: &Path, used: &[PathBuf], most: u64) -> u64 {
     before - left
 }
 
-fn size(path: &Path) -> u64 {
+pub fn size(path: &Path) -> u64 {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => fs::read_dir(path).map_or(0, |entries| {
             entries.flatten().map(|entry| size(&entry.path())).sum()
@@ -685,7 +701,7 @@ mod tests {
         let (prepared, steps) = prepare(&reads, &cache);
         assert_eq!(prepared.data, reads);
         assert_eq!(steps.first(), Some(&Step::Indexing));
-        let Location::File(index) = &prepared.index else {
+        let Some(Location::File(index)) = &prepared.index else {
             panic!("expected a file");
         };
         let built = fs::read(index).unwrap();
@@ -913,7 +929,8 @@ mod tests {
         let cache = folder(&scratch).join("cache");
         let reads = copy(&scratch, "reads.bam");
         let (prepared, _) = prepare(&reads, &cache);
-        let made = prepared.index.path().unwrap().parent().unwrap().to_owned();
+        let index = prepared.index.unwrap();
+        let made = index.path().unwrap().parent().unwrap().to_owned();
         let day = Duration::from_hours(24);
         let marker = OpenOptions::new().write(true).open(made.join(MARKER));
         let before = SystemTime::now() - 2 * day;

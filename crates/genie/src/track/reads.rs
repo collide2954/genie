@@ -78,6 +78,10 @@ impl ReadFile {
         }
     }
 
+    pub fn is_cram(&self) -> bool {
+        matches!(self.index, Reads::Cram(..))
+    }
+
     /// Opens the reads of an `htsget` server, from the header that the server gives.
     pub(super) fn open_htsget(source: htsget::Source) -> Result<Self, String> {
         let bytes = source.header().map_err(|error| error.to_string())?;
