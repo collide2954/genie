@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use genie_core::alignment::Op;
+use genie_core::hgvs::Hgvs;
 use genie_core::{Counting, Named, Region, Span, Target, Viewport};
 use iced::Task;
 use iced::widget::operation;
@@ -380,12 +381,15 @@ impl Genie {
                     .filter(|track| track.source.has_lookup())
                     .map(|track| (Arc::clone(&track.source), track.lift.clone()))
                     .collect();
+                let (reference, message) = (Arc::clone(&session.reference), error.to_string());
                 self.draft = Some(text.clone());
+                if let Some(name) = Hgvs::parse(&text) {
+                    return self.find_hgvs(text, name, sources);
+                }
                 if sources.is_empty() {
-                    self.locus_error = Some(error.to_string());
+                    self.not_found(message);
                     return Task::none();
                 }
-                let (reference, message) = (Arc::clone(&session.reference), error.to_string());
                 Task::perform(
                     async move { track::lookup(&sources, &text, &reference.assembly) },
                     move |found| Message::Looked(found, message.clone()),
@@ -633,7 +637,7 @@ impl Genie {
                     self.draft = None;
                     reply.send(error);
                 }
-                None => self.locus_error = Some(error),
+                None => self.not_found(error),
             }
             return Task::none();
         };

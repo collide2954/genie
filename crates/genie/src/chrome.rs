@@ -170,6 +170,8 @@ pub const LOCUS: &str = "locus";
 pub struct LocusField {
     pub value: String,
     pub error: Option<String>,
+    /// Whether a button after the error asks Ensembl for the variant in the box.
+    pub ask: bool,
     pub back: bool,
     pub forward: bool,
     pub genome: String,
@@ -447,6 +449,12 @@ fn locus_box<'a>(field: LocusField, keys: &Keys) -> Element<'a, Message> {
             .error
             .map(|error| text(error).size(11).style(style::muted)),
     )
+    .push(field.ask.then(|| {
+        button(text("Ask Ensembl").size(11))
+            .padding([1, 6])
+            .style(style::ghost)
+            .on_press(Message::VariantAsked)
+    }))
     .spacing(8)
     .align_y(Alignment::Center)
     .into()
@@ -692,6 +700,7 @@ mod tests {
 
     fn field(value: &str, error: Option<&str>) -> LocusField {
         LocusField {
+            ask: false,
             value: value.to_owned(),
             error: error.map(str::to_owned),
             back: false,
@@ -724,6 +733,7 @@ mod tests {
     #[test]
     fn back_and_forward_buttons_work_when_there_are_steps() {
         let steps = LocusField {
+            ask: false,
             back: true,
             forward: true,
             ..field("chr1:1-4", None)
@@ -843,6 +853,7 @@ mod tests {
         let two = "chr17:43,044,295-43,125,364 chr13:32,315,508-32,400,268";
         let window = 1024.0;
         let locus = LocusField {
+            ask: false,
             room: locus_room(Controls::Custom, window),
             ..field(two, None)
         };
@@ -869,6 +880,7 @@ mod tests {
         for controls in [Controls::Custom, Controls::Native] {
             for window in [880.0, 960.0, 1_000.0, 1_280.0] {
                 let locus = LocusField {
+                    ask: false,
                     room: locus_room(controls, window),
                     hidden: hidden(controls, window),
                     ..field(one, None)
@@ -893,6 +905,7 @@ mod tests {
         assert_eq!([count(1_280.0), count(996.0), count(995.0)], [0, 0, 1]);
         assert_eq!([count(960.0), count(720.0)], [2, 5]);
         let locus = LocusField {
+            ask: false,
             room: locus_room(Controls::Custom, 960.0),
             hidden: count(960.0),
             ..field("chr17:43,044,295-43,125,364", None)
@@ -922,6 +935,7 @@ mod tests {
             assert_eq!(hidden(controls, 1280.0), 0, "{controls:?}");
             for value in [one, two] {
                 let locus = LocusField {
+                    ask: false,
                     room: locus_room(controls, window),
                     hidden: hidden(controls, window),
                     ..field(value, None)

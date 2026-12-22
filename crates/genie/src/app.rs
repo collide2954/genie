@@ -92,6 +92,7 @@ mod tracks;
 mod ucsc;
 mod undo;
 mod updates;
+mod variant_names;
 mod view;
 mod web;
 mod whole;
@@ -149,6 +150,7 @@ pub struct Genie {
     generation: u64,
     draft: Option<String>,
     locus_error: Option<String>,
+    lookup: Option<variant_names::Lookup>,
     recent: Recent,
     hovering: bool,
     highlight: Option<usize>,
@@ -294,6 +296,7 @@ impl Default for Genie {
             generation: 0,
             draft: None,
             locus_error: None,
+            lookup: None,
             recent: Recent::default(),
             hovering: false,
             highlight: None,
@@ -879,6 +882,11 @@ pub enum Message {
     /// The names of the features of a track, with the number of the lift of the track.
     NamesLoaded((u64, u16), Result<Arc<Names>, String>),
     Looked(Option<Named>, String),
+    /// The places of an HGVS name on the open transcripts, with the text of the locus box.
+    VariantPlaced(String, Vec<(usize, Region)>),
+    /// Asks Ensembl for the variant in the locus box.
+    VariantAsked,
+    VariantAnswered(String, Result<Vec<genie_formats::ensembl::Site>, String>),
     Figure(Figuring),
     ExportPicked(Option<PathBuf>),
     /// The path for the file of the web viewer.
@@ -1307,6 +1315,11 @@ impl Genie {
             Message::Picked(None) => {}
             Message::NamesLoaded(id, names) => self.names_loaded(id, names),
             Message::Looked(found, error) => return self.looked(found, error),
+            Message::VariantPlaced(text, places) => return self.variant_placed(text, &places),
+            Message::VariantAsked => return self.ask_ensembl(),
+            Message::VariantAnswered(name, answer) => {
+                return self.ensembl_answered(name, answer);
+            }
             Message::FileHovered => self.hovering = true,
             Message::FileHoverEnded => self.hovering = false,
             Message::FileDropped(path) => {
@@ -7062,6 +7075,136 @@ ORIGIN
         for item in ["Show duplicates", "Show soft clips", "Down-sample"] {
             assert!(shows(&genie, item), "{item}");
         }
+    }
+
+    /// A genie with the lengths of hg38 for chromosome 1, and without tracks.
+    fn human_genome() -> Genie {
+        let record = FaiRecord {
+            name: "chr1".to_owned(),
+            length: 248_956_422,
+            offset: 6,
+            line_bases: 60,
+            line_width: 61,
+        };
+        let reference = Reference::fasta(PathBuf::from("ref.fa"), vec![record]).unwrap();
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
+        genie
+    }
+
+    fn typed(genie: &mut Genie, text: &str) {
+        let _ = genie.update(Message::LocusEdited(text.to_owned()));
+        let _ = genie.update(Message::LocusSubmitted);
+    }
+
+    /// The positions at the two edges of the view, at the end of its glide.
+    fn span(genie: &Genie) -> (u64, u64) {
+        let viewport = genie.session.as_ref().unwrap().destination();
+        (viewport.start() as u64, viewport.end() as u64)
+    }
+
+    /// Whether the view shows a position close up.
+    fn looks_at(genie: &Genie, position: u64) -> bool {
+        let (start, end) = span(genie);
+        (start..end).contains(&position) && end - start < 10_000
+    }
+
+    /// The name goes out after a click on the button, and a new text in the box takes the button
+    /// away.
+    #[test]
+    fn variants_without_a_track_offer_to_ask_ensembl() {
+        let mut genie = human_genome();
+        for name in ["rs6265", "NM_000546.6:c.215C>G", "TP53:p.Pro72Arg"] {
+            typed(&mut genie, name);
+            assert!(shows(&genie, &format!("No open track has {name}.")));
+            assert!(shows(&genie, "Ask Ensembl"), "{name}");
+        }
+        let _ = genie.update(Message::LocusEdited("TP5".to_owned()));
+        assert!(!shows(&genie, "Ask Ensembl"));
+        typed(&mut genie, "TP53");
+        assert!(!shows(&genie, "Ask Ensembl"));
+        // The reference of `opened` is not a human genome.
+        let mut other = opened();
+        typed(&mut other, "rs6265");
+        assert!(shows(&other, "No open track has rs6265."));
+        assert!(!shows(&other, "Ask Ensembl"));
+    }
+
+    #[test]
+    fn answers_of_ensembl_move_the_view_or_explain() {
+        let site = |start: u64| genie_formats::ensembl::Site {
+            contig: "chr1".to_owned(),
+            region: Region::between(start, start + 1),
+        };
+        let answered = |answer| Message::VariantAnswered("rs6265".to_owned(), answer);
+        let mut genie = human_genome();
+        typed(&mut genie, "rs6265");
+        // An answer without a question changes nothing.
+        let _ = genie.update(answered(Ok(vec![site(5_000)])));
+        assert!(shows(&genie, "Ask Ensembl"));
+        let _ = genie.update(Message::VariantAsked);
+        assert!(shows(&genie, "Ensembl: asking…"));
+        assert!(!shows(&genie, "Ask Ensembl"));
+        let _ = genie.update(answered(Err("Ensembl answered 503.".to_owned())));
+        assert!(shows(&genie, "Ensembl answered 503."));
+        assert!(shows(&genie, "Ask Ensembl"));
+        let _ = genie.update(Message::VariantAsked);
+        let _ = genie.update(answered(Ok(Vec::new())));
+        assert!(shows(
+            &genie,
+            "Ensembl has no place for rs6265 on this genome."
+        ));
+        typed(&mut genie, "rs6265");
+        let _ = genie.update(Message::VariantAsked);
+        let _ = genie.update(answered(Ok(vec![site(5_000), site(9_000)])));
+        assert!(shows(
+            &genie,
+            "Ensembl has 2 places for rs6265. Type the name of a transcript."
+        ));
+        typed(&mut genie, "rs6265");
+        let _ = genie.update(Message::VariantAsked);
+        let _ = genie.update(answered(Ok(vec![site(5_000)])));
+        assert!(genie.locus_error.is_none());
+        assert!(looks_at(&genie, 5_000), "{:?}", span(&genie));
+    }
+
+    /// An answer comes too late when the box has another text by then.
+    #[test]
+    fn late_answers_of_ensembl_do_not_move_the_view() {
+        let mut genie = human_genome();
+        typed(&mut genie, "rs6265");
+        let _ = genie.update(Message::VariantAsked);
+        let _ = genie.update(Message::LocusEdited("chr1:5".to_owned()));
+        let before = span(&genie);
+        let late = genie_formats::ensembl::Site {
+            contig: "chr1".to_owned(),
+            region: Region::between(5_000, 5_001),
+        };
+        let _ = genie.update(Message::VariantAnswered(
+            "rs6265".to_owned(),
+            Ok(vec![late]),
+        ));
+        assert_eq!(span(&genie), before);
+        assert_eq!(genie.draft.as_deref(), Some("chr1:5"));
+    }
+
+    #[test]
+    fn genomic_names_and_open_transcripts_move_the_view() {
+        let mut genie = human_genome();
+        typed(&mut genie, "chr1:g.7000A>G");
+        assert!(genie.locus_error.is_none());
+        assert!(looks_at(&genie, 6_999), "{:?}", span(&genie));
+        let name = "GENE1:c.5C>G".to_owned();
+        typed(&mut genie, &name);
+        let places = vec![(0, Region::between(90, 91)), (0, Region::between(120, 121))];
+        let _ = genie.update(Message::VariantPlaced(name.clone(), places));
+        assert!(shows(
+            &genie,
+            "The open transcripts have 2 places for GENE1:c.5C>G. Type the name of a transcript."
+        ));
+        let place = vec![(0, Region::between(9_000, 9_001))];
+        let _ = genie.update(Message::VariantPlaced(name, place));
+        assert!(looks_at(&genie, 9_000), "{:?}", span(&genie));
     }
 
     #[test]

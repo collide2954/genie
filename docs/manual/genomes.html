@@ -81,6 +81,8 @@
 <li>genie gets the genome files from the UCSC Genome Browser download server. It reads the sequence over the web, as for other <a href="files.html#files-on-the-web">files on the web</a>.</li>
 <li>RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts.</li>
 <li>Type a gene name, for example BRCA1, in the locus box to go to the gene.</li>
+<li>Type the name of a variant, for example <code>rs6265</code>, <code>NM_000546.6:c.215C&gt;G</code>, <code>TP53:p.Pro72Arg</code> or <code>chr17:g.7676154G&gt;C</code>, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.</li>
+<li>If no open track has the variant, click <b>Ask Ensembl</b> next to the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.</li>
 <li>The overview strip shows the chromosome bands. Put the pointer on a band to see its name. If a genome has no band data, the strip is a plain bar.</li>
 <li>genie uses the contig names of the genome. A track that uses <code>1</code>, <code>NC_000001.11</code> or <code>CM000663.2</code> shows on <code>chr1</code> of hg38.</li>
 <li>The label left of the locus box shows the open genome. Click the label to open a different genome or a reference file.</li>

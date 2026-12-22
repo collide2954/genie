@@ -193,6 +193,7 @@ impl Genie {
             LocusField {
                 value: self.draft.clone().unwrap_or_else(|| session.locus()),
                 error: self.locus_error.clone(),
+                ask: self.offers_ensembl(),
                 back: session.history.can_go_back(),
                 forward: session.history.can_go_forward(),
                 genome,

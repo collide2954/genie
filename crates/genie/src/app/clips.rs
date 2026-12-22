@@ -120,6 +120,9 @@ fn runs(message: &Message) -> bool {
         | Message::LocusSubmitted
         | Message::SuggestionChosen(_)
         | Message::Looked(..)
+        | Message::VariantPlaced(..)
+        | Message::VariantAsked
+        | Message::VariantAnswered(..)
         | Message::Zoom(..)
         | Message::Pan(..)
         | Message::Ruler(..)

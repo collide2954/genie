@@ -9,6 +9,7 @@ use genie_core::association::Association;
 use genie_core::cells::CellMap;
 use genie_core::contact::ContactMap;
 use genie_core::haplotag::Phased;
+use genie_core::hgvs::Hgvs;
 use genie_core::interaction::Interaction;
 use genie_core::isoform::{Chain, Chains, Isoform};
 use genie_core::ld::Matrix;
@@ -4048,6 +4049,28 @@ pub fn lookup(
                 })
             })
     })
+}
+
+/// The places of an HGVS name on the transcripts that have its reference as their name. They come
+/// from the files with an index of names, which genie reads in parts.
+pub fn lookup_variant(
+    sources: &[(Arc<Source>, Option<Arc<Lift>>)],
+    name: &Hgvs,
+    assembly: &Assembly,
+) -> Vec<(usize, Region)> {
+    let mut found = Vec::new();
+    for (source, lift) in sources {
+        let Format::Features(file) = &source.format else {
+            continue;
+        };
+        for (contig, feature) in file.find(source.data(), &name.reference) {
+            let place = name
+                .on(&feature)
+                .and_then(|span| placed(assembly, lift.as_deref(), &contig, span));
+            found.extend(place);
+        }
+    }
+    found
 }
 
 /// The names of the features or variants of a file, on the assembly in view through the lift of

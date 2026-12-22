@@ -60,6 +60,12 @@ impl Job {
         })
     }
 
+    /// The same load with the features that the filter of the track hides too.
+    pub fn unfiltered(mut self) -> Self {
+        self.rules.clear();
+        self
+    }
+
     /// Loads a region, and writes to the log how long it took.
     pub fn load(&self, reference: &Reference, region: Region) -> Result<Loaded, String> {
         let started = Instant::now();
