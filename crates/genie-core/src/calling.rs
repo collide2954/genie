@@ -576,7 +576,8 @@ fn substitution(position: u64, pile: &Pile, reference: &Reference<'_>) -> Option
     call(&place, &seen, 3.0)
 }
 
-/// Whether a read has aligned bases on both sides of a part of the reference, without an intron.
+/// Whether a read has the base before a part of the reference and the base after it, without an
+/// intron between them.
 fn spans(read: &Alignment, from: u64, to: u64) -> bool {
     let mut at = read.start;
     let is_skipped = read.cigar.iter().any(|(op, length)| {
@@ -586,7 +587,7 @@ fn spans(read: &Alignment, from: u64, to: u64) -> bool {
         } else {
             0
         };
-        *op == Op::Skip && start < to && at > from
+        *op == Op::Skip && start <= to && at >= from
     });
     read.start < from && to < at && !is_skipped
 }
@@ -674,7 +675,8 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
 #[cfg(test)]
 mod tests {
     use super::{
-        Call, Count, Doubt, Gap, Reference, before, calls, gap_error, is_weak, strands, variable,
+        Call, Count, Doubt, Gap, Reference, before, calls, gap_error, is_weak, spans, strands,
+        variable,
     };
     use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
@@ -993,6 +995,30 @@ mod tests {
         );
         all.push(spliced);
         assert_eq!(called(&all)[0].depth, 12);
+    }
+
+    /// A read tells the length of a repeat at 20 to 30 when it has the base before it and the base
+    /// after it. An intron right next to the repeat takes one of them away.
+    #[test]
+    fn a_read_has_a_base_on_each_side_of_a_repeat() {
+        let whole = |start: u64, end: u32| (start, vec![(Op::Match, end - start as u32)]);
+        let spliced = |first: u32, intron: u32| {
+            let cigar = vec![(Op::Match, first), (Op::Skip, intron), (Op::Match, 30)];
+            (0, cigar)
+        };
+        for ((start, cigar), wanted) in [
+            (whole(19, 31), true),
+            (whole(20, 31), false),
+            (whole(19, 30), false),
+            (spliced(31, 50), true),
+            (spliced(30, 50), false),
+            (spliced(25, 2), false),
+            (spliced(5, 14), true),
+            (spliced(5, 15), false),
+        ] {
+            let read = read(start, &cigar, b"", 30);
+            assert_eq!(spans(&read, 20, 30), wanted, "{start} {cigar:?}");
+        }
     }
 
     #[test]
