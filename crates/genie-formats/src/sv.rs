@@ -13,6 +13,9 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
     let symbol = alternate
         .strip_prefix('<')
         .and_then(|rest| rest.strip_suffix('>'));
+    if symbol.is_some_and(is_repeat) {
+        return None;
+    }
     let kind = value("SVTYPE")
         .and_then(kind_of)
         .or_else(|| symbol.and_then(kind_of))
@@ -37,6 +40,7 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
         .map(i64::unsigned_abs)
         .or_else(|| match kind {
             Sv::Breakend => None,
+            Sv::Insertion if symbol.is_some() => inserted(info),
             _ if symbol.is_some() => span.len().checked_sub(1),
             Sv::Insertion | Sv::Deletion => {
                 Some((alternate.len() as u64).abs_diff(reference.len() as u64))
@@ -51,6 +55,22 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
         around: [value("CIPOS"), value("CIEND")].map(|text| text.and_then(interval)),
         precise: !info.split(';').any(|entry| entry == "IMPRECISE"),
     })
+}
+
+/// The length of an insertion without SVLEN, from the fields of Manta, nanomonsv and DELLY.
+fn inserted(info: &str) -> Option<u64> {
+    let mut entries = info.split(';').filter_map(|entry| entry.split_once('='));
+    entries.find_map(|(key, value)| match key {
+        "SVINSLEN" | "INSLEN" => value.parse().ok(),
+        "SVINSSEQ" => Some(value.len() as u64),
+        _ => None,
+    })
+}
+
+/// Whether a symbolic allele is a number of copies of the unit of a repeat, as `STR18`.
+fn is_repeat(symbol: &str) -> bool {
+    let copies = symbol.strip_prefix("STR").unwrap_or_default();
+    !copies.is_empty() && copies.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// The INFO entries that give the structure and the end of a variant again.
@@ -194,6 +214,39 @@ mod tests {
         assert_eq!((removed.kind, removed.length), (Sv::Deletion, Some(60)));
         let mobile = sv("T", "<INS:ME:ALU>", "SVLEN=281", (4, 5)).unwrap();
         assert_eq!((mobile.kind, mobile.length), (Sv::Insertion, Some(281)));
+    }
+
+    /// The end of an insertion tells of the bases that it is in place of, and not of its length.
+    #[test]
+    fn insertions_have_the_length_that_their_caller_writes() {
+        let length = |info: &str| {
+            let found = sv("C", "<INS>", info, (99, 124)).unwrap();
+            assert_eq!(found.kind, Sv::Insertion);
+            found.length
+        };
+        let nanomonsv = "END=124;SVTYPE=INS;SVINSLEN=348;SVINSSEQ=ATTC";
+        assert_eq!(length(nanomonsv), Some(348));
+        assert_eq!(length("END=124;SVTYPE=INS;SVINSSEQ=ATTC"), Some(4));
+        assert_eq!(length("END=124;SVTYPE=INS;INSLEN=27"), Some(27));
+        assert_eq!(length("END=124;SVTYPE=INS;SVLEN=30;SVINSLEN=9"), Some(30));
+        let manta = "END=124;SVTYPE=INS;LEFT_SVINSSEQ=ACCA;RIGHT_SVINSSEQ=TT";
+        assert_eq!(length(manta), None);
+        let replaced = "END=124;SVTYPE=DEL;SVINSLEN=6;SVINSSEQ=ACGTAC";
+        assert_eq!(
+            sv("C", "<DEL>", replaced, (99, 124)).unwrap().length,
+            Some(24)
+        );
+    }
+
+    /// The number in `<STR18>` is how many copies of its unit a repeat has. It can be the number
+    /// of the reference, so the record is not a duplication, although Straglr says so.
+    #[test]
+    fn alleles_of_repeats_are_not_duplications() {
+        let info = "SVTYPE=DUP;END=124;REF=13;RL=39;RU=GGC";
+        assert_eq!(sv("G", "<STR13>", info, (99, 124)), None);
+        assert_eq!(sv("G", "<STR18>", "SVTYPE=STR;REF=13", (99, 124)), None);
+        let found = sv("G", "<DUP>", info, (99, 124)).unwrap();
+        assert_eq!(found.kind, Sv::Duplication);
     }
 
     #[test]
