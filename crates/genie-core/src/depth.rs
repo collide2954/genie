@@ -5,6 +5,7 @@
 use std::iter;
 
 use crate::Region;
+use crate::alignment::{Alignment, Op};
 
 /// The fewest bins of a segment.
 pub const LEAST_BINS: usize = 5;
@@ -70,6 +71,69 @@ pub fn ratios(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> 
             }
         })
         .collect()
+}
+
+/// Counts the reads of a region in bins. Each read is one record in total, and its bases are in
+/// all the bins that it covers.
+#[derive(Debug, Clone)]
+pub struct Counter {
+    region: Region,
+    size: u64,
+    bases: Vec<u64>,
+    records: f64,
+}
+
+impl Counter {
+    pub fn new(region: Region, size: u64) -> Self {
+        Self {
+            region,
+            size,
+            bases: vec![0; region.len().div_ceil(size) as usize],
+            records: 0.0,
+        }
+    }
+
+    pub fn add(&mut self, alignment: &Alignment) {
+        let mut position = alignment.start;
+        let (mut all, mut inside) = (0, 0);
+        for &(op, length) in &alignment.cigar {
+            let next = position + u64::from(length);
+            if matches!(op, Op::Match | Op::Equal | Op::Diff) {
+                all += u64::from(length);
+                let mut from = position.max(self.region.start());
+                let to = next.min(self.region.end());
+                while from < to {
+                    let bin = (from - self.region.start()) / self.size;
+                    let end = (self.region.start() + (bin + 1) * self.size).min(to);
+                    self.bases[bin as usize] += end - from;
+                    inside += end - from;
+                    from = end;
+                }
+            }
+            if op.consumes_reference() {
+                position = next;
+            }
+        }
+        if inside > 0 {
+            self.records += inside as f64 / all as f64;
+        }
+    }
+
+    /// The bins, and the records per Mb in each one. The bases of a bin give its records with the
+    /// usual number of bases of a record.
+    pub fn finish(self) -> (Vec<Region>, Vec<f64>) {
+        let bases: u64 = self.bases.iter().sum();
+        let each = self.records / bases.max(1) as f64;
+        self.bases
+            .iter()
+            .zip(0..)
+            .map(|(bases, index)| {
+                let start = self.region.start() + index * self.size;
+                let span = Region::between(start, (start + self.size).min(self.region.end()));
+                (span, *bases as f64 * each / span.len() as f64 * 1e6)
+            })
+            .unzip()
+    }
 }
 
 /// The segments of bins in order. A run of bins splits at the ends of the part that differs most
@@ -219,8 +283,9 @@ pub(crate) fn ln_gamma(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bin, LEAST_BINS, median, ratios, segments, two_sided};
+    use super::{Bin, Counter, LEAST_BINS, median, ratios, segments, two_sided};
     use crate::Region;
+    use crate::alignment::{Alignment, Op, Tags};
 
     fn bins(values: &[f64]) -> Vec<Bin> {
         values
@@ -236,6 +301,20 @@ mod tests {
                 }
             })
             .collect()
+    }
+
+    fn read(start: u64, cigar: Vec<(Op, u32)>) -> Alignment {
+        Alignment {
+            name: String::new(),
+            start,
+            flags: 0,
+            mapq: 60,
+            cigar,
+            bases: Vec::new(),
+            qualities: Vec::new(),
+            mate: None,
+            tags: Tags::default(),
+        }
     }
 
     /// A small noise that repeats, so that the tests do not need random numbers.
@@ -273,6 +352,45 @@ mod tests {
         assert!(found[1].ratio.abs() < 1e-12);
         assert!((found[0].first - 2.0).abs() < 1e-12);
         assert_eq!(ratios(&spans, (&[1.0; 3], &[1.0; 3]), (0.0, 1.0)), []);
+    }
+
+    /// A read counts as one record. Its bases are in all the bins that it covers, not only in the
+    /// bin where it starts.
+    #[test]
+    fn counters_give_the_bases_of_each_bin() {
+        let mut counter = Counter::new(Region::between(100, 125), 10);
+        // Bases 90 to 110, then a gap of 5 bases and bases 115 to 135.
+        counter.add(&read(
+            90,
+            vec![(Op::Match, 20), (Op::Deletion, 5), (Op::Match, 20)],
+        ));
+        counter.add(&read(0, vec![(Op::Match, 50)]));
+        counter.add(&read(200, vec![(Op::Match, 50)]));
+        let (spans, depths) = counter.finish();
+        let lengths: Vec<u64> = spans.iter().map(|span| span.len()).collect();
+        assert_eq!(lengths, [10, 10, 5]);
+        assert_eq!(spans[2], Region::between(120, 125));
+        // The read has 20 of its 40 bases in the region, so it is half a record there.
+        let each = |bases: f64, length: f64| bases * (0.5 / 20.0) / length * 1e6;
+        assert_eq!(depths, [each(10.0, 10.0), each(5.0, 10.0), each(5.0, 5.0)]);
+    }
+
+    /// The depth is in reads per Mb, as an index gives it, for reads of all lengths.
+    #[test]
+    fn counters_give_the_number_of_reads() {
+        for length in [50, 400, 5_000] {
+            let mut counter = Counter::new(Region::between(10_000, 20_000), 500);
+            for start in (0..30_000).step_by(100) {
+                counter.add(&read(start, vec![(Op::Match, length)]));
+            }
+            let (spans, depths) = counter.finish();
+            assert_eq!((spans.len(), depths.len()), (20, 20));
+            for depth in depths {
+                assert!((depth - 10_000.0).abs() < 1e-6, "{length} {depth}");
+            }
+        }
+        let empty = Counter::new(Region::between(0, 10), 5);
+        assert_eq!(empty.finish().1, [0.0, 0.0]);
     }
 
     /// A gain of one copy of three in the middle bins of a run gives log2(3/2).

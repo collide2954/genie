@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::io::BufReader;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use genie_core::alignment::{Alignment, SECONDARY, SUPPLEMENTARY, UNMAPPED};
-use genie_core::depth::{self, Bin, Segment};
+use genie_core::alignment::{Alignment, SECONDARY, UNMAPPED};
+use genie_core::depth::{self, Bin, Counter, Segment};
 use genie_core::{Assembly, Region};
 use genie_formats::bam;
 use genie_formats::bgzf::Bgzf;
@@ -162,19 +162,7 @@ impl RatioFile {
             None
         };
         let (bins, reads) = if let Some(((spans, first), (_, second))) = counted {
-            let usual = (
-                whole.usual.0 * size as f64 / 1e6,
-                whole.usual.1 * size as f64 / 1e6,
-            );
-            let lengths: Vec<f64> = spans.iter().map(|span| span.len() as f64).collect();
-            let scale = |counts: &[f64]| -> Vec<f64> {
-                counts
-                    .iter()
-                    .zip(&lengths)
-                    .map(|(count, length)| count * size as f64 / length)
-                    .collect()
-            };
-            let bins = depth::ratios(&spans, (&scale(&first), &scale(&second)), usual);
+            let bins = depth::ratios(&spans, (&first, &second), whole.usual);
             (bins, true)
         } else {
             let bins = whole
@@ -262,8 +250,9 @@ fn indexed(source: &Source, contig: &str, length: u64) -> Option<Values> {
     Some((spans, values))
 }
 
-/// The bins of a region and the reads that start in each one, if the reads of the region are
-/// within the budget. Only mapped primary reads count. The values are in the unit of the index.
+/// The bins of a region and the depth of the reads in each one, if the reads of the region are
+/// within the budget. Unmapped reads and secondary alignments do not count. The values are in the
+/// unit of the index.
 fn counted(
     input: &Input,
     region: Region,
@@ -295,24 +284,10 @@ fn counted(
     if bytes > budget {
         return Ok(None);
     }
-    let count = usize::try_from(region.len().div_ceil(size)).unwrap_or(0);
-    let spans: Vec<Region> = (0..count as u64)
-        .map(|index| {
-            let start = region.start() + index * size;
-            Region::between(start, (start + size).min(region.end()))
-        })
-        .collect();
-    let mut counts = vec![0.0; count];
+    let mut counter = Counter::new(region, size);
     let mut add = |alignment: Alignment| {
-        if alignment.has(UNMAPPED) || alignment.has(SECONDARY) || alignment.has(SUPPLEMENTARY) {
-            return;
-        }
-        if alignment.start < region.start() {
-            return;
-        }
-        let at = usize::try_from((alignment.start - region.start()) / size).unwrap_or(usize::MAX);
-        if let Some(found) = counts.get_mut(at) {
-            *found += 1.0;
+        if !alignment.has(UNMAPPED) && !alignment.has(SECONDARY) {
+            counter.add(&alignment);
         }
     };
     let mut weight = 1.0;
@@ -331,13 +306,14 @@ fn counted(
             let records = cram
                 .query(index, &mut reader, reference, region, &mut fetch, add)
                 .map_err(|error| error.to_string())?;
-            // The index gives the depth in bytes, so a read counts as the mean bytes of a record.
+            // The index gives the depth in bytes, so a read has the mean bytes of a record.
             weight = bytes as f64 / records.max(1) as f64;
         }
         Reads::Htsget(_) => return Ok(None),
     }
-    for value in &mut counts {
-        *value *= weight;
+    let (spans, mut depths) = counter.finish();
+    for depth in &mut depths {
+        *depth *= weight;
     }
-    Ok(Some((spans, counts)))
+    Ok(Some((spans, depths)))
 }
