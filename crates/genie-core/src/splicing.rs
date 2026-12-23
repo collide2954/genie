@@ -191,6 +191,12 @@ mod tests {
         assert_eq!(lone.psi(1), None);
         assert_eq!(lone.points(), None);
         assert!(!lone.differs());
+        let few = [(vec![skip], 6), (vec![first, second], 5)];
+        let fewer = [(vec![skip], 3), (vec![first, second], 9)];
+        let found = differences(&few, &fewer);
+        assert_eq!((found[1].reads, found[1].totals), ([6, 3], [11, 12]));
+        assert!(near(found[1].p, fisher([[6, 5], [3, 9]])));
+        assert!(found[1].p > 0.1);
     }
 
     /// A junction differs with p under 0.05 and 10 points or more.
