@@ -292,23 +292,24 @@ pub fn clear_outside(record: &mut [u8], alignment: &Alignment, region: Region) {
 
 /// The bases of a read that a region or a place next to it has, also in insertions there.
 fn inside(alignment: &Alignment, region: Region) -> std::ops::Range<usize> {
-    let (from, to) = (region.start().saturating_sub(1), region.end() + 1);
+    let window = Region::between(region.start().saturating_sub(1), region.end() + 1);
     let (mut at, mut index) = (alignment.start, 0);
     let mut found: Option<std::ops::Range<usize>> = None;
     for &(op, length) in &alignment.cigar {
-        let (size, count) = (u64::from(length), length as usize);
+        let (block, count) = (Region::between(at, at + u64::from(length)), length as usize);
+        let place = |position: u64| index + (position - at) as usize;
         let part = if op.consumes_reference() && op.consumes_read() {
-            let (first, last) = (from.max(at), to.min(at + size));
-            (first < last).then(|| index + (first - at) as usize..index + (last - at) as usize)
+            let own = block.intersection(window);
+            own.map(|own| place(own.start())..place(own.end()))
         } else {
-            let is_near = op == Op::Insertion && (from..=to).contains(&at);
+            let is_near = op == Op::Insertion && (window.start()..=window.end()).contains(&at);
             is_near.then_some(index..index + count)
         };
         if let Some(part) = part {
             found = Some(found.map_or(part.start, |found| found.start)..part.end);
         }
         if op.consumes_reference() {
-            at += size;
+            at = block.end();
         }
         if op.consumes_read() {
             index += count;
