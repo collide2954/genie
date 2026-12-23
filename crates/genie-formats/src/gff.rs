@@ -271,6 +271,9 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
         .filter(|(index, _)| !consumed[*index] && (!parts[*index].is_empty() || !grouping[*index]))
         .flat_map(|(index, record)| {
             let children: Vec<&Record> = parts[index].iter().map(|at| &records[*at]).collect();
+            if let Some(proteins) = proteins(record, &children) {
+                return proteins;
+            }
             let parent = parents[index].map(|parent| &records[parent]);
             let mut extra = record.text.clone();
             if record.get("protein_id").is_none()
@@ -308,6 +311,41 @@ fn spans(children: &[&Record], kinds: &[&str]) -> Vec<Region> {
         .iter()
         .filter(|child| kinds.contains(&child.kind.as_str()));
     kept.map(|child| child.span).collect()
+}
+
+/// The features of the proteins of a gene, one for each ID of its CDS lines. Only a gene without
+/// exons whose proteins overlap has them. Pieces that do not overlap can be of one protein, as
+/// some programs give each piece its own ID.
+fn proteins(gene: &Record, children: &[&Record]) -> Option<Vec<Feature>> {
+    if !spans(children, &EXONS).is_empty() {
+        return None;
+    }
+    let mut proteins: Vec<(&str, Vec<&Record>)> = Vec::new();
+    for child in children.iter().filter(|child| child.kind == "CDS") {
+        let id = child.get("ID")?;
+        match proteins.iter_mut().find(|(known, _)| *known == id) {
+            Some((_, pieces)) => pieces.push(child),
+            None => proteins.push((id, vec![child])),
+        }
+    }
+    let overlap = |(at, (_, one)): (usize, &(&str, Vec<&Record>))| {
+        let mut others = proteins[at + 1..].iter().flat_map(|(_, other)| other);
+        others.any(|other| one.iter().any(|piece| piece.span.overlaps(other.span)))
+    };
+    if !proteins.iter().enumerate().any(overlap) {
+        return None;
+    }
+    let features = proteins.into_iter().filter_map(|(id, pieces)| {
+        let blocks = spans(&pieces, &CODING);
+        let hull = blocks.iter().copied().reduce(Region::hull)?;
+        let own = pieces[0].get("protein_id").unwrap_or(id);
+        let feature = Feature::new(own, hull, gene.strand)
+            .with_label(label(gene, None))
+            .with_extra(pieces[0].text.clone())
+            .with_blocks(blocks);
+        Some(feature.with_coding(Some(hull)))
+    });
+    Some(features.collect())
 }
 
 pub fn fields(extra: &str) -> Vec<Field> {
@@ -573,6 +611,61 @@ mod tests {
         assert_eq!(of("gene:G1", "transcript:T1"), named("G1", "T1"));
         assert_eq!(of("Gene:G1", "Transcript:T1"), named("G1", "T1"));
         assert_eq!(of("MGI:G1", "MGI:T1"), named("MGI:G1", "MGI:T1"));
+    }
+
+    /// As the gene mrcB of E. coli, with two proteins that start at different places.
+    #[test]
+    fn proteins_of_a_gene_that_overlap_are_features_of_their_own() {
+        let line = |kind: &str, start: u32, end: u32, more: &str| {
+            format!("chr1\tRefSeq\t{kind}\t{start}\t{end}\t.\t+\t0\t{more}")
+        };
+        let cds = |start, end, id: &str| {
+            let more = format!("ID=cds-{id};Parent=gene-b1;protein_id={id};product=enzyme");
+            line("CDS", start, end, &more)
+        };
+        let gene = line("gene", 1001, 2000, "ID=gene-b1;Name=mrcB");
+        let of = |cds: &[&str]| {
+            let lines: Vec<&str> = [gene.as_str()]
+                .into_iter()
+                .chain(cds.iter().copied())
+                .collect();
+            let found = features(&lines).into_iter().map(|feature| {
+                let blocks: Vec<(u64, u64)> = feature
+                    .blocks()
+                    .iter()
+                    .map(|block| (block.start(), block.end()))
+                    .collect();
+                assert_eq!(feature.name(), "mrcB");
+                assert_eq!(feature.coding(), Some(feature.span()));
+                (feature.id().unwrap().to_owned(), blocks)
+            });
+            found.collect::<Vec<_>>()
+        };
+        let id = |id: &str, blocks: &[(u64, u64)]| (id.to_owned(), blocks.to_vec());
+        let (long, short) = (cds(1001, 2000, "NP_1.1"), cds(1101, 2000, "YP_2.1"));
+        assert_eq!(
+            of(&[&long, &short]),
+            [id("NP_1.1", &[(1000, 2000)]), id("YP_2.1", &[(1100, 2000)])]
+        );
+        // A protein can have more than one piece.
+        let (one, two) = (cds(1001, 1100, "YP_2.1"), cds(1201, 2000, "YP_2.1"));
+        assert_eq!(
+            of(&[&long, &one, &two]),
+            [
+                id("NP_1.1", &[(1000, 2000)]),
+                id("YP_2.1", &[(1000, 1100), (1200, 2000)])
+            ]
+        );
+        assert_eq!(
+            of(&[&one, &two]),
+            [id("gene-b1", &[(1000, 1100), (1200, 2000)])]
+        );
+        // Some programs give each piece of a protein its own ID.
+        let next = cds(1201, 2000, "NP_1.2");
+        assert_eq!(
+            of(&[&one, &next]),
+            [id("gene-b1", &[(1000, 1100), (1200, 2000)])]
+        );
     }
 
     /// NCBI makes an ID from the place of a feature without a name.
