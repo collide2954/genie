@@ -1,6 +1,8 @@
 //! The depth ratio of two read files, as tumor over normal. Each bin has the depth of each file
 //! over its usual depth, and the log2 of the first over the second. Segments of bins with the
-//! same ratio come from binary segmentation, as CBS finds them.
+//! same ratio come from circular binary segmentation (CBS).
+
+use std::iter;
 
 use crate::Region;
 
@@ -70,81 +72,77 @@ pub fn ratios(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> 
         .collect()
 }
 
-/// The segments of bins in order. A run of bins splits where Welch's t between its two parts is
-/// largest. Each part must have `LEAST_BINS` bins or more. The p of the t, times the number of
-/// places of the split, must be under `SPLIT_P`. Then each part splits again.
+/// The segments of bins in order. A run of bins splits at the ends of the part that differs most
+/// from the rest of the run, as in the circular binary segmentation of `DNAcopy`. Then each new
+/// run splits again.
 pub fn segments(bins: &[Bin]) -> Vec<Segment> {
     let values: Vec<f64> = bins.iter().map(|bin| bin.ratio).collect();
-    let mut sums = Vec::with_capacity(values.len() + 1);
-    let mut squares = Vec::with_capacity(values.len() + 1);
-    let (mut sum, mut square) = (0.0, 0.0);
-    sums.push(0.0);
-    squares.push(0.0);
-    for value in &values {
-        sum += value;
-        square += value * value;
-        sums.push(sum);
-        squares.push(square);
-    }
     let mut cuts = vec![0, values.len()];
     let mut runs = vec![(0, values.len())];
     while let Some((start, end)) = runs.pop() {
-        if let Some(cut) = split((start, end), &sums, &squares) {
-            cuts.push(cut);
-            runs.push((start, cut));
-            runs.push((cut, end));
+        if let Some((from, to)) = split(&values[start..end]) {
+            let ends = [start, start + from, start + to, end];
+            cuts.extend(&ends[1..3]);
+            runs.extend(ends.windows(2).map(|pair| (pair[0], pair[1])));
         }
     }
     cuts.sort_unstable();
     cuts.dedup();
     cuts.windows(2)
-        .filter(|pair| pair[1] > pair[0])
         .map(|pair| {
             let (start, end) = (pair[0], pair[1]);
             Segment {
                 span: bins[start].span.hull(bins[end - 1].span),
                 bins: end - start,
-                mean: (sums[end] - sums[start]) / (end - start) as f64,
+                mean: values[start..end].iter().sum::<f64>() / (end - start) as f64,
             }
         })
         .collect()
 }
 
-/// The place in a run of bins where it splits, if the p-value of the split is small enough.
-fn split((start, end): (usize, usize), sums: &[f64], squares: &[f64]) -> Option<usize> {
-    let length = end.checked_sub(start)?;
-    if length < 2 * LEAST_BINS {
+/// The part of a run of bins whose mean differs most from the mean of the other bins, if the
+/// difference is not by chance. The part is at the start of the run or in its middle, and all
+/// parts have `LEAST_BINS` bins or more. The p of the t-test of the part against the other bins,
+/// times the number of parts that it could be, must be under `SPLIT_P`.
+fn split(values: &[f64]) -> Option<(usize, usize)> {
+    let count = values.len();
+    if count < 2 * LEAST_BINS {
         return None;
     }
-    let part = |from: usize, to: usize| {
-        let count = (to - from) as f64;
-        let mean = (sums[to] - sums[from]) / count;
-        let spread = ((squares[to] - squares[from]) - count * mean * mean) / (count - 1.0);
-        (count, mean, spread.max(0.0))
-    };
-    let (cut, t, freedom) = (start + LEAST_BINS..=end - LEAST_BINS)
-        .map(|cut| {
-            let (t, freedom) = welch(part(start, cut), part(cut, end));
-            (cut, t, freedom)
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))?;
-    let places = (end - start - 2 * LEAST_BINS + 1) as f64;
-    (two_sided(t, freedom) * places < SPLIT_P).then_some(cut)
-}
-
-/// Welch's t of two parts, each as (count, mean, variance), as an absolute value, and its
-/// degrees of freedom.
-fn welch(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64) {
-    let (spread_a, spread_b) = (a.2 / a.0, b.2 / b.0);
-    let error = (spread_a + spread_b).sqrt();
-    if error <= 0.0 {
-        let same = (a.1 - b.1).abs() < f64::EPSILON;
-        return (if same { 0.0 } else { f64::INFINITY }, a.0 + b.0 - 2.0);
+    let last = count - LEAST_BINS;
+    let n = count as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    let (mut sum, mut spread) = (0.0, 0.0);
+    let mut sums = vec![0.0];
+    for value in values {
+        sum += value - mean;
+        spread += (value - mean).powi(2);
+        sums.push(sum);
     }
-    let t = (a.1 - b.1).abs() / error;
-    let freedom = (spread_a + spread_b).powi(2)
-        / (spread_a.powi(2) / (a.0 - 1.0) + spread_b.powi(2) / (b.0 - 1.0));
-    (t, freedom.max(1.0))
+    // Bins of one ratio have only the spread of their rounding.
+    if spread < n * 1e-18 {
+        return None;
+    }
+    // The spread between a part and the other bins is the square of the sum of the part, times a
+    // weight that follows from its size.
+    let weights: Vec<f64> = (LEAST_BINS..=last)
+        .map(|size| n / (size as f64 * (count - size) as f64))
+        .collect();
+    let (mut between, mut found, mut parts) = (0.0, (0, 0), 0);
+    for from in iter::once(0).chain(LEAST_BINS..=last - LEAST_BINS) {
+        let ends = &sums[from + LEAST_BINS..=last];
+        parts += ends.len();
+        for (size, (sum, weight)) in ends.iter().zip(&weights).enumerate() {
+            let here = (sum - sums[from]).powi(2) * weight;
+            if here > between {
+                between = here;
+                found = (from, from + LEAST_BINS + size);
+            }
+        }
+    }
+    let freedom = n - 2.0;
+    let t = (between / ((spread - between).max(0.0) / freedom)).sqrt();
+    (two_sided(t, freedom) * (parts as f64) < SPLIT_P).then_some(found)
 }
 
 /// The two-sided p of a t with `freedom` degrees of freedom. It is the regularized incomplete
@@ -300,12 +298,63 @@ mod tests {
         assert_eq!(segments(&[]), []);
     }
 
+    /// A gain of 8 bins in a run of 2,000 is a segment. A cut at one of its ends alone would not
+    /// show it, because the parts on the two sides of the cut are almost the same.
+    #[test]
+    fn segments_find_a_short_part_in_the_middle_of_a_long_run() {
+        let values: Vec<f64> = (0..2_000)
+            .map(|index| noise(index) + f64::from((700..708).contains(&index)))
+            .collect();
+        let found = segments(&bins(&values));
+        let sizes: Vec<usize> = found.iter().map(|part| part.bins).collect();
+        assert_eq!(sizes, [700, 8, 1_292]);
+        assert_eq!(found[1].span, Region::between(700_000, 708_000));
+    }
+
+    /// The parts of a run are `LEAST_BINS` bins or longer, at the two ends and in the middle.
+    #[test]
+    fn segments_have_five_bins_or_more() {
+        let sizes = |starts: &[usize]| -> Vec<usize> {
+            let mut values: Vec<f64> = (0..100).map(noise).collect();
+            for &start in starts {
+                for value in &mut values[start..start + 5] {
+                    *value += 3.0;
+                }
+            }
+            let found = segments(&bins(&values));
+            found.iter().map(|part| part.bins).collect()
+        };
+        assert_eq!(sizes(&[0]), [5, 95]);
+        assert_eq!(sizes(&[95]), [95, 5]);
+        assert_eq!(sizes(&[50]), [50, 5, 45]);
+        assert_eq!(sizes(&[5]), [5, 5, 90]);
+        assert_eq!(sizes(&[90]), [90, 5, 5]);
+        assert_eq!(sizes(&[40, 50]), [40, 5, 5, 5, 45]);
+    }
+
+    /// The last bins of a run have another ratio, and more noise. They do not hide a step in the
+    /// bins before them.
+    #[test]
+    fn segments_find_a_step_before_a_few_bins_with_more_noise() {
+        let values: Vec<f64> = (0..400)
+            .map(|index| match index {
+                0..250 => noise(index),
+                250..395 => 0.1 + noise(index),
+                _ => 3.0 * noise(index) - 1.5,
+            })
+            .collect();
+        let found = segments(&bins(&values));
+        let sizes: Vec<usize> = found.iter().map(|part| part.bins).collect();
+        assert_eq!(sizes, [250, 145, 5]);
+    }
+
     /// Bins without noise have no spread. Bins of one ratio are one segment, and a step between
     /// two ratios divides them.
     #[test]
     fn segments_of_bins_without_noise_follow_their_ratios() {
-        let level = [0.5; 20];
-        assert_eq!(segments(&bins(&level)).len(), 1);
+        for ratio in [0.5, 0.1, 1.0 / 3.0] {
+            assert_eq!(segments(&bins(&[ratio; 2_000])).len(), 1, "{ratio}");
+        }
         let step = [[0.5; 10], [1.5; 10]].concat();
         let found = segments(&bins(&step));
         let facts: Vec<(usize, f64)> = found.iter().map(|part| (part.bins, part.mean)).collect();
