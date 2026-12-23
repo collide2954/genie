@@ -102,7 +102,7 @@ p { margin: 0 0 10px; }
 .wrap.prose { padding-top: 28px; }
 .prose h2 { margin-top: 32px; }
 .prose p, .prose ul, .prose ol { max-width: 72ch; }
-.page-head { padding: 28px 0 8px; }
+.page-head { padding-top: 28px; padding-bottom: 8px; }
 .page-head p { max-width: 70ch; }
 ul, ol { margin: 0 0 12px; padding-left: 20px; }
 li { margin: 0 0 6px; }
