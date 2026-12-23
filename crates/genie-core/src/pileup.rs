@@ -82,6 +82,11 @@ impl Coverage {
         self.slot(position).map(|slot| self.counts[slot])
     }
 
+    /// The reads that have a base at a place.
+    pub fn count(&self, position: u64, base: u8) -> Option<u32> {
+        self.counts(position).map(|counts| counts[bucket(base)])
+    }
+
     pub fn depth(&self, position: u64) -> u32 {
         self.counts(position)
             .map_or(0, |counts| counts.iter().sum())

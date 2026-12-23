@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use genie_core::alignment::{Alignment, Op};
 use genie_core::methylation::Tally;
 use genie_core::modification;
+use genie_core::pileup::Coverage;
 use genie_core::{Feature, Region};
 use genie_formats::bgzf::Bgzf;
 use genie_formats::fai::{self, FaiRecord};
@@ -305,7 +306,7 @@ fn methylation_sites_match_samtools() {
         Ok(())
     })
     .unwrap();
-    let methylation = tally.finish(|_| None);
+    let methylation = tally.finish(|_| None, &Coverage::new(Region::new(0, 1).unwrap()));
     let mut expected: BTreeMap<(String, u64), (u32, u32)> = BTreeMap::new();
     for line in fs::read_to_string(data("mods.bam.expected"))
         .unwrap()

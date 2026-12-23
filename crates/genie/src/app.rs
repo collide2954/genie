@@ -8118,6 +8118,7 @@ ORIGIN
         };
         let call = |at, code, chance| Call { at, code, chance };
         let mut read = read(name, 10);
+        (read.bases[5], read.bases[9]) = (b'C', b'C');
         read.tags.mods = Modifications {
             codes: vec![code("m"), code("h")],
             calls: vec![call(5, 0, 250), call(5, 1, 3), call(9, 0, 20)],

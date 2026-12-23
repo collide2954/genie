@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::Region;
 use crate::alignment::{Alignment, REVERSE};
 use crate::modification::{self, MODIFIED_FROM};
+use crate::pileup::Coverage;
 
 pub const PREFERRED: &str = "5mC";
 
@@ -29,7 +30,9 @@ type Counts = (u32, u32);
 pub struct Tally<K> {
     names: Vec<String>,
     calls: Vec<u64>,
-    counts: BTreeMap<(usize, K, u64, bool), Counts>,
+    /// The counts by the modification, the group, the place, and the base and the strand of the
+    /// read.
+    counts: BTreeMap<(usize, K, u64, (u8, bool)), Counts>,
 }
 
 impl<K> Default for Tally<K> {
@@ -50,10 +53,9 @@ impl<K: Ord + Copy> Tally<K> {
                 continue;
             };
             let name = self.name_index(modification::name(&code.code));
-            let flips = reverse && code.base == b'C';
             let entry = self
                 .counts
-                .entry((name, group, placed.position, flips))
+                .entry((name, group, placed.position, (code.base, reverse)))
                 .or_default();
             entry.1 += 1;
             if placed.chance >= MODIFIED_FROM {
@@ -63,12 +65,26 @@ impl<K: Ord + Copy> Tally<K> {
         }
     }
 
-    pub fn finish(self, base: impl Fn(u64) -> Option<u8>) -> Methylation<K> {
+    /// The sites of all calls. The calls on the G of a CpG join those on its C. A call on a base
+    /// that differs from the reference counts only when a fifth of the reads have that base. A
+    /// base of fewer reads is probably a misread one, not a variant.
+    pub fn finish(self, base: impl Fn(u64) -> Option<u8>, coverage: &Coverage) -> Methylation<K> {
         let upper = |position: u64| base(position).map(|letter| letter.to_ascii_uppercase());
+        let misread = |position: u64, letter: u8| {
+            letter != b'N'
+                && upper(position).is_some_and(|known| known != letter)
+                && coverage
+                    .count(position, letter)
+                    .is_some_and(|count| count * 5 < coverage.depth(position))
+        };
         let mut sites: BTreeMap<(usize, K, u64), Counts> = BTreeMap::new();
-        for ((name, group, position, flips), (modified, total)) in self.counts {
+        for ((name, group, position, (letter, reverse)), (modified, total)) in self.counts {
+            if misread(position, modification::aligned(letter, reverse)) {
+                continue;
+            }
             let cpg =
                 position > 0 && upper(position) == Some(b'G') && upper(position - 1) == Some(b'C');
+            let flips = reverse && letter == b'C';
             let at = if flips && cpg { position - 1 } else { position };
             let entry = sites.entry((name, group, at)).or_default();
             entry.0 += modified;
@@ -332,6 +348,7 @@ mod tests {
     use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
     use crate::modification::{Call, Code, Modifications};
+    use crate::pileup::Coverage;
 
     fn changed(position: u64, points: f32, p: f64) -> Difference {
         let site = Site {
@@ -472,12 +489,28 @@ mod tests {
             .copied()
     }
 
+    /// Coverage with the bases of the reference.
+    fn aligned() -> Coverage {
+        let mut coverage = Coverage::new(Region::between(100, 109));
+        coverage.add(&Alignment {
+            cigar: vec![(Op::Match, 9)],
+            bases: REFERENCE.to_vec(),
+            ..read(100, 0, &[])
+        });
+        coverage
+    }
+
+    /// Coverage with the counts of A, C, G, T and N at one place.
+    fn covered(place: u64, counts: [u32; 5]) -> Coverage {
+        Coverage::with_counts(Region::between(place, place + 1), vec![counts]).unwrap()
+    }
+
     #[test]
     fn sites_count_modified_and_called_reads() {
         let mut tally = Tally::default();
         tally.add(&read(100, 0, &[(1, 0, 200), (1, 1, 10)]), 0);
         tally.add(&read(100, 0, &[(1, 0, 40), (4, 0, 128)]), 0);
-        let methylation = tally.finish(base);
+        let methylation = tally.finish(base, &aligned());
         assert_eq!(methylation.names(), ["5mC", "5hmC"]);
         assert_eq!(methylation.first(), Some("5mC"));
         assert_eq!(
@@ -499,14 +532,68 @@ mod tests {
             &read(100, REVERSE, &[(2, 0, 220), (5, 0, 10), (8, 0, 255)]),
             0,
         );
-        let methylation = tally.finish(base);
+        let methylation = tally.finish(base, &aligned());
         assert_eq!(
             methylation.sites("5mC", 0),
             [site(101, 2, 2), site(104, 0, 1)]
         );
         let mut forward = Tally::default();
         forward.add(&read(100, 0, &[(2, 0, 200)]), 0);
-        assert_eq!(forward.finish(base).sites("5mC", 0), [site(102, 1, 1)]);
+        let variant = covered(102, [0, 9, 9, 0, 0]);
+        assert_eq!(
+            forward.finish(base, &variant).sites("5mC", 0),
+            [site(102, 1, 1)]
+        );
+    }
+
+    /// A C where the reference has another base is a misread base when fewer than a fifth of the
+    /// reads have it. Its call does not count. Calls on a G of the other strand do the same.
+    #[test]
+    fn calls_on_misread_bases_do_not_count() {
+        let sites = |at: u32, flags: u16, counts: [u32; 5]| {
+            let mut tally = Tally::default();
+            tally.add(&read(100, flags, &[(at, 0, 200), (1, 0, 200)]), 0);
+            let place = 100 + u64::from(at);
+            let found = tally.finish(base, &covered(place, counts));
+            found.at(0, place)
+        };
+        let one = vec![("5mC".to_owned(), 1, 1)];
+        assert_eq!(sites(0, 0, [9, 2, 0, 0, 0]), []);
+        assert_eq!(sites(0, 0, [8, 2, 0, 0, 0]), one);
+        assert_eq!(sites(3, REVERSE, [0, 0, 1, 9, 0]), []);
+        assert_eq!(sites(3, REVERSE, [0, 0, 2, 8, 0]), one);
+        assert_eq!(sites(3, REVERSE, [0, 5, 1, 9, 0]), []);
+        assert_eq!(sites(4, 0, [9, 1, 0, 0, 0]), one);
+        assert_eq!(sites(4, REVERSE, [0, 9, 1, 0, 0]), []);
+    }
+
+    /// A code of any base has no wrong base, and the U of an RNA read is a T of the reference.
+    #[test]
+    fn codes_of_any_base_and_of_u_count() {
+        let found = |code: u8, at: u32| {
+            let mut read = read(100, 0, &[(at, 0, 200)]);
+            read.tags.mods.codes[0].base = code;
+            let mut tally = Tally::default();
+            tally.add(&read, 0);
+            tally.finish(base, &aligned()).sites("5mC", 0)
+        };
+        assert_eq!(found(b'N', 0), [site(100, 1, 1)]);
+        assert_eq!(found(b'U', 3), [site(103, 1, 1)]);
+        assert_eq!(found(b'U', 2), []);
+    }
+
+    /// Without the reference or the coverage of a place, its calls count.
+    #[test]
+    fn calls_at_unknown_places_count() {
+        let mut tally = Tally::default();
+        tally.add(&read(100, 0, &[(0, 0, 200)]), 0);
+        let found = tally
+            .clone()
+            .finish(|_| None, &covered(100, [9, 1, 0, 0, 0]));
+        assert_eq!(found.sites("5mC", 0), [site(100, 1, 1)]);
+        let elsewhere = Coverage::new(Region::between(200, 201));
+        let found = tally.finish(base, &elsewhere);
+        assert_eq!(found.sites("5mC", 0), [site(100, 1, 1)]);
     }
 
     /// 5mC comes before a modification with more calls. Without 5mC, the modification with the
@@ -520,7 +607,7 @@ mod tests {
             }
             let mut tally = Tally::default();
             tally.add(&read, 0);
-            tally.finish(base).first().map(str::to_owned)
+            tally.finish(base, &aligned()).first().map(str::to_owned)
         };
         let more = [(1, 0, 200), (1, 1, 10), (4, 0, 200)];
         assert_eq!(first(["a", "m"], &more).as_deref(), Some("5mC"));
@@ -536,11 +623,11 @@ mod tests {
         let mut tally = Tally::default();
         tally.add(&read(100, 0, &[(1, 0, 200)]), (0, 1));
         tally.add(&read(100, 0, &[(1, 0, 20)]), (0, 2));
-        let methylation = tally.finish(base);
+        let methylation = tally.finish(base, &aligned());
         assert_eq!(methylation.groups(), [(0, 1), (0, 2)]);
         assert_eq!(methylation.sites("5mC", (0, 1)), [site(101, 1, 1)]);
         assert_eq!(methylation.sites("5mC", (0, 2)), [site(101, 0, 1)]);
         assert!(!methylation.is_empty());
-        assert!(Tally::<u8>::default().finish(base).is_empty());
+        assert!(Tally::<u8>::default().finish(base, &aligned()).is_empty());
     }
 }

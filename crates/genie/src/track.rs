@@ -1261,7 +1261,8 @@ impl Annotation {
 fn group_epialleles(
     reads: &[Read],
     values: &mut Values,
-    (methylation, base): (Methylation<GroupKey>, &dyn Fn(u64) -> Option<u8>),
+    methylation: Methylation<GroupKey>,
+    (base, coverage): (&dyn Fn(u64) -> Option<u8>, &Coverage),
     (count, cells): (u8, Option<&CellMap>),
 ) -> Methylation<GroupKey> {
     let Some(name) = methylation.first().map(str::to_owned) else {
@@ -1284,20 +1285,20 @@ fn group_epialleles(
         values.kinds = reads.iter().map(kind).collect();
         values.types.clone_from(&map.types);
     }
-    tally_members(reads, &values.members, base)
+    tally_members(reads, &values.members, (base, coverage))
 }
 
 /// The methylation of the reads of a pile by their groups from all its reads.
 fn tally_members(
     reads: &[Read],
     members: &[Option<u8>],
-    base: &dyn Fn(u64) -> Option<u8>,
+    (base, coverage): (&dyn Fn(u64) -> Option<u8>, &Coverage),
 ) -> Methylation<GroupKey> {
     let mut tally = genie_core::methylation::Tally::default();
     for (read, &member) in reads.iter().zip(members) {
         tally.add(&read.alignment, member_key(member));
     }
-    tally.finish(base)
+    tally.finish(base, coverage)
 }
 
 /// An allele of a tandem repeat in reads, with its name, as HP1 or Allele 2, and its copies. It
@@ -1792,7 +1793,7 @@ impl Loaded {
             let index = usize::try_from(position.checked_sub(offset)?).ok()?;
             reference.get(index).copied()
         };
-        let methylation = methylation.finish(base);
+        let methylation = methylation.finish(base, &coverage);
         let region = coverage.region();
         let range = inserts.expected();
         let (kept, left) = sampler.finish_with_left();
@@ -1807,7 +1808,7 @@ impl Loaded {
         let methylation = match options.group {
             Grouping::Epiallele(count) => {
                 let place = (count, cells.as_deref());
-                group_epialleles(&reads, &mut values, (methylation, &base), place)
+                group_epialleles(&reads, &mut values, methylation, (&base, &coverage), place)
             }
             Grouping::Repeat(key) => {
                 let found = repeat_alleles(&reads, key.span(), key.motif());
@@ -1826,7 +1827,7 @@ impl Loaded {
                     .iter()
                     .map(|allele| allele.heading(key.motif()))
                     .collect();
-                tally_members(&reads, &values.members, &base)
+                tally_members(&reads, &values.members, (&base, &coverage))
             }
             _ => methylation,
         };
@@ -4634,12 +4635,15 @@ mod tests {
         assert_eq!(found, [(region(20, 70), 150)]);
     }
 
+    /// Also the reads that genie leaves out of the rows count. The call on the C of one read, where
+    /// all other reads have the base of the reference, does not.
     #[test]
     fn loaded_reads_tally_methylation_of_all_reads_per_group() {
         use genie_core::methylation::Site;
         use genie_core::modification::{Call, Code, Modifications};
-        let methylated = |phase: i64, chance: u8| {
+        let methylated = |phase: i64, at: u32, chance: u8| {
             let mut read = alignment(10, vec![(Op::Match, 10)]);
+            read.bases[at as usize] = b'C';
             read.tags.phase = Some(phase);
             read.tags.mods = Modifications {
                 codes: vec![Code {
@@ -4647,15 +4651,16 @@ mod tests {
                     code: "m".to_owned(),
                 }],
                 calls: vec![Call {
-                    at: 2,
+                    at,
                     code: 0,
                     chance,
                 }],
             };
             read
         };
-        let mut alignments: Vec<Alignment> = (0..150).map(|_| methylated(1, 200)).collect();
-        alignments.extend((0..30).map(|_| methylated(2, 10)));
+        let mut alignments: Vec<Alignment> = (0..150).map(|_| methylated(1, 2, 200)).collect();
+        alignments.extend((0..30).map(|_| methylated(2, 2, 10)));
+        alignments.push(methylated(1, 5, 200));
         let options = Options {
             group: Grouping::Phase,
             ..Options::default()
@@ -4664,7 +4669,7 @@ mod tests {
         let Content::Reads(pile) = &loaded.content else {
             panic!("expected reads");
         };
-        assert!(pile.reads.len() < 180, "{}", pile.reads.len());
+        assert!(pile.reads.len() < 181, "{}", pile.reads.len());
         let site = |modified, total| Site {
             position: 12,
             modified,

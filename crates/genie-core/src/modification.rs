@@ -35,6 +35,15 @@ fn complement(base: u8) -> u8 {
     }
 }
 
+/// The base that an alignment shows for the base of a code.
+pub(crate) fn aligned(base: u8, reverse: bool) -> u8 {
+    match (base, reverse) {
+        (_, true) => complement(base),
+        (b'U', false) => b'T',
+        _ => base,
+    }
+}
+
 /// The base and the codes of an entry, and whether the bases that it leaves out are unmodified.
 /// The SAM specification says so for a `.` after the codes and for no sign. With a `?`, nothing
 /// is known about them.
