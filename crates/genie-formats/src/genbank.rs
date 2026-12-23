@@ -548,15 +548,19 @@ fn name(kept: &[&Raw], model: bool) -> String {
         .find_map(|key| find(key))
         .map(str::to_owned)
         .or_else(|| {
-            find("note").filter(|note| !is_style(note)).map(|note| {
-                let mut short: String = note.chars().take(NOTE_NAME).collect();
-                if note.chars().count() > NOTE_NAME {
-                    short.push('…');
-                }
-                short
-            })
+            let note = find("note").filter(|note| !is_style(note));
+            note.map(note_name)
         })
         .unwrap_or_else(|| kept[0].key.clone())
+}
+
+/// A note as the name of a feature, with at most the first characters of it.
+pub fn note_name(note: &str) -> String {
+    let mut short: String = note.chars().take(NOTE_NAME).collect();
+    if note.chars().count() > NOTE_NAME {
+        short.push('…');
+    }
+    short
 }
 
 /// True for a note qualifier whose only content sets the look of a feature in SnapGene, as a

@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use genie_core::{Feature, Model, Region, Strand};
 
 use crate::fields::{self, Field};
+use crate::genbank::note_name;
 use crate::{
     Reason,
     bed::{number, strand},
@@ -31,6 +32,8 @@ const PARTS: [&str; 14] = [
 ];
 /// The kinds that a gene or a transcript can have before its ID.
 const KINDS: [&str; 2] = ["gene", "transcript"];
+/// The start of the ID that NCBI makes from the place of a feature without a name.
+const MADE: &str = "id-";
 /// The kinds of the lines for a whole sequence.
 const SEQUENCES: [&str; 4] = ["chromosome", "scaffold", "supercontig", "contig"];
 const EXONS: [&str; 1] = ["exon"];
@@ -266,13 +269,13 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
         .iter()
         .enumerate()
         .filter(|(index, _)| !consumed[*index] && (!parts[*index].is_empty() || !grouping[*index]))
-        .map(|(index, record)| {
+        .flat_map(|(index, record)| {
+            let children: Vec<&Record> = parts[index].iter().map(|at| &records[*at]).collect();
             let parent = parents[index].map(|parent| &records[parent]);
             let mut extra = record.text.clone();
             if record.get("protein_id").is_none()
-                && let Some(protein) = parts[index]
+                && let Some(protein) = children
                     .iter()
-                    .map(|child| &records[*child])
                     .filter(|child| CODING.contains(&child.kind.as_str()))
                     .find_map(|child| child.get("protein_id"))
             {
@@ -283,17 +286,10 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
                 extra.push_str(&protein.replace('\t', " "));
             }
             let feature = named(record, parent).with_extra(extra);
-            if parts[index].is_empty() {
-                return feature;
+            if children.is_empty() {
+                return vec![feature];
             }
-            let spans = |kinds: &[&str]| -> Vec<Region> {
-                parts[index]
-                    .iter()
-                    .map(|child| &records[*child])
-                    .filter(|child| kinds.contains(&child.kind.as_str()))
-                    .map(|child| child.span)
-                    .collect()
-            };
+            let spans = |kinds: &[&str]| spans(&children, kinds);
             let mut blocks = spans(&EXONS);
             if blocks.is_empty() {
                 blocks = spans(&PIECES);
@@ -301,9 +297,17 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
             // The CDS lines of GTF leave the stop codon out.
             let coding = spans(&CODING).into_iter().reduce(Region::hull);
             let coding = coding.map(|coding| spans(&STOP).into_iter().fold(coding, Region::hull));
-            feature.with_blocks(blocks).with_coding(coding)
+            vec![feature.with_blocks(blocks).with_coding(coding)]
         })
         .collect()
+}
+
+/// The places of the parts of some kinds.
+fn spans(children: &[&Record], kinds: &[&str]) -> Vec<Region> {
+    let kept = children
+        .iter()
+        .filter(|child| kinds.contains(&child.kind.as_str()));
+    kept.map(|child| child.span).collect()
 }
 
 pub fn fields(extra: &str) -> Vec<Field> {
@@ -321,7 +325,8 @@ pub fn fields(extra: &str) -> Vec<Field> {
 /// The own ID of the feature of a record. It is the transcript ID, else the ID of the line.
 pub fn own_id(record: &Record) -> Option<&str> {
     let transcript = record.get("transcript_id").filter(|id| !id.is_empty());
-    transcript.or_else(|| record.get("ID").map(bare))
+    let own = || record.get("ID").filter(|id| !id.starts_with(MADE));
+    transcript.or_else(|| own().map(bare))
 }
 
 /// An ID without its kind. Ensembl and `WormBase` write the kind before the ID of a gene or of a
@@ -343,15 +348,15 @@ fn is_sequence(record: &Record) -> bool {
 /// The feature of a record with the name of its gene, and with its own ID if that is another one.
 fn named(record: &Record, parent: Option<&Record>) -> Feature {
     let label = label(record, parent);
-    let feature = |name| Feature::new(name, record.span, record.strand);
+    let feature = |name: &str| Feature::new(name, record.span, record.strand);
     match own_id(record) {
         Some(id) if id != label => feature(id).with_label(label),
-        _ => feature(label),
+        _ => feature(&label),
     }
 }
 
-fn label<'a>(record: &'a Record, parent: Option<&'a Record>) -> &'a str {
-    parent
+fn label(record: &Record, parent: Option<&Record>) -> String {
+    let known = parent
         .and_then(|parent| {
             parent
                 .get("Name")
@@ -360,9 +365,15 @@ fn label<'a>(record: &'a Record, parent: Option<&'a Record>) -> &'a str {
         })
         .or_else(|| record.get("gene_name"))
         .or_else(|| record.get("gene"))
-        .or_else(|| record.get("Name"))
-        .or_else(|| record.get("ID").map(bare))
-        .unwrap_or_default()
+        .or_else(|| record.get("Name"));
+    let made = || record.get("ID").is_some_and(|id| id.starts_with(MADE));
+    match known {
+        Some(name) => name.to_owned(),
+        None if made() => record
+            .get("Note")
+            .map_or_else(|| record.kind.clone(), note_name),
+        None => record.get("ID").map(bare).unwrap_or_default().to_owned(),
+    }
 }
 
 fn decode(text: &str) -> String {
@@ -562,6 +573,26 @@ mod tests {
         assert_eq!(of("gene:G1", "transcript:T1"), named("G1", "T1"));
         assert_eq!(of("Gene:G1", "Transcript:T1"), named("G1", "T1"));
         assert_eq!(of("MGI:G1", "MGI:T1"), named("MGI:G1", "MGI:T1"));
+    }
+
+    /// NCBI makes an ID from the place of a feature without a name.
+    #[test]
+    fn features_without_a_name_show_their_note_or_their_kind() {
+        let of = |more: &str| {
+            let line = format!("chr1\tRefSeq\ttelomere\t1\t801\t.\t-\t.\t{more}");
+            let found = features(&[&line]);
+            assert_eq!(found[0].id(), None);
+            found[0].name().to_owned()
+        };
+        assert_eq!(of("ID=id-NC_1.9:1..801;Note=TEL01L"), "TEL01L");
+        assert_eq!(of("ID=id-NC_1.9:1..801"), "telomere");
+        assert_eq!(of("ID=id-NC_1.9:1..801;gene=ABC"), "ABC");
+        assert_eq!(of("ID=TEL;Note=TEL01L"), "TEL");
+        let long = "TEL01L; Telomeric region on the left arm of Chromosome I";
+        assert_eq!(
+            of(&format!("ID=id-NC_1.9:1..801;Note={long}").replace("; ", "%3B ")),
+            "TEL01L; Telomeric region on the left arm…"
+        );
     }
 
     /// NCBI and Ensembl have a line for each whole sequence. It is no feature.
