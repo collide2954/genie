@@ -31,6 +31,10 @@ const NOISY_UNEVEN: f64 = 0.05;
 /// The insertions and deletions for each aligned base over which reads are too noisy to find a
 /// variant that nobody expects. Old Nanopore reads have 0.018 or more, and new ones have 0.005.
 const NOISY: f64 = 0.01;
+/// The same for a wrong number of bases in a repeat of this many copies or more. `HiFi` reads have
+/// 0.004.
+const REPEAT_NOISY: f64 = 0.005;
+const LONG: u32 = 5;
 /// The depth over which some reads are enough. The mitochondrial genome can have 10,000 reads at
 /// each place.
 const MOST_DEPTH: u64 = 500;
@@ -62,6 +66,8 @@ struct Typed {
     /// when its reads show two.
     genotype: Vec<usize>,
     quality: f64,
+    /// Whether the place is in a repeat where the reads often have a wrong number of bases.
+    is_repeat: bool,
     /// All reads at the place, and the reads of each allele on the forward and the reverse strand.
     depth: u32,
     counts: Vec<[u32; 2]>,
@@ -93,6 +99,12 @@ impl Typed {
         (is_uneven || !is_enough(least, self.depth as usize)).then_some(least)
     }
 
+    /// Whether an allele is an insertion or a deletion that the gene does not have.
+    fn is_rare_gap(&self, allele: usize) -> bool {
+        let (own, reference) = (&self.alleles[allele], &self.alleles[0]);
+        own.weight < 1.0 && own.text.len() != reference.text.len()
+    }
+
     /// Whether another allele than the reference is on one strand only. The errors of noisy reads
     /// are often on one strand, so their two alleles need about the same strands.
     fn is_biased(&self, is_noisy: bool) -> bool {
@@ -106,7 +118,7 @@ impl Typed {
     }
 }
 
-fn is_below(chance: f64, limit: f64) -> bool {
+pub(crate) fn is_below(chance: f64, limit: f64) -> bool {
     chance.total_cmp(&limit).is_lt()
 }
 
@@ -197,6 +209,7 @@ fn typed_place(
         alleles,
         genotype,
         quality,
+        is_repeat: false,
         depth: u32::try_from(seen.len()).unwrap_or(u32::MAX),
         counts,
         shows,
@@ -310,12 +323,9 @@ fn typed_gaps(
     let alleles = texts
         .chain(std::iter::once(Allele::new("*", 1.0)))
         .collect();
-    Some(typed_place(
-        (at.checked_sub(1)?, alleles),
-        shown,
-        2.0,
-        reads.copies,
-    ))
+    let typed = typed_place((at.checked_sub(1)?, alleles), shown, 2.0, reads.copies);
+    let is_repeat = repeat >= LONG && is_below(REPEAT_NOISY, reads.noise);
+    Some(Typed { is_repeat, ..typed })
 }
 
 /// The bases of a read in place of a region of the reference, with the least quality of them.
@@ -586,6 +596,17 @@ fn doubt(typed: &Typed, is_noisy: bool) -> Option<Doubt> {
     if let Some(reads) = share {
         return Some(Doubt::Share(reads, typed.depth));
     }
+    // Nanopore reads can all miss a base of a repeat, or have one more.
+    if (is_noisy || typed.is_repeat)
+        && typed
+            .genotype
+            .iter()
+            .any(|allele| typed.is_rare_gap(*allele))
+    {
+        let (repeat, _) = calling::Doubt::Repeat.words();
+        return Some(Doubt::Filter(repeat.to_owned()));
+    }
+
     let (strand, _) = calling::Doubt::Strand.words();
     typed
         .is_biased(is_noisy)
@@ -765,12 +786,12 @@ pub fn genotypes(
 #[cfg(test)]
 mod tests {
     use super::{
-        Allele, Blocks, Genotypes, LEAST_ERROR, Reads, before, between, genotype, genotypes, half,
-        is_useful, noise, rarity, region, thinned, typed_mixed,
+        Allele, Blocks, Genotypes, LEAST_ERROR, Reads, before, between, doubt, genotype, genotypes,
+        half, is_useful, noise, rarity, region, thinned, typed_gaps, typed_mixed,
     };
     use crate::alignment::{Alignment, DUPLICATE, Op, QC_FAIL, REVERSE, SECONDARY, Tags};
     use crate::calling::{
-        self, Call, Count, MOST_ERROR, MOST_GAP_ERROR, ONE_COPY, Reference, Seen, gap_error,
+        self, Call, Count, Gap, MOST_ERROR, MOST_GAP_ERROR, ONE_COPY, Reference, Seen, gap_error,
         is_weak, variable,
     };
     use crate::shown::{Doubt, Record, shown};
@@ -1099,6 +1120,47 @@ mod tests {
         let (found, _) = typed(&others.iter().collect::<Vec<_>>());
         let weights: Vec<f64> = found.alleles.iter().map(|allele| allele.weight).collect();
         assert_eq!(weights, [1.0, 1.0, variable((4, 1))]);
+    }
+
+    /// Reads with some errors can all have one unit of a repeat less.
+    #[test]
+    fn a_rare_gap_in_a_long_repeat_has_a_doubt() {
+        let genome = genome();
+        let reference = Reference {
+            bases: &genome,
+            start: START,
+        };
+        let less = |at: u64| Gap {
+            at,
+            deleted: 2,
+            inserted: Vec::new(),
+        };
+        // The repeat has six copies of `TA` from place 1152. Its last four are from place 1156.
+        let doubts = |at: u64, weight: f64, noise: f64| {
+            let own = reads(16, [&[], &["1151-CTA-C"]]);
+            let all: Vec<&Alignment> = own.iter().collect();
+            let gaps = (0..16).map(|number| {
+                let gap = (number % 2 == 1).then(|| less(at));
+                gap.into_iter().collect()
+            });
+            let reads = Reads {
+                all: &all,
+                gaps: gaps.collect(),
+                taken: vec![Vec::new(); 16],
+                noise,
+                copies: 2,
+            };
+            let typed = typed_gaps(&reads, &reference, at, &[(less(at), weight)]).unwrap();
+            assert_eq!(typed.genotype, [0, 1]);
+            [false, true].map(|is_noisy| match doubt(&typed, is_noisy) {
+                Some(Doubt::Filter(name)) => name,
+                other => format!("{other:?}"),
+            })
+        };
+        assert_eq!(doubts(1_152, 0.1, 0.0051), ["Repeat", "Repeat"]);
+        assert_eq!(doubts(1_152, 0.1, 0.005), ["None", "Repeat"]);
+        assert_eq!(doubts(1_152, 1.0, 0.0051), ["None", "None"]);
+        assert_eq!(doubts(1_156, 0.1, 0.0051), ["None", "Repeat"]);
     }
 
     /// Such a change needs two bases of the genome before it.
