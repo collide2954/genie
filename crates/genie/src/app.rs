@@ -7817,6 +7817,27 @@ ORIGIN
         assert!(shows(&genie, "novel 2"));
     }
 
+    /// Reads that start late or stop early show nothing new, so "novel" is not in their name.
+    #[test]
+    fn an_isoform_that_is_part_of_a_transcript_is_not_novel() {
+        let mut genie = with_isoform_reads();
+        let transcript = Feature::new("ENST2.1", Region::between(450, 1_000), Strand::Forward)
+            .with_blocks(vec![
+                Region::between(450, 500),
+                Region::between(600, 750),
+                Region::between(850, 900),
+                Region::between(950, 1_000),
+            ])
+            .with_label("TX2");
+        add_features(&mut genie, "more.bb", vec![transcript]);
+        let _ = genie.update(Message::Isoforms(Isoforming::Open(0)));
+        let _ = genie.update(Message::Isoforms(Isoforming::All));
+        for words in ["TX1 novel 1", "TX2 part 1", "TX2 part 2", "part of a known"] {
+            assert!(shows(&genie, words), "{words}");
+        }
+        assert!(!shows(&genie, "TX2 novel 1"));
+    }
+
     #[test]
     fn isoform_tables_sort_go_to_the_isoforms_and_export_them() {
         let mut genie = with_isoform_reads();

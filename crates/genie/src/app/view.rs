@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use genie_core::isoform::Isoform;
+use genie_core::isoform::{Isoform, Kind, kind};
 use genie_core::pileup::sort_rows;
 use genie_core::{Counting, Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
@@ -1709,7 +1709,7 @@ const ISOFORM_READS: usize = 2;
 /// view, which is 1 %.
 const ISOFORM_SHARE: usize = 100;
 /// How far apart two junctions of one isoform can be, in bases.
-pub(super) const SLACK: u64 = 5;
+const SLACK: u64 = 5;
 /// How far an end of a junction of a read moves to the end of an intron of an open transcript,
 /// in bases.
 const SNAP: u64 = 20;
@@ -1717,7 +1717,8 @@ const SNAP: u64 = 20;
 const OTHERS_HEIGHT: f32 = 16.0;
 
 /// The isoforms of a read track in a panel, as features for the feature lane. Each has the name of
-/// the transcript of an open feature track with the same introns, or "novel" with a number. The
+/// the transcript of an open feature track with the same introns, or "part" or "novel" with a
+/// number. The
 /// name has the ID when the track shows a gene name in place of it. Each isoform also has its
 /// reads in view. The line under them counts the other reads.
 pub(super) struct Isoforms {
@@ -1770,18 +1771,6 @@ fn all_isoforms(pile: &Pile, transcripts: &[&Feature]) -> Arc<Vec<Isoform<GroupK
     })
 }
 
-/// The introns of each transcript of the open feature tracks in a panel.
-pub(super) fn transcript_introns(
-    session: &Session,
-    panel: usize,
-    contig: usize,
-) -> Vec<Vec<Region>> {
-    transcripts(session, panel, contig)
-        .into_iter()
-        .map(introns)
-        .collect()
-}
-
 /// The height of the isoforms of a pile under its coverage, with a row for each isoform and the
 /// line of the other reads.
 fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
@@ -1791,13 +1780,14 @@ fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
 }
 
 /// An isoform in view of a read track, with its place in the isoforms of the pile and its
-/// name. The ID and the gene are for exports. `reads` counts all reads in view, and `groups`
-/// counts them in each group.
+/// name. The ID and the gene are for exports. The kind is empty without a transcript in the open
+/// feature tracks. `reads` counts all reads in view, and `groups` counts them in each group.
 pub(super) struct Seen {
     pub index: usize,
     pub name: String,
     pub id: String,
     pub gene: String,
+    pub kind: Option<Kind>,
     pub strand: Strand,
     pub reads: usize,
     pub groups: Vec<(GroupKey, usize)>,
@@ -1822,13 +1812,14 @@ struct Named {
 }
 
 /// Names an isoform after the transcript with the same introns. A transcript with an ID comes
-/// before one without. Without such a transcript the isoform is novel. Its name is "novel" with
-/// the next number of a gene, or of no gene. The gene is that of the transcript with the most
-/// junctions of the isoform. The isoform keeps the strand of its reads when they give one.
+/// before one without. Without such a transcript the isoform is a part of one, or it is novel. Its
+/// name is "part" or "novel" with the next number of a gene, or of no gene. The gene is that of
+/// the transcript with the most junctions of the isoform. The isoform keeps the strand of its
+/// reads when they give one.
 fn isoform_name(
     transcripts: &[&Feature],
-    isoform: &Isoform<GroupKey>,
-    novel: &mut HashMap<String, usize>,
+    (isoform, kind): (&Isoform<GroupKey>, Option<Kind>),
+    numbers: &mut HashMap<(&'static str, String), usize>,
 ) -> Named {
     let strand = |transcript: &Feature| match isoform.strand {
         Strand::Unknown => transcript.strand(),
@@ -1871,14 +1862,19 @@ fn isoform_name(
         .min_by_key(|(shared, _)| Reverse(*shared))
         .map(|(_, transcript)| transcript);
     let gene = closest.map(|transcript| transcript.name().to_owned());
-    let number = novel.entry(gene.clone().unwrap_or_default()).or_default();
+    let word = match kind {
+        Some(Kind::Part) => "part",
+        _ => "novel",
+    };
+    let own = (word, gene.clone().unwrap_or_default());
+    let number = numbers.entry(own).or_default();
     *number += 1;
     let number = *number;
     match (gene, closest) {
         (Some(gene), Some(transcript)) => Named {
-            name: format!("{gene} novel {number}"),
+            name: format!("{gene} {word} {number}"),
             id: format!(
-                "{}_novel_{number}",
+                "{}_{word}_{number}",
                 gene.split_whitespace().collect::<Vec<_>>().join("_")
             ),
             strand: strand(transcript),
@@ -1903,6 +1899,7 @@ pub(super) fn isoforms_in_view(
 ) -> InView {
     let in_sight = |span: &Region| span.intersection(visible).is_some();
     let transcripts = transcripts(session, panel, contig);
+    let introns: Vec<_> = transcripts.iter().copied().map(introns).collect();
     let all = all_isoforms(pile, &transcripts);
     let mut seen: Vec<Seen> = Vec::new();
     for (index, isoform) in all.iter().enumerate() {
@@ -1924,6 +1921,7 @@ pub(super) fn isoforms_in_view(
                 name: String::new(),
                 id: String::new(),
                 gene: String::new(),
+                kind: (!introns.is_empty()).then(|| kind(&isoform.junctions, &introns, SLACK)),
                 strand: isoform.strand,
                 reads,
                 groups,
@@ -1932,9 +1930,10 @@ pub(super) fn isoforms_in_view(
     }
     seen.sort_by_key(|seen| Reverse(seen.reads));
     let spliced: usize = seen.iter().map(|seen| seen.reads).sum();
-    let mut novel = HashMap::new();
+    let mut numbers = HashMap::new();
     for seen in &mut seen {
-        let named = isoform_name(&transcripts, &all[seen.index], &mut novel);
+        let isoform = (&all[seen.index], seen.kind);
+        let named = isoform_name(&transcripts, isoform, &mut numbers);
         (seen.name, seen.id, seen.gene, seen.strand) =
             (named.name, named.id, named.gene, named.strand);
     }

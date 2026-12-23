@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use genie_core::isoform::{Kind, kind};
+use genie_core::isoform::Kind;
 use genie_core::methylation::fisher;
 use genie_core::{Counting, Region, Span, Strand, Target, grouped};
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -165,7 +165,6 @@ fn add_counts(totals: &mut Vec<(GroupKey, usize)>, counts: &[(GroupKey, usize)])
 fn table_rows(session: &Session, pile: &Pile, (all, sort): (bool, Option<(usize, bool)>)) -> Found {
     let (contig, viewport) = session.frame(0);
     let shown = view::isoforms_in_view(session, 0, pile, (contig, viewport.visible()));
-    let introns = view::transcript_introns(session, 0, contig);
     let spliced: usize = shown.seen.iter().map(|seen| seen.reads).sum();
     let mut totals = Vec::new();
     if pile.grouping != Grouping::None {
@@ -229,7 +228,7 @@ fn table_rows(session: &Session, pile: &Pile, (all, sort): (bool, Option<(usize,
             name: seen.name.clone(),
             id: seen.id.clone(),
             gene: seen.gene.clone(),
-            kind: (!introns.is_empty()).then(|| kind(&isoform.junctions, &introns, view::SLACK)),
+            kind: seen.kind,
             span: isoform.span,
             strand: seen.strand,
             exons: isoform.exons(),
