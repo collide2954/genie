@@ -144,6 +144,14 @@ def rows(symbol: str, chrom: str, alleles: list[dict], functions: dict, lift: Li
         for allele in alleles
         for value in allele["allele_location_value"]
     }
+    # CPIC writes `p.Y437Y` for a codon that keeps its amino acid, and `splicing defect` for a
+    # change that breaks the splicing. The first one gets the mark of a silent change.
+    silent = {
+        value["sequence_location"]["id"]
+        for allele in alleles
+        for value in allele["allele_location_value"]
+        if re.fullmatch(r"p\.([A-Z])\d+\1", value["sequence_location"]["proteinlocation"] or "")
+    }
     sites = {number: site(text) for number, text in places.items()}
     given = {
         allele["name"]: {
@@ -188,12 +196,12 @@ def rows(symbol: str, chrom: str, alleles: list[dict], functions: dict, lift: Li
             cells = []
             for which, (genome, contig) in enumerate(((newer, chrom), (older, other))):
                 changes = sorted(
-                    change
+                    (*change, "=" if number in silent else "")
                     for number, [bases] in form.items()
                     if (change := genome.change(*spans[number][which], bases))
                 )
                 bare = contig.removeprefix("chr")
-                texts = [f"{bare}-{place}-{old}-{new}" for place, old, new in changes]
+                texts = [f"{bare}-{place}-{old}-{new}{mark}" for place, old, new, mark in changes]
                 if allele["structuralvariation"]:
                     cells.append("structure")
                 elif name != reference and not given[name]:
@@ -212,7 +220,7 @@ def main() -> None:
         (row["genesymbol"], row["name"]): row["clinicalfunctionalstatus"]
         for row in cpic("allele", f"select=genesymbol,name,clinicalfunctionalstatus&genesymbol={wanted}")
     }
-    place = "sequence_location(id,chromosomelocation)"
+    place = "sequence_location(id,chromosomelocation,proteinlocation)"
     fields = "genesymbol,name,matchesreferencesequence,structuralvariation"
     query = f"select={fields},allele_location_value(variantallele,{place})&genesymbol={wanted}"
     alleles = defaultdict(list)

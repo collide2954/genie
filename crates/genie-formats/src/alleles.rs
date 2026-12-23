@@ -7,6 +7,9 @@
 //!
 //! - `6-18143724-C-G` is a change, as gnomAD writes it.
 //! - `6-18143724-C-G?` is a change that the allele can have or not have.
+//! - `6-18143724-C-G=` is a change that does not alter the protein. An allele keeps its function
+//!   with it. The mark counts for all lines of the gene. A change that breaks the splicing must
+//!   not have it.
 //! - `=` is the allele that the genome has.
 //! - `structure` is a deletion of the gene, extra copies or a part of another gene.
 //! - `.` is an allele without a definition for the genome.
@@ -75,19 +78,30 @@ struct Row {
     definition: Written,
 }
 
-/// A definition as the table writes it. True marks a change that the allele can lack.
+/// A definition as the table writes it.
 enum Written {
-    Changes(Vec<(Change, bool)>),
+    Changes(Vec<Marked>),
     Structure,
     Missing,
 }
 
-/// The contig of a change, the change, and if the allele can lack it.
-fn change(text: &str) -> Option<(&str, Change, bool)> {
-    let (text, is_optional) = match text.strip_suffix('?') {
-        Some(text) => (text, true),
-        None => (text, false),
-    };
+/// A change with its marks.
+struct Marked {
+    change: Change,
+    /// True for a change that the allele can lack.
+    is_optional: bool,
+    /// True for a change that does not alter the protein.
+    is_silent: bool,
+}
+
+/// The contig of a change, and the change.
+fn change(text: &str) -> Option<(&str, Marked)> {
+    let bare = text.trim_end_matches(['?', '=']);
+    let marks = &text[bare.len()..];
+    if !matches!(marks, "" | "?" | "=" | "?=" | "=?") {
+        return None;
+    }
+    let text = bare;
     // The name of a contig can have a hyphen, so the parts count from the end.
     let mut parts = text.rsplitn(4, '-');
     let alternate = parts.next()?.to_ascii_uppercase();
@@ -104,14 +118,18 @@ fn change(text: &str) -> Option<(&str, Change, bool)> {
         && is_bases(&reference)
         && is_bases(&alternate)
         && reference != alternate;
+    let change = Change {
+        position,
+        reference,
+        alternate,
+    };
     is_good.then_some((
         contig,
-        Change {
-            position,
-            reference,
-            alternate,
+        Marked {
+            change,
+            is_optional: marks.contains('?'),
+            is_silent: marks.contains('='),
         },
-        is_optional,
     ))
 }
 
@@ -125,14 +143,14 @@ fn definition(text: &str, contig: &mut String) -> Result<Written, Reason> {
     }
     let mut changes = Vec::new();
     for text in text.split(',') {
-        let (own, change, is_optional) = change(text.trim()).ok_or(Reason::BadChange)?;
+        let (own, change) = change(text.trim()).ok_or(Reason::BadChange)?;
         if contig.is_empty() {
             own.clone_into(contig);
         }
         if !same_contig(own, contig) {
             return Err(Reason::TwoContigs);
         }
-        changes.push((change, is_optional));
+        changes.push(change);
     }
     Ok(Written::Changes(changes))
 }
@@ -143,19 +161,18 @@ fn gene(symbol: String, contig: String, rows: Vec<Row>) -> Gene {
         Written::Changes(changes) => Some(changes),
         Written::Structure | Written::Missing => None,
     });
-    let mut changes: Vec<Change> = written
-        .flatten()
-        .map(|(change, _)| change.clone())
-        .collect();
+    let written: Vec<&Marked> = written.flatten().collect();
+    let mut changes: Vec<Change> = written.iter().map(|own| own.change.clone()).collect();
     changes.sort_unstable();
     changes.dedup();
-    let places = |written: &[(Change, bool)], wanted: bool| {
-        let written = written
-            .iter()
-            .filter(|(_, is_optional)| *is_optional == wanted);
-        written
-            .filter_map(|(change, _)| changes.binary_search(change).ok())
-            .collect()
+    let place = |own: &Marked| changes.binary_search(&own.change).ok();
+    let silent = written.iter().filter(|own| own.is_silent);
+    let mut silent: Vec<usize> = silent.filter_map(|own| place(own)).collect();
+    silent.sort_unstable();
+    silent.dedup();
+    let places = |written: &[Marked], wanted: bool| {
+        let written = written.iter().filter(|own| own.is_optional == wanted);
+        written.filter_map(place).collect()
     };
     let alleles = rows.into_iter().map(|row| Allele {
         definition: match &row.definition {
@@ -173,6 +190,7 @@ fn gene(symbol: String, contig: String, rows: Vec<Row>) -> Gene {
         symbol,
         contig,
         alleles: alleles.collect(),
+        silent,
         changes,
     }
 }
@@ -389,6 +407,49 @@ NAT9\tfast\n";
         }
     }
 
+    /// The mark is for a change of the gene, so one line with it is enough.
+    #[test]
+    fn a_change_can_have_a_mark_for_a_protein_that_stays_the_same() {
+        let text = "gene\tallele\thg38\nG6PD\tA\tX-9-A-G,X-5-C-T=,X-7-C-T\n\
+                    G6PD\tB\tX-5-C-T,X-7-C-T?=\nG6PD\tC\tX-7-C-T=?,X-5-C-T=\n";
+        let table = read(text.as_bytes(), "hg38").unwrap();
+        let gene = &table.genes[0];
+        assert_eq!(gene.changes.len(), 3);
+        assert_eq!(gene.silent, [0, 1]);
+        let definitions: Vec<_> = gene.alleles.iter().map(|one| &one.definition).collect();
+        assert_eq!(
+            definitions,
+            [
+                &changes(&[2, 0, 1], &[]),
+                &changes(&[0], &[1]),
+                &changes(&[0], &[1])
+            ]
+        );
+    }
+
+    /// Only `G6PD` has such changes in the table of CPIC, `c.1311C>T` and `c.384C>T`.
+    #[test]
+    fn the_table_of_cpic_marks_the_changes_that_keep_the_protein() {
+        for (genome, places) in [
+            ("hg38", [154_532_438, 154_535_268]),
+            ("hg19", [153_760_653, 153_763_483]),
+        ] {
+            let table = read(CPIC.as_bytes(), genome).unwrap();
+            for gene in &table.genes {
+                let silent = gene
+                    .silent
+                    .iter()
+                    .map(|place| gene.changes[*place].position);
+                let expected = if gene.symbol == "G6PD" {
+                    &places[..]
+                } else {
+                    &[]
+                };
+                assert_eq!(silent.collect::<Vec<_>>(), expected, "{}", gene.symbol);
+            }
+        }
+    }
+
     fn fault(text: &str) -> (Option<u64>, Reason) {
         match read(text.as_bytes(), "hg38") {
             Err(Error::Format { line, reason }) => (Some(line), reason),
@@ -424,6 +485,8 @@ NAT9\tfast\n";
             "6-5-C-C",
             "6-5-C-G,",
             "6-5-C-G??",
+            "6-5-C-G==",
+            "6-5-C-G?=?",
             "rs1800462",
             "=,6-5-C-G",
         ] {

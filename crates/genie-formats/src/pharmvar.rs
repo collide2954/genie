@@ -61,6 +61,8 @@ struct Named {
     /// The bases of the genome, when the name has them.
     old: Option<String>,
     new: New,
+    /// True for a change that does not alter the protein.
+    is_silent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +141,7 @@ fn named(text: &str) -> Result<Option<Named>, ()> {
             region,
             old: Some(some(before)?),
             new: New::Bases(some(after)?),
+            is_silent: false,
         }
     } else if let Some(rest) = rest.strip_prefix("del") {
         let (removed, inserted) = match rest.split_once("ins") {
@@ -149,12 +152,14 @@ fn named(text: &str) -> Result<Option<Named>, ()> {
             region,
             old: old(removed)?,
             new: New::Bases(inserted),
+            is_silent: false,
         }
     } else if let Some(copied) = rest.strip_prefix("dup") {
         Named {
             region,
             old: old(copied)?,
             new: New::Copy,
+            is_silent: false,
         }
     } else if let Some(inserted) = rest.strip_prefix("ins") {
         // The new bases stand between two bases that are neighbors.
@@ -165,11 +170,25 @@ fn named(text: &str) -> Result<Option<Named>, ()> {
             region: Region::new(first, first).ok_or(())?,
             old: None,
             new: New::Bases(some(inserted)?),
+            is_silent: false,
         }
     } else {
         return Err(());
     };
     Ok(Some(change))
+}
+
+/// True for an impact on the protein that is none, such as `P33P`. A change that breaks the
+/// splicing has a text such as `splicing defect`, also when the amino acid stays the same.
+fn is_silent(impact: &str) -> bool {
+    let impact = impact.strip_prefix("p.").unwrap_or(impact);
+    let digits = |letter: char| letter.is_ascii_digit();
+    let Some((before, rest)) = impact.split_once(digits) else {
+        return false;
+    };
+    let after = rest.trim_start_matches(digits);
+    let is_name = !before.is_empty() && before.bytes().all(|byte| byte.is_ascii_alphabetic());
+    is_name && (after == before || after == "=")
 }
 
 /// The changes of an allele on a genome, and the sequence that they are on.
@@ -194,8 +213,13 @@ fn changes(
         if sequence.get_or_insert_with(|| own.to_owned()) != own {
             return Err("The answer of PharmVar has changes on more than one sequence.".to_owned());
         }
+        let impact = variant.get("impact").and_then(Json::text);
+        let is_silent = impact.is_some_and(|impact| is_silent(impact.trim()));
         match named(change.trim()) {
-            Ok(Some(change)) => changes.push(Ok(change)),
+            Ok(Some(change)) => changes.push(Ok(Named {
+                is_silent,
+                ..change
+            })),
             Ok(None) => {}
             Err(()) => changes.push(Err(name)),
         }
@@ -329,6 +353,12 @@ impl Answer {
         changes.sort_unstable();
         changes.dedup();
         let place = |change: &Change| changes.binary_search(change).ok();
+        let mut silent = Vec::new();
+        for named in self.named().filter(|named| named.is_silent) {
+            silent.extend(place(&self.change(named, bases, start)?));
+        }
+        silent.sort_unstable();
+        silent.dedup();
         let alleles = alleles.into_iter().map(|(raw, own)| Allele {
             name: raw.name.clone(),
             function: raw.function.clone(),
@@ -344,6 +374,7 @@ impl Answer {
             symbol: self.symbol.clone(),
             contig: self.contig.clone(),
             alleles: alleles.collect(),
+            silent,
             changes,
         })
     }
@@ -411,7 +442,7 @@ mod tests {
 
     use super::{
         Answer, New, ask_gene_at, ask_genes_at, contig, gene_answer, gene_path, genes_answer,
-        named, natural,
+        is_silent, named, natural,
     };
     use crate::server::serve;
 
@@ -631,6 +662,41 @@ mod tests {
         ] {
             assert_eq!(read(bad), Err(()), "{bad}");
         }
+    }
+
+    /// The impact that breaks `CYP2C19*2` is a splicing defect, though its codon keeps the amino
+    /// acid.
+    #[test]
+    fn a_change_that_keeps_the_protein_is_silent() {
+        for (impact, expected) in [
+            ("P33P", true),
+            ("p.P33P", true),
+            ("p.Pro33=", true),
+            ("Pro33Pro", true),
+            ("P33S", false),
+            ("P33Pfs", false),
+            ("splicing defect", false),
+            ("M1", false),
+            ("33=", false),
+            ("33", false),
+            ("=", false),
+            ("", false),
+        ] {
+            assert_eq!(is_silent(impact), expected, "{impact}");
+        }
+        let with = |change: &str, impact: &str| {
+            let place = r#""position":"1""#;
+            on(change).replace(place, &format!(r#"{place},"impact":"{impact}""#))
+        };
+        let gene = read(&[
+            allele("*1", "", &[on("1001=")]),
+            allele("*2", "", &[with("1001A>G", "splicing defect")]),
+            allele("*2.001", "", &[on("1001A>G"), with("1002T>C", " P33P ")]),
+            allele("*3.001", "", &[with("1002T>C", "P33P")]),
+        ]);
+        let gene = gene.gene(&genome()[500..]).unwrap();
+        assert_eq!(gene.changes.len(), 2);
+        assert_eq!(gene.silent, [1]);
     }
 
     #[test]

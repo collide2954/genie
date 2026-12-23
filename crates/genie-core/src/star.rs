@@ -122,6 +122,9 @@ pub struct Gene {
     pub contig: String,
     /// The places where the alleles differ, in their order on the contig.
     pub changes: Vec<Change>,
+    /// The places of the changes that do not alter the protein, in the words of the source. A
+    /// change that breaks the splicing is not one of them.
+    pub silent: Vec<usize>,
     /// The alleles in the order of the table, the usual one first.
     pub alleles: Vec<Allele>,
 }
@@ -141,6 +144,20 @@ impl Gene {
         } else {
             change.clone()
         }
+    }
+
+    /// The copies of some changes that alter the protein, and of the ones that do not.
+    fn weight(&self, changes: impl Iterator<Item = (usize, Side)>) -> (usize, usize) {
+        let mut weight = (0, 0);
+        for (place, side) in changes {
+            let copies = if side == Side::Both { 2 } else { 1 };
+            if self.silent.contains(&place) {
+                weight.1 += copies;
+            } else {
+                weight.0 += copies;
+            }
+        }
+        weight
     }
 
     /// The alleles that names use. A subvariant is one only when the table lacks its main allele.
@@ -260,11 +277,14 @@ pub struct Fit {
 
 impl Fit {
     /// The function of the allele of a copy, from 0. Nothing when the copy has or can have another
-    /// change, because the source does not know that combination.
+    /// change that alters the protein, because the source does not know that combination.
     pub fn function<'a>(&self, gene: &'a Gene, copy: usize) -> Option<&'a str> {
         let own = if copy == 0 { Side::First } else { Side::Second };
-        let changed = |side: Side| side == own || matches!(side, Side::Both | Side::Either);
-        if self.extras.iter().any(|(_, side)| changed(*side)) {
+        let changed = |(extra, side): &(Extra, Side)| {
+            let is_own = *side == own || matches!(side, Side::Both | Side::Either);
+            is_own && !matches!(extra, Extra::Change(place) if gene.silent.contains(place))
+        };
+        if self.extras.iter().any(changed) {
             return None;
         }
         let function = gene.alleles[self.alleles[copy]].function.as_str();
@@ -332,8 +352,9 @@ impl Naming {
 /// How well alleles fit a sample.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Score {
-    /// The changes that the alleles do not have, then the changes that they need without data.
-    cost: (usize, usize),
+    /// The changes that the alleles do not have, first the ones that alter the protein, then the
+    /// changes that the alleles need without data.
+    cost: ((usize, usize), usize),
     fit: Fit,
 }
 
@@ -432,8 +453,11 @@ impl<'a> Evidence<'a> {
         for group in &self.single {
             extras.extend(self.placed(group, (alleles[0], alleles[1]), &mut turns)?);
         }
-        let copies = |(_, side): &(Extra, Side)| if *side == Side::Both { 2 } else { 1 };
-        let cost = (extras.iter().map(copies).sum(), assumed.len());
+        let left = extras.iter().filter_map(|(extra, side)| match extra {
+            Extra::Change(place) => Some((*place, *side)),
+            Extra::Stray(_) => None,
+        });
+        let cost = (self.gene.weight(left), assumed.len());
         for (place, stray) in self.strays.iter().enumerate() {
             let side = match (stray.seen.copies.least, alleles.len()) {
                 (0, _) => continue,
@@ -495,11 +519,14 @@ impl<'a> Evidence<'a> {
             [None, None] => return None,
             [Some(one), None] => (one, Some(false)),
             [None, Some(two)] => (two, Some(true)),
-            [Some(one), Some(two)] => match one.len().cmp(&two.len()) {
-                Ordering::Less => (one, Some(false)),
-                Ordering::Equal => (one, None),
-                Ordering::Greater => (two, Some(true)),
-            },
+            [Some(one), Some(two)] => {
+                let [this, other] = [&one, &two].map(|left| self.gene.weight(left.iter().copied()));
+                match this.cmp(&other) {
+                    Ordering::Less => (one, Some(false)),
+                    Ordering::Equal => (one, None),
+                    Ordering::Greater => (two, Some(true)),
+                }
+            }
         };
         // Two copies of the same allele have no order. So the first changes that tell them apart
         // give them one.
@@ -718,6 +745,7 @@ mod tests {
         Gene {
             symbol: "GENE".to_owned(),
             contig: "chr1".to_owned(),
+            silent: Vec::new(),
             alleles: alleles.collect(),
             changes: (0..letters.len() as u64)
                 .map(|place| Change {
@@ -1071,6 +1099,50 @@ mod tests {
     }
 
     /// A definition can leave a change open, as `Y` for C or T in the tables of CPIC.
+    /// hg38 has such a change in `G6PD`, and one in five people carries it.
+    #[test]
+    fn a_silent_change_keeps_the_function() {
+        // b is silent, and only *4 has it.
+        let mut gene = gene(&[("*1", ""), ("*2", "a"), ("*3", "c"), ("*4", "bc")]);
+        gene.silent = vec![1];
+        let functions = |sample, strays: &[Stray]| {
+            let (naming, texts) = named(&gene, 2, sample, strays);
+            let fit = &naming.fits[0];
+            let known = [0, 1].map(|copy| fit.function(&gene, copy).is_some());
+            (texts.join(" | "), known)
+        };
+        let changed = "[*1 + g.101A>G]";
+        for (sample, name, known) in [
+            ("0 2 0", format!("{changed}/{changed}"), [true, true]),
+            ("0 1 0", format!("{changed}/*1"), [true, true]),
+            ("a2 a2 0", "*1/[*2 + g.101A>G]".to_owned(), [true, true]),
+            // A change of the protein still leaves the function open.
+            (
+                "a1 0 a1",
+                "*1/[*2 + g.102A>G] | *1/[*3 + g.100A>G]".to_owned(),
+                [true, false],
+            ),
+        ] {
+            assert_eq!(functions(sample, &[]), (name, known), "{sample}");
+        }
+        let strays = [stray("p.Gly42Arg", "a2")];
+        assert_eq!(functions("0 a2 0", &strays).1, [true, false]);
+    }
+
+    /// The alleles explain the changes of the protein first.
+    #[test]
+    fn a_silent_change_counts_less_than_another_one() {
+        let mut gene = gene(&[("*1", ""), ("*2", "a"), ("*3", "b")]);
+        assert_eq!(texts(&gene, "a1 a1").len(), 2);
+        gene.silent = vec![1];
+        assert_eq!(texts(&gene, "a1 a1"), ["*1/[*2 + g.101A>G]"]);
+        assert_eq!(texts(&gene, "2 2"), ["[*2 + g.101A>G]/[*2 + g.101A>G]"]);
+        // The two ways to put *2 and *3 on the haplotypes leave a different change.
+        let mut gene = super::tests::gene(&[("*1", "d?"), ("*2", "ac?"), ("*3", "ab?")]);
+        gene.silent = vec![1];
+        assert_eq!(texts(&gene, "2 a1 a2 0"), ["*2/*3"]);
+    }
+
     #[test]
     fn a_change_can_be_optional() {
         let gene = gene(&[("*1", ""), ("*2", "ab?"), ("*3", "b")]);
