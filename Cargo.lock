@@ -845,8 +845,10 @@ dependencies = [
  "genie-web",
  "iced",
  "iced_test",
+ "iced_tiny_skia",
  "log",
  "rfd",
+ "tiny-skia",
 ]
 
 [[package]]

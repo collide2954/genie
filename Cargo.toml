@@ -17,6 +17,8 @@ genie-render = { path = "crates/genie-render" }
 genie-web = { path = "crates/genie-web" }
 iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "x11", "wayland", "canvas", "advanced"] }
 iced_test = "0.14"
+iced_tiny_skia = { version = "0.14.1", default-features = false, features = ["geometry"] }
+tiny-skia = { version = "0.11", default-features = false }
 rfd = "0.17"
 miniz_oxide = "0.9"
 log = "0.4"
@@ -25,7 +27,7 @@ rustls-platform-verifier = "0.7.1"
 fontdb = { version = "0.23", default-features = false }
 vstd = "=0.0.0-2026-11-01-0251"
 
-# The software renderer of iced, as in release 0.14.1.
+# The software renderer of iced with fixes. vendor/iced_tiny_skia/README.md lists them.
 [patch.crates-io]
 iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 

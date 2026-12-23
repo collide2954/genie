@@ -37,13 +37,14 @@ impl Engine {
         clip_bounds: Rectangle,
     ) {
         let physical_bounds = quad.bounds * transformation;
+        let drawn_bounds = drawn_bounds(quad) * transformation;
 
-        if !clip_bounds.intersects(&physical_bounds) {
+        if !clip_bounds.intersects(&drawn_bounds) {
             return;
         }
 
-        let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-            .then_some(clip_mask as &_);
+        let clip_mask =
+            (!drawn_bounds.is_within(&clip_bounds)).then_some(clip_mask as &_);
 
         let transform = into_transform(transformation);
 
@@ -67,12 +68,7 @@ impl Engine {
         let shadow = quad.shadow;
 
         if shadow.color.a > 0.0 {
-            let shadow_bounds = Rectangle {
-                x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
-                y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
-                width: quad.bounds.width + shadow.blur_radius * 2.0,
-                height: quad.bounds.height + shadow.blur_radius * 2.0,
-            } * transformation;
+            let shadow_bounds = shadow_bounds(quad) * transformation;
 
             let radii = fill_border_radius
                 .into_iter()
@@ -139,7 +135,7 @@ impl Engine {
                     pixmap.as_ref(),
                     &tiny_skia::PixmapPaint::default(),
                     tiny_skia::Transform::default(),
-                    None,
+                    clip_mask,
                 );
             }
         }
@@ -831,6 +827,26 @@ fn rounded_box_sdf(
     let y = (to_center.y.abs() - size.height() + radius).max(0.0);
 
     (x.powf(2.0) + y.powf(2.0)).sqrt() - radius
+}
+
+fn shadow_bounds(quad: &Quad) -> Rectangle {
+    let shadow = quad.shadow;
+
+    Rectangle {
+        x: quad.bounds.x + shadow.offset.x - shadow.blur_radius,
+        y: quad.bounds.y + shadow.offset.y - shadow.blur_radius,
+        width: quad.bounds.width + shadow.blur_radius * 2.0,
+        height: quad.bounds.height + shadow.blur_radius * 2.0,
+    }
+}
+
+/// The bounds of a quad and its shadow.
+pub fn drawn_bounds(quad: &Quad) -> Rectangle {
+    if quad.shadow.color.a > 0.0 {
+        quad.bounds.union(&shadow_bounds(quad))
+    } else {
+        quad.bounds
+    }
 }
 
 pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {

@@ -1,8 +1,11 @@
 use crate::Primitive;
+use crate::core::alignment;
 use crate::core::renderer::Quad;
+use crate::core::text::Alignment;
 use crate::core::{
     self, Background, Color, Point, Rectangle, Svg, Transformation,
 };
+use crate::engine;
 use crate::graphics::damage;
 use crate::graphics::layer;
 use crate::graphics::text::{Editor, Paragraph, Text};
@@ -218,7 +221,7 @@ impl Layer {
             &previous.quads,
             &current.quads,
             |(quad, _)| {
-                quad.bounds
+                engine::drawn_bounds(quad)
                     .expand(1.0)
                     .intersection(&current.bounds)
                     .into_iter()
@@ -229,22 +232,28 @@ impl Layer {
             },
         );
 
+        let text_bounds = |item: &Item<Text>| -> Vec<Rectangle> {
+            item.as_slice()
+                .iter()
+                .filter_map(drawn_bounds)
+                .map(|bounds| bounds * item.transformation())
+                .collect()
+        };
+
         let text = damage::diff(
             &previous.text,
             &current.text,
-            |item| {
-                item.as_slice()
-                    .iter()
-                    .filter_map(Text::visible_bounds)
-                    .map(|bounds| bounds * item.transformation())
-                    .collect()
-            },
+            text_bounds,
             |text_a, text_b| {
+                if text_a.transformation() != text_b.transformation() {
+                    return [text_bounds(text_a), text_bounds(text_b)].concat();
+                }
+
                 damage::list(
                     text_a.as_slice(),
                     text_b.as_slice(),
                     |text| {
-                        text.visible_bounds()
+                        drawn_bounds(text)
                             .into_iter()
                             .map(|bounds| bounds * text_a.transformation())
                             .collect()
@@ -297,6 +306,35 @@ impl Layer {
         damage.extend(images);
         damage
     }
+}
+
+/// The bounds of a text on the screen. Those of a cached text start at its
+/// position, and the text can be on each side of it.
+fn drawn_bounds(text: &Text) -> Option<Rectangle> {
+    let Text::Cached {
+        bounds,
+        align_x,
+        align_y,
+        clip_bounds,
+        ..
+    } = text
+    else {
+        return text.visible_bounds();
+    };
+
+    let x = match align_x {
+        Alignment::Default | Alignment::Left | Alignment::Justified => bounds.x,
+        Alignment::Center => bounds.x - bounds.width / 2.0,
+        Alignment::Right => bounds.x - bounds.width,
+    };
+
+    let y = match align_y {
+        alignment::Vertical::Top => bounds.y,
+        alignment::Vertical::Center => bounds.y - bounds.height / 2.0,
+        alignment::Vertical::Bottom => bounds.y - bounds.height,
+    };
+
+    Rectangle { x, y, ..*bounds }.intersection(clip_bounds)
 }
 
 impl Default for Layer {

@@ -19,6 +19,8 @@ rfd.workspace = true
 fontdb.workspace = true
 genie-formats = { workspace = true, features = ["net-budget"] }
 iced_test.workspace = true
+iced_tiny_skia.workspace = true
+tiny-skia.workspace = true
 
 [lints]
 workspace = true
