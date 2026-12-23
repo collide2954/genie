@@ -1371,6 +1371,7 @@ impl Places {
                 strand(&edit.inserted)
             ),
             (_, 0) => format!("c.{place}del"),
+            _ if edit.inserted == reverse_complement(&edit.deleted) => format!("c.{place}inv"),
             _ => format!("c.{place}delins{}", strand(&edit.inserted)),
         })
     }
@@ -1708,6 +1709,17 @@ mod tests {
 
     fn pair(coding: &str, protein: &str) -> (String, String) {
         (coding.to_owned(), protein.to_owned())
+    }
+
+    #[test]
+    fn changes_to_the_other_strand_are_inversions() {
+        let forward = genome(Strand::Forward);
+        let found = named(&forward, 153, "GA", "TC");
+        assert_eq!(found, pair("c.19_20inv", "p.Asp7Ser"));
+        let found = named(&forward, 153, "GA", "CT");
+        assert_eq!(found, pair("c.19_20delinsCT", "p.Asp7Leu"));
+        let found = change(Strand::Reverse, 219, "TTT", "AAA");
+        assert_eq!(written(&found), (Some("c.4_6inv"), Some("p.Lys2Phe"), None));
     }
 
     /// The bases before an insertion can start before the transcript. Then no c. name of a dup
