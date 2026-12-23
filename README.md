@@ -47,7 +47,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 
 - genie gets the genome files from the UCSC Genome Browser download server. It reads the sequence over the web, as for other [files on the web](#files-on-the-web).
 - RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts. The card of a gene shows the ID of its transcript, for example `NM_000546.6`.
-- Type a gene name or a transcript ID, for example `BRCA1` or `NM_000546.6`, in the locus box to go to it. An ID without a version, such as `NM_000546`, finds the version that the track has.
+- Type a gene name or a transcript ID, for example `BRCA1` or `NM_000546.6`, in the locus box to go to it. An ID without a version, such as `NM_000546`, finds the version that the track has. The locus tags of GenBank, EMBL and GFF3 files, such as `b0149`, work too.
 - Paste a link to a view of a web page of genie in the locus box to go to its locus.
 - Type the name of a variant, for example `rs6265`, `NM_000546.6:c.215C>G`, `TP53:p.Pro72Arg` or `chr17:g.7676154G>C`, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.
 - If no open track has the variant, click **Ask Ensembl** under the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.
@@ -218,7 +218,7 @@ A GenBank or EMBL file has the sequence and the features of one or more records.
 - When you open the file, its sequence becomes the reference and its features a track. Each record is a contig. If the open reference already has the same records, with the same names and lengths, only the track opens. So you can open the GenBank features of a genome that you opened as a FASTA file.
 - A record has the name of its accession and version, for example `NC_045512.2`, as NCBI names the sequence in its FASTA files. A record without an accession, such as the file of a plasmid, has its LOCUS name, for example `pUC19`.
 - A gene shows as its transcripts. Each mRNA, ncRNA or other RNA shows with its exons, and with the coding part of the CDS that has the same introns. A CDS without a transcript, as in bacteria and viruses, shows on its own. The gene itself does not show again. Other features, such as promoters, origins and repeats, show on their own. The source feature does not show.
-- A feature has the name of its gene, its locus tag, its label or its product. A transcript or a CDS also keeps its ID (`transcript_id` or `protein_id`), and you can type a name or an ID in the locus box. The card shows the type of the feature and its qualifiers, without the protein sequence.
+- A feature has the name of its gene, its locus tag, its label or its product. A transcript or a CDS also keeps its ID (`transcript_id` or `protein_id`), and you can type a name, an ID or a locus tag in the locus box. The card shows the type of the feature and its qualifiers, without the protein sequence.
 - Features use the colors that SnapGene, ApE, Benchling and Artemis write in the file. Right-click the track and turn off **Use file colors** to use the track color.
 - A feature that crosses the origin of a circular record shows as two parts, one at each end.
 - genie keeps the bases of the file in memory, so the limit is 512 MB.

@@ -80,7 +80,7 @@
 <ul>
 <li>genie gets the genome files from the UCSC Genome Browser download server. It reads the sequence over the web, as for other <a href="files.html#files-on-the-web">files on the web</a>.</li>
 <li>RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts. The card of a gene shows the ID of its transcript, for example <code>NM_000546.6</code>.</li>
-<li>Type a gene name or a transcript ID, for example <code>BRCA1</code> or <code>NM_000546.6</code>, in the locus box to go to it. An ID without a version, such as <code>NM_000546</code>, finds the version that the track has.</li>
+<li>Type a gene name or a transcript ID, for example <code>BRCA1</code> or <code>NM_000546.6</code>, in the locus box to go to it. An ID without a version, such as <code>NM_000546</code>, finds the version that the track has. The locus tags of GenBank, EMBL and GFF3 files, such as <code>b0149</code>, work too.</li>
 <li>Paste a link to a view of a web page of genie in the locus box to go to its locus.</li>
 <li>Type the name of a variant, for example <code>rs6265</code>, <code>NM_000546.6:c.215C&gt;G</code>, <code>TP53:p.Pro72Arg</code> or <code>chr17:g.7676154G&gt;C</code>, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.</li>
 <li>If no open track has the variant, click <b>Ask Ensembl</b> under the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.</li>

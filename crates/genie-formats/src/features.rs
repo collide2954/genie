@@ -44,9 +44,13 @@ pub fn names(kind: Kind, mut reader: impl BufRead) -> Result<Vec<Entry>, Error> 
     Ok(found)
 }
 
-/// The names that find a feature. They are its name and its own ID, as the ID of a transcript.
+/// The names that find a feature. They are its name, its own ID, as the ID of a transcript, and
+/// the locus tag of its gene.
 pub fn entries(contig: &str, feature: &Feature) -> Vec<Entry> {
-    named(contig, feature.span(), [Some(feature.name()), feature.id()])
+    let mut fields = feature.extra().split('\t');
+    let tag = fields.find_map(|field| field.strip_prefix("locus_tag="));
+    let names = [Some(feature.name()), feature.id(), tag];
+    named(contig, feature.span(), names)
 }
 
 fn record_entries(record: &gff::Record) -> Vec<Entry> {
@@ -56,17 +60,23 @@ fn record_entries(record: &gff::Record) -> Vec<Entry> {
     let name = ["Name", "gene_name", "gene"]
         .iter()
         .find_map(|key| record.get(key));
-    named(&record.contig, record.span, [name, gff::own_id(record)])
+    let names = [name, gff::own_id(record), record.get("locus_tag")];
+    named(&record.contig, record.span, names)
 }
 
-fn named(contig: &str, span: Region, names: [Option<&str>; 2]) -> Vec<Entry> {
-    let names = names.into_iter().flatten().filter(|name| !name.is_empty());
-    let entry = |name: &str| Entry {
-        name: name.to_owned(),
-        contig: contig.to_owned(),
-        span,
-    };
-    names.map(entry).collect()
+/// An entry for each name, without the empty ones and the ones that are there already.
+fn named(contig: &str, span: Region, names: [Option<&str>; 3]) -> Vec<Entry> {
+    let mut found: Vec<Entry> = Vec::new();
+    for name in names.into_iter().flatten() {
+        if !name.is_empty() && found.iter().all(|entry| entry.name != name) {
+            found.push(Entry {
+                name: name.to_owned(),
+                contig: contig.to_owned(),
+                span,
+            });
+        }
+    }
+    found
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -287,7 +297,7 @@ mod tests {
 
     use genie_core::{Feature, Region, Strand};
 
-    use super::{Entry, Kind, Table, cut, names, query, read_table};
+    use super::{Entry, Kind, Table, cut, entries, names, query, read_table};
     use crate::Error;
     use crate::{
         bgzf::{
@@ -408,6 +418,45 @@ mod tests {
                 entry("NM_1.2", "chr1", 1_000, 2_000),
             ]
         );
+    }
+
+    /// People know the genes of bacteria by their locus tags, as b0149 for mrcB of E. coli.
+    #[test]
+    fn locus_tags_are_names() {
+        let line = |attributes: &str| {
+            let line = format!("chr1\t.\tgene\t1001\t2000\t.\t+\t.\t{attributes}");
+            let found = names(Kind::Gff, line.as_bytes()).unwrap();
+            assert!(
+                found
+                    .iter()
+                    .all(|found| found.span == Region::between(1_000, 2_000))
+            );
+            found
+                .into_iter()
+                .map(|found| found.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            line("ID=gene-b0149;Name=mrcB;locus_tag=b0149"),
+            ["mrcB", "gene-b0149", "b0149"]
+        );
+        assert_eq!(
+            line("ID=gene-YOL153C;Name=YOL153C;locus_tag=YOL153C"),
+            ["YOL153C", "gene-YOL153C"]
+        );
+        let feature = |extra: &str| {
+            let feature = Feature::new("NP_1.1", Region::between(1_000, 2_000), Strand::Forward)
+                .with_label("mrcB")
+                .with_extra(extra);
+            let found = entries("chr1", &feature);
+            found
+                .into_iter()
+                .map(|found| found.name)
+                .collect::<Vec<_>>()
+        };
+        let extra = "type=CDS\tgene=mrcB\tlocus_tag=b0149\tcodon_start=1";
+        assert_eq!(feature(extra), ["mrcB", "NP_1.1", "b0149"]);
+        assert_eq!(feature("type=CDS\told_locus_tag=x"), ["mrcB", "NP_1.1"]);
     }
 
     #[test]
