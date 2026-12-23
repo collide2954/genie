@@ -16,8 +16,27 @@ pub fn is_name(name: &str) -> bool {
         .any(|end| name.ends_with(end))
 }
 
-/// The letter of an amino acid. Methionine with selenium counts as methionine, because it takes its
-/// place in crystals.
+/// The letter of the amino acid that a modified one was before, such as serine for a serine with a
+/// phosphate. Files have them as other molecules. Methionine with selenium takes the place of
+/// methionine in crystals.
+fn before(name: &str) -> Option<u8> {
+    Some(match name {
+        "CAS" | "CME" | "CSD" | "CSO" | "CSX" | "OCS" => b'C',
+        "CGU" => b'E',
+        "HIC" | "NEP" => b'H',
+        "ALY" | "KCX" | "LLP" | "M3L" | "MLY" | "MLZ" => b'K',
+        "CXM" | "FME" | "MSE" => b'M',
+        "HYP" => b'P',
+        "PCA" => b'Q',
+        "AGM" | "CIR" => b'R',
+        "SEP" => b'S',
+        "TPO" => b'T',
+        "PTR" | "TYS" => b'Y',
+        _ => return None,
+    })
+}
+
+/// The letter of an amino acid.
 fn letter(name: &str) -> u8 {
     match name {
         "ALA" => b'A',
@@ -32,7 +51,7 @@ fn letter(name: &str) -> u8 {
         "ILE" => b'I',
         "LEU" => b'L',
         "LYS" => b'K',
-        "MET" | "MSE" => b'M',
+        "MET" => b'M',
         "PHE" => b'F',
         "PRO" => b'P',
         "SEC" => b'U',
@@ -41,7 +60,7 @@ fn letter(name: &str) -> u8 {
         "TRP" => b'W',
         "TYR" => b'Y',
         "VAL" => b'V',
-        _ => b'X',
+        _ => before(name).unwrap_or(b'X'),
     }
 }
 
@@ -133,7 +152,7 @@ fn pdb(text: &str) -> Result<Model, Error> {
         }
         // Calcium has the same name as an alpha carbon, but it starts at the column before.
         let amino = part(17, 20);
-        let is_amino = kind == "ATOM  " || (kind == "HETATM" && amino == "MSE");
+        let is_amino = kind == "ATOM  " || (kind == "HETATM" && before(amino).is_some());
         if !is_amino || part(12, 16) != " CA " {
             continue;
         }
@@ -265,7 +284,7 @@ fn mmcif(text: &str) -> Result<Model, Error> {
             return Ok(model);
         }
         let own: Vec<&str> = wanted.iter().map(|column| row[*column]).collect();
-        if own[0] != "CA" || (cell(group) == "HETATM" && own[1] != "MSE") {
+        if own[0] != "CA" || (cell(group) == "HETATM" && before(own[1]).is_none()) {
             continue;
         }
         let atom = Atom {
@@ -373,6 +392,18 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
         let short = "ATOM      2  CA  SER A  94      60.913  35.391  94.081";
         let model = read(short.as_bytes()).unwrap();
         assert_eq!(model.chains[0].residues[0].score.to_bits(), 0);
+    }
+
+    /// Files write a modified amino acid as another molecule, as they do with calcium.
+    #[test]
+    fn modified_amino_acids_count() {
+        for (name, amino) in [("SEP", b'S'), ("PTR", b'Y')] {
+            for (text, chain) in [(PDB, 1), (CIF, 0)] {
+                let model = read(text.replace("MSE", name).as_bytes()).unwrap();
+                let last = model.chains[chain].residues.last().unwrap();
+                assert_eq!(last.amino, amino, "{name}");
+            }
+        }
     }
 
     /// The files of related proteins can have the same numbers. A letter after a number then tells
@@ -523,5 +554,9 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
                      TRP TYR VAL UNK";
         let letters: Vec<u8> = names.split_whitespace().map(letter).collect();
         assert_eq!(letters, b"ARNDCQEGHILKMMFPUSTWYVX");
+        let names = "CAS CME CSD CSO CSX OCS CGU HIC NEP ALY KCX LLP M3L MLY MLZ CXM FME MSE HYP \
+                     PCA AGM CIR SEP TPO PTR TYS";
+        let letters: Vec<u8> = names.split_whitespace().map(letter).collect();
+        assert_eq!(letters, b"CCCCCCEHHKKKKKKMMMPQRRSTYY");
     }
 }
