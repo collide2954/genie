@@ -7036,8 +7036,8 @@ ORIGIN
         assert_eq!(session.drawing, drawing, "a new reference keeps the sizes");
     }
 
-    #[test]
-    fn the_widest_view_that_loads_reads_is_a_setting() {
+    /// A read track on a contig of 50 Mb, with a view of 100 kb. That is too wide for reads.
+    fn with_a_wide_view() -> Genie {
         let records = vec![FaiRecord {
             name: "chr1".to_owned(),
             length: 50_000_000,
@@ -7051,6 +7051,29 @@ ORIGIN
         let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
         let _ = genie.update(Message::TrackOpened(Ok(read_source("reads.bam"))));
         go(&mut genie, "chr1:100,001-200,000");
+        genie
+    }
+
+    #[test]
+    fn tables_of_reads_ask_to_zoom_in_when_the_view_is_too_wide() {
+        let mut genie = with_a_wide_view();
+        for (open, words) in [
+            (Message::Isoforms(Isoforming::Open(0)), "isoforms"),
+            (Message::Splicing(Splicing::Open(0)), "splice junctions"),
+        ] {
+            let _ = genie.update(open);
+            let words = format!("Zoom in to see the {words}.");
+            assert!(shows(&genie, &words), "{words}");
+        }
+        go(&mut genie, "chr1:100,001-101,000");
+        assert!(shows(&genie, "No splice junctions in view."));
+        let _ = genie.update(Message::Isoforms(Isoforming::Open(0)));
+        assert!(shows(&genie, "No spliced reads in view."));
+    }
+
+    #[test]
+    fn the_widest_view_that_loads_reads_is_a_setting() {
+        let mut genie = with_a_wide_view();
         let loads = |genie: &Genie| last(genie).slot.wanted.is_some();
         assert!(shows(&genie, "Zoom in to see the reads") && !loads(&genie));
         let set = super::Preferring::Set("read-span", "100".to_owned());

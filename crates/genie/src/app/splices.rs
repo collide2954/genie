@@ -21,6 +21,7 @@ use crate::theme::tokens;
 use crate::{font, style};
 
 const NONE_IN_VIEW: &str = "No splice junctions in view.";
+const ZOOM_IN: &str = "Zoom in to see the splice junctions.";
 const NO_DIFFERENCE: &str = "The track shows no splicing difference in view.";
 const NONE_DIFFER: &str = "No junction in view differs.";
 /// The widths of the columns for the place, the reads and the PSI of each group, the difference
@@ -359,6 +360,7 @@ impl Genie {
             return;
         }
         let found = match view::splicing_piles(session, track, 0) {
+            None if view::is_too_wide(session, track, 0) => Err(ZOOM_IN),
             None => Err(NONE_IN_VIEW),
             Some(piles) => match view::shown_splicing(session, track, 0) {
                 None => Err(NO_DIFFERENCE),

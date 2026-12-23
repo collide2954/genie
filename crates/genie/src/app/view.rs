@@ -1212,6 +1212,11 @@ fn signal_body(
     Body::Scene(primitives, height)
 }
 
+/// Whether the view of a panel is too wide for the data of a track.
+pub(super) fn is_too_wide(session: &Session, track: &Track, panel: usize) -> bool {
+    session.shown(session.view(panel)).widest > session.drawing.span(track)
+}
+
 /// What a track shows when the view is too wide for its data.
 fn zoom_hint(track: &Track) -> &'static str {
     if track.source.has_reads() {
@@ -1240,7 +1245,7 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
     if let Some(words) = hint {
         return Body::Hint(words.to_owned());
     }
-    if frame.widest > session.drawing.span(track) {
+    if is_too_wide(session, track, panel) {
         return Body::Hint(zoom_hint(track).to_owned());
     }
     let baf = slot.data(contig).filter(|data| data.options.baf.is_some());

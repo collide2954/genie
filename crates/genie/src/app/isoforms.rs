@@ -556,8 +556,8 @@ impl Genie {
         }
         let found = match track.slot(0).data(contig).map(|data| &data.content) {
             Some(Content::Reads(pile)) => Ok(table_rows(session, pile, (table.all, table.sort))),
-            Some(_) => Err(ZOOM_IN),
-            None => Err(NONE_IN_VIEW),
+            None if !view::is_too_wide(session, track, 0) => Err(NONE_IN_VIEW),
+            _ => Err(ZOOM_IN),
         };
         table.found = Some((key, found));
     }
