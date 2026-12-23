@@ -406,19 +406,22 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
         // A table can come without the kind, the score and the model.
         let bare = "data_x\nloop_\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
                     _atom_site.auth_asym_id\n_atom_site.auth_seq_id\n_atom_site.Cartn_x\n\
-                    _atom_site.Cartn_y\n_atom_site.Cartn_z\nCA GLY A 7 1 2 3\nCA ALA A 8 4 5 6\n\
-                    data_y CA GLY A 9 1 2 3\n";
-        let model = read(bare.as_bytes()).unwrap();
+                    _atom_site.Cartn_y\n_atom_site.Cartn_z\nCA GLY A 7 1 2 3\nCA ALA A 8 4 5 6\n";
         let found = [
             residue(7, b'G', [1.0, 2.0, 3.0], 0.0),
             residue(8, b'A', [4.0, 5.0, 6.0], 0.0),
         ];
-        assert_eq!(model.chains[0].residues, found);
+        // The next table, name or file ends the table, so its cells are no atoms.
+        for end in ["loop_", "_other.id", "data_y"] {
+            let text = format!("{bare}{end} . . . . . .\nCA GLY A 9 1 2 3\n");
+            let model = read(text.as_bytes()).unwrap();
+            assert_eq!(model.chains[0].residues, found, "{end}");
+        }
     }
 
     #[test]
     fn words_stand_in_quotes_and_in_lines() {
-        let text = "a 'b c' \"d'e\" 'f'g' # not here\n;two\nlines\n; h;i\n;end";
+        let text = "a 'b c' \"d'e\" 'f'g' # not here\n;two\nlines\n; h;i ;k\n;end";
         let words = Words {
             rest: text,
             fresh: true,
@@ -434,6 +437,7 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
                 quoted("f'g"),
                 quoted("two\nlines"),
                 ("h;i", false),
+                (";k", false),
                 quoted("end"),
             ]
         );

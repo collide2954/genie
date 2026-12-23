@@ -990,6 +990,19 @@ SQ   Sequence 30 BP; 8 A; 7 C; 7 G; 8 T; 0 other;
         );
     }
 
+    /// The first line tells the name and the length of a record without a sequence.
+    #[test]
+    fn records_can_come_without_a_sequence() {
+        let text = "LOCUS       NC_000001    120 bp    DNA     linear   VRL 01-JAN-2020\n//\n\
+                    ID   X56734; circular; mRNA; STD; PLN; 1859 BP.\n//\n";
+        let records = read(text.as_bytes()).unwrap();
+        let found: Vec<(&str, u64, bool)> = records
+            .iter()
+            .map(|record| (record.name.as_str(), record.length, record.circular))
+            .collect();
+        assert_eq!(found, [("NC_000001", 120, false), ("X56734", 1859, true)]);
+    }
+
     #[test]
     fn other_files_are_not_genbank() {
         let error = read(">chr1\nACGT\n".as_bytes()).unwrap_err();
