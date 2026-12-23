@@ -293,16 +293,29 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
                 return vec![feature];
             }
             let spans = |kinds: &[&str]| spans(&children, kinds);
+            // The CDS lines of GTF leave the stop codon out.
+            let stop = spans(&STOP);
             let mut blocks = spans(&EXONS);
             if blocks.is_empty() {
                 blocks = spans(&PIECES);
+                for part in &stop {
+                    add(&mut blocks, *part);
+                }
             }
-            // The CDS lines of GTF leave the stop codon out.
             let coding = spans(&CODING).into_iter().reduce(Region::hull);
-            let coding = coding.map(|coding| spans(&STOP).into_iter().fold(coding, Region::hull));
+            let coding = coding.map(|coding| stop.into_iter().fold(coding, Region::hull));
             vec![feature.with_blocks(blocks).with_coding(coding)]
         })
         .collect()
+}
+
+/// Adds a part to the block that it touches. A part that touches no block is a block.
+fn add(blocks: &mut Vec<Region>, part: Region) {
+    let touches = |block: &&mut Region| block.start() <= part.end() && part.start() <= block.end();
+    match blocks.iter_mut().find(touches) {
+        Some(block) => *block = block.hull(part),
+        None => blocks.push(part),
+    }
 }
 
 /// The places of the parts of some kinds.

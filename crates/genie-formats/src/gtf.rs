@@ -212,6 +212,35 @@ mod tests {
         assert_eq!(found, Region::between(150, 350));
     }
 
+    /// The genes of bacteria have no exon lines in the files of NCBI.
+    #[test]
+    fn genes_without_exons_have_the_stop_codon_in_their_blocks() {
+        let blocks = |strand: char, lines: &[(&str, u64, u64)]| {
+            let line = |&(kind, start, end): &(&str, u64, u64)| {
+                let ids = "gene_id \"g1\"; transcript_id \"t1\";";
+                format!("chr1\tsrc\t{kind}\t{start}\t{end}\t.\t{strand}\t.\t{ids}")
+            };
+            let lines: Vec<String> = lines.iter().map(line).collect();
+            let found = features(&lines.iter().map(String::as_str).collect::<Vec<_>>());
+            let ends = |block: &Region| (block.start(), block.end());
+            assert_eq!(found[0].coding(), Some(found[0].span()));
+            found[0].blocks().iter().map(ends).collect::<Vec<_>>()
+        };
+        let (cds, stop) = ("CDS", "stop_codon");
+        let found = blocks('+', &[(cds, 101, 200), (stop, 201, 203)]);
+        assert_eq!(found, [(100, 203)]);
+        let found = blocks('-', &[(cds, 104, 200), (stop, 101, 103)]);
+        assert_eq!(found, [(100, 200)]);
+        // The stop codon can be in two exons, or in an exon of its own.
+        let found = blocks('+', &[(cds, 101, 198), (stop, 199, 200), (stop, 301, 301)]);
+        assert_eq!(found, [(100, 200), (300, 301)]);
+        let found = blocks('-', &[(cds, 301, 400), (stop, 101, 103)]);
+        assert_eq!(found, [(100, 103), (300, 400)]);
+        // The two parts of a protein whose frame shifts overlap, and they stay two parts.
+        let found = blocks('-', &[(cds, 176, 400), (cds, 104, 176), (stop, 101, 103)]);
+        assert_eq!(found, [(100, 176), (175, 400)]);
+    }
+
     /// NCBI has the name of a gene in `gene`, and its gene lines have an empty transcript ID.
     #[test]
     fn genes_of_ncbi_have_their_name() {
