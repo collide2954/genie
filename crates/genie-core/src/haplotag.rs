@@ -6,8 +6,6 @@ use crate::alignment::{Alignment, Op};
 
 /// The least quality of a base that votes.
 pub const LEAST_QUALITY: u8 = 20;
-/// The fewest votes that give a read a haplotype.
-pub const LEAST_VOTES: u32 = 2;
 
 /// A phased heterozygous SNV of a sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +27,8 @@ pub fn haplotype(alignment: &Alignment, sites: &[Phased]) -> Option<i64> {
 /// The phase set and the haplotype of a read, 1 or 2, from the phased SNVs that it covers, in
 /// the order of their places. Each base of the read with a quality of `LEAST_QUALITY` or more
 /// votes for the haplotype with that base, in each phase set apart. The set with the most votes
-/// decides. The read gets its haplotype with more votes when it has `LEAST_VOTES` votes or more
-/// and twice the votes of the other. Else the read has no haplotype.
+/// decides. The read gets its haplotype with more votes when it has twice the votes of the other
+/// one or more. Else the read has no haplotype.
 pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
     let mut votes: Vec<(u64, [u32; 2])> = Vec::new();
     let (mut at, mut index) = (alignment.start, 0_usize);
@@ -79,7 +77,7 @@ pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
     } else {
         (counts[1], counts[0], 2)
     };
-    (winner >= LEAST_VOTES && winner >= 2 * other && winner > other).then_some((*set, haplotype))
+    (winner >= 2 * other).then_some((*set, haplotype))
 }
 
 /// In each phase set, the reads with an HP tag of 1 or 2 that also get a haplotype from the phased
@@ -200,14 +198,20 @@ mod tests {
             Some(1)
         );
         assert_eq!(haplotype(&read(8, &all, "nnAnTnnnnn", &[]), &sites()), None);
-        assert_eq!(
-            haplotype(&read(8, &all, "nnAnCnGnnn", &[2, 4]), &sites()),
-            None
-        );
-        assert_eq!(
-            haplotype(&read(13, &all, "nAnnnnnnnn", &[]), &sites()),
-            None
-        );
+        assert_eq!(haplotype(&read(8, &all, "nnnnnnnnnn", &[]), &sites()), None);
+    }
+
+    /// Most short reads cover one SNV at most. One base of good quality is enough.
+    #[test]
+    fn one_base_gives_a_read_its_haplotype() {
+        let all = [(Op::Match, 10)];
+        let found = |bases: &str, low: &[usize]| haplotype(&read(8, &all, bases, low), &sites());
+        assert_eq!(found("nnAnnnnnnn", &[]), Some(1));
+        assert_eq!(found("nnnnnnAnnn", &[]), Some(2));
+        assert_eq!(found("nnAnTnGnnn", &[2, 4]), Some(1));
+        assert_eq!(found("nnAnCnGnnn", &[2, 4, 6]), None);
+        let other_base = read(13, &all, "nCnnnnnnnn", &[]);
+        assert_eq!(haplotype(&other_base, &sites()), None);
     }
 
     #[test]
