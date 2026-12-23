@@ -756,7 +756,7 @@ fn remote(message: String) -> Error {
 mod tests {
     use std::time::Duration;
 
-    use super::{Gate, Url, download_in, fetch, get, post, refused};
+    use super::{Answer, Gate, Url, busy_wait, download_in, fetch, get, post, refused};
     use crate::server::serve;
 
     /// A post sends its body and gives the answer. A busy server gets the body again.
@@ -816,6 +816,38 @@ mod tests {
         assert!(ask("/chunked/a.bin", &[], 4_999).is_err());
     }
 
+    /// An answer comes after 5 redirects or fewer, and a busy server gets 3 requests.
+    #[test]
+    fn whole_answers_stop_after_redirects_and_busy_servers() {
+        let server = serve(vec![("/a.bin".to_owned(), data())]);
+        let ask = |path: &str| super::ask(&Url::parse(&server.url(path)).unwrap(), &[], 5_000);
+        let redirects = |count| ask(&format!("{}/a.bin", "/redirect".repeat(count)));
+        assert_eq!(redirects(5).unwrap().0, 200);
+        let error = redirects(6).unwrap_err().to_string();
+        assert!(error.ends_with("has too many redirects."), "{error}");
+        let before = server.requests();
+        let error = ask("/jammed/a.bin").unwrap_err().to_string();
+        assert!(error.contains("is busy (503"), "{error}");
+        assert_eq!(server.requests() - before, 3);
+    }
+
+    /// A login is for one server. Another server that this one names gets the range alone.
+    #[test]
+    fn another_server_does_not_get_the_login() {
+        let (server, other) = (serve(Vec::new()), serve(Vec::new()));
+        let headers = [("Authorization", "Bearer x"), ("Range", "bytes=0-9")]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let sent = |location: &str| {
+            let url = Url::parse(&server.url(&format!("/redirect{location}"))).unwrap();
+            let (status, body) = super::ask(&url, &headers, 5_000).unwrap();
+            assert_eq!(status, 200);
+            let lines = String::from_utf8(body).unwrap();
+            ["Authorization: Bearer x", "Range: bytes=0-9"].map(|line| lines.contains(line))
+        };
+        assert_eq!(sent("/headers"), [true, true]);
+        assert_eq!(sent(&other.url("/headers")), [false, true]);
+    }
+
     /// A header cannot start a new line, and it cannot change what genie says about the message.
     #[test]
     fn headers_of_others_cannot_break_a_request() {
@@ -827,9 +859,11 @@ mod tests {
             header("host", "evil"),
             header("Content-Length", "9"),
             header("", "a"),
+            header("X-Api_Key", "y"),
             header("Range", "bytes=0-9"),
         ]);
-        assert_eq!(lines, "Authorization: Bearer x\r\nRange: bytes=0-9\r\n");
+        let kept = "Authorization: Bearer x\r\nX-Api_Key: y\r\nRange: bytes=0-9\r\n";
+        assert_eq!(lines, kept);
     }
 
     #[test]
@@ -1027,6 +1061,32 @@ mod tests {
             format!("The server of {later} is busy (429 Too Many Requests). Try again later.")
         );
         assert_eq!(server.requests(), 7);
+    }
+
+    /// Without the seconds of the server, each wait is longer than the last one. genie waits 30
+    /// seconds at most.
+    #[test]
+    fn waits_for_busy_servers_grow_and_have_a_limit() {
+        let url = Url::parse("https://example.org/a.bam").unwrap();
+        let wait = |asked: Option<u64>, tries| {
+            let seconds = asked.map(|seconds| ("retry-after".to_owned(), seconds.to_string()));
+            let answer = Answer {
+                status: 503,
+                reason: "Service Unavailable".to_owned(),
+                headers: seconds.into_iter().collect(),
+                body: Vec::new(),
+            };
+            let wait = busy_wait(&url, &answer, tries).ok();
+            wait.map(|wait| wait.as_secs())
+        };
+        assert_eq!(
+            [1, 2, 3].map(|tries| wait(None, tries)),
+            [Some(2), Some(4), None]
+        );
+        assert_eq!(
+            [0, 30, 31].map(|asked| wait(Some(asked), 1)),
+            [Some(0), Some(30), None]
+        );
     }
 
     /// The API key of UCSC and other secrets in an address do not show in messages and logs.

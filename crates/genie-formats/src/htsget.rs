@@ -190,8 +190,9 @@ impl Source {
         }
     }
 
-    /// The bytes of parts of a file, one after the other. Some parts come at the same time.
-    fn file(&self, pieces: &[Piece]) -> Result<Vec<u8>, Error> {
+    /// The bytes of parts of a file, one after the other, which can be `most` bytes. Some parts
+    /// come at the same time.
+    fn file(&self, pieces: &[Piece], most: u64) -> Result<Vec<u8>, Error> {
         let next = AtomicUsize::new(0);
         let work = || {
             let mut own = Vec::new();
@@ -219,11 +220,11 @@ impl Source {
         let mut file = Vec::new();
         for (_, part) in parts {
             file.extend(part?);
-            if file.len() as u64 > MOST {
+            if file.len() as u64 > most {
                 return Err(failed(format!(
                     "The part of {} is larger than {} MB. Zoom in.",
                     self.url.shown(),
-                    MOST >> 20
+                    most >> 20
                 )));
             }
         }
@@ -239,7 +240,7 @@ impl Source {
         } else {
             pieces.truncate(1);
         }
-        self.file(&pieces)
+        self.file(&pieces, MOST)
     }
 
     /// A file with the reads or the variants of a region of a contig. It can have more of them.
@@ -251,7 +252,7 @@ impl Source {
             ("end", end.as_str()),
         ];
         let pieces = self.pieces(&query)?;
-        self.file(&pieces)
+        self.file(&pieces, MOST)
     }
 }
 
@@ -374,6 +375,10 @@ mod tests {
         file.extend(10..20);
         file.extend(50..55);
         assert_eq!(one.slice("chr1", Region::between(0, 9)).unwrap(), file);
+        let pieces = one.pieces(&[]).unwrap();
+        assert_eq!(one.file(&pieces, 19).unwrap(), file);
+        let error = one.file(&pieces, 18).unwrap_err().to_string();
+        assert!(error.contains("is larger than"), "{error}");
         let error = source(&address("/reads/other")).header().unwrap_err();
         assert!(
             error.to_string().ends_with("is not an htsget ticket."),

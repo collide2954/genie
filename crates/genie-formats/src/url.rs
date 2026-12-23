@@ -482,6 +482,14 @@ mod tests {
     }
 
     #[test]
+    fn addresses_of_htsget_servers_are_known() {
+        let is_htsget = |text: &str| Url::parse(text).unwrap().is_htsget();
+        assert!(is_htsget("htsget://example.org/reads/NA12878"));
+        assert!(is_htsget("htsget+http://localhost:3000/reads/NA12878"));
+        assert!(!is_htsget("https://example.org/reads/NA12878"));
+    }
+
+    #[test]
     fn names_decode_the_escapes_that_file_names_can_hold() {
         let name = |text: &str| Url::parse(text).unwrap().name();
         assert_eq!(

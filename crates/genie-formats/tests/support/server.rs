@@ -129,6 +129,17 @@ impl Drop for Meeting<'_> {
     }
 }
 
+/// The headers of a request with the empty line after them, or nothing when the connection ends.
+fn headers(reader: &mut impl BufRead) -> Option<String> {
+    let mut lines = String::new();
+    while lines != "\r\n" && !lines.ends_with("\r\n\r\n") {
+        if reader.read_line(&mut lines).unwrap_or(0) == 0 {
+            return None;
+        }
+    }
+    Some(lines)
+}
+
 fn answer(stream: TcpStream, files: &HashMap<String, Vec<u8>>, counts: &Counts) {
     let Ok(copy) = stream.try_clone() else {
         return;
@@ -141,30 +152,14 @@ fn answer(stream: TcpStream, files: &HashMap<String, Vec<u8>>, counts: &Counts) 
             return;
         }
         let target = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
-        let mut range = None;
-        let mut length = 0;
-        loop {
-            let mut header = String::new();
-            if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                return;
-            }
-            let header = header.trim_end();
-            if header.is_empty() {
-                break;
-            }
-            if let Some(value) = header.strip_prefix("Range: bytes=")
-                && let Some((start, end)) = value.split_once('-')
-            {
-                range = Some((
-                    start.parse::<usize>().unwrap(),
-                    end.parse::<usize>().unwrap(),
-                ));
-            }
-            if let Some(value) = header.strip_prefix("Content-Length: ") {
-                length = value.parse::<usize>().unwrap_or(0);
-            }
-        }
-        let mut posted = vec![0; length];
+        let Some(headers) = headers(&mut reader) else {
+            return;
+        };
+        let value = |name: &str| headers.lines().find_map(|line| line.strip_prefix(name));
+        let range = value("Range: bytes=").and_then(|range| range.split_once('-'));
+        let range = range.map(|(start, end)| (start.parse().unwrap(), end.parse().unwrap()));
+        let length = value("Content-Length: ").and_then(|length| length.parse().ok());
+        let mut posted = vec![0; length.unwrap_or(0)];
         if reader.read_exact(&mut posted).is_err() {
             return;
         }
@@ -180,10 +175,16 @@ fn answer(stream: TcpStream, files: &HashMap<String, Vec<u8>>, counts: &Counts) 
             }
             continue;
         }
-        // The body of a post comes back as the answer.
-        if path == "/echo" {
+        // The body of a post comes back as the answer, or the headers of a request.
+        if path == "/echo" || path == "/headers" {
+            let body = if path == "/echo" {
+                &posted
+            } else {
+                headers.as_bytes()
+            };
+            let length = body.len();
             let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
-            if writer.write_all(head.as_bytes()).is_err() || writer.write_all(&posted).is_err() {
+            if writer.write_all(head.as_bytes()).is_err() || writer.write_all(body).is_err() {
                 return;
             }
             continue;
