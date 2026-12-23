@@ -1,6 +1,8 @@
 //! The reads that have the alleles of a variant, and the comparison of a normal sample with the
 //! other samples at the variant.
 
+use std::collections::HashMap;
+
 use crate::Region;
 use crate::alignment::{Alignment, Op};
 
@@ -11,6 +13,11 @@ pub const LEAST_READS: u32 = 3;
 pub const LEAST_SHARE: f64 = 0.05;
 /// The most share of the reads of the normal sample that can have an allele by errors.
 pub const MOST_ERRORS: f64 = 0.02;
+/// The bases on each side of a variant where the aligner can put the same change in another way.
+pub const NEAR: u64 = 20;
+/// The least share of the reads with one insertion or deletion that shows it in a sample. Reads
+/// with errors in a repeat have a smaller share.
+pub const GAP_SHARE: f64 = 0.2;
 
 /// The allele of a read at a variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +71,13 @@ fn spelled(read: &Alignment, span: Region, after: bool) -> Option<&[u8]> {
     read.bases.get(first..last.max(first))
 }
 
+/// Whether an allele of a variant is an insertion or a deletion.
+fn has_gap(reference: &str, alternates: &[String]) -> bool {
+    alternates
+        .iter()
+        .any(|other| other.len() != reference.len())
+}
+
 /// The allele of a read at a variant, whose reference allele starts at `position`. Nothing for a
 /// read that does not have all bases of the place, or that has no sequence.
 pub fn allele(
@@ -77,10 +91,7 @@ pub fn allele(
     }
     let span = Region::between(position, position + reference.len() as u64);
     // The bases of an insertion come after the last base of the reference allele.
-    let after = alternates
-        .iter()
-        .any(|other| other.len() != reference.len());
-    let bases = spelled(read, span, after)?;
+    let bases = spelled(read, span, has_gap(reference, alternates))?;
     let is = |allele: &str| bases.eq_ignore_ascii_case(allele.as_bytes());
     Some(if is(reference) {
         Allele::Reference
@@ -98,12 +109,53 @@ pub struct Support {
     pub alternate: u32,
     /// All reads that have the bases of the place.
     pub depth: u32,
+    /// The most reads with one same insertion or deletion near a variant that is an insertion or
+    /// a deletion.
+    pub gap: u32,
+}
+
+/// The insertions and deletions of a read near a span. Each one has its start and its end on the
+/// reference, which are the same for an insertion, and its length.
+fn gaps(read: &Alignment, span: Region) -> impl Iterator<Item = (u64, u64, u32)> {
+    let near = span.expand(NEAR, u64::MAX);
+    let mut at = read.start;
+    let all = read.cigar.iter().map(move |&(op, length)| {
+        let start = at;
+        if op.consumes_reference() {
+            at += u64::from(length);
+        }
+        (start, at, op, length)
+    });
+    all.filter(move |(start, end, op, _)| {
+        matches!(op, Op::Insertion | Op::Deletion) && *start <= near.end() && *end >= near.start()
+    })
+    .map(|(start, end, _, length)| (start, end, length))
 }
 
 impl Support {
-    pub fn add(&mut self, allele: Allele) {
-        self.depth += 1;
-        self.alternate += u32::from(allele == Allele::Alternate);
+    /// Counts the reads of a sample at a variant, whose reference allele starts at `position`.
+    pub fn of<'a>(
+        reads: impl IntoIterator<Item = &'a Alignment>,
+        position: u64,
+        reference: &str,
+        alternates: &[String],
+    ) -> Self {
+        let span = Region::between(position, position + reference.len() as u64);
+        let is_gap = has_gap(reference, alternates);
+        let mut found = Self::default();
+        let mut counts: HashMap<(u64, u64, u32), u32> = HashMap::new();
+        for read in reads {
+            let Some(allele) = allele(read, position, reference, alternates) else {
+                continue;
+            };
+            found.depth += 1;
+            found.alternate += u32::from(allele == Allele::Alternate);
+            for gap in gaps(read, span).filter(|_| is_gap) {
+                *counts.entry(gap).or_default() += 1;
+            }
+        }
+        found.gap = counts.into_values().max().unwrap_or(0);
+        found
     }
 
     /// The share of the reads that have an alternate allele. Nothing without a read.
@@ -115,6 +167,11 @@ impl Support {
     fn shows(self) -> bool {
         self.alternate >= LEAST_READS && self.share().is_some_and(|share| share >= LEAST_SHARE)
     }
+
+    /// Whether the reads show an insertion or a deletion near the variant.
+    fn shows_gap(self) -> bool {
+        self.gap >= LEAST_READS && f64::from(self.gap) / f64::from(self.depth) >= GAP_SHARE
+    }
 }
 
 /// What the normal sample and the other samples say about a variant.
@@ -125,7 +182,8 @@ pub enum Origin {
     /// The normal sample has the variant.
     Germline,
     /// Another sample has the variant, and the normal sample cannot tell. It has fewer than
-    /// [`LEAST_DEPTH`] reads, or a small share of its reads has the variant.
+    /// [`LEAST_DEPTH`] reads, a small share of its reads has the variant, or its reads show another
+    /// insertion or deletion near it.
     Unsure,
     /// No sample has enough reads with the variant.
     Unseen,
@@ -140,7 +198,7 @@ pub fn origin(normal: Support, others: impl IntoIterator<Item = Support>) -> Ori
         return Origin::Unseen;
     }
     let clean = normal.share().is_some_and(|share| share <= MOST_ERRORS);
-    if normal.depth >= LEAST_DEPTH && clean {
+    if normal.depth >= LEAST_DEPTH && clean && !normal.shows_gap() {
         Origin::Somatic
     } else {
         Origin::Unsure
@@ -239,24 +297,95 @@ mod tests {
     }
 
     fn support(alternate: u32, depth: u32) -> Support {
-        Support { alternate, depth }
+        Support {
+            alternate,
+            depth,
+            gap: 0,
+        }
     }
 
     #[test]
     fn supports_count_the_reads_with_the_variant() {
-        let mut found = Support::default();
-        assert_eq!(found.share(), None);
-        for allele in [
-            Allele::Reference,
-            Allele::Alternate,
-            Allele::Other,
-            Allele::Alternate,
-            Allele::Reference,
-        ] {
-            found.add(allele);
-        }
+        assert_eq!(Support::default().share(), None);
+        let bases = ["ACGTAC", "ACTTAC", "ACATAC", "ACTTAC", "ACGTAC"];
+        let mut reads: Vec<Alignment> = bases
+            .iter()
+            .map(|bases| read(10, &[(Op::Match, 6)], bases))
+            .collect();
+        reads.push(read(13, &[(Op::Match, 6)], "TACGTA"));
+        let found = Support::of(&reads, 12, "G", &["T".to_owned()]);
         assert_eq!(found, support(2, 5));
         assert_eq!(found.share(), Some(0.4));
+    }
+
+    /// A read from 100 to 200 that has one gap.
+    fn gapped(at: u32, op: Op, length: u32) -> Alignment {
+        let rest = 100 - at - if op == Op::Deletion { length } else { 0 };
+        let cigar = [(Op::Match, at), (op, length), (Op::Match, rest)];
+        let bases = "A".repeat(200);
+        read(100, &cigar, &bases)
+    }
+
+    #[test]
+    fn supports_count_the_most_frequent_gap_near_the_variant() {
+        let gap = |reads: &[Alignment], reference: &str, alternate: &str| {
+            Support::of(reads, 150, reference, &[alternate.to_owned()]).gap
+        };
+        // The reads with the same gap count together.
+        let reads = [
+            gapped(40, Op::Deletion, 2),
+            gapped(40, Op::Deletion, 2),
+            gapped(40, Op::Deletion, 3),
+            gapped(41, Op::Deletion, 2),
+            gapped(40, Op::Insertion, 2),
+        ];
+        assert_eq!(gap(&reads, "A", "AC"), 2);
+        assert_eq!(gap(&reads, "A", "C"), 0, "a substitution");
+        assert_eq!(gap(&[], "A", "AC"), 0);
+        // The place is 20 bases or fewer from the variant, which is at 150 to 152.
+        for (read, found) in [
+            (gapped(29, Op::Insertion, 2), 0),
+            (gapped(30, Op::Insertion, 2), 1),
+            (gapped(72, Op::Insertion, 2), 1),
+            (gapped(73, Op::Insertion, 2), 0),
+            (gapped(26, Op::Deletion, 3), 0),
+            (gapped(27, Op::Deletion, 3), 1),
+            (gapped(72, Op::Deletion, 3), 1),
+            (gapped(73, Op::Deletion, 3), 0),
+            (gapped(40, Op::Match, 3), 0),
+        ] {
+            assert_eq!(
+                gap(std::slice::from_ref(&read), "AC", "A"),
+                found,
+                "{:?}",
+                read.cigar
+            );
+        }
+        // A read that does not have the bases of the place does not count.
+        let short = read(100, &[(Op::Match, 30), (Op::Deletion, 2)], &"A".repeat(30));
+        assert_eq!(gap(&[short], "A", "AC"), 0);
+    }
+
+    #[test]
+    fn a_normal_sample_with_another_gap_near_the_variant_cannot_tell() {
+        let normal = |gap: u32, depth: u32| Support {
+            gap,
+            ..support(0, depth)
+        };
+        for (normal, found) in [
+            (normal(3, 15), Origin::Unsure),
+            (normal(3, 16), Origin::Somatic),
+            (normal(2, 10), Origin::Somatic),
+            (normal(49, 64), Origin::Unsure),
+        ] {
+            assert_eq!(origin(normal, [support(12, 40)]), found, "{normal:?}");
+        }
+        let both = Support {
+            gap: 20,
+            ..support(20, 40)
+        };
+        assert_eq!(origin(both, [support(12, 40)]), Origin::Germline);
+        assert_eq!(origin(normal(30, 40), []), Origin::Unseen);
     }
 
     #[test]

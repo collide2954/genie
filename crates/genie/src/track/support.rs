@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use genie_core::Region;
-use genie_core::support::{Support, allele};
+use genie_core::support::Support;
 use genie_core::variant::Variant;
 
 use super::around::{Input, Progress};
@@ -96,13 +96,9 @@ fn support(load: &Load, reference: &Reference, row: &Row) -> Result<Option<Suppo
     let Content::Reads(pile) = &loaded.content else {
         return Ok(None);
     };
-    let mut found = Support::default();
+    let reads = pile.reads.iter().map(|read| &read.alignment);
     let start = row.span.start();
-    for read in &pile.reads {
-        if let Some(allele) = allele(&read.alignment, start, &row.reference, &row.alternates) {
-            found.add(allele);
-        }
-    }
+    let found = Support::of(reads, start, &row.reference, &row.alternates);
     Ok(Some(found))
 }
 

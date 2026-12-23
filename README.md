@@ -561,7 +561,7 @@ A table under the tracks counts the reads that have each variant of a file, in e
 - Click the name of the normal sample after **Normal**. genie picks a track with `normal`, `germline`, `control` or `blood` in its name. The column **Found** then compares it with the other tracks:
   - **Only in others** is a variant with 3 reads or more, and 5 % or more of the reads, in another track. The normal sample has 8 reads or more there, and 2 % of them or less have the variant.
   - **In normal** is a variant with 3 reads or more, and 5 % or more of the reads, in the normal sample.
-  - **Not sure** is a variant of another track for which the normal sample has too few reads, or some reads with the variant.
+  - **Not sure** is a variant of another track for which the normal sample has too few reads, or some reads with the variant. It is also an insertion or a deletion near another one in the normal sample, which can be the same change at another place. That other one is at most 20 bases away, in 3 reads or more and in 20 % or more of the reads.
   - **Few reads** is a variant that no track shows with enough reads.
 - Click **Only in others** to hide the other variants. Click a row to go to its variant, and click the name of a column to sort the rows by it.
 - The filter and the choices of each read track count, for example about duplicates. Down-sampling does not. A variant without bases, as `<DEL>`, has no row.
