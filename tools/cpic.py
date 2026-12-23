@@ -26,6 +26,8 @@ API = "https://api.cpicpgx.org/v1"
 BASES = "https://api.genome.ucsc.edu/getData/sequence?genome={};chrom={};start={};end={}"
 CHAIN = "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19.over.chain.gz"
 OUTPUT = Path("crates/genie-formats/data/cpic.tsv")
+# CPIC gives F508C as T>C, which makes serine. Cysteine needs T>G, as dbSNP has it in rs74571530.
+WRONG = {("CFTR", "g.117559594T>C"): ("g.117559594T>G", {"C": "G"})}
 # The bases around a place that must be the same in both genomes, and the bases to move a change.
 FLANK, MARGIN = 10, 500
 
@@ -133,6 +135,26 @@ def values(text: str, is_changed: bool) -> list[str]:
     return found
 
 
+def correct(alleles: dict[str, list[dict]]) -> list[str]:
+    """Corrects the definitions that are wrong in CPIC, and gives a line about each one. It stops
+    when CPIC no longer has the fault, so that the correction can go."""
+    notes = []
+    for (symbol, wrong), (right, bases) in WRONG.items():
+        found = [
+            value
+            for allele in alleles[symbol]
+            for value in allele["allele_location_value"]
+            if value["sequence_location"]["chromosomelocation"] == wrong
+        ]
+        if not found:
+            raise SystemExit(f"CPIC does not have {symbol} {wrong} any more")
+        for value in found:
+            value["sequence_location"]["chromosomelocation"] = right
+            value["variantallele"] = bases.get(value["variantallele"], value["variantallele"])
+        notes.append(f"# corrected: {symbol} {right}, which is {wrong} in CPIC")
+    return notes
+
+
 def natural(name: str) -> list:
     parts = re.split(r"(\d+)", name)
     return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in parts if part]
@@ -227,11 +249,13 @@ def main() -> None:
     for row in cpic("allele_definition", query):
         alleles[row["genesymbol"]].append(row)
     [newest] = cpic("change_log", "select=date,deployedrelease&order=date.desc&limit=1")
+    notes = correct(alleles)
     lift = Lift()
     lines = [
         "# source: CPIC, https://cpicpgx.org",
         f"# version: {newest['deployedrelease']} of {newest['date']}",
         "# license: CC0 1.0. tools/cpic.py writes this file.",
+        *notes,
         "gene\tallele\tfunction\thg38\thg19",
     ]
     for symbol in GENES:

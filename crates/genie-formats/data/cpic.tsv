@@ -1,6 +1,7 @@
 # source: CPIC, https://cpicpgx.org
 # version: v1.62.0 of 2026-12-09
 # license: CC0 1.0. tools/cpic.py writes this file.
+# corrected: CFTR g.117559594T>G, which is g.117559594T>C in CPIC
 gene	allele	function	hg38	hg19
 ABCG2	rs2231142 reference (G)	Normal function	=	=
 ABCG2	rs2231142 variant (T)	Decreased function	4-88131171-G-T	4-89052323-G-T
@@ -30,8 +31,8 @@ CFTR	E822K	ivacaftor responsive	7-117592631-G-A	7-117232685-G-A
 CFTR	E831X	ivacaftor responsive	7-117594930-G-T	7-117234984-G-T
 CFTR	F311L	ivacaftor responsive	7-117540161-T-C	7-117180215-T-C
 CFTR	F311del	ivacaftor responsive	7-117540156-CCTT-C	7-117180210-CCTT-C
-CFTR	F508C	ivacaftor responsive	7-117559594-T-C	7-117199648-T-C
-CFTR	F508C,S1251N	ivacaftor responsive	7-117559594-T-C,7-117642472-G-A	7-117199648-T-C,7-117282526-G-A
+CFTR	F508C	ivacaftor responsive	7-117559594-T-G	7-117199648-T-G
+CFTR	F508C,S1251N	ivacaftor responsive	7-117559594-T-G,7-117642472-G-A	7-117199648-T-G,7-117282526-G-A
 CFTR	F1052V	ivacaftor responsive	7-117611595-T-G	7-117251649-T-G
 CFTR	F1074L	ivacaftor responsive	7-117611663-T-A	7-117251717-T-A
 CFTR	G178E	ivacaftor responsive	7-117534319-G-A	7-117174373-G-A

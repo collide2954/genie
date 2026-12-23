@@ -450,6 +450,21 @@ NAT9\tfast\n";
         }
     }
 
+    /// CPIC has T>C for F508C, which makes serine. The table has the T>G of cysteine.
+    #[test]
+    fn the_table_of_cpic_has_the_right_change_for_f508c() {
+        for (genome, position) in [("hg38", 117_559_593), ("hg19", 117_199_647)] {
+            let table = read(CPIC.as_bytes(), genome).unwrap();
+            let cftr = table.genes.iter().find(|gene| gene.symbol == "CFTR");
+            let changes = cftr.unwrap().changes.iter();
+            let own: Vec<(&str, &str)> = changes
+                .filter(|change| change.position == position)
+                .map(|change| (change.reference.as_str(), change.alternate.as_str()))
+                .collect();
+            assert_eq!(own, [("T", "G")], "{genome}");
+        }
+    }
+
     fn fault(text: &str) -> (Option<u64>, Reason) {
         match read(text.as_bytes(), "hg38") {
             Err(Error::Format { line, reason }) => (Some(line), reason),
