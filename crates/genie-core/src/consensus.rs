@@ -429,7 +429,7 @@ impl Consensus {
 /// A step of the alignment of a sequence to another one. A base pairs with a base, is missing in
 /// the sequence, or is extra in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Pair,
     Missing,
     Extra,
@@ -493,7 +493,7 @@ impl Fronts<'_> {
 /// The steps of the alignment of `other` to `own` with the fewest differences. A gap in a repeat
 /// goes to the end of the repeat, so that all sequences have it at one place. Nothing for more
 /// than `MOST_DIFFERENCES` differences.
-fn steps(own: &[u8], other: &[u8]) -> Option<Vec<Step>> {
+pub(crate) fn steps(own: &[u8], other: &[u8]) -> Option<Vec<Step>> {
     let mut fronts = Fronts {
         own,
         other,

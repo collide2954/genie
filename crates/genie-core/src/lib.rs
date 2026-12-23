@@ -59,6 +59,7 @@ pub mod splicing;
 pub mod star;
 pub mod structure;
 pub mod support;
+pub mod tandem;
 pub mod taxa;
 mod tile;
 pub mod trio;
