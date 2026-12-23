@@ -438,6 +438,21 @@ impl Pangenome {
         String::from_utf8(text).ok()
     }
 
+    /// The bubbles of the graph on a reference.
+    pub fn bubbles(&self, reference: usize) -> Bubbles {
+        let same = |one: &[Step], other: &[Step]| self.is_same(one, other);
+        self.graph.bubbles(reference, same)
+    }
+
+    /// True for ways with the same bases. A segment without a sequence is the same as itself only.
+    fn is_same(&self, one: &[Step], other: &[Step]) -> bool {
+        if one == other {
+            return true;
+        }
+        self.length(one) == self.length(other)
+            && (self.text(one)).is_some_and(|text| self.text(other) == Some(text))
+    }
+
     fn length(&self, steps: &[Step]) -> u64 {
         steps
             .iter()
@@ -624,7 +639,7 @@ mod tests {
     /// The records of all bubbles of a contig on the first reference, with these rows.
     fn records(graph: &Pangenome, contig: &str, rows: &[usize]) -> Vec<String> {
         let reference = graph.graph.references[0];
-        let bubbles = graph.graph.bubbles(reference);
+        let bubbles = graph.bubbles(reference);
         let sites = bubbles.within(contig, Region::between(0, 1_000_000));
         sites
             .map(|site| graph.record((reference, &bubbles), contig, site, rows))
@@ -647,7 +662,7 @@ mod tests {
             ]
         );
         // The other reference has other positions, and the alleles go the other way.
-        let bubbles = graph.graph.bubbles(1);
+        let bubbles = graph.bubbles(1);
         let found = graph.variants((1, &bubbles), ("chr20", Region::between(0, 9)), &[2, 3]);
         let found = found.unwrap();
         assert_eq!(found.len(), 1);
@@ -673,6 +688,34 @@ mod tests {
         let wanted = "chr1\t3\t>s1>s4\tG\tT\t.\t.\tAC=1;AN=1;AF=1.000;NODES=>s3\tGT\t1\t.";
         assert_eq!(records(&graph, "chr1", &[2, 3]), [wanted]);
         assert_eq!(graph.graph.walks[0].start, 5);
+    }
+
+    /// Segments of a graph can have the same bases. A way with the bases of the reference is no
+    /// variant, and two ways with the same bases are one allele. A segment without a sequence is
+    /// the same as itself only.
+    #[test]
+    fn ways_with_the_same_bases_are_one_allele() {
+        let text = |ways: &str| {
+            format!(
+                "S\t1\tAC\nS\t2\tGA\nS\t3\tG\nS\t4\tA\nS\t5\tTC\nS\t6\tCC\nS\t7\t*\tLN:i:2\n\
+                 S\t8\t*\tLN:i:2\nP\tref\t1+,2+,6+\t*\n{ways}"
+            )
+        };
+        let calls = |ways: &str| records(&graph(&text(ways)).unwrap(), "ref", &[1, 2, 3]);
+        // The reverse of segment 5 is GA too.
+        let same = "P\ta\t1+,3+,4+,6+\t*\nP\tb\t1+,5-,6+\t*\nP\tc\t1+,2+,6+\t*\n";
+        assert_eq!(calls(same), [""; 0]);
+        let two = "P\ta\t1+,4+,3+,6+\t*\nP\tb\t1+,5-,6+\t*\nP\tc\t1+,5+,6+\t*\n";
+        assert_eq!(
+            calls(two),
+            [
+                "ref\t3\t>1>6\tGA\tAG,TC\t.\t.\tAC=1,1;AN=3;AF=0.333,0.333;NODES=>4>3,>5\tGT\t1\t0\t2"
+            ]
+        );
+        let unknown = "P\ta\t1+,7+,6+\t*\nP\tb\t1+,8+,6+\t*\nP\tc\t1+,7+,6+\t*\n";
+        let found = calls(unknown);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ends_with("NODES=>7,>8\tGT\t1\t2\t1"), "{found:?}");
     }
 
     /// The files of `minigraph` have the places of the segments and the links. They have no
@@ -711,7 +754,7 @@ mod tests {
             );
             let graph = graph(&text).unwrap();
             let found = records(&graph, "ref", &[1]);
-            let bubbles = graph.graph.bubbles(0);
+            let bubbles = graph.bubbles(0);
             let region = Region::between(0, 5_000);
             let variants = graph
                 .variants((0, &bubbles), ("ref", region), &[1])

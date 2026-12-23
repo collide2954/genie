@@ -105,7 +105,7 @@ impl GraphFile {
 
     fn bubbles(&self) -> (usize, Arc<Bubbles>) {
         let reference = self.reference.load(Ordering::Relaxed);
-        let find = || self.found.graph.bubbles(reference);
+        let find = || self.found.bubbles(reference);
         (reference, self.bubbles.get_or(reference as u64, find))
     }
 

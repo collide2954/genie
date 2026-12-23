@@ -77,7 +77,6 @@ pub struct Site {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Take {
     ends: [u32; 2],
-    site: usize,
     allele: usize,
 }
 
@@ -177,8 +176,10 @@ impl Graph {
         }
     }
 
-    /// Finds the bubbles on the walks of a haplotype that is the reference.
-    pub fn bubbles(&self, reference: usize) -> Bubbles {
+    /// Finds the bubbles on the walks of a haplotype that is the reference. `same` tells whether two
+    /// ways have the same bases. Such ways are one allele, and a way with the bases of the reference
+    /// is the reference.
+    pub fn bubbles(&self, reference: usize, same: impl Fn(&[Step], &[Step]) -> bool) -> Bubbles {
         let walks = self.walks.iter().enumerate();
         let own: Vec<(usize, &Walk)> = walks
             .filter(|(_, walk)| walk.haplotype == reference)
@@ -219,7 +220,11 @@ impl Graph {
             let start = places[walk][from] + self.lengths[step.segment()];
             Region::between(start, places[walk][to].max(start))
         };
-        found.finish(names, span)
+        let unite = |(walk, [from, to]): Key, ways: Ways| {
+            let inside = &own[walk].1.steps[from as usize + 1..to as usize];
+            unite(ways, inside, &same)
+        };
+        found.finish(names, span, unite)
     }
 }
 
@@ -227,6 +232,30 @@ impl Graph {
 type Ways = Vec<(Box<[Step]>, usize)>;
 /// The walk of the reference and the two steps around a bubble.
 type Key = (usize, [u32; 2]);
+
+/// Makes one allele of the ways with the same bases. Also gives the allele of each way, or nothing
+/// for a way that is the same as the reference.
+fn unite(
+    ways: Ways,
+    reference: &[Step],
+    same: impl Fn(&[Step], &[Step]) -> bool,
+) -> (Ways, Vec<Option<usize>>) {
+    let mut alleles: Ways = Vec::new();
+    let of_way = ways.into_iter().map(|(steps, count)| {
+        if same(&steps, reference) {
+            return None;
+        }
+        let known = alleles.iter().position(|(other, _)| same(&steps, other));
+        let at = known.unwrap_or_else(|| {
+            alleles.push((steps, 0));
+            alleles.len() - 1
+        });
+        alleles[at].1 += count;
+        Some(at)
+    });
+    let of_way = of_way.collect();
+    (alleles, of_way)
+}
 
 #[derive(Default)]
 struct Followed {
@@ -295,7 +324,12 @@ impl Finder {
         }
     }
 
-    fn finish(self, names: Vec<String>, span: impl Fn(usize, [u32; 2]) -> Region) -> Bubbles {
+    fn finish(
+        self,
+        names: Vec<String>,
+        span: impl Fn(usize, [u32; 2]) -> Region,
+        unite: impl Fn(Key, Ways) -> (Ways, Vec<Option<usize>>),
+    ) -> Bubbles {
         let mut order: Vec<(Key, Ways)> = self.sites.into_iter().collect();
         // A larger bubble comes before the ones inside it.
         order.sort_unstable_by_key(|((walk, [from, to]), _)| (*walk, *from, Reverse(*to)));
@@ -303,8 +337,9 @@ impl Finder {
             names.into_iter().map(|name| (name, [0, 0])).collect();
         let mut sites = Vec::with_capacity(order.len());
         // The new place of each allele, after the ones with the most haplotypes came first.
-        let mut moved: HashMap<Key, (usize, Vec<usize>)> = HashMap::new();
-        for (index, ((walk, ends), ways)) in order.into_iter().enumerate() {
+        let mut moved: HashMap<Key, Vec<Option<usize>>> = HashMap::new();
+        for ((walk, ends), ways) in order {
+            let (ways, of_way) = unite((walk, ends), ways);
             let mut ranks: Vec<usize> = (0..ways.len()).collect();
             ranks.sort_by_key(|way| Reverse(ways[*way].1));
             let mut place = vec![0; ways.len()];
@@ -317,30 +352,30 @@ impl Finder {
                 .map(|((steps, count), rank)| (*rank, Allele { steps, count }))
                 .collect();
             alleles.sort_by_key(|(rank, _)| *rank);
+            let of_way = of_way.into_iter().map(|way| way.map(|way| place[way]));
+            moved.insert((walk, ends), of_way.collect());
+            if alleles.is_empty() {
+                continue;
+            }
+            let range = &mut contigs[walk].1;
+            if range[1] == 0 {
+                range[0] = sites.len();
+            }
+            range[1] = sites.len() + 1;
             sites.push(Site {
                 span: span(walk, ends),
                 ends,
                 walk,
                 alleles: alleles.into_iter().map(|(_, allele)| allele).collect(),
             });
-            moved.insert((walk, ends), (index, place));
-            let range = &mut contigs[walk].1;
-            if range[1] == 0 {
-                range[0] = index;
-            }
-            range[1] = index + 1;
         }
         let takes = self.takes.into_iter().map(|((haplotype, walk), followed)| {
             let mut takes: Vec<Take> = followed
                 .takes
                 .into_iter()
-                .map(|(ends, allele)| {
-                    let (site, place) = &moved[&(walk, ends)];
-                    Take {
-                        ends,
-                        site: *site,
-                        allele: place[allele],
-                    }
+                .filter_map(|(ends, way)| {
+                    let allele = moved[&(walk, ends)][way]?;
+                    Some(Take { ends, allele })
                 })
                 .collect();
             takes.sort_unstable();
@@ -393,6 +428,11 @@ impl Bubbles {
 mod tests {
     use super::{Allele, Bubbles, Graph, Step, Walk};
     use crate::Region;
+
+    /// Ways without bases are the same when they have the same steps.
+    fn equal(one: &[Step], other: &[Step]) -> bool {
+        one == other
+    }
 
     /// Steps from words such as ">1>2<3", with the numbers of the segments.
     fn steps(words: &str) -> Vec<Step> {
@@ -477,7 +517,7 @@ mod tests {
             ">0>5>2>3>4",
             ">0>1>2>3>4",
         ]);
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         let first = vec![(vec![5], 2), (vec![6], 1), (vec![], 1)];
         assert_eq!(
             sites(&bubbles),
@@ -494,12 +534,61 @@ mod tests {
         assert_eq!(graph.ends(1).get("chr1"), Some(&640));
     }
 
+    /// Segment 5 has the bases of segment 1, and segment 7 those of segment 6. So the first
+    /// haplotype is the reference, and the next three have one allele. It comes first, because it
+    /// has more haplotypes than the way without a segment.
+    #[test]
+    fn ways_with_the_same_bases_are_one_allele() {
+        let graph = graph(&[
+            ">0>5>2>3>4",
+            ">0>2>3>4",
+            ">0>6>2>3>4",
+            ">0>7>2>3>5>4",
+            ">0>7>2>3>4",
+            ">0>2>3>4",
+            ">0>5>2>6>4",
+        ]);
+        let base = |step: &Step| match step.segment() {
+            5 => 1,
+            7 => 6,
+            other => other,
+        };
+        let same = |one: &[Step], other: &[Step]| one.iter().map(base).eq(other.iter().map(base));
+        let bubbles = graph.bubbles(0, same);
+        assert_eq!(
+            sites(&bubbles),
+            [
+                (110, 120, vec![(vec![6], 3), (vec![], 2)]),
+                (130, 140, vec![(vec![6], 1)]),
+                (140, 140, vec![(vec![5], 1)]),
+            ]
+        );
+        assert_eq!(
+            calls(&bubbles, 7),
+            [
+                [0, 2, 1, 1, 1, 2, 0].map(Some),
+                [0, 0, 0, 0, 0, 0, 1].map(Some),
+                [Some(0), Some(0), Some(0), Some(1), Some(0), Some(0), None],
+            ]
+        );
+    }
+
+    /// The reference passes segment 1 two times. A haplotype with the same steps has no bubble.
+    #[test]
+    fn copies_of_the_reference_are_no_bubble() {
+        let mut graph = graph(&[">0>1>2>1>3>4", ">0>1>2>3>4"]);
+        graph.walks[0].steps = steps(">0>1>2>1>3>4");
+        let bubbles = graph.bubbles(0, equal);
+        assert_eq!(sites(&bubbles), [(130, 140, vec![(vec![], 1)])]);
+        assert_eq!(calls(&bubbles, 2), [[Some(0), Some(1)]]);
+    }
+
     /// A haplotype without the bases of a small bubble has no allele there, and a haplotype that
     /// starts later has none either.
     #[test]
     fn bubbles_can_be_inside_others() {
         let graph = graph(&[">0>4", ">0>1>5>3>4", ">2>3>4", ">0>1>2>3>4", ">0>1>5>3"]);
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(
             sites(&bubbles),
             [
@@ -520,7 +609,7 @@ mod tests {
     #[test]
     fn strands_do_not_matter() {
         let graph = graph(&["<4<3<2<5<0", ">0>1<2>3>4"]);
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(
             sites(&bubbles),
             [
@@ -534,14 +623,14 @@ mod tests {
     /// Two of the three segments are on the other strand, so the walk goes the other way.
     #[test]
     fn most_segments_give_the_direction_of_a_walk() {
-        let bubbles = graph(&["<3>2<1"]).bubbles(0);
+        let bubbles = graph(&["<3>2<1"]).bubbles(0, equal);
         assert_eq!(sites(&bubbles), [(120, 130, vec![(vec![2], 1)])]);
     }
 
     /// A copy of earlier segments is a part of one bubble.
     #[test]
     fn copies_are_one_bubble() {
-        let bubbles = graph(&[">0>1>2>1>2>3>4"]).bubbles(0);
+        let bubbles = graph(&[">0>1>2>1>2>3>4"]).bubbles(0, equal);
         assert_eq!(sites(&bubbles), [(130, 130, vec![(vec![1, 2], 1)])]);
     }
 
@@ -558,7 +647,7 @@ mod tests {
         // One walk goes from chr1 to chr2, and it has no bubble between them.
         graph.walks.push(walk(2, ">1>2>3>6"));
         graph.haplotypes.push("h2".to_owned());
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(sites(&bubbles), [(110, 120, vec![(vec![5], 1)])]);
         assert_eq!(calls(&bubbles, 2), [[Some(1), None]]);
         let whole = Region::between(0, 1_000);
@@ -573,7 +662,7 @@ mod tests {
     /// A region has the bubbles that touch it, also a long one that starts far before it.
     #[test]
     fn regions_have_their_bubbles() {
-        let bubbles = graph(&[">0>4", ">0>1>5>3>7>4"]).bubbles(0);
+        let bubbles = graph(&[">0>4", ">0>1>5>3>7>4"]).bubbles(0, equal);
         let count = |start, end| {
             let region = Region::between(start, end);
             bubbles.within("chr1", region).count()
@@ -597,7 +686,7 @@ mod tests {
             ">0>1", ">1>2", ">2>3", ">3>4", ">0>5", ">5>2", ">1>3", ">3>6", "<4<7", ">6>7",
         ];
         graph.links = words.map(link).to_vec();
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(
             sites(&bubbles),
             [
@@ -610,7 +699,7 @@ mod tests {
         // an earlier one is no bubble, and neither is a way that has the reference reversed.
         let more = [">6>6", ">7>6", ">6>3", ">6>1", ">1<2", "<2>3"];
         graph.links.extend(more.map(link));
-        assert_eq!(sites(&graph.bubbles(0)), sites(&bubbles));
+        assert_eq!(sites(&graph.bubbles(0, equal)), sites(&bubbles));
     }
 
     /// The links between two contigs of the reference make no bubble.
@@ -627,7 +716,7 @@ mod tests {
             (two[0], two[1])
         };
         graph.links = [">0>5", ">5>4", ">2>5"].map(link).to_vec();
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(sites(&bubbles), []);
         let other = bubbles.within("chr2", Region::between(0, 1_000));
         assert_eq!(other.count(), 1);
@@ -652,7 +741,7 @@ mod tests {
             graph.links.push((segment(0), segment(8 + side)));
             graph.links.push((segment(26 + side), segment(1)));
         }
-        let bubbles = graph.bubbles(0);
+        let bubbles = graph.bubbles(0, equal);
         assert_eq!(sites(&bubbles)[0].2.len(), super::WAYS);
     }
 
@@ -667,15 +756,15 @@ mod tests {
             graph.links = chain.collect();
             graph.links.push((segment(0), segment(8)));
             graph.links.push((segment(7 + count), segment(1)));
-            sites(&graph.bubbles(0)).len()
+            sites(&graph.bubbles(0, equal)).len()
         };
         assert_eq!((ways(100), ways(101)), (1, 0));
     }
 
     #[test]
     fn empty_graphs_have_no_bubbles() {
-        let bubbles = Graph::default().bubbles(0);
+        let bubbles = Graph::default().bubbles(0, equal);
         assert_eq!(bubbles, Bubbles::default());
-        assert_eq!(sites(&graph(&[""]).bubbles(0)), []);
+        assert_eq!(sites(&graph(&[""]).bubbles(0, equal)), []);
     }
 }
