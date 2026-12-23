@@ -52,6 +52,7 @@ pub mod review;
 pub mod samples;
 pub mod search;
 pub mod segment;
+pub mod shown;
 pub mod signal;
 pub mod species;
 pub mod splicing;

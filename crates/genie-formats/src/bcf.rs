@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Read, Seek};
 
 use genie_core::Region;
 use genie_core::haplotag::{Phased, phase_set};
+use genie_core::shown;
 use genie_core::variant::{self, Call, Fraction, Genotype, Reads, Variant};
 
 use crate::annotations::{self, Layout};
@@ -13,7 +14,7 @@ use crate::bgzf::Bgzf;
 use crate::features::Entry;
 use crate::tabix::Index;
 use crate::table::Table;
-use crate::{Error, Reason, sv, vcf};
+use crate::{Error, Reason, genotypes, sv, vcf};
 
 const MAGIC: &[u8; 3] = b"BCF";
 const TEXT_LIMIT: usize = 1 << 28;
@@ -281,6 +282,23 @@ fn genotype_text(alleles: &[Option<i32>]) -> String {
     alleles.join("/")
 }
 
+/// The GT values of a sample as VCF text with their phase, which is in the low bit of each allele
+/// after the first one.
+fn phased_text(alleles: &[Option<i32>]) -> String {
+    let mut text = String::new();
+    for (place, value) in alleles.iter().enumerate() {
+        let value = value.unwrap_or_default();
+        if place > 0 {
+            text.push(if value & 1 == 1 { '|' } else { '/' });
+        }
+        match value >> 1 {
+            number if number > 0 => text.push_str(&(number - 1).to_string()),
+            _ => text.push('.'),
+        }
+    }
+    text
+}
+
 /// The alleles of a record, with the reference allele first.
 fn alleles(bytes: &[u8], shared: usize) -> Result<Vec<String>, Error> {
     let mut values = Values {
@@ -390,6 +408,90 @@ pub fn read_phased(mut reader: impl Read, sample: usize) -> Result<Table<Phased>
         }
     }
     Ok(Table::new(rows))
+}
+
+/// The contig of a record, and the genotype of one of its samples, as for VCF. Nothing for a
+/// record without the sample or without genotypes.
+fn genotype(
+    bytes: &[u8],
+    shared: usize,
+    header: &Header,
+    sample: usize,
+) -> Result<Option<shown::Record>, Error> {
+    let (_, variant) = record(bytes, shared, header, &[])?;
+    let layout = Values {
+        data: &bytes[..shared],
+        at: 20,
+    }
+    .u32()?;
+    let (formats, samples) = (layout >> 24, (layout & 0x00FF_FFFF) as usize);
+    if sample >= samples {
+        return Ok(None);
+    }
+    let mut values = Values {
+        data: &bytes[shared..],
+        at: 0,
+    };
+    let mut texts: Vec<(&str, String)> = Vec::new();
+    for _ in 0..formats {
+        let key = values.int()?.and_then(|place| header.string(place));
+        let (kind, length) = values.kind()?;
+        let size = width(kind)? * length;
+        values.take(size * sample)?;
+        let mut own = Values {
+            data: values.take(size)?,
+            at: 0,
+        };
+        values.take(size * (samples - sample - 1))?;
+        let text = match key {
+            Some("GT") => phased_text(&own.ints(kind, length)?),
+            _ => own.value(kind, length)?,
+        };
+        texts.extend(key.map(|key| (key, text)));
+    }
+    let alternates = genotypes::named(variant.alternates.into_iter());
+    let record = shown::Record::new(variant.span, &variant.reference, alternates);
+    let texts = texts.iter().map(|(key, text)| (*key, text.as_str()));
+    Ok(genotypes::judged(record, &variant.filter, texts))
+}
+
+/// The genotypes of a sample in a region, with the CSI index of the file.
+pub fn sample_records<R: Read + Seek>(
+    index: &Index,
+    reader: &mut Bgzf<R>,
+    header: &Header,
+    place: (&str, Region),
+    sample: usize,
+) -> Result<Vec<shown::Record>, Error> {
+    let mut found = Vec::new();
+    records(index, reader, header, place, |bytes, shared| {
+        found.extend(genotype(bytes, shared, header, sample)?);
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// The genotypes of a sample in some regions, from a file without an index. The answer has the
+/// records of each region, in the order of the regions.
+pub fn read_sample(
+    mut reader: impl Read,
+    sample: usize,
+    regions: &[(&str, Region)],
+) -> Result<Vec<Vec<shown::Record>>, Error> {
+    let header = header(&mut reader)?;
+    let mut found = genotypes::Found::new(regions);
+    let mut bytes = Vec::new();
+    while let Some(shared) = next(&mut reader, &mut bytes)? {
+        let (contig, ..) = place(&bytes)?;
+        let contig = header.contigs.get(contig).ok_or_else(bad)?;
+        let mut own = Ok(None);
+        found.add(contig, || {
+            own = genotype(&bytes, shared, &header, sample);
+            own.as_mut().ok().and_then(Option::take)
+        });
+        own?;
+    }
+    Ok(found.records)
 }
 
 /// The B-allele frequency of a sample of a record, from its GT and its AD, DP, VAF, AF or BAF
@@ -703,8 +805,13 @@ impl<'a> Values<'a> {
             self.take(width(kind)? * count)?;
             return Ok(None);
         }
+        self.value(kind, count).map(Some)
+    }
+
+    /// Some values as VCF text.
+    fn value(&mut self, kind: u8, count: usize) -> Result<String, Error> {
         let joined = |items: Vec<String>| items.join(",");
-        Ok(Some(match kind {
+        Ok(match kind {
             CHAR => self.text(count)?,
             FLOAT => joined(
                 self.floats(count)?
@@ -718,7 +825,7 @@ impl<'a> Values<'a> {
                     .map(|value| value.map_or_else(|| ".".to_owned(), |value| value.to_string()))
                     .collect(),
             ),
-        }))
+        })
     }
 }
 
@@ -727,11 +834,12 @@ pub(crate) mod tests {
     use std::io::{Cursor, Write};
 
     use genie_core::Region;
+    use genie_core::shown;
     use genie_core::variant::{Call, Sv};
 
     use super::{
-        Header, fraction, fractions, genotypes, header, names, phased, phased_sites, query,
-        read_fractions, read_phased, read_table,
+        Header, fraction, fractions, genotype, genotypes, header, names, phased, phased_sites,
+        phased_text, query, read_fractions, read_phased, read_sample, read_table, sample_records,
     };
     use crate::annotations;
     use crate::bgzf::{self, Bgzf};
@@ -1360,6 +1468,112 @@ pub(crate) mod tests {
         assert_eq!(facts, [(299, *b"AG")]);
         let other = phased_sites(&index, &mut reader, &header, region, 1).unwrap();
         assert_eq!(other, []);
+    }
+
+    #[test]
+    fn records_give_the_genotype_of_a_sample() {
+        let formats = FORMATS.replace(
+            "##contig",
+            "##FORMAT=<ID=GQ,Number=1,Type=Integer,Description=\"Quality\",IDX=6>\n\
+             ##FORMAT=<ID=FT,Number=1,Type=String,Description=\"Filter\",IDX=7>\n\
+             ##contig",
+        );
+        let header = header(&mut Cursor::new(header_bytes(&formats))).unwrap();
+        let alleles = &["AC", "G", "<*>"];
+        let read = |sample: usize, fields: &[(i32, u8, usize, Vec<u8>)]| {
+            let (bytes, size) = sampled_with(99, alleles, fields);
+            genotype(&bytes, size, &header, sample).unwrap()
+        };
+        let calls = || (1, 1, 2, vec![2, 5, 4, 2]);
+        let expected = |alleles: [Option<usize>; 2], set, doubt| {
+            let alternates = vec!["G".to_owned(), "<*>".to_owned()];
+            let record = shown::Record::new(Region::between(99, 100), "AC", alternates);
+            Some(shown::Record {
+                alleles: alleles.to_vec(),
+                set,
+                doubt,
+                ..record
+            })
+        };
+        let (first, second) = ([Some(0), Some(1)], [Some(1), Some(0)]);
+        let sets = (5, 1, 1, vec![77, 78]);
+        let found = read(0, &[calls(), sets.clone()]);
+        assert_eq!(found, expected(first, Some(77), None));
+        let found = read(1, &[sets, calls()]);
+        assert_eq!(found, expected(second, None, None));
+        assert_eq!(read(2, &[calls()]), None);
+        assert_eq!(read(0, &[(6, 1, 1, vec![50, 50])]), None);
+        let (text, size) = sampled(99, &[(1, 7, 3, b"0|10|1".to_vec())]);
+        assert!(genotype(&text, size, &header, 0).is_err());
+        // The quality, the depth and the filter of the sample count. A field can have no values.
+        let quality = || (6, 1, 1, vec![50, 7]);
+        let low = Some(shown::Doubt::Quality(7.0));
+        let empty = (4, 0, 0, Vec::new());
+        let found = read(0, &[calls(), empty.clone(), quality()]);
+        assert_eq!(found, expected(first, Some(0), None));
+        let found = read(1, &[calls(), empty, quality()]);
+        assert_eq!(found, expected(second, None, low));
+        let found = read(1, &[calls(), (3, 1, 1, vec![0, 0x80])]);
+        assert_eq!(found, expected(second, None, None));
+        let found = read(0, &[calls(), (3, 1, 1, vec![0, 0x80])]);
+        assert_eq!(found, expected(first, Some(0), Some(shown::Doubt::NoReads)));
+        let filters = || (7, 7, 4, b"PASSlow\0".to_vec());
+        assert_eq!(read(0, &[calls(), filters()]).unwrap().doubt, None);
+        let failed = shown::Doubt::Filter("low".to_owned());
+        assert_eq!(read(1, &[calls(), filters()]).unwrap().doubt, Some(failed));
+    }
+
+    /// The low bit of an allele after the first one has the phase.
+    #[test]
+    fn genotypes_have_their_phase_as_text() {
+        for (alleles, expected) in [
+            (vec![Some(2), Some(4)], "0/1"),
+            (vec![Some(2), Some(5)], "0|1"),
+            (vec![Some(3), Some(4)], "0/1"),
+            (vec![Some(0), Some(6)], "./2"),
+            (vec![Some(4), Some(1)], "1|."),
+            (vec![None, None], "./."),
+            (vec![Some(4)], "1"),
+            (vec![Some(2), Some(4), Some(5)], "0/1|1"),
+        ] {
+            assert_eq!(phased_text(&alleles), expected);
+        }
+    }
+
+    #[test]
+    fn regions_give_the_genotypes_of_a_sample_with_and_without_the_index() {
+        let calls = (1, 1, 2, vec![2, 5, 4, 4]);
+        let (mut reader, header, index) = indexed(std::slice::from_ref(&calls));
+        let facts = |records: &[shown::Record]| -> Vec<(u64, Option<usize>)> {
+            let facts = |record: &shown::Record| (record.region.start(), record.alleles[0]);
+            records.iter().map(facts).collect()
+        };
+        let place = |start, end| ("chr1", Region::between(start, end));
+        let mut query = |region, sample| {
+            facts(&sample_records(&index, &mut reader, &header, region, sample).unwrap())
+        };
+        assert_eq!(query(place(200, 1_000), 0), [(299, Some(0))]);
+        assert_eq!(query(place(200, 1_000), 1), [(299, Some(1))]);
+        assert_eq!(query(place(300, 5_000), 1), []);
+        let whole = |fields: &[(i32, u8, usize, Vec<u8>)]| {
+            let (mut reader, ..) = indexed(fields);
+            reader.seek(0).unwrap();
+            reader
+        };
+        let regions = [
+            place(200, 1_000),
+            ("chr2", Region::between(0, 1_000)),
+            ("1", Region::between(0, 300)),
+        ];
+        let found = read_sample(whole(&[calls]), 1, &regions).unwrap();
+        let found: Vec<Vec<(u64, Option<usize>)>> = found.iter().map(|own| facts(own)).collect();
+        let (first, second) = ((99, Some(1)), (299, Some(1)));
+        assert_eq!(found, [vec![second], vec![], vec![first, second]]);
+        // A fault in a record of a region stops the reading.
+        let wrong = [(1, 1, 2, vec![2, 5, 4])];
+        assert!(read_sample(whole(&wrong), 1, &regions).is_err());
+        let other = read_sample(whole(&wrong), 1, &regions[1..2]);
+        assert_eq!(other.unwrap_or_default(), [vec![]]);
     }
 
     #[test]
