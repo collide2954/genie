@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::alignment::{Alignment, Op, PAIRED};
+use crate::isoform::hash;
 
 /// The least quality of a base that votes.
 pub const LEAST_QUALITY: u8 = 20;
@@ -18,6 +19,15 @@ pub struct Phased {
     pub bases: [u8; 2],
     /// The phase set of the SNV (PS), or 0 without one.
     pub set: u64,
+}
+
+/// The number of a phase set from the text of PS. It is 0 without a phase set. Some files have
+/// names in place of numbers, and a name has a number that no place has.
+pub fn phase_set(text: &str) -> u64 {
+    match text {
+        "" | "." => 0,
+        _ => text.parse().unwrap_or_else(|_| hash(text) | (1 << 63)),
+    }
 }
 
 /// The votes for haplotype 1 and 2 of the bases of a read, or of a read pair, in each phase set.
@@ -193,7 +203,7 @@ pub fn tag(
 
 #[cfg(test)]
 mod tests {
-    use super::{Pairs, Phased, Votes, phase_of};
+    use super::{Pairs, Phased, Votes, phase_of, phase_set};
     use crate::alignment::{Alignment, Op, PAIRED, Tags};
 
     fn read(start: u64, cigar: &[(Op, u32)], bases: &str, low: &[usize]) -> Alignment {
@@ -390,6 +400,15 @@ mod tests {
         assert_eq!(haplotype(&first, &sites), Some(1));
         let second = read(8, &all, "nnGnTnAnCCCn", &[]);
         assert_eq!(haplotype(&second, &sites), Some(2));
+    }
+
+    #[test]
+    fn phase_sets_have_numbers_or_names() {
+        assert_eq!((phase_set("5000"), phase_set("0")), (5_000, 0));
+        assert_eq!((phase_set("."), phase_set("")), (0, 0));
+        let names = ["PATMAT", "5369142_A_T", "5363199_C_G"].map(phase_set);
+        assert!(names.iter().all(|&set| set > u64::MAX / 2));
+        assert!(names[0] != names[1] && names[1] != names[2] && names[0] != names[2]);
     }
 
     /// The two mates of a pair come from one molecule, so they share their votes. A mate without

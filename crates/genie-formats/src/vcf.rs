@@ -2,7 +2,7 @@ use std::io::{BufRead, Read, Seek, Write};
 use std::str::{FromStr, Split};
 
 use genie_core::Region;
-use genie_core::haplotag::Phased;
+use genie_core::haplotag::{Phased, phase_set};
 use genie_core::review::{Key, Reviews};
 use genie_core::trio::{self, Trio};
 use genie_core::variant::{self, Call, Fraction, Reads, Variant};
@@ -380,7 +380,7 @@ pub fn phased(line: &str, sample: usize) -> Option<(&str, Phased)> {
     for (key, value) in format.split(':').zip(values.split(':')) {
         match key {
             "GT" => genotype = Some(value),
-            "PS" => set = value.parse().unwrap_or(0),
+            "PS" => set = phase_set(value),
             _ => {}
         }
     }
@@ -1139,6 +1139,14 @@ mod tests {
         assert_eq!(phased(line, 0), Some(("chr1", first)));
         assert_eq!(phased(line, 1), None);
         assert_eq!(phased(line, 2), Some(("chr1", phased_site(*b"TG", 0))));
+        // The phase sets of some files have names, as "PATMAT" in the files of GIAB.
+        let set = |name: &str| {
+            let line = format!("chr1\t100\t.\tA\tG\t.\t.\t.\tGT:PS\t0|1:{name}");
+            phased(&line, 0).unwrap().1.set
+        };
+        assert_eq!(set("PATMAT"), set("PATMAT"));
+        assert_ne!(set("PATMAT"), set("99_A_T"));
+        assert!(![0, 99].contains(&set("PATMAT")) && ![0, 99].contains(&set("99_A_T")));
         for other in [
             "chr1\t100\t.\tA\tG\t.\t.\t.\tGT\t1|1",
             "chr1\t100\t.\tA\tGT\t.\t.\t.\tGT\t0|1",

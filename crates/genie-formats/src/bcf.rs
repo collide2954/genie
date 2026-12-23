@@ -5,7 +5,7 @@
 use std::io::{ErrorKind, Read, Seek};
 
 use genie_core::Region;
-use genie_core::haplotag::Phased;
+use genie_core::haplotag::{Phased, phase_set};
 use genie_core::variant::{self, Call, Fraction, Genotype, Reads, Variant};
 
 use crate::annotations::{self, Layout};
@@ -331,6 +331,7 @@ fn phased(
                     .and_then(|value| u64::try_from(value).ok())
                     .unwrap_or(0);
             }
+            Some("PS") if kind == CHAR => set = phase_set(&values.text(size)?),
             _ => {
                 values.take(size)?;
             }
@@ -1253,6 +1254,14 @@ pub(crate) mod tests {
         );
         assert_eq!(phased(bytes, size, &header, 1).unwrap(), None);
         assert_eq!(phased(bytes, size, &header, 2).unwrap(), None);
+        let texts = b"PATMAT\099_A_T\0".to_vec();
+        let named = sampled(99, &[(1, 1, 2, vec![2, 5, 2, 5]), (5, 7, 7, texts)]);
+        let set = |sample: usize| {
+            let found = phased(&named.0, named.1, &header, sample).unwrap();
+            found.unwrap().set
+        };
+        let known = ["PATMAT", "99_A_T"].map(genie_core::haplotag::phase_set);
+        assert_eq!([set(0), set(1)], known);
         let mut stream = header_bytes(FORMATS);
         stream.extend(u32::try_from(size).unwrap().to_le_bytes());
         stream.extend(u32::try_from(bytes.len() - size).unwrap().to_le_bytes());
