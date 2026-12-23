@@ -328,8 +328,9 @@ impl Genie {
                 .iter()
                 .map(|track| self.saved_track(&session.tracks, track))
                 .chain(session.preparing.iter().map(|item| {
-                    item.saved
-                        .clone()
+                    let saved = item.saved.as_ref();
+                    saved
+                        .and_then(|saved| saved.tracks.get(saved.at(&item.location)?).cloned())
                         .unwrap_or_else(|| SavedTrack::plain(item.location.clone()))
                 }))
                 .collect(),

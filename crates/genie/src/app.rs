@@ -32,7 +32,7 @@ use crate::prepare::{Step, Work};
 use crate::reading::{self, Reading};
 use crate::recent::{self, Hubs, Recent};
 use crate::reference::Reference;
-use crate::saved::{Saved, SavedTrack};
+use crate::saved::Saved;
 use crate::scene::Pointer;
 use crate::settings::drawing::Drawing;
 use crate::settings::{self, Settings};
@@ -500,6 +500,8 @@ struct Session {
     drawing: Drawing,
 }
 
+/// A file that gets its index. `saved` is the session that opened it, for its settings, its place
+/// and its links to the other tracks.
 #[derive(Debug)]
 struct Preparing {
     id: u64,
@@ -508,7 +510,7 @@ struct Preparing {
     step: Step,
     share: f32,
     stop: Arc<AtomicBool>,
-    saved: Option<SavedTrack>,
+    saved: Option<Saved>,
     reply: Option<(Reply, Option<String>)>,
 }
 
@@ -12284,6 +12286,44 @@ ORIGIN
         assert!(session.preparing.is_empty());
         assert_eq!(session.tracks.len(), 1);
         assert_eq!(session.tracks[0].name, "Tumor");
+    }
+
+    /// The other tracks of a session open first. The place of a prepared track counts the tracks
+    /// that somebody moved in the meantime.
+    #[test]
+    fn prepared_files_keep_their_place_and_their_links_in_a_session() {
+        let (mut genie, _scratch, work) = preparing_genie("app-prepare-place");
+        let location = work.location.clone();
+        let cache = genie.cache.clone().unwrap();
+        let prepared = prepare::run(&work, &cache, &mut |_, _| {}, &AtomicBool::new(false));
+        let others = ["normal.bam", "third.bam", "fourth.bam"].map(read_source);
+        let mut saved = genie.saved().unwrap();
+        let mut track = SavedTrack::plain(location.clone());
+        track.splice_with = Some(0);
+        let plain = |at: usize| SavedTrack::plain(others[at].location.clone());
+        saved.tracks = vec![plain(0), track, plain(1), plain(2)];
+        genie.restoring = Some(saved);
+        genie.waiting = 4;
+        let _ = genie.update(Message::Prepare(work));
+        for other in others {
+            let _ = genie.update(Message::TrackOpened(Ok(other)));
+        }
+        assert!(genie.restoring.is_none());
+        genie.session.as_mut().unwrap().tracks.swap(1, 2);
+        let id = preparing_id(&genie);
+        let source = crate::track::open_with(location, Some(prepared.unwrap())).map(Arc::new);
+        let _ = genie.update(Message::Preparing(id, Preparation::Opened(source)));
+        let tracks = &genie.session.as_ref().unwrap().tracks;
+        let names: Vec<&str> = tracks.iter().map(|track| track.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["normal.bam", "reads.bam", "fourth.bam", "third.bam"]
+        );
+        assert_eq!(
+            tracks[1].plot.splicing,
+            Some(crate::track::Splice::Track(tracks[0].id))
+        );
+        assert!(genie.restoring.is_none());
     }
 
     #[test]

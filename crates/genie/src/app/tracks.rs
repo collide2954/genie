@@ -82,13 +82,8 @@ impl Genie {
         reply: Option<(Reply, Option<String>)>,
     ) -> Task<Message> {
         self.busy = self.busy.saturating_sub(1);
-        let saved = self.restoring.as_ref().and_then(|saved| {
-            saved
-                .tracks
-                .iter()
-                .find(|track| track.location == work.location)
-                .cloned()
-        });
+        let has = |saved: &&Saved| saved.at(&work.location).is_some();
+        let saved = self.restoring.as_ref().filter(has).cloned();
         self.track_settled();
         let (Some(session), Some(cache)) = (&mut self.session, self.cache.clone()) else {
             if let Some((reply, _)) = reply {
@@ -158,36 +153,23 @@ impl Genie {
                 )
             }
             Preparation::Opened(Ok(source)) => {
-                let item = session.preparing.remove(at);
+                let mut item = session.preparing.remove(at);
+                let restoring = std::mem::replace(&mut self.restoring, item.saved.take());
                 let task = self.add_track(&source);
+                self.restoring = restoring;
                 let track = self.session.as_mut().and_then(|session| {
                     session
                         .tracks
                         .iter_mut()
                         .find(|track| track.source == source)
                 });
-                let (mut lift, mut cells) = (None, None);
-                if let Some(track) = track {
-                    if let Some(found) = &item.saved {
-                        lift = apply_saved(track, found).map(|location| (track.id, location));
-                        cells = found.cells.clone().map(|cells| (track.id, cells));
-                    }
-                    if let Some((_, Some(name))) = &item.reply {
-                        track.name.clone_from(name);
-                    }
+                if let (Some(track), Some((_, Some(name)))) = (track, &item.reply) {
+                    track.name.clone_from(name);
                 }
                 if let Some((reply, _)) = &item.reply {
                     self.answers.push((Answer::Done, reply.clone()));
                 }
-                let mut tasks = vec![task];
-                if let Some((id, (location, column))) = cells {
-                    tasks.push(self.open_cells(id, location, Some(column)));
-                }
-                if let Some((id, location)) = lift {
-                    tasks.push(self.lift(Lifting::Open(Some(id), location)));
-                }
-                tasks.push(self.trim());
-                Task::batch(tasks)
+                Task::batch([task, self.trim()])
             }
             Preparation::Done(Err(error)) | Preparation::Opened(Err(error)) => {
                 let item = session.preparing.remove(at);
@@ -1059,23 +1041,22 @@ impl Genie {
         track.name = name;
         let (mut lift, mut cells) = (None, None);
         if let Some(saved) = &self.restoring {
-            let saved_at = |location: &Location| {
-                saved
-                    .tracks
-                    .iter()
-                    .position(|known| known.location == *location)
-            };
-            if let Some(found) = saved_at(&source.location).map(|at| &saved.tracks[at]) {
+            let place = saved.at(&source.location);
+            if let Some(found) = place.map(|at| &saved.tracks[at]) {
                 lift = apply_saved(&mut track, found);
                 cells.clone_from(&found.cells);
             } else {
                 start(&mut track, &self.settings.starts);
             }
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
-            session.tracks.push(track);
+            let last = |track: &Track| saved.at(&track.source.location).unwrap_or(usize::MAX);
+            let next = session
+                .tracks
+                .iter()
+                .position(|track| last(track) > place.unwrap_or(usize::MAX));
             session
                 .tracks
-                .sort_by_key(|track| saved_at(&track.source.location).unwrap_or(usize::MAX));
+                .insert(next.unwrap_or(session.tracks.len()), track);
             relink(&mut session.tracks, saved);
         } else {
             start(&mut track, &self.settings.starts);
@@ -1647,12 +1628,7 @@ fn site_detail(track: &Track, viewport: Viewport, sites: &[Site], x: f32) -> Opt
 /// the overlays, the comparisons of signals, splicing and variants, the variant tracks that phase
 /// reads, and the read tracks of depth ratios.
 fn relink(tracks: &mut Vec<Track>, saved: &Saved) {
-    let saved_at = |location: &Location| {
-        saved
-            .tracks
-            .iter()
-            .position(|known| known.location == *location)
-    };
+    let saved_at = |location: &Location| saved.at(location);
     let open = |tracks: &[Track], other: usize| {
         let location = &saved.tracks.get(other)?.location;
         tracks

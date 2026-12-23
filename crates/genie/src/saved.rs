@@ -267,6 +267,12 @@ const SORT_SAMPLES: &str = "sort samples";
 const COLOR_SAMPLES: &str = "color samples";
 
 impl Saved {
+    /// The place of a track in the session, from its file.
+    pub fn at(&self, location: &Location) -> Option<usize> {
+        let mut tracks = self.tracks.iter();
+        tracks.position(|track| track.location == *location)
+    }
+
     /// A session with a reference, and with tracks that nobody changed.
     pub fn plain(
         (reference, genome): (Location, Option<String>),
