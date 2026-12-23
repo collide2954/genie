@@ -859,7 +859,7 @@ mod tests {
     #[test]
     fn modified_bases_need_all_bases_of_the_read() {
         let mut read = records(&reads(7, None), 1).unwrap().remove(0);
-        read.aux = b"MMZC+m,1;\0MLBC\x01\0\0\0\xC8".to_vec();
+        read.aux = b"MMZC+m?,1;\0MLBC\x01\0\0\0\xC8".to_vec();
         read.group = 1;
         let groups = ["first".to_owned(), "second".to_owned()];
         let places = |flags: u16, cigar: &[(Op, u32)], whole: bool| -> Vec<u32> {

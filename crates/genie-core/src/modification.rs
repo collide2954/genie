@@ -1,3 +1,5 @@
+use std::iter;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
     pub base: u8,
@@ -33,17 +35,18 @@ fn complement(base: u8) -> u8 {
     }
 }
 
-fn header(text: &str) -> Option<(u8, Vec<String>)> {
+/// The base and the codes of an entry, and whether the bases that it leaves out are unmodified.
+/// The SAM specification says so for a `.` after the codes and for no sign. With a `?`, nothing
+/// is known about them.
+fn header(text: &str) -> Option<(u8, Vec<String>, bool)> {
     let (&base, rest) = text.as_bytes().split_first()?;
     let (&strand, rest) = rest.split_first()?;
     let base = base.to_ascii_uppercase();
     if !matches!(strand, b'+' | b'-') || !b"ACGTUN".contains(&base) {
         return None;
     }
-    let rest = rest
-        .strip_suffix(b"?")
-        .or_else(|| rest.strip_suffix(b"."))
-        .unwrap_or(rest);
+    let unknown = rest.strip_suffix(b"?");
+    let rest = unknown.or(rest.strip_suffix(b".")).unwrap_or(rest);
     let codes = if !rest.is_empty() && rest.iter().all(u8::is_ascii_digit) {
         vec![String::from_utf8_lossy(rest).into_owned()]
     } else if !rest.is_empty() && rest.iter().all(u8::is_ascii_alphabetic) {
@@ -53,7 +56,7 @@ fn header(text: &str) -> Option<(u8, Vec<String>)> {
     } else {
         return None;
     };
-    Some((base, codes))
+    Some((base, codes, unknown.is_none()))
 }
 
 fn calls(mm: &str, ml: &[u8], bases: &[u8], reverse: bool) -> Option<Modifications> {
@@ -67,40 +70,39 @@ fn calls(mm: &str, ml: &[u8], bases: &[u8], reverse: bool) -> Option<Modificatio
         if base == b'U' { b'T' } else { base }
     };
     let mut found = Modifications::default();
-    let mut chances = ml.iter();
+    let mut chances = ml.iter().copied();
     for entry in mm.split(';').filter(|entry| !entry.trim().is_empty()) {
         let mut fields = entry.trim().split(',');
-        let (base, codes) = header(fields.next()?)?;
+        let (base, codes, unmodified) = header(fields.next()?)?;
         let target = if base == b'U' { b'T' } else { base };
-        let (first, count) = (found.codes.len(), codes.len());
+        let first = found.codes.len();
         found
             .codes
             .extend(codes.into_iter().map(|code| Code { base, code }));
-        let mut index = 0;
-        for delta in fields {
-            let skip: usize = delta.trim().parse().ok()?;
-            let mut seen = 0;
-            let at = loop {
-                if index >= length {
-                    return None;
-                }
-                let here = index;
-                index += 1;
-                if target == b'N' || original(here) == target {
-                    if seen == skip {
-                        break here;
-                    }
-                    seen += 1;
-                }
-            };
-            let stored = u32::try_from(if reverse { length - 1 - at } else { at }).ok()?;
-            for offset in 0..count {
+        let codes = first..found.codes.len();
+        let mut add = |at: usize, chances: &mut dyn Iterator<Item = u8>| {
+            let at = u32::try_from(if reverse { length - 1 - at } else { at }).ok()?;
+            for code in codes.clone() {
                 found.calls.push(Call {
-                    at: stored,
-                    code: u8::try_from(first + offset).ok()?,
-                    chance: *chances.next()?,
+                    at,
+                    code: u8::try_from(code).ok()?,
+                    chance: chances.next()?,
                 });
             }
+            Some(())
+        };
+        let mut places = (0..length).filter(|&at| target == b'N' || original(at) == target);
+        for delta in fields {
+            for _ in 0..delta.trim().parse::<usize>().ok()? {
+                let at = places.next()?;
+                if unmodified {
+                    add(at, &mut iter::repeat(0))?;
+                }
+            }
+            add(places.next()?, &mut chances)?;
+        }
+        for at in places.filter(|_| unmodified) {
+            add(at, &mut iter::repeat(0))?;
         }
     }
     if chances.next().is_some() {
@@ -183,7 +185,7 @@ mod tests {
 
     #[test]
     fn codes_in_one_entry_share_positions() {
-        let found = parse("C+mh,0;C+76792.,2;", &[180, 20, 99], b"ACGTCGACCG", false);
+        let found = parse("C+mh?,0;C+76792?,2;", &[180, 20, 99], b"ACGTCGACCG", false);
         assert_eq!(
             found.codes,
             [code(b'C', "m"), code(b'C', "h"), code(b'C', "76792")]
@@ -196,8 +198,41 @@ mod tests {
 
     #[test]
     fn reverse_reads_count_on_the_original_strand() {
-        let found = parse("C+m,1;N+n,2;", &[250, 10], b"ACGTCGACCG", true);
+        let found = parse("C+m?,1;N+n?,2;", &[250, 10], b"ACGTCGACCG", true);
         assert_eq!(found.calls, [call(5, 0, 250), call(7, 1, 10)]);
+    }
+
+    /// The bases that an entry leaves out have no modification, with a `.` after its codes or
+    /// with no sign. With a `?`, nothing is known about them.
+    #[test]
+    fn bases_left_out_are_unmodified_unless_they_are_unknown() {
+        let read = b"ACGTCGACCG";
+        let calls = |mm: &str, ml: &[u8], reverse| parse(mm, ml, read, reverse).calls;
+        let all = [call(1, 0, 0), call(4, 0, 200), call(7, 0, 0), call(8, 0, 0)];
+        assert_eq!(calls("C+m.,1;", &[200], false), all);
+        assert_eq!(calls("C+m,1;", &[200], false), all);
+        assert_eq!(calls("C+m?,1;", &[200], false), [call(4, 0, 200)]);
+        assert_eq!(
+            calls("C+m,1;", &[200], true),
+            [call(2, 0, 0), call(5, 0, 200), call(9, 0, 0)]
+        );
+        let none = [call(1, 0, 0), call(4, 0, 0), call(7, 0, 0), call(8, 0, 0)];
+        assert_eq!(calls("C+m.;", &[], false), none);
+        assert_eq!(calls("C+m?;", &[], false), []);
+        assert_eq!(
+            calls("C+mh.,3;A+a?,0;", &[7, 9, 50], false),
+            [
+                call(0, 2, 50),
+                call(1, 0, 0),
+                call(1, 1, 0),
+                call(4, 0, 0),
+                call(4, 1, 0),
+                call(7, 0, 0),
+                call(7, 1, 0),
+                call(8, 0, 7),
+                call(8, 1, 9),
+            ]
+        );
     }
 
     #[test]
@@ -208,6 +243,7 @@ mod tests {
         assert_eq!(parse("C+m,0;", &[1, 2], b"ACGT", false), empty);
         assert_eq!(parse("Cm,0;", &[1], b"ACGT", false), empty);
         assert_eq!(parse("C+m,x;", &[1], b"ACGT", false), empty);
+        assert_eq!(parse("C+mh,0;", &[1], b"ACGT", false), empty);
         assert_eq!(parse("", &[], b"ACGT", false), empty);
     }
 
