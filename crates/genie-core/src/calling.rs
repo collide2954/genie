@@ -186,7 +186,7 @@ impl Reference<'_> {
                 base.is_some() && base == self.base(position + index + unit)
             };
             let run = (0..self.bases.len() as u64).take_while(same).count() as u64;
-            u32::try_from(run / unit).unwrap_or(u32::MAX - 1) + 1
+            u32::try_from(run / unit + 1).unwrap_or(u32::MAX)
         };
         let units = (1..=UNIT).rev().map(|unit| (copies(unit), unit));
         units.max_by_key(|(copies, _)| *copies).unwrap_or((1, 1))
@@ -433,6 +433,11 @@ fn strands(allele: [u32; 2], other: [u32; 2]) -> f64 {
         .min(1.0)
 }
 
+/// Whether a chance of the strands is too small for an accident.
+fn is_rare(chance: f64) -> bool {
+    chance < STRAND_CHANCE
+}
+
 /// The place of a call and the texts of its alleles, with the reference first.
 struct Place {
     position: u64,
@@ -479,8 +484,8 @@ fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
         let others = others.fold([0, 0], |sum: [u32; 2], (_, count)| {
             [sum[0] + count.strands[0], sum[1] + count.strands[1]]
         });
-        counts[allele].strands.contains(&0)
-            && strands(counts[allele].strands, others) < STRAND_CHANCE
+        let own = counts[allele].strands;
+        own.contains(&0) && is_rare(strands(own, others))
     };
     let has = |doubt: Doubt| match doubt {
         Doubt::Quality => is_weak(quality),
@@ -608,9 +613,11 @@ fn gap(
         .filter(|(read, _)| spans(read, at, end))
         .collect();
     let found = candidates(gaps, covering.len());
-    if found.is_empty() || at <= reference.start {
+    if found.is_empty() {
         return None;
     }
+    // The alleles start with the base before the gap.
+    let position = at.checked_sub(1)?;
     let repeat = reference.repeat(at);
     let error = gap_error(repeat.0);
     let seen: Vec<Seen> = covering
@@ -634,7 +641,7 @@ fn gap(
         })
         .collect();
     let deleted = found.iter().map(|gap| gap.deleted).max()?;
-    let all = reference.text(at - 1, at + deleted)?;
+    let all = reference.text(position, at + deleted)?;
     let text = |gap: &Gap| -> Option<String> {
         let rest = usize::try_from(gap.deleted).ok()? + 1;
         let inserted: String = gap.inserted.iter().map(|base| char::from(*base)).collect();
@@ -643,7 +650,7 @@ fn gap(
     let others: Option<Vec<String>> = found.iter().map(text).collect();
     let alleles = std::iter::once(all.clone()).chain(others?).collect();
     let place = Place {
-        position: at - 1,
+        position,
         alleles,
         repeat: Some(repeat),
     };
@@ -675,8 +682,8 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
 #[cfg(test)]
 mod tests {
     use super::{
-        Call, Count, Doubt, Gap, Reference, before, calls, gap_error, is_weak, spans, strands,
-        variable,
+        Call, Count, Doubt, Gap, Reference, Seen, before, calls, gap_error, genotype, is_enough,
+        is_rare, is_weak, likelihood, spans, strands, variable,
     };
     use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
@@ -775,6 +782,7 @@ mod tests {
             haplotypes: [0, 0],
         };
         assert_eq!(found[0].counts, [count([5, 5]), count([5, 5])]);
+        assert_eq!(count([5, 3]).reads(), 8);
         assert!(found[0].quality > 100.0 && found[0].genotype_quality > 50.0);
         let two = reads(20, |_| whole(|bases| bases[7] = b't'));
         assert_eq!(words(&called(&two)), ["7 G>T 1/1"]);
@@ -794,6 +802,127 @@ mod tests {
             read.qualities[7] = 9;
         }
         assert_eq!(words(&called(&weak)), [""; 0]);
+    }
+
+    /// The bases after a clip or an intron keep their places, and a read can start at the variant.
+    #[test]
+    fn each_part_of_a_read_has_its_place() {
+        let change = |bases: &mut Vec<u8>| bases[40] = b'C';
+        let clipped = reads(10, |_| {
+            let (mut cigar, bases) = whole(change);
+            cigar.insert(0, (Op::SoftClip, 3));
+            (cigar, [b"CCC", bases.as_slice()].concat())
+        });
+        assert_eq!(words(&called(&clipped)), ["40 A>C 1/1"]);
+        let spliced = reads(10, |_| {
+            let (_, bases) = whole(change);
+            let rest = REFERENCE.len() as u32 - 15;
+            let cigar = vec![(Op::Match, 5), (Op::Skip, 10), (Op::Match, rest)];
+            (cigar, [&bases[..5], &bases[15..]].concat())
+        });
+        assert_eq!(words(&called(&spliced)), ["40 A>C 1/1"]);
+        let (_, bases) = whole(change);
+        let late = read(40, &[(Op::Match, 14)], &bases[40..], 30);
+        let found = called(&vec![late; 10]);
+        assert_eq!(words(&found), ["40 A>C 1/1"]);
+        assert_eq!(found[0].depth, 10);
+    }
+
+    /// A read that the aligner could put at another place counts less.
+    #[test]
+    fn reads_with_a_low_mapping_quality_count_less() {
+        let base = reads(10, |_| whole(|bases| bases[7] = b'A'));
+        let gap = reads(10, |_| {
+            let mut bases = REFERENCE.to_vec();
+            bases.remove(20);
+            let rest = REFERENCE.len() as u32 - 21;
+            (
+                vec![(Op::Match, 20), (Op::Deletion, 1), (Op::Match, rest)],
+                bases,
+            )
+        });
+        for (mut reads, wanted) in [(base, "7 G>A 1/1"), (gap, "19 TG>T 1/1")] {
+            let sure = called(&reads);
+            assert_eq!(words(&sure), [wanted]);
+            for read in &mut reads {
+                read.mapq = 10;
+            }
+            let unsure = called(&reads);
+            assert_eq!(words(&unsure), [wanted]);
+            assert!(unsure[0].quality < sure[0].quality, "{wanted}");
+        }
+    }
+
+    /// A region has the gaps that start in it.
+    #[test]
+    fn regions_have_their_gaps() {
+        let reads = reads(10, |_| {
+            let mut bases = REFERENCE.to_vec();
+            bases.remove(20);
+            let rest = REFERENCE.len() as u32 - 21;
+            (
+                vec![(Op::Match, 20), (Op::Deletion, 1), (Op::Match, rest)],
+                bases,
+            )
+        });
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let count = |start: u64, end: u64| {
+            let region = Region::between(start, end);
+            calls(&reads, (REFERENCE, 0), region).len()
+        };
+        assert_eq!((count(10, 20), count(10, 21)), (0, 1));
+        assert_eq!((count(20, 30), count(21, 30)), (1, 0));
+    }
+
+    /// A gap before the first base has no base that its alleles can start with.
+    #[test]
+    fn a_gap_at_the_first_base_is_no_call() {
+        let reads = reads(10, |_| {
+            let (mut cigar, bases) = whole(|_| {});
+            cigar.insert(0, (Op::Insertion, 1));
+            (cigar, [b"C", bases.as_slice()].concat())
+        });
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        assert_eq!(calls(&reads, (REFERENCE, 0), Region::between(0, 10)), []);
+    }
+
+    /// The chance of the reads for a genotype is the product over the reads of the mean of the two
+    /// copies.
+    #[test]
+    fn genotypes_explain_the_reads() {
+        let seen = |allele| Seen {
+            allele,
+            error: 0.1,
+            is_reverse: false,
+            haplotype: None,
+        };
+        let near = |found: f64, wanted: f64| {
+            assert!((found - wanted).abs() < 1e-9, "{found} {wanted}");
+        };
+        let reads = [seen(Some(0)), seen(Some(1)), seen(None)];
+        near(likelihood(&reads[..1], [0, 0], 2.0), 0.9_f64.ln());
+        near(likelihood(&reads[..1], [0, 1], 2.0), 0.475_f64.ln());
+        let all = 0.9_f64 * 0.05 * 0.05;
+        near(likelihood(&reads, [0, 0], 2.0), all.ln());
+        // Without reads, the chances before them stay: 0.7, 0.2 and 0.1.
+        let (best, quality, genotype_quality) = genotype(&[], 2, 2.0, 0.2);
+        assert_eq!(best, [0, 0]);
+        near(quality, -10.0 * 0.7_f64.log10());
+        near(genotype_quality, -10.0 * 0.3_f64.log10());
+    }
+
+    #[test]
+    fn a_closer_look_needs_enough_reads() {
+        for (count, depth, wanted) in [
+            (3, 10, true),
+            (2, 2, false),
+            (3, 25, true),
+            (3, 26, false),
+            (12, 100, true),
+            (11, 100, false),
+        ] {
+            assert_eq!(is_enough(count, depth), wanted, "{count} of {depth}");
+        }
     }
 
     /// A deletion and an insertion in a repeat stand at the left of the repeat, whatever place the
@@ -1040,6 +1169,12 @@ mod tests {
             read.tags.phase = read.tags.phase.map(|phase| 3 - phase);
         }
         assert_eq!(words(&called(&all)), ["7 G>A 0|1"]);
+        // The reads of one haplotype alone give no phase.
+        let mut half = all.clone();
+        for read in &mut half {
+            read.tags.phase = read.tags.phase.filter(|phase| *phase == 2);
+        }
+        assert_eq!(words(&called(&half)), ["7 G>A 0/1"]);
         // Haplotypes that do not agree with the alleles give no phase.
         for (number, read) in all.iter_mut().enumerate() {
             read.tags.phase = Some(if number < 10 { 1 } else { 2 });
@@ -1062,14 +1197,22 @@ mod tests {
         assert_eq!(doubts(&one(7)), [Doubt::Depth]);
         assert_eq!(doubts(&one(8)), []);
         // Each second read has the allele, and each second read is on the reverse strand.
-        let strand = reads(40, |number| {
-            whole(|bases| {
-                if number % 2 == 0 {
-                    bases[7] = b'A';
-                }
+        let strand = |side: usize| {
+            reads(40, |number| {
+                whole(|bases| {
+                    if number % 2 == side {
+                        bases[7] = b'A';
+                    }
+                })
             })
-        });
-        assert_eq!(doubts(&strand), [Doubt::Strand]);
+        };
+        assert_eq!(doubts(&strand(0)), [Doubt::Strand]);
+        assert_eq!(doubts(&strand(1)), [Doubt::Strand]);
+        // One read with the allele on the other strand is enough.
+        let mut both = strand(0);
+        both[0].flags = REVERSE;
+        assert_eq!(doubts(&both), []);
+        assert_eq!([0.000_9, 0.001].map(is_rare), [true, false]);
         // Three of 12 reads have the allele with a low quality.
         let mut weak = reads(12, |number| {
             whole(|bases| {
@@ -1131,6 +1274,7 @@ mod tests {
         assert_eq!(reference.reach(&insertion(11, "A")), 5);
         assert_eq!(reference.leftmost(insertion(34, "AT")), insertion(26, "AT"));
         assert_eq!(reference.reach(&insertion(3, "CC")), 0);
+        assert_eq!(reference.reach(&deletion(26, 2)), 6);
         assert_eq!(
             (reference.repeat(11), reference.repeat(0)),
             ((5, 1), (1, 1))
