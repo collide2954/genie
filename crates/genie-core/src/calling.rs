@@ -37,10 +37,11 @@ const GAP_GROWTH: f64 = 1.35;
 const MOST_GAP_ERROR: f64 = 0.35;
 /// The longest unit of a repeat that makes gaps more likely.
 const UNIT: u64 = 6;
-/// The quality and the depth under which a call is weak.
+/// The quality and the depth under which a call is weak. In a long repeat, the genotype needs this
+/// quality too.
 const WEAK_QUALITY: f64 = 20.0;
 const WEAK_DEPTH: u32 = 8;
-/// The copies of a repeat from which a gap is weak.
+/// The copies of a repeat from which a gap with an unsure genotype is weak.
 const LONG_REPEAT: u32 = 9;
 /// The chance of the strands of an allele under which they are out of balance.
 const STRAND_CHANCE: f64 = 0.001;
@@ -57,7 +58,8 @@ pub enum Doubt {
     Depth,
     /// The reads with the allele are on one strand, and the others are not.
     Strand,
-    /// An insertion or a deletion in a long repeat, where sequencers make such errors.
+    /// An insertion or a deletion in a long repeat, where sequencers make such errors, with a
+    /// genotype that is not sure.
     Repeat,
 }
 
@@ -70,7 +72,10 @@ impl Doubt {
             Self::Quality => ("LowQual", "The quality is less than 20"),
             Self::Depth => ("LowDepth", "Fewer than 8 reads are at the place"),
             Self::Strand => ("StrandBias", "The reads with the allele are on one strand"),
-            Self::Repeat => ("Repeat", "An insertion or a deletion in a long repeat"),
+            Self::Repeat => (
+                "Repeat",
+                "An insertion or a deletion in a long repeat, with a genotype quality under 20",
+            ),
         }
     }
 }
@@ -234,6 +239,11 @@ fn haplotype(read: &Alignment) -> Option<usize> {
         Some(2) => Some(1),
         _ => None,
     }
+}
+
+/// Whether a quality is too low for a call without care.
+fn is_weak(quality: f64) -> bool {
+    quality < WEAK_QUALITY
 }
 
 /// Goes along a read. `base` gets the place, the base and the quality of each aligned base with
@@ -473,12 +483,15 @@ fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
             && strands(counts[allele].strands, others) < STRAND_CHANCE
     };
     let has = |doubt: Doubt| match doubt {
-        Doubt::Quality => quality < WEAK_QUALITY,
+        Doubt::Quality => is_weak(quality),
         Doubt::Depth => depth < WEAK_DEPTH,
         Doubt::Strand => (1..counts.len()).any(is_biased),
-        Doubt::Repeat => place
-            .repeat
-            .is_some_and(|(copies, _)| copies >= LONG_REPEAT),
+        Doubt::Repeat => {
+            is_weak(genotype_quality)
+                && place
+                    .repeat
+                    .is_some_and(|(copies, _)| copies >= LONG_REPEAT)
+        }
     };
     let doubts = Doubt::ALL.into_iter().filter(|doubt| has(*doubt)).collect();
     let mut texts = texts.into_iter();
@@ -660,7 +673,9 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, Count, Doubt, Gap, Reference, before, calls, gap_error, strands, variable};
+    use super::{
+        Call, Count, Doubt, Gap, Reference, before, calls, gap_error, is_weak, strands, variable,
+    };
     use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
 
@@ -909,6 +924,19 @@ mod tests {
         }
     }
 
+    /// A long repeat makes a call weak only when its genotype is not sure.
+    #[test]
+    fn a_long_repeat_is_a_doubt_when_the_genotype_is_not_sure() {
+        let sure = repeats(&[copy(0, 14, 1, 0), copy(-1, 14, 1, 0)].concat());
+        assert_eq!(words(&sure), ["9 CA>C 0/1"]);
+        assert!(sure[0].genotype_quality >= 20.0);
+        assert_eq!(sure[0].doubts, []);
+        // Most reads have the new length, and some have the one of the reference.
+        let unsure = repeats(&[copy(0, 5, 0, 0), copy(-1, 15, 0, 0)].concat());
+        assert!(unsure[0].genotype_quality < 20.0);
+        assert_eq!(unsure[0].doubts, [Doubt::Repeat]);
+    }
+
     #[test]
     fn genotypes_have_a_chance_before_the_reads() {
         for (genotype, wanted) in [
@@ -1031,6 +1059,8 @@ mod tests {
             called(&weak).first().map(|call| call.doubts.clone()),
             Some(vec![Doubt::Quality])
         );
+        // A quality of 20 is enough.
+        assert_eq!([19.9, 20.0].map(is_weak), [true, false]);
         let names: Vec<&str> = Doubt::ALL.iter().map(|doubt| doubt.words().0).collect();
         assert_eq!(names, ["LowQual", "LowDepth", "StrandBias", "Repeat"]);
     }
