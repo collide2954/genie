@@ -830,7 +830,8 @@ The protein view shows the protein of a gene under the tracks. The variants of t
 - The variants are dots at their amino acids, with the same colors as their pins. The dot of a pin under the pointer has a ring. The amino acids of a domain under the pointer keep their color, and the others go pale.
 - Drag to turn the structure, and use the wheel to make it larger. Click a dot or an amino acid to see it in the tracks.
 - A structure that a program predicted has the colors of its confidence, as in AlphaFold DB. Dark blue is more than 90, light blue is 70 to 90, yellow is 50 to 70, and orange is less than 50. A measured structure is gray.
-- genie shows the chain with the most amino acids of the transcript. The numbers of the file can start at another place than the protein. At least 10 amino acids and 70 % of them must be the same.
+- genie shows the chain with the most amino acids of the transcript. It aligns the amino acids and does not use the numbers of the file, because they can follow another protein. An example is thrombin, whose numbers follow chymotrypsin and can have a letter, as in 60A. Put the pointer on an amino acid to see its place in the protein. When the file has another number for it, the bar shows that number too.
+- At least 10 amino acids and 70 % of them must be the same. A chain can also have a tag or a part of another protein. Then 20 amino acids and 95 % of them are enough, and genie leaves out the rest of the chain.
 - **Export…** puts the structure under the protein.
 
 ## Other species

@@ -61,8 +61,9 @@ struct Part {
 /// The chain of a structure that has the protein, with its middle at zero.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Structure {
-    /// The place of each amino acid in the protein, from 1, with the amino acid.
-    residues: Vec<(i64, Residue)>,
+    /// The place of each amino acid in the protein, from 1, with the amino acid. An amino acid of a
+    /// tag or of another protein has no place.
+    residues: Vec<(Option<u32>, Residue)>,
     parts: Vec<Part>,
     /// The turn that puts the longest side of the structure from left to right.
     turn: Matrix,
@@ -348,22 +349,19 @@ impl Structure {
             turn: sides(&points),
             radius: far.fold(1.0, f32::max),
             parts,
-            residues: residues
-                .into_iter()
-                .map(|residue| (i64::from(residue.number) + i64::from(placed.shift), residue))
-                .collect(),
+            residues: placed.places.iter().copied().zip(residues).collect(),
             predicted: model.predicted,
         })
     }
 
     /// The first and the last amino acid of the protein that the structure has.
-    pub fn span(&self) -> Option<(i64, i64)> {
-        let places = self.residues.iter().map(|(place, _)| *place);
+    pub fn span(&self) -> Option<(u32, u32)> {
+        let places = self.residues.iter().filter_map(|(place, _)| *place);
         Some((places.clone().min()?, places.max()?))
     }
 
     /// The place of an amino acid of the list in the protein, with the amino acid.
-    pub fn residue(&self, index: usize) -> Option<&(i64, Residue)> {
+    pub fn residue(&self, index: usize) -> Option<&(Option<u32>, Residue)> {
         self.residues.get(index)
     }
 
@@ -374,8 +372,8 @@ impl Structure {
         order.sort_by_key(|index| (sites[*index].at, sites[*index].kind));
         order.dedup_by_key(|index| sites[*index].at);
         for index in order {
-            let at = i64::try_from(sites[index].at).ok();
-            let residue = self.residues.iter().find(|(place, _)| Some(*place) == at);
+            let is_own = |place: Option<u32>| place.map(u64::from) == Some(sites[index].at);
+            let residue = self.residues.iter().find(|(place, _)| is_own(*place));
             found.extend(residue.map(|(_, residue)| (index, residue.at)));
         }
         found
@@ -401,8 +399,10 @@ pub fn scene(
     background: [u8; 3],
 ) -> Vec<Primitive> {
     let lens = Lens::of(structure, view, area);
-    let is_pale = |place: i64| {
-        let is_in = |(first, last)| u64::try_from(place).is_ok_and(|at| first <= at && at <= last);
+    let is_pale = |place: Option<u32>| {
+        let is_in = |(first, last): (u64, u64)| {
+            place.is_some_and(|place| (first..=last).contains(&u64::from(place)))
+        };
         strong.is_some_and(|strong| !is_in(strong))
     };
     let mut found: Vec<(f32, Vec<Primitive>)> = Vec::with_capacity(structure.parts.len());
@@ -537,6 +537,7 @@ mod tests {
         points.extend((1..=3).map(|step| [end[0], end[1], end[2] + step as f32 * 3.8]));
         let residues = points.into_iter().zip(1..).map(|(at, number)| Residue {
             number,
+            code: None,
             amino: b'A',
             at,
             score: if number <= 5 { 95.0 } else { 40.0 },
@@ -550,14 +551,17 @@ mod tests {
         }
     }
 
-    fn structure(predicted: bool) -> Structure {
-        let placed = Placed {
+    /// The first chain of a model, with its amino acids at the places from `first`.
+    fn placed(first: u32, count: u32) -> Placed {
+        Placed {
             chain: 0,
-            shift: 100,
-            same: 23,
-            all: 23,
-        };
-        Structure::new(&model(20, predicted), &placed).unwrap()
+            places: (first..first + count).map(Some).collect(),
+            same: count as usize,
+        }
+    }
+
+    fn structure(predicted: bool) -> Structure {
+        Structure::new(&model(20, predicted), &placed(101, 23)).unwrap()
     }
 
     fn drawn(structure: &Structure, sites: &[Site], chosen: Option<Spot>) -> Vec<Primitive> {
@@ -580,7 +584,7 @@ mod tests {
     fn a_structure_fits_its_area() {
         let structure = structure(false);
         assert_eq!(structure.span(), Some((101, 123)));
-        assert_eq!(structure.residue(1).map(|(place, _)| *place), Some(102));
+        assert_eq!(structure.residue(1).unwrap().0, Some(102));
         let mut ends = (f32::MAX, f32::MIN);
         for primitive in drawn(&structure, &[], None) {
             let points = match primitive {
@@ -612,13 +616,7 @@ mod tests {
         assert_eq!((bands(&whole), whole.parts.len()), (19 * 5, 22 * 5));
         let mut cut = model(20, false);
         cut.chains[0].residues.remove(10);
-        let placed = Placed {
-            chain: 0,
-            shift: 0,
-            same: 22,
-            all: 22,
-        };
-        let cut = Structure::new(&cut, &placed).unwrap();
+        let cut = Structure::new(&cut, &placed(1, 22)).unwrap();
         assert_eq!(cut.parts.len(), 20 * 5);
         assert_eq!(bands(&cut), (9 + 8) * 5);
     }
@@ -770,6 +768,7 @@ mod tests {
         let one = |count: i32| {
             let residue = |number| Residue {
                 number,
+                code: None,
                 amino: b'A',
                 at: [1.0, 1.0, 1.0],
                 score: 0.0,
@@ -782,18 +781,12 @@ mod tests {
                 predicted: false,
             }
         };
-        let placed = Placed {
-            chain: 0,
-            shift: 0,
-            same: 0,
-            all: 0,
-        };
         for count in [0, 1, 2, 5] {
-            let structure = Structure::new(&one(count), &placed).unwrap();
+            let structure = Structure::new(&one(count), &placed(1, count as u32)).unwrap();
             let sites = [site(1, Kind::Missense)];
             let scene = drawn(&structure, &sites, Some(Spot::Residue(7)));
             assert_eq!(scene.is_empty(), count == 0);
         }
-        assert_eq!(Structure::new(&Model::default(), &placed), None);
+        assert_eq!(Structure::new(&Model::default(), &placed(1, 0)), None);
     }
 }

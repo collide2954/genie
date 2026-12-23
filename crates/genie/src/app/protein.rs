@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use genie_core::protein::Kind;
-use genie_core::structure::{self, Model, Placed};
+use genie_core::structure::{self, Model};
 use genie_core::{Feature, Region, Span, Target, effect, grouped};
 use genie_formats::fields::{Field, Rule};
 use genie_render::protein::{self as drawing, Domain, Hit};
@@ -102,7 +102,7 @@ struct Shape {
     name: String,
     model: Arc<Model>,
     /// The chain and how it stands, when the model has the protein.
-    drawn: Option<(Placed, Structure)>,
+    drawn: Option<(usize, Structure)>,
     view: View,
     hover: Option<(f32, f32)>,
 }
@@ -245,8 +245,8 @@ impl ProteinPanel {
             .cloned();
         if let (Some(shape), Some(found)) = (&mut self.shape, found) {
             let placed = structure::place(&shape.model, &found.sequence);
-            shape.drawn =
-                placed.and_then(|placed| Some((placed, Structure::new(&shape.model, &placed)?)));
+            shape.drawn = placed
+                .and_then(|placed| Some((placed.chain, Structure::new(&shape.model, &placed)?)));
             shape.hover = None;
         }
     }
@@ -263,7 +263,14 @@ impl ProteinPanel {
     fn residue_words(&self, index: usize) -> Option<String> {
         let (_, structure) = self.shape.as_ref()?.drawn.as_ref()?;
         let (place, residue) = structure.residue(index)?;
-        let mut words = format!("{}{place}", char::from(residue.amino));
+        let own = residue.code.map(String::from).unwrap_or_default();
+        let own = format!("{}{own}", residue.number);
+        let amino = char::from(residue.amino);
+        let mut words = match place.map(|place| place.to_string()) {
+            Some(place) if place == own => format!("{amino}{place}"),
+            Some(place) => format!("{amino}{place} · {own} in the file"),
+            None => format!("{amino}{own} of the file · not in this protein"),
+        };
         if structure.predicted {
             let _ = write!(words, " · confidence {:.0}", residue.score);
         }
@@ -273,10 +280,10 @@ impl ProteinPanel {
     /// The words about the file of the structure and its chain.
     fn shape_words(&self) -> Option<String> {
         let shape = self.shape.as_ref()?;
-        let Some((placed, structure)) = &shape.drawn else {
+        let Some((chain, structure)) = &shape.drawn else {
             return Some(shape.name.clone());
         };
-        let chain = &shape.model.chains[placed.chain].name;
+        let chain = &shape.model.chains[*chain].name;
         let (first, last) = structure.span()?;
         Some(format!(
             "{} · chain {chain} · aa {first}-{last}",
@@ -508,7 +515,7 @@ impl Genie {
             }
             Spot::Residue(index) => {
                 let (_, structure) = panel.shape.as_ref()?.drawn.as_ref()?;
-                let place = u64::try_from(structure.residue(index)?.0).ok()?;
+                let place = u64::from(structure.residue(index)?.0?);
                 let blocks = effect::protein_blocks(&panel.transcript().feature, (place, place))?;
                 let codon = blocks.into_iter().reduce(Region::hull)?;
                 Some(codon.expand(AROUND, u64::MAX))
@@ -1041,11 +1048,16 @@ mod tests {
 
     /// The lines of a PDB file with a helix. Each amino acid has a letter code and its number.
     fn pdb(aminos: &[&str]) -> String {
+        numbered(1, aminos)
+    }
+
+    /// A helix whose first amino acid has a number.
+    fn numbered(first: usize, aminos: &[&str]) -> String {
         let mut text = String::new();
         for (index, amino) in aminos.iter().enumerate() {
             let turn = (index as f32 * 100.0).to_radians();
             let (x, y, z) = (2.3 * turn.cos(), 2.3 * turn.sin(), index as f32 * 1.5);
-            let number = index + 1;
+            let number = index + first;
             let _ = writeln!(
                 text,
                 "ATOM  {number:>5}  CA  {amino} A{number:>4}    {x:8.3}{y:8.3}{z:8.3}  1.00 88.00"
@@ -1060,6 +1072,10 @@ mod tests {
         chr1\t3008\trs9\tA\tC\t.\tPASS\t.\n";
 
     fn folded(scratch: &Scratch, aminos: &[&str]) -> Genie {
+        folded_as(scratch, pdb(aminos))
+    }
+
+    fn folded_as(scratch: &Scratch, structure: String) -> Genie {
         let mut genie = genie(scratch, &[("genes.bed", LONG), ("calls.vcf", CHANGE)]);
         let _ = genie.go_to(genie_core::Target {
             contig: 0,
@@ -1068,13 +1084,51 @@ mod tests {
         genie.load_now();
         send(&mut genie, Proteining::Open(0));
         read_now(&mut genie);
-        let file = scratch.file("model.pdb", pdb(aminos));
+        let file = scratch.file("model.pdb", structure);
         let read = super::model(&file.into()).map(Arc::new);
         send(
             &mut genie,
             Proteining::StructureRead("model.pdb".to_owned(), read),
         );
         genie
+    }
+
+    /// A place of the structure with a part that the test wants.
+    fn spot(genie: &Genie, wanted: fn(&Spot) -> bool) -> (f32, f32) {
+        let session = genie.session.as_ref().unwrap();
+        let panel = genie.protein.as_ref().unwrap();
+        let (protein, _) = panel.drawn(session);
+        let shape = panel.shape.as_ref().unwrap();
+        let (_, structure) = shape.drawn.as_ref().unwrap();
+        let area = (panel.widths(genie.main_width(session)).1, super::TALL);
+        let points = (0..90).flat_map(|y| (0..160).map(move |x| (x, y)));
+        let points = points.map(|(x, y)| (x as f32 * 3.0, y as f32 * 3.0));
+        let dots = super::dots(&protein);
+        let mut points = points.filter(|(x, _)| *x < area.0);
+        points
+            .find(|at| {
+                let spot = super::shapes::spot(structure, &shape.view, area, &dots, *at);
+                spot.as_ref().is_some_and(wanted)
+            })
+            .unwrap()
+    }
+
+    /// The numbers of a file can differ from the places in the protein, and a tag has no place.
+    #[test]
+    fn a_structure_can_have_other_numbers() {
+        let scratch = Scratch::new("protein-numbers");
+        let aminos = [["TRP"; 3].as_slice(), &["LYS"; 14]].concat();
+        let mut genie = folded_as(&scratch, numbered(101, &aminos));
+        assert!(shows(&genie, "model.pdb · chain A · aa 1-14"));
+        let at = spot(&genie, |spot| *spot == Spot::Residue(16));
+        send(&mut genie, Proteining::Point(Some(at)));
+        assert!(shows(&genie, "K14 · 117 in the file"));
+        let at = spot(&genie, |spot| *spot == Spot::Residue(0));
+        send(&mut genie, Proteining::Point(Some(at)));
+        assert!(shows(&genie, "W101 of the file · not in this protein"));
+        let visible = genie.session.as_ref().unwrap().viewport.visible();
+        send(&mut genie, Proteining::Find(at.0, at.1));
+        assert_eq!(genie.session.as_ref().unwrap().viewport.visible(), visible);
     }
 
     /// A structure stands at the right of the protein, with the variants at their amino acids. The
@@ -1084,24 +1138,6 @@ mod tests {
         let scratch = Scratch::new("protein-structure");
         let mut genie = folded(&scratch, &["LYS"; 14]);
         assert!(shows(&genie, "model.pdb · chain A · aa 1-14"));
-        let spot = |genie: &Genie, wanted: fn(&Spot) -> bool| {
-            let session = genie.session.as_ref().unwrap();
-            let panel = genie.protein.as_ref().unwrap();
-            let (protein, _) = panel.drawn(session);
-            let shape = panel.shape.as_ref().unwrap();
-            let (_, structure) = shape.drawn.as_ref().unwrap();
-            let area = (panel.widths(genie.main_width(session)).1, super::TALL);
-            let points = (0..90).flat_map(|y| (0..160).map(move |x| (x, y)));
-            let points = points.map(|(x, y)| (x as f32 * 3.0, y as f32 * 3.0));
-            let dots = super::dots(&protein);
-            let mut points = points.filter(|(x, _)| *x < area.0);
-            points
-                .find(|at| {
-                    let spot = super::shapes::spot(structure, &shape.view, area, &dots, *at);
-                    spot.as_ref().is_some_and(wanted)
-                })
-                .unwrap()
-        };
         let at = spot(&genie, |spot| matches!(spot, Spot::Site(_)));
         send(&mut genie, Proteining::Point(Some(at)));
         assert!(shows(&genie, "p.Lys3Thr · c.8A>C · rs9 · calls.vcf"));

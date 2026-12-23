@@ -84,8 +84,8 @@ fn add(chains: &mut Vec<Chain>, name: &str, residue: Residue) -> Result<(), Reas
         chains.len() - 1
     });
     let residues = &mut chains[at].residues;
-    let last = residues.last().map(|last| last.number);
-    if last != Some(residue.number) {
+    let last = residues.last().map(|last| (last.number, last.code));
+    if last != Some((residue.number, residue.code)) {
         residues.push(residue);
     }
     Ok(())
@@ -99,6 +99,7 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, Reason> {
 struct Atom<'a> {
     chain: &'a str,
     number: &'a str,
+    code: &'a str,
     amino: &'a str,
     at: [&'a str; 3],
     score: &'a str,
@@ -109,6 +110,7 @@ impl Atom<'_> {
         let [x, y, z] = self.at;
         let residue = Residue {
             number: number(self.number)?,
+            code: self.code.chars().find(char::is_ascii_alphanumeric),
             amino: letter(self.amino),
             at: [number(x)?, number(y)?, number(z)?],
             score: number(self.score).unwrap_or(0.0),
@@ -138,6 +140,7 @@ fn pdb(text: &str) -> Result<Model, Error> {
         let atom = Atom {
             chain: part(21, 22).trim(),
             number: part(22, 26),
+            code: part(26, 27),
             amino,
             at: [part(30, 38), part(38, 46), part(46, 54)],
             score: part(60, 66),
@@ -247,6 +250,7 @@ fn mmcif(text: &str) -> Result<Model, Error> {
     let wanted = wanted.ok_or(Error::Invalid(Reason::MissingField))?;
     let (group, score) = (column("group_PDB"), column("B_iso_or_equiv"));
     let number = column("pdbx_PDB_model_num");
+    let code = column("pdbx_PDB_ins_code");
     let mut first = None;
     // The table ends at the next name, loop or file.
     let is_end = |(word, quoted): &(&str, bool)| {
@@ -267,6 +271,7 @@ fn mmcif(text: &str) -> Result<Model, Error> {
         let atom = Atom {
             chain: own[2],
             number: own[3],
+            code: cell(code),
             amino: own[1],
             at: [own[4], own[5], own[6]],
             score: cell(score),
@@ -336,6 +341,7 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
     fn residue(number: i32, amino: u8, at: [f32; 3], score: f32) -> Residue {
         Residue {
             number,
+            code: None,
             amino,
             at,
             score,
@@ -367,6 +373,37 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
         let short = "ATOM      2  CA  SER A  94      60.913  35.391  94.081";
         let model = read(short.as_bytes()).unwrap();
         assert_eq!(model.chains[0].residues[0].score.to_bits(), 0);
+    }
+
+    /// The files of related proteins can have the same numbers. A letter after a number then tells
+    /// apart the amino acids that the first protein does not have.
+    #[test]
+    fn numbers_can_have_a_letter() {
+        let line = |number: &str, form: char| {
+            format!("ATOM      2  CA {form}TYR H{number}     60.000  35.000  94.000  1.00  5.00\n")
+        };
+        let text = [
+            ("  60 ", ' '),
+            ("  60A", 'A'),
+            ("  60A", 'B'),
+            ("  60B", ' '),
+        ];
+        let text: String = text.map(|(number, form)| line(number, form)).concat();
+        let numbers = |text: &str| -> Vec<(i32, Option<char>)> {
+            let model = read(text.as_bytes()).unwrap();
+            let residues = model.chains[0].residues.iter();
+            residues
+                .map(|residue| (residue.number, residue.code))
+                .collect()
+        };
+        let found = [(60, None), (60, Some('A')), (60, Some('B'))];
+        assert_eq!(numbers(&text), found);
+        let text = "data_x\nloop_\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n\
+                    _atom_site.auth_asym_id\n_atom_site.auth_seq_id\n_atom_site.Cartn_x\n\
+                    _atom_site.Cartn_y\n_atom_site.Cartn_z\n_atom_site.pdbx_PDB_ins_code\n\
+                    CA TYR H 60 1 2 3 ?\nCA TYR H 60 1 2 3 A\nCA TYR H 60 1 2 4 A\n\
+                    CA TYR H 60 4 5 6 B\n";
+        assert_eq!(numbers(text), found);
     }
 
     /// The title says that a program made the structure. A remark can name `AlphaFold` too, when it
