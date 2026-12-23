@@ -23,14 +23,12 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
     // The other end of a breakend is POS2 or END2 as callers write them. It is END when END is not
     // the place of the record itself, as in a breakend of one side only.
     let place = |key: &str| value(key)?.parse::<u64>().ok()?.checked_sub(1);
-    let own =
-        |position: u64| span.start() <= position && position < span.end().max(span.start() + 1);
     let mate = (kind == Sv::Breakend)
         .then(|| {
             mate(alternate).or_else(|| {
                 let position = place("POS2")
                     .or_else(|| place("END2"))
-                    .or_else(|| place("END").filter(|position| !own(*position)))?;
+                    .or_else(|| place("END").filter(|position| !span.contains(*position)))?;
                 Some((value("CHR2")?.to_owned(), position))
             })
         })
@@ -39,7 +37,6 @@ pub fn structure(reference: &str, alternate: &str, info: &str, span: Region) -> 
         .and_then(|text| text.split(',').next()?.trim().parse::<i64>().ok())
         .map(i64::unsigned_abs)
         .or_else(|| match kind {
-            Sv::Breakend => None,
             Sv::Insertion if symbol.is_some() => inserted(info),
             _ if symbol.is_some() => span.len().checked_sub(1),
             Sv::Insertion | Sv::Deletion => {
@@ -277,6 +274,10 @@ mod tests {
         );
         assert_eq!(joined("<TRA>", "CHR2=chr5;POS2=7"), mate("chr5", 6));
         assert_eq!(joined("G.", "SVTYPE=BND"), None);
+        // The record is at 10. An END there is its own, and one after it is the other end.
+        let ends = |end: &str| joined("<BND>", &format!("SVTYPE=BND;CHR2=chr5;END={end}"));
+        assert_eq!([ends("9"), ends("10")], [mate("chr5", 8), None]);
+        assert_eq!(ends("11"), mate("chr5", 10));
     }
 
     /// Records as gnomAD-SV writes them.
@@ -343,6 +344,8 @@ mod tests {
         );
         assert_eq!(sv("A", "G", "DP=3", (9, 10)), None);
         assert_eq!(sv("A", "<NON_REF>", ".", (9, 10)), None);
+        assert_eq!(sv("A", "<CN>", ".", (9, 10)), None);
+        assert_eq!(sv("A", "<CNX>", ".", (9, 10)), None);
         assert_eq!(sv("A", "*", ".", (9, 10)), None);
         let deletion = sv("AC", "A", "SVTYPE=DEL;END=11", (9, 11)).unwrap();
         assert_eq!(deletion.mate, None);

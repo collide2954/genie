@@ -730,8 +730,8 @@ pub(crate) mod tests {
     use genie_core::variant::{Call, Sv};
 
     use super::{
-        fraction, fractions, genotypes, header, names, phased, query, read_fractions, read_phased,
-        read_table,
+        Header, fraction, fractions, genotypes, header, names, phased, phased_sites, query,
+        read_fractions, read_phased, read_table,
     };
     use crate::annotations;
     use crate::bgzf::{self, Bgzf};
@@ -1149,13 +1149,21 @@ pub(crate) mod tests {
     /// A record of two samples, and the length of its shared part. Each FORMAT field has a key, a
     /// type, a count and the values of both samples.
     fn sampled(position: i32, fields: &[(i32, u8, usize, Vec<u8>)]) -> (Vec<u8>, usize) {
+        sampled_with(position, &["A", "G"], fields)
+    }
+
+    fn sampled_with(
+        position: i32,
+        alleles: &'static [&'static str],
+        fields: &[(i32, u8, usize, Vec<u8>)],
+    ) -> (Vec<u8>, usize) {
         let record = Record {
             contig: 0,
             position,
             length: 1,
             quality: None,
             id: ".",
-            alleles: &["A", "G"],
+            alleles,
             filters: &[0],
             infos: Vec::new(),
             calls: [[0, 0], [0, 0]],
@@ -1262,12 +1270,28 @@ pub(crate) mod tests {
         };
         let known = ["PATMAT", "99_A_T"].map(genie_core::haplotag::phase_set);
         assert_eq!([set(0), set(1)], known);
+        // Values of other types give no phase set and no genotype.
+        let number = (5, 5, 1, floats([1.5_f32.to_bits(); 2]));
+        let (bytes_with, size_with) = sampled(99, &[(1, 1, 2, vec![2, 5, 2, 5]), number]);
+        let found = phased(&bytes_with, size_with, &header, 0).unwrap();
+        assert_eq!(found.unwrap().set, 0);
+        let text = (1, 7, 3, b"0|10|1".to_vec());
+        let (bytes_with, size_with) = sampled(99, &[text]);
+        assert_eq!(phased(&bytes_with, size_with, &header, 0).unwrap(), None);
+        for alleles in [&["A", "N"], &["A", "GT"], &["AC", "G"]] {
+            let calls = (1, 1, 2, vec![2, 5, 2, 5]);
+            let (bytes_with, size_with) = sampled_with(99, alleles, &[calls]);
+            let found = phased(&bytes_with, size_with, &header, 0).unwrap();
+            assert_eq!(found, None, "{alleles:?}");
+        }
         let mut stream = header_bytes(FORMATS);
         stream.extend(u32::try_from(size).unwrap().to_le_bytes());
         stream.extend(u32::try_from(bytes.len() - size).unwrap().to_le_bytes());
         stream.extend(bytes);
         let all = read_phased(Cursor::new(stream), 0).unwrap();
         assert_eq!(all.query("chr1", Region::between(0, 1_000)).len(), 1);
+        assert_eq!(all.query("chr1", Region::between(99, 100)).len(), 1);
+        assert_eq!(all.query("chr1", Region::between(98, 99)).len(), 0);
     }
 
     /// The test file has no AD, DP or fraction values, so no site has a fraction.
@@ -1285,17 +1309,15 @@ pub(crate) mod tests {
         assert_eq!(fractions, []);
     }
 
-    /// The fractions of a region come from the records in it, by the index.
-    #[test]
-    fn regions_give_the_fractions_of_a_sample_with_the_index() {
+    /// A file and its index with a record at each of the places 100, 300 and 5,001.
+    fn indexed(fields: &[(i32, u8, usize, Vec<u8>)]) -> (Bgzf<Cursor<Vec<u8>>>, Header, Index) {
         let mut writer = bgzf::Writer::new(Vec::new());
         writer.write_all(&header_bytes(FORMATS)).unwrap();
         writer.end_block().unwrap();
         let scheme = Scheme::reaching(14, 1, 10_000);
         let mut builder = Builder::new(scheme, true, writer.virtual_offset().unwrap());
         for position in [99, 299, 5_000] {
-            let values = [(1, 1, 2, vec![2, 4, 2, 2]), (2, 1, 2, vec![12, 10, 30, 0])];
-            let (bytes, size) = sampled(position, &values);
+            let (bytes, size) = sampled(position, fields);
             for length in [size, bytes.len() - size] {
                 let length = u32::try_from(length).unwrap();
                 writer.write_all(&length.to_le_bytes()).unwrap();
@@ -1314,13 +1336,30 @@ pub(crate) mod tests {
             .unwrap()
             .named(&found.contigs)
             .unwrap();
+        (reader, found, index)
+    }
+
+    /// The fractions and the phased SNVs of a region come from the records in it, by the index.
+    #[test]
+    fn regions_give_the_sites_of_a_sample_with_the_index() {
+        let calls = (1, 1, 2, vec![2, 5, 2, 2]);
+        let depths = (2, 1, 2, vec![12, 10, 30, 0]);
+        let (mut reader, header, index) = indexed(&[calls, depths]);
         let region = ("chr1", Region::between(200, 1_000));
-        let sites = fractions(&index, &mut reader, &found, region, 0).unwrap();
+        let sites = fractions(&index, &mut reader, &header, region, 0).unwrap();
         let facts: Vec<(u64, Option<u32>)> = sites
             .iter()
             .map(|site| (site.position, site.depth))
             .collect();
         assert_eq!(facts, [(299, Some(22))]);
+        let sites = phased_sites(&index, &mut reader, &header, region, 0).unwrap();
+        let facts: Vec<(u64, [u8; 2])> = sites
+            .iter()
+            .map(|site| (site.position, site.bases))
+            .collect();
+        assert_eq!(facts, [(299, *b"AG")]);
+        let other = phased_sites(&index, &mut reader, &header, region, 1).unwrap();
+        assert_eq!(other, []);
     }
 
     #[test]

@@ -1150,6 +1150,7 @@ mod tests {
         for other in [
             "chr1\t100\t.\tA\tG\t.\t.\t.\tGT\t1|1",
             "chr1\t100\t.\tA\tGT\t.\t.\t.\tGT\t0|1",
+            "chr1\t100\t.\tA\tN\t.\t.\t.\tGT\t0|1",
             "chr1\t100\t.\tA\tG\t.\t.\t.\tGT\t.|1",
             "chr1\t100\t.\tA\tG\t.\t.\t.",
             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1",
@@ -1168,6 +1169,8 @@ mod tests {
             .map(|site| (site.position, site.bases))
             .collect();
         assert_eq!(found, [(9, *b"AG"), (89, *b"AG")]);
+        assert_eq!(all.query("chr1", Region::between(9, 10)).len(), 1);
+        assert_eq!(all.query("chr1", Region::between(8, 9)).len(), 0);
         let data: String = text.lines().skip(2).flat_map(|line| [line, "\n"]).collect();
         let end = (block(data.as_bytes()).len() as u64) << 16;
         let bins: Bins = &[(4681, &[(0, end)])];
