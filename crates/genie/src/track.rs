@@ -1493,14 +1493,6 @@ fn epiallele_headings(
         .collect()
 }
 
-/// The junctions of all reads of a pile with their reads.
-fn junction_reads(pile: &Pile) -> Vec<(Region, u32)> {
-    pile.junctions
-        .iter()
-        .map(|junction| (junction.span, junction.count))
-        .collect()
-}
-
 /// The splicing difference of the first two groups of the spliced reads of a pile, in the order
 /// of the groups. The groups come from a haplotype or a value of the tag.
 fn group_splicing(pile: &Pile) -> Option<Arc<SpliceDifference>> {
@@ -1515,7 +1507,7 @@ fn group_splicing(pile: &Pile) -> Option<Arc<SpliceDifference>> {
         .collect();
     let mut keys = keys.into_iter();
     let (first, second) = (keys.next()?, keys.next()?);
-    let reads = |key: GroupKey| genie_core::splicing::group_reads(chains, &key);
+    let reads = |key: GroupKey| genie_core::splicing::group_reads(chains, |known| *known == key);
     let differences = genie_core::splicing::differences(&reads(first), &reads(second));
     let names = (pile.group_name(first), pile.group_name(second));
     Some(Arc::new((names, differences)))
@@ -2473,10 +2465,8 @@ impl Track {
             Splice::Groups => group_splicing(pile),
             Splice::Track(_) => {
                 let (track, found) = other?;
-                let differences = genie_core::splicing::differences(
-                    &junction_reads(pile),
-                    &junction_reads(found),
-                );
+                let all = |pile: &Pile| genie_core::splicing::group_reads(&pile.chains.0, |_| true);
+                let differences = genie_core::splicing::differences(&all(pile), &all(found));
                 Some(Arc::new((
                     (self.name.clone(), track.name.clone()),
                     differences,

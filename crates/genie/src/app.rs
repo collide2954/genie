@@ -8846,7 +8846,7 @@ ORIGIN
         );
         assert_eq!(
             (differences[1].reads, differences[1].totals),
-            ([2, 8], [18, 12])
+            ([2, 8], [10, 10])
         );
         let Some(Content::Reads(pile)) = session.tracks[0].data(0).map(|data| &data.content) else {
             panic!("expected reads");
@@ -8862,18 +8862,18 @@ ORIGIN
             looks,
             [
                 look(Paint::Change(60), "+60"),
-                look(Paint::Change(-56), "\u{2212}56"),
+                look(Paint::Change(-60), "\u{2212}60"),
                 look(Paint::Change(60), "+60")
             ]
         );
         let _ = genie.update(Message::TrackHovered(0, 0, Some(over(55.0, 4.0))));
-        let p = crate::card::p_value(fisher([[2, 16], [8, 4]]));
+        let p = crate::card::p_value(fisher([[2, 8], [8, 2]]));
         for line in [
             "Splice junction",
             "10 reads · forward strand",
-            "Haplotype 1: 2 of 18 reads · PSI 11 %",
-            "Haplotype 2: 8 of 12 reads · PSI 67 %",
-            &format!("Difference \u{2212}56 points · p = {p}"),
+            "Haplotype 1: 2 of 10 reads · PSI 20 %",
+            "Haplotype 2: 8 of 10 reads · PSI 80 %",
+            &format!("Difference \u{2212}60 points · p = {p}"),
         ] {
             assert!(shows(&genie, line), "{line}");
         }
@@ -8890,7 +8890,7 @@ ORIGIN
             "80.0 %",
             "+60.0",
             "chr1:21-90",
-            "2 of 18",
+            "2 of 10",
         ] {
             assert!(shows(&genie, words), "{words}");
         }
@@ -8903,7 +8903,7 @@ ORIGIN
         let head = "Chrom\tStart\tEnd\tStrand\tHaplotype 1 reads\tHaplotype 1 site reads\t";
         assert!(text.starts_with(head), "{text}");
         assert!(
-            text.contains("chr1\t21\t90\t+\t2\t18\t11.11\t8\t12\t66.67\t-55.6\t"),
+            text.contains("chr1\t21\t90\t+\t2\t10\t20.00\t8\t10\t80.00\t-60.0\t"),
             "{text}"
         );
         let saved = genie.saved().unwrap();
@@ -8934,8 +8934,8 @@ ORIGIN
         let _ = genie.update(Message::TrackHovered(0, 0, Some(over(55.0, 19.0))));
         for line in [
             "2 reads · forward strand",
-            "tumor.bam: 2 of 18 reads · PSI 11 %",
-            "normal.bam: 8 of 12 reads · PSI 67 %",
+            "tumor.bam: 2 of 10 reads · PSI 20 %",
+            "normal.bam: 8 of 10 reads · PSI 80 %",
         ] {
             assert!(shows(&genie, line), "{line}");
         }

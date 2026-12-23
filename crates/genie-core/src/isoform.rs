@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::slice;
 
 use crate::Region;
@@ -9,11 +10,12 @@ use crate::Strand;
 use crate::alignment::{Alignment, Op};
 
 /// A read with splice junctions, with its first and its last base, and its group, for example
-/// its haplotype.
+/// its haplotype. The hash of its name is the same for the two mates of a pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SplicedRead<G> {
     pub span: Region,
     pub group: G,
+    pub name: u64,
 }
 
 /// The reads of one exact chain of splice junctions, with the junctions in their order and the
@@ -57,6 +59,12 @@ impl<G> Default for Chains<G> {
     }
 }
 
+fn hash(name: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The splice junctions of a read, in their order on the contig.
 pub fn junctions(alignment: &Alignment) -> Vec<Region> {
     let mut found = Vec::new();
@@ -88,6 +96,7 @@ impl<G> Chains<G> {
         entry.0.push(SplicedRead {
             span: alignment.span(),
             group,
+            name: hash(&alignment.name),
         });
         if entry.1 == Strand::Unknown {
             entry.1 = strand;
@@ -384,7 +393,9 @@ pub fn shared(introns: &[Region], junctions: &[Region], slack: u64) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chain, Chains, Isoform, Kind, SplicedRead, agree, isoforms, junctions, kind};
+    use super::{
+        Chain, Chains, Isoform, Kind, SplicedRead, agree, hash, isoforms, junctions, kind,
+    };
     use super::{shared, snap};
     use crate::alignment::{Alignment, Op, Tags};
     use crate::{Region, Strand};
@@ -392,7 +403,11 @@ mod tests {
     fn ungrouped(spans: Vec<Region>) -> Vec<SplicedRead<()>> {
         spans
             .into_iter()
-            .map(|span| SplicedRead { span, group: () })
+            .map(|span| SplicedRead {
+                span,
+                group: (),
+                name: hash("r"),
+            })
             .collect()
     }
 
@@ -431,10 +446,14 @@ mod tests {
         chains.add(&read(990, &spliced[..]), ());
         let mut other = read(1_010, &[(Op::Match, 40), (Op::Skip, 100), (Op::Match, 50)]);
         other.tags.ts = Some(Strand::Forward);
+        other.name = "r2".to_owned();
         chains.add(&other, ());
         chains.add(&read(1_000, &[(Op::Match, 200)]), ());
-        let (found, unspliced) = chains.finish();
+        let (mut found, unspliced) = chains.finish();
         assert_eq!(unspliced, [region(1_000, 1_200)]);
+        let second = &mut found[0].reads[1];
+        assert_eq!(second.name, hash("r2"));
+        second.name = hash("r");
         assert_eq!(
             found,
             [
@@ -467,7 +486,11 @@ mod tests {
             junctions,
             reads: reads
                 .iter()
-                .map(|&(span, group)| SplicedRead { span, group })
+                .map(|&(span, group)| SplicedRead {
+                    span,
+                    group,
+                    name: 0,
+                })
                 .collect(),
             strand: Strand::Unknown,
         };

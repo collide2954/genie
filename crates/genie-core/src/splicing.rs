@@ -1,10 +1,10 @@
 //! Splicing differences of two groups of reads. The PSI (percent spliced in) of a splice junction
 //! is its share of the reads of all junctions that share its start or its end. `LeafCutter` and
 //! MAJIQ group junctions in the same way. The difference is the PSI of the first group minus the
-//! PSI of the second group, in percentage points. Fisher's exact test of the reads of the
+//! PSI of the second group, in percentage points. A read or read pair counts one time. Fisher's exact test of the reads of the
 //! junction against the reads of the other junctions of its sites gives p.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::Region;
 use crate::isoform::Chain;
@@ -47,31 +47,51 @@ impl Difference {
     }
 }
 
-/// The differences of the junctions of two groups, each a list of junctions with their reads, in
-/// the order of the junctions on the contig.
-pub fn differences(first: &[(Region, u32)], second: &[(Region, u32)]) -> Vec<Difference> {
-    let mut reads: BTreeMap<(u64, u64), [u32; 2]> = BTreeMap::new();
-    for (group, junctions) in [first, second].into_iter().enumerate() {
-        for &(span, count) in junctions {
-            reads.entry((span.start(), span.end())).or_default()[group] += count;
+/// The reads of a group with the same junctions, in the order of the junctions.
+pub type Spliced = (Vec<Region>, u32);
+
+/// The differences of the junctions of two groups of reads, in the order of the junctions on the
+/// contig. A read counts one time for a junction, also when it has two of the other junctions at
+/// the sites of the junction, one at the start and one at the end.
+pub fn differences(first: &[Spliced], second: &[Spliced]) -> Vec<Difference> {
+    type Counts<K> = HashMap<K, [u32; 2]>;
+    let groups = [first, second];
+    let known: BTreeSet<(u64, u64)> = groups
+        .iter()
+        .flat_map(|reads| reads.iter().flat_map(|(junctions, _)| junctions))
+        .map(|junction| (junction.start(), junction.end()))
+        .collect();
+    let (mut starts, mut ends) = (Counts::<u64>::new(), Counts::<u64>::new());
+    let (mut reads, mut both) = (Counts::<(u64, u64)>::new(), Counts::<(u64, u64)>::new());
+    for (group, spliced) in groups.into_iter().enumerate() {
+        for (junctions, count) in spliced {
+            let firsts: BTreeSet<u64> = junctions.iter().map(|region| region.start()).collect();
+            let lasts: BTreeSet<u64> = junctions.iter().map(|region| region.end()).collect();
+            for start in &firsts {
+                starts.entry(*start).or_default()[group] += count;
+                for end in &lasts {
+                    let sites = (*start, *end);
+                    if known.contains(&sites) {
+                        both.entry(sites).or_default()[group] += count;
+                    }
+                }
+            }
+            for end in lasts {
+                ends.entry(end).or_default()[group] += count;
+            }
+            for junction in junctions {
+                let sites = (junction.start(), junction.end());
+                reads.entry(sites).or_default()[group] += count;
+            }
         }
     }
-    let mut starts: HashMap<u64, [u32; 2]> = HashMap::new();
-    let mut ends: HashMap<u64, [u32; 2]> = HashMap::new();
-    for (&(start, end), counts) in &reads {
-        let add = |sums: &mut [u32; 2]| {
-            sums[0] += counts[0];
-            sums[1] += counts[1];
-        };
-        add(starts.entry(start).or_default());
-        add(ends.entry(end).or_default());
-    }
-    reads
+    known
         .into_iter()
-        .map(|((start, end), counts)| {
-            // Another junction cannot share both the start and the end, so only the junction
-            // itself is in both sums.
-            let total = |group: usize| starts[&start][group] + ends[&end][group] - counts[group];
+        .map(|(start, end)| {
+            let counts = reads[&(start, end)];
+            let total = |group: usize| {
+                starts[&start][group] + ends[&end][group] - both[&(start, end)][group]
+            };
             let totals = [total(0), total(1)];
             Difference {
                 span: Region::between(start, end),
@@ -86,27 +106,36 @@ pub fn differences(first: &[(Region, u32)], second: &[(Region, u32)]) -> Vec<Dif
         .collect()
 }
 
-/// The junctions of the reads of a group in chains of junctions, with their reads.
-pub fn group_reads<G: PartialEq>(chains: &[Chain<G>], group: &G) -> Vec<(Region, u32)> {
-    let mut found: BTreeMap<(u64, u64), u32> = BTreeMap::new();
-    for chain in chains {
-        let reads = chain
-            .reads
-            .iter()
-            .filter(|read| read.group == *group)
-            .count();
-        if reads == 0 {
-            continue;
-        }
-        let reads = u32::try_from(reads).unwrap_or(u32::MAX);
-        for junction in &chain.junctions {
-            *found.entry((junction.start(), junction.end())).or_default() += reads;
-        }
+/// The junctions of the reads of a group in chains of junctions. The reads with one name, such as
+/// the two mates of a pair, are one read with all their junctions.
+pub fn group_reads<G>(chains: &[Chain<G>], keep: impl Fn(&G) -> bool) -> Vec<Spliced> {
+    let mut reads: Vec<(u64, usize)> = chains
+        .iter()
+        .enumerate()
+        .flat_map(|(index, chain)| {
+            let kept = chain.reads.iter().filter(|read| keep(&read.group));
+            kept.map(move |read| (read.name, index))
+        })
+        .collect();
+    reads.sort_unstable();
+    reads.dedup();
+    // Most reads have one chain, so the reads of the same chains join before their junctions do.
+    let mut together: HashMap<Vec<usize>, u32> = HashMap::new();
+    for read in reads.chunk_by(|a, b| a.0 == b.0) {
+        let indexes = read.iter().map(|&(_, index)| index).collect();
+        *together.entry(indexes).or_default() += 1;
     }
-    found
-        .into_iter()
-        .map(|((start, end), reads)| (Region::between(start, end), reads))
-        .collect()
+    let mut found: HashMap<Vec<Region>, u32> = HashMap::new();
+    for (indexes, count) in together {
+        let mut junctions: Vec<Region> = indexes
+            .into_iter()
+            .flat_map(|index| chains[index].junctions.iter().copied())
+            .collect();
+        junctions.sort_unstable_by_key(|junction| (junction.start(), junction.end()));
+        junctions.dedup();
+        *found.entry(junctions).or_default() += count;
+    }
+    found.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -125,26 +154,37 @@ mod tests {
     }
 
     /// A skipped exon. The skip junction shares its start with the first inclusion junction and
-    /// its end with the second one. A junction of one group alone has no difference.
+    /// its end with the second one. A read with both inclusion junctions is one read of its sites.
+    /// A junction of one group alone has no difference.
     #[test]
     fn junctions_share_the_reads_of_their_sites() {
         let (first, second, skip) = (region(100, 200), region(300, 400), region(100, 400));
         let alone = region(500, 600);
-        let a = [(first, 30), (second, 30), (skip, 10), (alone, 8)];
-        let b = [(skip, 40), (first, 5), (second, 5)];
+        let a = [
+            (vec![first, second], 25),
+            (vec![first], 5),
+            (vec![second], 3),
+            (vec![skip], 6),
+            (vec![skip, alone], 4),
+            (vec![alone], 4),
+        ];
+        let b = [(vec![skip], 40), (vec![first, second], 5)];
         let found = differences(&a, &b);
         let spans: Vec<Region> = found.iter().map(|difference| difference.span).collect();
         assert_eq!(spans, [first, skip, second, alone]);
         let skipped = found[1];
         assert_eq!(skipped.reads, [10, 40]);
-        assert_eq!(skipped.totals, [70, 50]);
-        assert!(near(skipped.psi(0).unwrap(), 100.0 / 7.0));
-        assert!(near(skipped.psi(1).unwrap(), 80.0));
-        assert!(near(skipped.points().unwrap(), 100.0 / 7.0 - 80.0));
-        assert!(near(skipped.p, fisher([[10, 60], [40, 10]])));
+        assert_eq!(skipped.totals, [43, 45]);
+        assert!(near(skipped.psi(0).unwrap(), 1_000.0 / 43.0));
+        assert!(near(skipped.psi(1).unwrap(), 4_000.0 / 45.0));
+        assert!(near(
+            skipped.points().unwrap(),
+            1_000.0 / 43.0 - 4_000.0 / 45.0
+        ));
+        assert!(near(skipped.p, fisher([[10, 33], [40, 5]])));
         assert!(skipped.differs());
-        assert_eq!(found[0].totals, [40, 45]);
-        assert_eq!(found[2].totals, [40, 45]);
+        assert_eq!((found[0].reads, found[0].totals), ([30, 5], [40, 45]));
+        assert_eq!((found[2].reads, found[2].totals), ([28, 5], [38, 45]));
         assert!(found[0].points().unwrap() > 60.0);
         let lone = found[3];
         assert_eq!((lone.reads, lone.totals), ([8, 0], [8, 0]));
@@ -168,40 +208,48 @@ mod tests {
         assert!(change([40, 50], [100, 100], 0.01).differs());
     }
 
+    /// Two mates of a pair are one read, also when both have the same junction.
     #[test]
-    fn groups_count_the_reads_of_each_junction_in_chains() {
-        let read = |group: u8| SplicedRead {
+    fn groups_count_each_read_pair_one_time() {
+        let read = |group: u8, name: u64| SplicedRead {
             span: region(0, 1_000),
             group,
+            name,
         };
+        let chain = |junctions: &[Region], reads: Vec<SplicedRead<u8>>| Chain {
+            junctions: junctions.to_vec(),
+            reads,
+            strand: Strand::Forward,
+        };
+        let (first, second, skip) = (region(100, 200), region(300, 400), region(100, 400));
         let chains = [
-            Chain {
-                junctions: vec![region(100, 200), region(300, 400)],
-                reads: vec![read(1), read(1), read(2)],
-                strand: Strand::Forward,
-            },
-            Chain {
-                junctions: vec![region(100, 400)],
-                reads: vec![read(2), read(1)],
-                strand: Strand::Forward,
-            },
+            chain(&[first, second], vec![read(1, 1), read(1, 2), read(2, 3)]),
+            chain(&[skip], vec![read(2, 4), read(1, 5), read(2, 4)]),
+            chain(&[second], vec![read(1, 1), read(1, 6), read(2, 7)]),
+            chain(&[second, region(500, 600)], vec![read(2, 7)]),
         ];
+        let reads = |group: u8| {
+            let mut found = group_reads(&chains, |known| *known == group);
+            found.sort_by_key(|(junctions, _)| {
+                let first = junctions[0];
+                (first.start(), first.end(), junctions.len())
+            });
+            found
+        };
         assert_eq!(
-            group_reads(&chains, &1),
-            [
-                (region(100, 200), 2),
-                (region(100, 400), 1),
-                (region(300, 400), 2)
-            ]
+            reads(1),
+            [(vec![first, second], 2), (vec![skip], 1), (vec![second], 1)]
         );
         assert_eq!(
-            group_reads(&chains, &2),
+            reads(2),
             [
-                (region(100, 200), 1),
-                (region(100, 400), 1),
-                (region(300, 400), 1)
+                (vec![first, second], 1),
+                (vec![skip], 1),
+                (vec![second, region(500, 600)], 1)
             ]
         );
-        assert_eq!(group_reads(&chains, &3), []);
+        assert_eq!(reads(3), []);
+        let all = group_reads(&chains, |_| true);
+        assert_eq!(all.iter().map(|(_, count)| count).sum::<u32>(), 7);
     }
 }
