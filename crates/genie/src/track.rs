@@ -1264,7 +1264,7 @@ fn group_epialleles(
     (methylation, base): (Methylation<GroupKey>, &dyn Fn(u64) -> Option<u8>),
     (count, cells): (u8, Option<&CellMap>),
 ) -> Methylation<GroupKey> {
-    let Some(name) = methylation.busiest().map(str::to_owned) else {
+    let Some(name) = methylation.first().map(str::to_owned) else {
         values.members = vec![None; reads.len()];
         return methylation;
     };
@@ -2418,7 +2418,7 @@ impl Track {
         self.modification
             .clone()
             .filter(|name| names.contains(name))
-            .or_else(|| pile.methylation.busiest().map(str::to_owned))
+            .or_else(|| pile.methylation.first().map(str::to_owned))
     }
 
     /// True when the track shows a methylation difference. It is of the groups of its reads, or

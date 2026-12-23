@@ -113,19 +113,19 @@ impl<K: Ord + Copy> Methylation<K> {
         &self.names
     }
 
-    pub fn busiest(&self) -> Option<&str> {
-        let (index, _) = self
-            .calls
+    /// The modification that shows first. It is 5mC, or else the one with the most calls.
+    pub fn first(&self) -> Option<&str> {
+        let most = || {
+            let index = (0..self.names.len())
+                .rev()
+                .max_by_key(|&at| self.calls[at])?;
+            Some(&self.names[index])
+        };
+        self.names
             .iter()
-            .enumerate()
-            .max_by_key(|&(index, calls)| {
-                (
-                    *calls,
-                    self.names[index] == PREFERRED,
-                    std::cmp::Reverse(index),
-                )
-            })?;
-        Some(self.names[index].as_str())
+            .find(|name| *name == PREFERRED)
+            .or_else(most)
+            .map(String::as_str)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -479,7 +479,7 @@ mod tests {
         tally.add(&read(100, 0, &[(1, 0, 40), (4, 0, 128)]), 0);
         let methylation = tally.finish(base);
         assert_eq!(methylation.names(), ["5mC", "5hmC"]);
-        assert_eq!(methylation.busiest(), Some("5mC"));
+        assert_eq!(methylation.first(), Some("5mC"));
         assert_eq!(
             methylation.sites("5mC", 0),
             [site(101, 1, 2), site(104, 1, 1)]
@@ -509,15 +509,26 @@ mod tests {
         assert_eq!(forward.finish(base).sites("5mC", 0), [site(102, 1, 1)]);
     }
 
+    /// 5mC comes before a modification with more calls. Without 5mC, the modification with the
+    /// most calls comes first, and the first in the file of those with as many.
     #[test]
-    fn ties_go_to_5mc() {
-        let mut dorado = read(100, 0, &[(1, 0, 10), (1, 1, 200)]);
-        dorado.tags.mods.codes.reverse();
-        let mut tally = Tally::default();
-        tally.add(&dorado, 0);
-        let methylation = tally.finish(base);
-        assert_eq!(methylation.names(), ["5hmC", "5mC"]);
-        assert_eq!(methylation.busiest(), Some("5mC"));
+    fn the_first_modification_is_5mc_or_else_the_one_with_the_most_calls() {
+        let first = |codes: [&str; 2], calls: &[(u32, u8, u8)]| {
+            let mut read = read(100, 0, calls);
+            for (known, code) in read.tags.mods.codes.iter_mut().zip(codes) {
+                known.code = code.to_owned();
+            }
+            let mut tally = Tally::default();
+            tally.add(&read, 0);
+            tally.finish(base).first().map(str::to_owned)
+        };
+        let more = [(1, 0, 200), (1, 1, 10), (4, 0, 200)];
+        assert_eq!(first(["a", "m"], &more).as_deref(), Some("5mC"));
+        assert_eq!(first(["a", "h"], &more).as_deref(), Some("6mA"));
+        assert_eq!(first(["h", "a"], &more[..2]).as_deref(), Some("5hmC"));
+        let last = [(1, 0, 200), (1, 1, 10), (4, 1, 200)];
+        assert_eq!(first(["a", "h"], &last).as_deref(), Some("5hmC"));
+        assert_eq!(first(["a", "h"], &[]), None);
     }
 
     #[test]
