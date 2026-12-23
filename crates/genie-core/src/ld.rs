@@ -9,15 +9,53 @@ const NONE: u8 = 255;
 /// The byte of an r² of 1.
 const SCALE: f32 = 250.0;
 
-/// The count of the alternate alleles of a call, which is 0, 1 or 2, or nothing for a missing
-/// call.
-pub fn dosage(call: Call) -> Option<u8> {
-    match call {
-        Call::Reference => Some(0),
-        Call::Het => Some(1),
-        Call::Alternate => Some(2),
-        Call::Missing => None,
+/// The calls of a variant as bits, one for each sample. They tell which samples have a call, which
+/// have an alternate allele, and which have two. PLINK counts bits in the same way, and it takes
+/// a small part of the time of a look at each call.
+struct Bits {
+    called: Vec<u64>,
+    one: Vec<u64>,
+    two: Vec<u64>,
+}
+
+impl Bits {
+    fn new(calls: impl ExactSizeIterator<Item = Call>) -> Self {
+        let empty = vec![0; calls.len().div_ceil(64)];
+        let mut bits = Self {
+            called: empty.clone(),
+            one: empty.clone(),
+            two: empty,
+        };
+        for (at, call) in calls.enumerate() {
+            let (word, bit) = (at / 64, 1 << (at % 64));
+            if call != Call::Missing {
+                bits.called[word] |= bit;
+            }
+            if matches!(call, Call::Het | Call::Alternate) {
+                bits.one[word] |= bit;
+            }
+            if call == Call::Alternate {
+                bits.two[word] |= bit;
+            }
+        }
+        bits
     }
+
+    /// The sum of the allele counts of the samples with a call at another variant, and the sum of
+    /// their squares. A count of 2 is one bit in each list, and its square is 1 + 3.
+    fn sums(&self, other: &Self) -> (f64, f64) {
+        let (one, two) = (
+            both(&self.one, &other.called),
+            both(&self.two, &other.called),
+        );
+        (one + two, one + 3.0 * two)
+    }
+}
+
+/// The number of the samples that are in two lists of bits.
+fn both(a: &[u64], b: &[u64]) -> f64 {
+    let count: u32 = a.iter().zip(b).map(|(a, b)| (a & b).count_ones()).sum();
+    f64::from(count)
 }
 
 /// The r² of each pair of a run of variants, as a triangle.
@@ -47,59 +85,26 @@ impl Matrix {
     /// The r² of each pair of variants, from the calls of each variant. With `samples`, only
     /// those samples count, by their place in the calls.
     pub fn new(calls: &[&[Call]], samples: Option<&[usize]>) -> Self {
-        let rows: Vec<Vec<Option<u8>>> = calls
+        let rows: Vec<Bits> = calls
             .iter()
             .map(|row| match samples {
-                Some(samples) => samples
-                    .iter()
-                    .map(|&at| row.get(at).copied().and_then(dosage))
-                    .collect(),
-                None => row.iter().map(|call| dosage(*call)).collect(),
+                Some(samples) => {
+                    let call = |&at: &usize| row.get(at).copied().unwrap_or(Call::Missing);
+                    Bits::new(samples.iter().map(call))
+                }
+                None => Bits::new(row.iter().copied()),
             })
             .collect();
         let count = rows.len();
         let mut values = Vec::with_capacity(count * count.saturating_sub(1) / 2);
-        let complete = rows.iter().all(|row| row.iter().all(Option::is_some));
-        if complete {
-            let plain: Vec<Vec<u8>> = rows
-                .iter()
-                .map(|row| row.iter().map(|value| value.unwrap_or(0)).collect())
-                .collect();
-            let n = plain.first().map_or(0, Vec::len) as f64;
-            let sums: Vec<(f64, f64)> = plain
-                .iter()
-                .map(|row| {
-                    let sum: u32 = row.iter().map(|&value| u32::from(value)).sum();
-                    let squares: u32 = row.iter().map(|&value| u32::from(value * value)).sum();
-                    (f64::from(sum), f64::from(squares))
-                })
-                .collect();
-            for first in 0..count {
-                for second in first + 1..count {
-                    let dot: u32 = plain[first]
-                        .iter()
-                        .zip(&plain[second])
-                        .map(|(&a, &b)| u32::from(a * b))
-                        .sum();
-                    values.push(squared(n, sums[first], sums[second], f64::from(dot)));
-                }
-            }
-        } else {
-            for first in 0..count {
-                for second in first + 1..count {
-                    let mut samples = 0.0;
-                    let (mut one, mut other, mut dot) = ((0.0, 0.0), (0.0, 0.0), 0.0);
-                    for pair in rows[first].iter().zip(&rows[second]) {
-                        if let (Some(left), Some(right)) = pair {
-                            let (left, right) = (f64::from(*left), f64::from(*right));
-                            samples += 1.0;
-                            one = (one.0 + left, one.1 + left * left);
-                            other = (other.0 + right, other.1 + right * right);
-                            dot += left * right;
-                        }
-                    }
-                    values.push(squared(samples, one, other, dot));
-                }
+        for (at, a) in rows.iter().enumerate() {
+            for b in &rows[at + 1..] {
+                let dot = both(&a.one, &b.one)
+                    + both(&a.one, &b.two)
+                    + both(&a.two, &b.one)
+                    + both(&a.two, &b.two);
+                let samples = both(&a.called, &b.called);
+                values.push(squared(samples, a.sums(b), b.sums(a), dot));
             }
         }
         Self { count, values }
@@ -133,7 +138,7 @@ impl Matrix {
 #[cfg(test)]
 mod tests {
     use super::Matrix;
-    use crate::variant::Call::{Alternate, Het, Missing, Reference};
+    use crate::variant::Call::{self, Alternate, Het, Missing, Reference};
 
     #[test]
     fn pairs_of_variants_have_the_r2_of_their_allele_counts() {
@@ -163,5 +168,47 @@ mod tests {
         assert!((r2 - 64.0 / 88.0).abs() < 0.005, "{r2}");
         let group = Matrix::new(&[&a, &b], Some(&[0, 1, 2]));
         assert_eq!(group.get(0, 1), Some(1.0));
+        let short = Matrix::new(&[&a, &b[..3]], Some(&[0, 1, 2, 4]));
+        assert_eq!(short.get(0, 1), Some(1.0));
+    }
+
+    /// The r² of 200 samples is the same as that of a look at the calls one after the other.
+    #[test]
+    fn many_samples_count_as_each_sample_alone() {
+        let mut state = 7_u32;
+        let mut row = || -> Vec<Call> {
+            let calls = [Reference, Reference, Het, Alternate, Missing];
+            let next = || {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                calls[(state >> 16) as usize % calls.len()]
+            };
+            std::iter::repeat_with(next).take(200).collect()
+        };
+        let (a, mut b) = (row(), row());
+        b[..90].copy_from_slice(&a[..90]);
+        let count = |call: &Call| match call {
+            Reference => Some(0.0),
+            Het => Some(1.0),
+            Alternate => Some(2.0),
+            Missing => None,
+        };
+        let pairs: Vec<(f64, f64)> = a
+            .iter()
+            .zip(&b)
+            .filter_map(|(a, b)| Some((count(a)?, count(b)?)))
+            .collect();
+        let mean =
+            |of: fn(&(f64, f64)) -> f64| pairs.iter().map(of).sum::<f64>() / pairs.len() as f64;
+        let (x, y) = (mean(|pair| pair.0), mean(|pair| pair.1));
+        let covariance = mean(|pair| pair.0 * pair.1) - x * y;
+        let spread_x = mean(|pair| pair.0 * pair.0) - x * x;
+        let spread_y = mean(|pair| pair.1 * pair.1) - y * y;
+        let wanted = covariance * covariance / (spread_x * spread_y);
+        let found = Matrix::new(&[&a, &b], None).get(0, 1).unwrap();
+        assert!(wanted > 0.1 && wanted < 0.9, "{wanted}");
+        assert!(
+            (f64::from(found) - wanted).abs() < 0.003,
+            "{found} {wanted}"
+        );
     }
 }
