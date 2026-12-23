@@ -34,6 +34,7 @@ const KINDS: [&str; 2] = ["gene", "transcript"];
 /// The kinds of the lines for a whole sequence.
 const SEQUENCES: [&str; 4] = ["chromosome", "scaffold", "supercontig", "contig"];
 const EXONS: [&str; 1] = ["exon"];
+const STOP: [&str; 1] = ["stop_codon"];
 const CODING: [&str; 1] = ["CDS"];
 const PIECES: [&str; 8] = [
     "CDS",
@@ -297,7 +298,9 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
             if blocks.is_empty() {
                 blocks = spans(&PIECES);
             }
+            // The CDS lines of GTF leave the stop codon out.
             let coding = spans(&CODING).into_iter().reduce(Region::hull);
+            let coding = coding.map(|coding| spans(&STOP).into_iter().fold(coding, Region::hull));
             feature.with_blocks(blocks).with_coding(coding)
         })
         .collect()

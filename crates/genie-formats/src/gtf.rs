@@ -176,6 +176,42 @@ mod tests {
         );
     }
 
+    /// The CDS lines of GTF leave the stop codon out, and the ones of GFF3 have it. An intron can
+    /// split a stop codon into two lines.
+    #[test]
+    fn the_coding_part_has_the_stop_codon() {
+        let line = |kind: &str, start: u64, end: u64, strand: char| {
+            let ids = "gene_id \"g1\"; transcript_id \"t1\";";
+            format!("chr1\tsrc\t{kind}\t{start}\t{end}\t.\t{strand}\t.\t{ids}")
+        };
+        let coding = |lines: &[String]| {
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            features(&lines)[0].coding().unwrap()
+        };
+        let exons = |strand| {
+            [
+                line("exon", 101, 200, strand),
+                line("exon", 301, 400, strand),
+            ]
+        };
+        let with = |strand, more: &[(&str, u64, u64)]| {
+            let more = more
+                .iter()
+                .map(|&(kind, start, end)| line(kind, start, end, strand));
+            coding(&exons(strand).into_iter().chain(more).collect::<Vec<_>>())
+        };
+        let (cds, stop) = ("CDS", "stop_codon");
+        let found = with('+', &[(cds, 151, 200), (cds, 301, 350), (stop, 351, 353)]);
+        assert_eq!(found, Region::between(150, 353));
+        let found = with('+', &[(cds, 151, 198), (stop, 199, 200), (stop, 301, 301)]);
+        assert_eq!(found, Region::between(150, 301));
+        let found = with('-', &[(cds, 154, 200), (cds, 301, 350), (stop, 151, 153)]);
+        assert_eq!(found, Region::between(150, 350));
+        let inside = "stop_codon_redefined_as_selenocysteine";
+        let found = with('+', &[(cds, 151, 200), (cds, 301, 350), (inside, 311, 313)]);
+        assert_eq!(found, Region::between(150, 350));
+    }
+
     /// NCBI has the name of a gene in `gene`, and its gene lines have an empty transcript ID.
     #[test]
     fn genes_of_ncbi_have_their_name() {
