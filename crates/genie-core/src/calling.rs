@@ -16,9 +16,20 @@ const LEAST_READS: u32 = 3;
 const LEAST_SHARE: f64 = 0.12;
 /// The largest chance that a base is wrong, which is the one of a base by accident.
 const MOST_ERROR: f64 = 0.75;
-/// The chance of one variant copy and of two variant copies before the reads.
+/// The least chance of a variant in one copy before the reads. Half of it is the chance of the same
+/// variant in both copies, and its square is the chance of two different ones.
 const ONE_COPY: f64 = 1e-3;
-const TWO_COPIES: f64 = 5e-4;
+/// The chance of an insertion or a deletion in one copy at a repeat, from its least number of
+/// copies on. The first list is for a repeat of one base, the second for longer units. These are the
+/// shares of the repeats of chromosome 1 with such a variant in one copy, in the confident regions
+/// of the benchmark of HG002 of Genome in a Bottle, version 4.2.1.
+const REPEATS: [(u32, &[f64]); 2] = [
+    (6, &[0.0018, 0.0059, 0.018, 0.039, 0.075, 0.11, 0.14, 0.16]),
+    (
+        4,
+        &[0.0032, 0.017, 0.042, 0.077, 0.13, 0.18, 0.25, 0.28, 0.30],
+    ),
+];
 /// The chance that a read has a wrong insertion or deletion at a place without a repeat. It grows
 /// by a factor for each copy of a repeat, up to the largest chance.
 const GAP_ERROR: f64 = 0.01;
@@ -161,8 +172,9 @@ impl Reference<'_> {
         (0..self.bases.len() as u64).take_while(same).count() as u64
     }
 
-    /// The copies of the repeat of short units at a place, for the unit with the most copies.
-    fn copies(&self, position: u64) -> u32 {
+    /// The copies and the length of the unit of the repeat of short units at a place, for the unit
+    /// with the most copies.
+    fn repeat(&self, position: u64) -> (u32, u64) {
         let copies = |unit: u64| {
             let same = |index: &u64| {
                 let base = self.base(position + index);
@@ -171,7 +183,31 @@ impl Reference<'_> {
             let run = (0..self.bases.len() as u64).take_while(same).count() as u64;
             u32::try_from(run / unit).unwrap_or(u32::MAX - 1) + 1
         };
-        (1..=UNIT).map(copies).max().unwrap_or(1)
+        let units = (1..=UNIT).rev().map(|unit| (copies(unit), unit));
+        units.max_by_key(|(copies, _)| *copies).unwrap_or((1, 1))
+    }
+}
+
+/// The chance of an insertion or a deletion in one copy of the genome at a repeat, before the reads.
+fn variable((copies, unit): (u32, u64)) -> f64 {
+    let (least, chances) = REPEATS[usize::from(unit > 1)];
+    let index = copies.checked_sub(least).map(|index| index as usize);
+    let chance = index.and_then(|index| chances.get(index).or(chances.last()));
+    chance.copied().unwrap_or(ONE_COPY)
+}
+
+/// The chance that a read has a wrong insertion or deletion at a repeat of some copies.
+fn gap_error(copies: u32) -> f64 {
+    GAP_ERROR * GAP_GROWTH.powf(f64::from(copies.saturating_sub(1)))
+}
+
+/// The chance of a genotype before the reads, when `one` is the chance of a variant in one copy.
+fn before(genotype: [usize; 2], one: f64) -> f64 {
+    match genotype {
+        [0, 0] => 1.0 - one * 1.5,
+        [0, _] => one,
+        [own, other] if own == other => one / 2.0,
+        _ => one * one,
     }
 }
 
@@ -338,18 +374,14 @@ fn likelihood(seen: &[Seen], genotype: [usize; 2], others: f64) -> f64 {
 }
 
 /// The genotype that explains the reads best, with the quality of the variant and of the genotype.
-fn genotype(seen: &[Seen], alleles: usize, others: f64) -> ([usize; 2], f64, f64) {
+/// `one` is the chance of a variant in one copy before the reads.
+fn genotype(seen: &[Seen], alleles: usize, others: f64, one: f64) -> ([usize; 2], f64, f64) {
     let mut all: Vec<([usize; 2], f64)> = Vec::new();
     for first in 0..alleles {
         for second in first..alleles {
-            let before = match (first, second) {
-                (0, 0) => 1.0 - ONE_COPY - TWO_COPIES,
-                (0, _) => ONE_COPY,
-                (one, other) if one == other => TWO_COPIES,
-                _ => ONE_COPY * ONE_COPY,
-            };
             let genotype = [first, second];
-            all.push((genotype, likelihood(seen, genotype, others) + before.ln()));
+            let before = before(genotype, one).ln();
+            all.push((genotype, likelihood(seen, genotype, others) + before));
         }
     }
     let most = all.iter().map(|(_, value)| *value).fold(f64::MIN, f64::max);
@@ -395,13 +427,14 @@ fn strands(allele: [u32; 2], other: [u32; 2]) -> f64 {
 struct Place {
     position: u64,
     alleles: Vec<String>,
-    /// The copies of the repeat at an insertion or a deletion.
-    copies: Option<u32>,
+    /// The copies and the length of the unit of the repeat at an insertion or a deletion.
+    repeat: Option<(u32, u64)>,
 }
 
 /// Makes a call from what the reads show, when the best genotype has a variant.
 fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
-    let (genotype, quality, genotype_quality) = genotype(seen, place.alleles.len(), others);
+    let one = place.repeat.map_or(ONE_COPY, variable);
+    let (genotype, quality, genotype_quality) = genotype(seen, place.alleles.len(), others, one);
     if genotype == [0, 0] {
         return None;
     }
@@ -443,7 +476,9 @@ fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
         Doubt::Quality => quality < WEAK_QUALITY,
         Doubt::Depth => depth < WEAK_DEPTH,
         Doubt::Strand => (1..counts.len()).any(is_biased),
-        Doubt::Repeat => place.copies.is_some_and(|copies| copies >= LONG_REPEAT),
+        Doubt::Repeat => place
+            .repeat
+            .is_some_and(|(copies, _)| copies >= LONG_REPEAT),
     };
     let doubts = Doubt::ALL.into_iter().filter(|doubt| has(*doubt)).collect();
     let mut texts = texts.into_iter();
@@ -523,7 +558,7 @@ fn substitution(position: u64, pile: &Pile, reference: &Reference<'_>) -> Option
             .iter()
             .map(|base| char::from(*base).to_string())
             .collect(),
-        copies: None,
+        repeat: None,
     };
     call(&place, &seen, 3.0)
 }
@@ -562,8 +597,8 @@ fn gap(
     if found.is_empty() || at <= reference.start {
         return None;
     }
-    let copies = reference.copies(at);
-    let error = GAP_ERROR * GAP_GROWTH.powf(f64::from(copies - 1));
+    let repeat = reference.repeat(at);
+    let error = gap_error(repeat.0);
     let seen: Vec<Seen> = covering
         .iter()
         .map(|(read, own)| {
@@ -596,7 +631,7 @@ fn gap(
     let place = Place {
         position: at - 1,
         alleles,
-        copies: Some(copies),
+        repeat: Some(repeat),
     };
     call(&place, &seen, 2.0)
 }
@@ -625,7 +660,7 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, Count, Doubt, Gap, Reference, calls, strands};
+    use super::{Call, Count, Doubt, Gap, Reference, before, calls, gap_error, strands, variable};
     use crate::Region;
     use crate::alignment::{Alignment, Op, REVERSE, Tags};
 
@@ -800,6 +835,103 @@ mod tests {
         assert_eq!(words(&called(&both)), ["10 CAA>CAAA,C 1/2"]);
     }
 
+    /// Reads over a repeat of a base. Each number is how many copies a read has more or less than
+    /// the 16 of the reference. The aligner puts each gap at the left.
+    fn repeats(changes: &[i32]) -> Vec<Call> {
+        let (left, right) = (b"GATTACAGTC", b"GTCTGACGTC");
+        let bases = |copies: usize| [&left[..], &vec![b'A'; copies], right].concat();
+        let reads: Vec<Alignment> = changes
+            .iter()
+            .enumerate()
+            .map(|(number, change)| {
+                let own = bases(16_usize.strict_add_signed(*change as isize));
+                let (first, rest) = (left.len() as u32, 16 + right.len() as u32);
+                let size = change.unsigned_abs();
+                let cigar = match change.signum() {
+                    -1 => vec![
+                        (Op::Match, first),
+                        (Op::Deletion, size),
+                        (Op::Match, rest - size),
+                    ],
+                    1 => vec![(Op::Match, first), (Op::Insertion, size), (Op::Match, rest)],
+                    _ => vec![(Op::Match, first + rest)],
+                };
+                let mut read = read(0, &cigar, &own, 30);
+                read.flags = if number % 2 == 0 { 0 } else { REVERSE };
+                read
+            })
+            .collect();
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let reference = bases(16);
+        let region = Region::between(1, reference.len() as u64 - 1);
+        calls(&reads, (&reference, 0), region)
+    }
+
+    /// The reads of one length of a repeat, with the wrong lengths that sequencers make.
+    fn copy(change: i32, right: usize, shorter: usize, longer: usize) -> Vec<i32> {
+        let wrong = [vec![change - 1; shorter], vec![change + 1; longer]].concat();
+        [vec![change; right], wrong].concat()
+    }
+
+    /// In a long repeat, the two copies of a genome often have two lengths that are both not the
+    /// one of the reference.
+    #[test]
+    fn a_long_repeat_can_have_two_new_lengths() {
+        let both = [copy(-3, 14, 4, 2), copy(-1, 12, 3, 5)].concat();
+        assert_eq!(words(&repeats(&both)), ["9 CAAA>C,CAA 1/2"]);
+    }
+
+    /// A new length in a long repeat is no surprise, so reads with some wrong lengths show it.
+    #[test]
+    fn a_long_repeat_shows_a_new_length_among_wrong_ones() {
+        let one = [copy(0, 9, 3, 1), copy(-1, 8, 2, 1)].concat();
+        assert_eq!(words(&repeats(&one)), ["9 CA>C 0/1"]);
+        // Wrong lengths alone are no variant.
+        assert_eq!(words(&repeats(&copy(0, 20, 4, 1))), [""; 0]);
+    }
+
+    /// The chance grows with the copies, and a repeat of two bases or more varies earlier.
+    #[test]
+    fn long_repeats_vary_more_often() {
+        for (repeat, wanted) in [
+            ((1, 1), 0.001),
+            ((5, 1), 0.001),
+            ((6, 1), 0.0018),
+            ((13, 1), 0.16),
+            ((40, 1), 0.16),
+            ((3, 2), 0.001),
+            ((4, 2), 0.0032),
+            ((6, 3), 0.042),
+            ((40, 6), 0.30),
+        ] {
+            let found = variable(repeat);
+            assert!((found - wanted).abs() < 1e-9, "{repeat:?} {found}");
+        }
+    }
+
+    #[test]
+    fn genotypes_have_a_chance_before_the_reads() {
+        for (genotype, wanted) in [
+            ([0, 0], 0.7),
+            ([0, 1], 0.2),
+            ([0, 2], 0.2),
+            ([1, 1], 0.1),
+            ([2, 2], 0.1),
+            ([1, 2], 0.04),
+        ] {
+            let found = before(genotype, 0.2);
+            assert!((found - wanted).abs() < 1e-9, "{genotype:?} {found}");
+        }
+    }
+
+    #[test]
+    fn wrong_gaps_grow_with_the_copies() {
+        for (copies, wanted) in [(1, 0.01), (2, 0.0135), (3, 0.018_225)] {
+            let found = gap_error(copies);
+            assert!((found - wanted).abs() < 1e-9, "{copies} {found}");
+        }
+    }
+
     /// Reads that stop in the repeat do not tell how long it is.
     #[test]
     fn reads_must_go_over_the_repeat() {
@@ -943,8 +1075,11 @@ mod tests {
         assert_eq!(reference.reach(&insertion(11, "A")), 5);
         assert_eq!(reference.leftmost(insertion(34, "AT")), insertion(26, "AT"));
         assert_eq!(reference.reach(&insertion(3, "CC")), 0);
-        assert_eq!((reference.copies(11), reference.copies(0)), (5, 1));
-        assert_eq!(reference.copies(26), 4);
+        assert_eq!(
+            (reference.repeat(11), reference.repeat(0)),
+            ((5, 1), (1, 1))
+        );
+        assert_eq!(reference.repeat(26), (4, 2));
     }
 
     /// A change of a made-up genome at a place. The kind is 0 for a deletion of three bases, 1 for
