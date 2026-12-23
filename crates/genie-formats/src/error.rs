@@ -48,6 +48,10 @@ pub enum Reason {
     CramNewCodec,
     CramReference,
     SegmentHeader,
+    AlleleHeader,
+    AlleleGenome,
+    BadChange,
+    TwoContigs,
     SampleTable,
     CellTable,
     NotHic,
@@ -106,6 +110,8 @@ impl fmt::Display for Error {
 }
 
 impl fmt::Display for Reason {
+    // One line for each reason.
+    #[allow(clippy::too_many_lines)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::MissingField => "a field is missing",
@@ -154,6 +160,10 @@ impl fmt::Display for Reason {
             Self::SegmentHeader => {
                 "the header line does not name the chromosome, start and end columns"
             }
+            Self::AlleleHeader => "the header line does not name the gene and allele columns",
+            Self::AlleleGenome => "the table has no column for the genome that is open",
+            Self::BadChange => "a change does not have a form such as 6-18143724-C-G",
+            Self::TwoContigs => "a gene has changes on two chromosomes",
             Self::SampleTable => {
                 "the file has no header line with sample names and fields, or no samples"
             }
