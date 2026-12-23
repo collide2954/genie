@@ -653,7 +653,7 @@ pub fn fields(extra: &str) -> Vec<Field> {
 mod tests {
     use genie_core::{Feature, Region, Strand};
 
-    use super::{fields, is_name, location, read, sniff};
+    use super::{fields, is_name, location, note_name, read, sniff};
     use crate::{Error, Reason};
 
     const VIRUS: &str = "\
@@ -782,6 +782,13 @@ SQ   Sequence 30 BP; 8 A; 7 C; 7 G; 8 T; 0 other;
 
     fn span(start: u64, end: u64) -> Region {
         Region::between(start, end)
+    }
+
+    #[test]
+    fn long_notes_are_cut_after_forty_characters() {
+        let (whole, long) = ("é".repeat(40), "é".repeat(41));
+        assert_eq!(note_name(&whole), whole);
+        assert_eq!(note_name(&long), format!("{whole}…"));
     }
 
     #[test]
