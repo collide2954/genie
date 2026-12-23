@@ -53,55 +53,113 @@ pub fn is_next(a: &Residue, b: &Residue) -> bool {
     distance(a.at, b.at) <= NEXT
 }
 
-/// The places of two of five alpha carbons in a row, with their distance in a helix and in a
-/// strand.
-const SHAPE: [(usize, usize, f32, f32); 6] = [
-    (0, 2, 5.45, 6.1),
-    (1, 3, 5.45, 6.1),
-    (2, 4, 5.45, 6.1),
-    (0, 3, 5.18, 10.4),
-    (1, 4, 5.18, 10.4),
-    (0, 4, 6.37, 13.0),
-];
-/// How far a distance can be from its value.
-const HELIX: f32 = 2.1;
-const STRAND: f32 = 1.42;
+/// The turns of a helix, in degrees for four amino acids in a row, and the most distance of the
+/// first and the last of them, in ångström.
+const HELIX: (f32, f32) = (35.0, 85.0);
+const RISE: f32 = 6.2;
+/// The turns of a chain of collagen.
+const COLLAGEN: (f32, f32) = (-105.0, -65.0);
+/// The least distance of the two amino acids next to one in a strand, which is almost straight.
+const STRAIGHT: f32 = 5.8;
+/// The most distance of two amino acids side by side in two strands, and of the ones next to them.
+const BESIDE: f32 = 5.8;
+const LADDER: f32 = 6.2;
+/// The least number of steps in a chain between two amino acids side by side.
+const APART: usize = 3;
 
-/// The fold of five amino acids in a row, from the distances of their alpha carbons.
-fn fold(five: &[Residue]) -> Fold {
-    if !five.windows(2).all(|pair| is_next(&pair[0], &pair[1])) {
-        return Fold::Coil;
+/// The angle from the first to the last of four amino acids in a row, in degrees around the bond
+/// between the middle two. Two that are not next to each other have none.
+fn turn(four: &[Residue]) -> Option<f32> {
+    if !four.windows(2).all(|pair| is_next(&pair[0], &pair[1])) {
+        return None;
     }
-    let is_near = |wanted: fn(&(usize, usize, f32, f32)) -> f32, most: f32| {
-        SHAPE.iter().all(|place| {
-            let far = distance(five[place.0].at, five[place.1].at);
-            let wanted = wanted(place);
-            (wanted - most..wanted + most).contains(&far)
-        })
+    let bond = |index: usize| {
+        let (from, to) = (four[index].at, four[index + 1].at);
+        std::array::from_fn(|axis| to[axis] - from[axis])
     };
-    if is_near(|place| place.2, HELIX) {
-        Fold::Helix
-    } else if is_near(|place| place.3, STRAND) {
-        Fold::Strand
-    } else {
-        Fold::Coil
-    }
+    let (first, middle, last): (Point, Point, Point) = (bond(0), bond(1), bond(2));
+    let (before, after) = (cross(first, middle), cross(middle, last));
+    let sine = dot(cross(before, after), middle) / dot(middle, middle).sqrt();
+    Some(sine.atan2(dot(before, after)).to_degrees())
 }
 
-/// The fold of each amino acid. The distances are the ones of the program TM-align. Two amino
-/// acids at each end of a helix, and one at each end of a strand, belong to it too.
-pub fn folds(residues: &[Residue]) -> Vec<Fold> {
+/// Whether four amino acids in a row turn as in a helix.
+fn is_helix(four: &[Residue]) -> bool {
+    let is_near = distance(four[0].at, four[3].at) <= RISE;
+    is_near && turn(four).is_some_and(|turn| (HELIX.0..=HELIX.1).contains(&turn))
+}
+
+/// Whether the chain is straight at an amino acid, as in a strand. The chains of collagen are almost
+/// as straight, but they turn to the left all the way.
+fn is_straight(residues: &[Residue], index: usize) -> bool {
+    let Some([before, own, after]) = residues.get(index - 1..index + 2) else {
+        return false;
+    };
+    let is_collagen = |start: Option<usize>| {
+        let four = start.and_then(|start| residues.get(start..start + 4));
+        let turn = four.and_then(turn);
+        turn.is_some_and(|turn| (COLLAGEN.0..=COLLAGEN.1).contains(&turn))
+    };
+    is_next(before, own)
+        && is_next(own, after)
+        && distance(before.at, after.at) >= STRAIGHT
+        && !(is_collagen(index.checked_sub(2)) && is_collagen(Some(index - 1)))
+}
+
+fn dot(a: Point, b: Point) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: Point, b: Point) -> Point {
+    let part = |one: usize, two: usize| a[one] * b[two] - a[two] * b[one];
+    [part(1, 2), part(2, 0), part(0, 1)]
+}
+
+/// A place in the chains of a structure: the chain and the amino acid.
+type Spot = (usize, usize);
+
+/// Whether two strands go side by side at two amino acids, in the same direction or in opposite
+/// ones. The chain is straight at the two, so there is an amino acid at each side of them.
+fn is_ladder(chains: &[Chain], one: Spot, two: Spot) -> bool {
+    if one.0 == two.0 && one.1.abs_diff(two.1) < APART {
+        return false;
+    }
+    let at = |spot: Spot, step: usize| chains[spot.0].residues[spot.1 + step - 1].at;
+    let near = |step: usize, other: usize, most| distance(at(one, step), at(two, other)) <= most;
+    near(1, 1, BESIDE)
+        && ((near(0, 0, LADDER) && near(2, 2, LADDER))
+            || (near(0, 2, LADDER) && near(2, 0, LADDER)))
+}
+
+/// The fold of each amino acid of a chain, from the places of the alpha carbons. Two turns of a
+/// helix that follow each other are a helix, without the amino acid at each end. An amino acid is
+/// in a strand when the chain is straight there and goes side by side with another straight part,
+/// which can be in another chain.
+pub fn folds(chains: &[Chain], chain: usize) -> Vec<Fold> {
+    let residues = &chains[chain].residues;
     let mut folds = vec![Fold::Coil; residues.len()];
-    for (index, five) in residues.windows(5).enumerate() {
-        let (kind, reach) = match fold(five) {
-            Fold::Helix => (Fold::Helix, 0..=4),
-            Fold::Strand => (Fold::Strand, 1..=3),
-            Fold::Coil => continue,
-        };
-        for fold in &mut folds[index + reach.start()..=index + reach.end()] {
-            if *fold == Fold::Coil {
-                *fold = kind;
+    let mut straight: Vec<Spot> = Vec::new();
+    for (chain, own) in chains.iter().enumerate() {
+        let found = (1..own.residues.len()).filter(|index| is_straight(&own.residues, *index));
+        straight.extend(found.map(|index| (chain, index)));
+    }
+    // Only the ones that are near on the first axis can be near in space.
+    let first = |spot: Spot| chains[spot.0].residues[spot.1].at[0];
+    straight.sort_unstable_by(|a, b| first(*a).total_cmp(&first(*b)));
+    for (index, &one) in straight.iter().enumerate() {
+        let near = |two: &&Spot| first(**two) - first(one) <= BESIDE;
+        for &two in straight[index + 1..].iter().take_while(near) {
+            if (one.0 == chain || two.0 == chain) && is_ladder(chains, one, two) {
+                for spot in [one, two].iter().filter(|spot| spot.0 == chain) {
+                    folds[spot.1] = Fold::Strand;
+                }
             }
+        }
+    }
+    let turns: Vec<bool> = residues.windows(4).map(is_helix).collect();
+    for (index, two) in turns.windows(2).enumerate() {
+        if two[0] && two[1] {
+            folds[index + 1..index + 4].fill(Fold::Helix);
         }
     }
     folds
@@ -283,7 +341,9 @@ pub fn place(model: &Model, protein: &[u8]) -> Option<Placed> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chain, Fold, Model, Residue, distance, folds, is_next, left_out, place, steps};
+    use super::{
+        Chain, Fold, Model, Residue, distance, folds, is_helix, is_next, left_out, place, steps,
+    };
 
     fn residue(number: i32, amino: u8, at: [f32; 3]) -> Residue {
         Residue {
@@ -322,12 +382,20 @@ mod tests {
 
     /// The folds of some points, with H for a helix, S for a strand and a dot for a coil.
     fn words(points: Vec<[f32; 3]>) -> String {
+        let own = Chain {
+            name: String::new(),
+            residues: residues(points),
+        };
+        letters(&folds(&[own], 0))
+    }
+
+    fn letters(folds: &[Fold]) -> String {
         let letter = |fold: &Fold| match fold {
             Fold::Helix => 'H',
             Fold::Strand => 'S',
             Fold::Coil => '.',
         };
-        folds(&residues(points)).iter().map(letter).collect()
+        folds.iter().map(letter).collect()
     }
 
     #[test]
@@ -338,39 +406,183 @@ mod tests {
     }
 
     #[test]
-    fn folds_come_from_the_distances() {
-        assert_eq!(words(helix(9, 0.0)), "HHHHHHHHH");
-        assert_eq!(words(helix(5, 0.0)), "HHHHH");
+    fn helices_turn_to_the_right() {
+        assert_eq!(words(helix(9, 0.0)), ".HHHHHHH.");
+        assert_eq!(words(helix(5, 0.0)), ".HHH.");
         assert_eq!(words(helix(4, 0.0)), "....");
-        assert_eq!(words(strand(5, 0.0)), ".SSS.");
-        assert_eq!(words(strand(8, 0.0)), ".SSSSSS.");
-        // A straight line is neither.
-        assert_eq!(
-            words((0..8).map(|step| [step as f32 * 3.8, 0.0, 0.0]).collect()),
-            "........"
-        );
-        assert_eq!(folds(&[]), []);
+        assert_eq!(words(Vec::new()), "");
+        // In a mirror, a helix turns to the left.
+        for axis in 0..3 {
+            let mut left = helix(9, 0.0);
+            for point in &mut left {
+                point[axis] = -point[axis];
+            }
+            assert_eq!(words(left), ".........", "{axis}");
+        }
+        // The axis of a helix can go anywhere.
+        for axis in 0..3 {
+            let mut points = helix(9, 0.0);
+            for point in &mut points {
+                point.rotate_left(axis);
+            }
+            assert_eq!(words(points), ".HHHHHHH.", "{axis}");
+        }
     }
 
-    /// A helix and a strand can differ from the perfect ones. With a rise of 1.9, a helix is still
-    /// one, and with 2.6 it is none.
+    /// Four alpha carbons whose first and last bond have an angle around the middle one. The bonds
+    /// are at right angles, so the first and the last one are farther with a larger angle.
     #[test]
-    fn folds_can_be_a_little_different() {
-        let turn = |degrees: f32, rise: f32| {
-            let point = |index: usize| {
-                let turn = (index as f32 * degrees).to_radians();
-                [2.3 * turn.cos(), 2.3 * turn.sin(), index as f32 * rise]
+    fn a_turn_has_limits() {
+        let turn = |degrees: f32, side: f32| {
+            let (sine, cosine) = degrees.to_radians().sin_cos();
+            is_helix(&residues(vec![
+                [side, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 3.0],
+                [side * cosine, side * sine, 3.0],
+            ]))
+        };
+        assert!(turn(36.0, 3.8) && turn(60.0, 3.8) && turn(84.0, 3.8));
+        assert!(!turn(34.0, 3.8) && !turn(86.0, 3.8));
+        assert!(!turn(-60.0, 3.8) && !turn(180.0, 3.8) && !turn(0.0, 3.8));
+        // The first and the last one are 6.15 and 6.25 apart here.
+        assert!(turn(80.0, 4.176) && !turn(80.0, 4.266));
+        assert!(!turn(60.0, 4.6));
+    }
+
+    /// Strands at 5 ångström from each other, some in the other direction, from a place on.
+    fn sheet(strands: &[(usize, bool, usize)]) -> Vec<[f32; 3]> {
+        let mut points = Vec::new();
+        for (row, (count, is_back, from)) in strands.iter().enumerate() {
+            let mut own = strand(from + count, 0.0).split_off(*from);
+            if *is_back {
+                own.reverse();
+            }
+            points.extend(own.into_iter().map(|[x, _, z]| [x, row as f32 * 5.0, z]));
+        }
+        points
+    }
+
+    #[test]
+    fn strands_go_side_by_side() {
+        // A strand alone is none.
+        assert_eq!(words(strand(8, 0.0)), "........");
+        assert_eq!(
+            words(sheet(&[(6, false, 0), (6, false, 0)])),
+            ".SSSS..SSSS."
+        );
+        assert_eq!(words(sheet(&[(6, false, 0), (6, true, 0)])), ".SSSS..SSSS.");
+        // The one in the middle has two at its sides.
+        assert_eq!(
+            words(sheet(&[(5, false, 0), (9, true, 0), (5, false, 4)])),
+            ".SSS..SSS.SSS..SSS."
+        );
+        // An amino acid needs one at each side, also in the other strand.
+        assert_eq!(words(sheet(&[(3, false, 0), (3, true, 0)])), ".S..S.");
+        assert_eq!(words(sheet(&[(2, false, 0), (6, true, 0)])), "........");
+        assert_eq!(words(sheet(&[(5, false, 0), (5, false, 4)])), "..........");
+        // The direction in space does not count.
+        for axis in 0..3 {
+            let mut points = sheet(&[(6, false, 0), (6, true, 0)]);
+            for point in &mut points {
+                point.rotate_left(axis);
+            }
+            assert_eq!(words(points), ".SSSS..SSSS.", "{axis}");
+        }
+    }
+
+    /// The strands of a fibril lie on the ones of other chains.
+    #[test]
+    fn strands_of_two_chains_go_side_by_side() {
+        let whole = residues(sheet(&[(6, false, 0), (5, true, 0), (4, false, 40)]));
+        let mut chains = Vec::new();
+        for part in [0..6, 6..11, 11..15] {
+            let residues = whole[part].to_vec();
+            let name = String::new();
+            chains.push(Chain { name, residues });
+        }
+        assert_eq!(letters(&folds(&chains, 0)), ".SSS..");
+        assert_eq!(letters(&folds(&chains, 1)), ".SSS.");
+        assert_eq!(letters(&folds(&chains, 2)), "....");
+        // Two chains have no steps between them, so two short ones can be side by side.
+        let short = residues(sheet(&[(3, false, 0), (3, false, 0)]));
+        let chains = [0..3, 3..6].map(|part| Chain {
+            name: String::new(),
+            residues: short[part].to_vec(),
+        });
+        assert_eq!(letters(&folds(&chains, 0)), ".S.");
+        assert_eq!(letters(&folds(&chains, 1)), ".S.");
+        // Strands of two other chains do not count for a chain between them.
+        let [first, second] = chains;
+        let far = Chain {
+            name: String::new(),
+            residues: residues(strand(9, 60.0)),
+        };
+        assert_eq!(letters(&folds(&[first, far, second], 1)), ".........");
+    }
+
+    /// The three chains of collagen turn to the left, one around the other.
+    #[test]
+    fn collagen_has_no_strands() {
+        let chain = |degrees: f32, side: f32| Chain {
+            name: String::new(),
+            residues: residues(
+                (0..9)
+                    .map(|index| {
+                        let turn = (index as f32 * degrees).to_radians();
+                        let rise = index as f32 * 2.9;
+                        [1.6 * turn.cos() + side, 1.6 * turn.sin(), rise]
+                    })
+                    .collect(),
+            ),
+        };
+        let found = |degrees: f32| letters(&folds(&[chain(degrees, 0.0), chain(degrees, 5.0)], 0));
+        assert_eq!(found(-108.0), ".S.....S.");
+        assert_eq!(found(108.0), ".SSSSSSS.");
+        assert_eq!(found(-150.0), ".SSSSSSS.");
+    }
+
+    /// The distance of the strands has a limit, and the chain must be straight.
+    #[test]
+    fn strands_have_limits() {
+        let apart = |between: f32, side: f32| {
+            let point = |index: usize, row: f32| {
+                let to = if index.is_multiple_of(2) { side } else { -side };
+                [to, row * between, index as f32 * 2.95]
             };
-            words((0..5).map(point).collect())
+            let one = (0..5).map(|index| point(index, 0.0));
+            words(one.chain((0..5).map(|index| point(index, 1.0))).collect())
         };
-        assert_eq!(turn(100.0, 1.9), "HHHHH");
-        assert_eq!(turn(100.0, 2.6), ".....");
-        // The strand goes forward by 3.0 in place of 3.3.
-        let flat = |index: usize| {
-            let side = if index.is_multiple_of(2) { 1.1 } else { -1.1 };
-            [side, 0.0, index as f32 * 3.0]
+        assert_eq!(apart(5.75, 1.0), ".SSS..SSS.");
+        assert_eq!(apart(5.85, 1.0), "..........");
+        // With 1.7 to each side, the next one is too far away.
+        assert_eq!(apart(5.0, 1.68), ".SSS..SSS.");
+        assert_eq!(apart(5.0, 1.72), "..........");
+        // The next ones can be a little farther away, on one side of the strand only.
+        let bent = |last: f32, first: f32| {
+            let mut points = sheet(&[(3, false, 0), (3, false, 0)]);
+            points[5][1] = last;
+            points[3][1] = first;
+            words(points)
         };
-        assert_eq!(words((0..5).map(flat).collect()), ".SSS.");
+        assert_eq!(bent(6.15, 6.15), ".S..S.");
+        assert_eq!(bent(6.25, 5.0), "......");
+        assert_eq!(bent(5.0, 6.25), "......");
+    }
+
+    /// A chain that comes back to itself has the two strands of a hairpin.
+    #[test]
+    fn a_hairpin_needs_a_turn() {
+        let mut points: Vec<[f32; 3]> = sheet(&[(4, false, 0), (4, true, 0)]);
+        // Two amino acids join the strands.
+        points.splice(4..4, [[0.9, 0.7, 13.2], [0.9, 4.3, 13.2]]);
+        assert_eq!(words(points.clone()), ".SSS..SSS.");
+        // Without them, the ends of the strands are next to each other.
+        points.drain(4..6);
+        for point in &mut points[4..] {
+            point[1] = 4.4;
+        }
+        assert_eq!(words(points), ".SS..SS.");
     }
 
     /// A gap ends a helix and a strand.
@@ -380,20 +592,23 @@ mod tests {
             points.extend(more);
             words(points)
         };
-        assert_eq!(both(helix(7, 0.0), helix(4, 40.0)), "HHHHHHH....");
-        assert_eq!(both(helix(4, 0.0), helix(6, 40.0)), "....HHHHHH");
-        assert_eq!(both(helix(7, 0.0), strand(7, 40.0)), "HHHHHHH.SSSSS.");
+        assert_eq!(both(helix(4, 0.0), helix(6, 40.0)), ".....HHHH.");
+        assert_eq!(both(helix(7, 0.0), helix(7, 40.0)), ".HHHHH..HHHHH.");
+        let mut gap = sheet(&[(7, false, 0), (7, true, 0)]);
+        gap.remove(3);
+        assert_eq!(words(gap), ".S..S..S...S.");
     }
 
-    /// The kind that comes first keeps its amino acids.
+    /// A helix keeps the amino acids that are also in a strand.
     #[test]
-    fn folds_do_not_take_from_each_other() {
-        let mut points = strand(6, 0.0);
-        // The first amino acid of the helix is the last one of the strand.
-        let end = points[5];
-        let moved = |point: [f32; 3]| [point[0] + end[0] - 2.3, point[1], point[2] + end[2] + 3.5];
-        points.extend(helix(6, 0.0).into_iter().map(moved));
-        assert_eq!(words(points), ".SSSSSSHHHHH");
+    fn helices_come_first() {
+        let mut points = helix(9, 0.0);
+        assert_eq!(words(points.clone()), ".HHHHHHH.");
+        points.extend(sheet(&[(6, false, 0), (6, true, 0)]).iter().map(|at| {
+            let [x, y, z] = *at;
+            [x + 30.0, y, z]
+        }));
+        assert_eq!(words(points), ".HHHHHHH..SSSS..SSSS.");
     }
 
     /// A chain with pieces that are apart in space. Each piece has its first number.

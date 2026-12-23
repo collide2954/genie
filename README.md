@@ -826,7 +826,7 @@ The protein view shows the protein of a gene under the tracks. The variants of t
 ### Protein structure
 
 - Click **Structure…** in the bar of the protein view and pick a PDB or an mmCIF file (`.pdb`, `.ent`, `.cif`, also with `.gz`). You can also drop the file on the window while the protein view is open. AlphaFold DB and the Protein Data Bank have such files.
-- The structure stands at the right of the protein. Bands show the helices and the strands, and each strand has an arrow to its end. genie finds them from the distances of the alpha carbons, so they can differ a little from the ones of the file.
+- The structure stands at the right of the protein. Bands show the helices and the strands, and each strand has an arrow to its end. genie finds them from the places of the alpha carbons, so they can differ a little from the ones of the file. A strand lies next to another one, which can be in another chain of the file.
 - The variants are dots at their amino acids, with the same colors as their pins. The dot of a pin under the pointer has a ring. The amino acids of a domain under the pointer keep their color, and the others go pale.
 - Drag to turn the structure, and use the wheel to make it larger. Click a dot or an amino acid to see it in the tracks.
 - A structure that a program predicted has the colors of its confidence, as in AlphaFold DB. Dark blue is more than 90, light blue is 70 to 90, yellow is 50 to 70, and orange is less than 50. A measured structure is gray.

@@ -334,7 +334,7 @@ impl Structure {
         let residues: Vec<Residue> = residues.iter().map(moved).collect();
         let points: Vec<Point> = residues.iter().map(|residue| residue.at).collect();
         let far = points.iter().map(|point| dot(*point, *point).sqrt());
-        let folds = folds(&residues);
+        let folds = folds(&model.chains, placed.chain);
         let (_, detail) = PARTS
             .into_iter()
             .find(|(most, _)| residues.len() <= *most)?;
@@ -604,7 +604,8 @@ mod tests {
         );
     }
 
-    /// Helices are bands, and the rest is a line. A gap in the chain has no part.
+    /// Helices are bands without their first and last amino acid, and the rest is a line. A gap in
+    /// the chain has no part.
     #[test]
     fn helices_are_bands() {
         let bands = |structure: &Structure| {
@@ -613,12 +614,12 @@ mod tests {
             scene.iter().filter(is_band).count()
         };
         let whole = structure(false);
-        assert_eq!((bands(&whole), whole.parts.len()), (19 * 5, 22 * 5));
+        assert_eq!((bands(&whole), whole.parts.len()), (17 * 5, 22 * 5));
         let mut cut = model(20, false);
         cut.chains[0].residues.remove(10);
         let cut = Structure::new(&cut, &placed(1, 22)).unwrap();
         assert_eq!(cut.parts.len(), 20 * 5);
-        assert_eq!(bands(&cut), (9 + 8) * 5);
+        assert_eq!(bands(&cut), (7 + 6) * 5);
     }
 
     fn colors(scene: &[Primitive]) -> Vec<[u8; 3]> {
