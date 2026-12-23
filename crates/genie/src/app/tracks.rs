@@ -589,6 +589,7 @@ impl Genie {
     pub(super) fn change_track(&mut self, id: u64, change: Change) -> Task<Message> {
         self.menu = None;
         self.field = None;
+        self.drop_hover();
         if change == Change::Remove {
             self.forget(id);
             self.on_session(|session| session.marks.remove_track(id));

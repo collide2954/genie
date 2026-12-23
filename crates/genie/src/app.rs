@@ -6966,6 +6966,18 @@ ORIGIN
         );
     }
 
+    #[test]
+    fn a_change_of_a_track_hides_the_hover_card() {
+        let mut genie = with_features();
+        let _ = genie.update(Message::TrackHovered(0, 0, Some(over(15.0, 5.0))));
+        assert!(genie.hover.is_some());
+        let _ = genie.update(Message::TrackChanged(0, Change::Mode(Rows::Squished)));
+        assert!(
+            genie.hover.is_none(),
+            "the feature may be in a different place"
+        );
+    }
+
     fn read(name: &str, start: u64) -> genie_core::alignment::Alignment {
         genie_core::alignment::Alignment {
             name: name.to_owned(),
