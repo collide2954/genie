@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "genie"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "fontdb",
  "genie-core",
@@ -853,18 +853,18 @@ dependencies = [
 
 [[package]]
 name = "genie-cli"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "genie-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "vstd",
 ]
 
 [[package]]
 name = "genie-formats"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "genie-core",
  "miniz_oxide 0.9.1",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "genie-render"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "genie-core",
  "genie-formats",
@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "genie-web"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "genie-core",
  "genie-formats",

@@ -50,7 +50,7 @@
 
   <h2>Files and data</h2>
   <h3>File formats</h3>
-  <p>genie opens sequences in FASTA, 2bit, GenBank and EMBL, and features in BED, GFF3, GTF and bigBed. Reads open in BAM and CRAM 3.0 and 3.1, and other alignments in PAF, PSL, MAF and bigMaf. It opens variants in VCF and BCF, signal in bigWig, bedGraph and bedMethyl, and Hi-C maps of Juicer and cooler. It also opens interactions in BEDPE and bigInteract, copy numbers in SEG and tables with a tabix index. It shows the summary statistics of a genome-wide association study (GWAS) too. The <a href="manual/files.html">Files</a> page of the manual lists the details.</p>
+  <p>genie opens sequences in FASTA, 2bit, GenBank and EMBL, and features in BED, GFF3, GTF and bigBed. Reads open in BAM and CRAM 3.0 and 3.1, and other alignments in PAF, PSL, MAF and bigMaf. It opens variants in VCF and BCF, signal in bigWig, bedGraph and bedMethyl, and Hi-C maps of Juicer and cooler. It also opens pangenome graphs in <code>.gfa</code> files, interactions in BEDPE and bigInteract, copy numbers in SEG and tables with a tabix index. It shows the summary statistics of a genome-wide association study (GWAS) too. The <a href="manual/files.html">Files</a> page of the manual lists the details.</p>
   <h3>Files without an index</h3>
   <p>genie makes the index in its cache folder for BAM files, and for VCF, BED, GFF3, GTF and bedGraph files compressed with bgzip. Plain and gzip files of any size open too. For them, genie makes a sorted copy, compressed with bgzip, in its cache folder. A file on the web without an index downloads into the cache first, up to 1 GB.</p>
   <h3>Files on the web</h3>
@@ -69,7 +69,7 @@
   </ul>
   <p><b>Cache</b> in the settings shows the space that the cache uses. <b>Clear</b> removes the copies and indexes. The settings, the recent files and the last session are in <code>%APPDATA%\genie</code> on Windows, <code>~/Library/Application Support/genie</code> on macOS, and <code>~/.config/genie</code> on Linux.</p>
   <h3>Work without a network connection</h3>
-  <p>Files on your computer open without a network connection. To use a genome offline, click the genome label left of the locus box, then click <b>Use offline</b>. genie downloads the full sequence into its cache folder, about 835 MB for the human genome. Public UCSC tracks and files on the web need a network connection.</p>
+  <p>Files on your computer open without a network connection. To use a genome offline, click the genome label left of the locus box, then click <b>Use offline</b>. genie downloads the full sequence into its cache folder, about 835 MB for the human genome. To use a track from the web offline, click <b>Use offline</b> in the menu of the track. Other files on the web need a network connection.</p>
   <h3>Contig names</h3>
   <p>genie matches the contig names of a file with the names of the genome, for example <code>1</code>, <code>chr1</code>, <code>NC_000001.11</code> and <code>CM000663.2</code>. A track with <code>1</code> as the name of chromosome 1 shows on <code>chr1</code> of hg38.</p>
 
@@ -77,7 +77,8 @@
   <h3>Updates</h3>
   <p>When genie starts, it asks GitHub for the newest release, at most once a day. If a newer version exists, a notice says so. Click <b>Download</b> to open the release page, then install the new version as usual. To stop the checks, open the settings and set <b>Updates</b> to <b>Off</b>.</p>
   <h3>Privacy</h3>
-  <p>genie has no telemetry. It connects to a server only to read a file that you open, or a genome or UCSC track that you select. It also asks GitHub for the newest release. The update request contains the version of genie and no other data.</p>
+  <p>genie has no telemetry. It connects to a server to read a file that you open, or a genome or UCSC track that you select. It also asks GitHub for the newest release. The update request contains the version of genie and no other data.</p>
+  <p>The open card of a variant or a gene can ask gnomAD, GTEx and UCSC (for AlphaMissense), and the locus box can ask Ensembl. genie then sends the variant or the gene to that service. Each question to Ensembl needs a click. The other services are off until you turn them on, in a card or in the settings.</p>
 
   <h2>Problems</h2>
   <h3>Report a problem</h3>

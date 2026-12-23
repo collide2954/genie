@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+genie calls the small variants of your reads, compares variant files and opens pangenome graphs. It shows genes as proteins, genomes as a circle, and a view as one web page that opens without a network. Most of the fixes come from a comparison of genie with public data and with the usual tool for each task.
 
 ### New views
 

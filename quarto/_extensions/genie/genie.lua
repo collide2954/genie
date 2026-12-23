@@ -9,7 +9,7 @@
 -- the document, and the paths in the options are relative to the JSON file. The same is true for the
 -- addresses of tracks that name no server.
 
-local VERSION = "0.4.0"
+local VERSION = "0.5.0"
 local count = 0
 
 -- Stops the document with a message. In Quarto, the function error only writes its message, so the

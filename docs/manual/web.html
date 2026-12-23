@@ -191,8 +191,8 @@
 <p>The JSON file has the options of the viewer, as for <code>genie image</code>. To make it from a view of the app, use the export dialog (see <a href="sessions.html#files-for-the-web-viewer">Files for the web viewer</a>). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. For a page with reads or signals, the extension gets the page from <code>genie-cli page</code>, which puts the parts of their files at the reference in it.</p>
 <p>A track can also have the <code>url</code> of a file on a server (see <a href="#files-on-a-server">Files on a server</a>). The file stays there, and the page reads it while it is open. An address without a server is relative to the JSON file, as a <code>path</code> is. Add such a file to the <code>resources</code> of the Quarto project, so that Quarto puts it beside the page.</p>
 <p>The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from <code>genie-cli image</code> in its place. For images and for pages with reads or signals, <code>genie-cli</code> must be on the PATH.</p>
-<p>To add the extension to a Quarto project, use the zip file <code>genie-quarto-0.4.0.zip</code> that <code>tools/web.ps1</code> makes in <code>target/web</code>. Each release of genie has it too.</p>
-<pre><code>quarto add genie-quarto-0.4.0.zip</code></pre>
+<p>To add the extension to a Quarto project, use the zip file <code>genie-quarto-0.5.0.zip</code> that <code>tools/web.ps1</code> makes in <code>target/web</code>. Each release of genie has it too.</p>
+<pre><code>quarto add genie-quarto-0.5.0.zip</code></pre>
 <p>The folder <code>quarto</code> of the repository has the source of the extension and an example document.</p>
 <h3 id="links-in-the-text">Links in the text</h3>
 <p>Words in the text can show a locus in a viewer. Put the words in a span with the class <code>genie</code> and a <code>locus</code>:</p>

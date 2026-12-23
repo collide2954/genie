@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '0.4.0';
+  const VERSION = '0.5.0';
   const FILE_PAGE =
     'A page from a file cannot fetch genie.wasm. Load genie-wasm.js before genie.js.';
   const here = document.currentScript ? document.currentScript.src : '';

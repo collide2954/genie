@@ -34,10 +34,11 @@ cargo run -p genie</code></pre>
   <h2>Functions</h2>
   <ul>
     <li>Ten genomes of the UCSC Genome Browser open with one click, with their genes and chromosome bands. The tracks button adds public UCSC tracks, for example ClinVar, dbSNP, GENCODE and phyloP, and opens track hubs.</li>
-    <li>genie opens FASTA, 2bit, GenBank, EMBL, BED, GFF3, GTF, bigBed, BAM, CRAM, PAF, PSL, VCF and BCF files. It also opens bigWig, bedGraph, bedMethyl, Hi-C, cooler, BEDPE, bigInteract, SEG and MAF files, GWAS summary statistics and tabix tables. It sorts and indexes files without an index in its cache.</li>
-    <li>genie reads files on web servers and in public Amazon S3 and Google Cloud Storage buckets, from their <code>https://</code>, <code>s3://</code> and <code>gs://</code> addresses.</li>
-    <li>Read tracks show pairs, split reads, base modifications such as 5mC, groups by haplotype or tag, splice junction arcs and Sashimi plots. They also show the isoforms of long RNA reads, epialleles, and the alleles of tandem repeats.</li>
-    <li>Variant tracks show the genotypes of the samples in groups, structural variants with their breakends, and the annotations of VEP and SnpEff. They also show linkage disequilibrium (LD), B-allele frequencies, and the new variants of a child. Filters work on any field, and the variant table sorts and exports the variants.</li>
+    <li>genie opens FASTA, 2bit, GenBank, EMBL, BED, GFF3, GTF, bigBed, BAM, CRAM, PAF, PSL, VCF and BCF files, and pangenome graphs in <code>.gfa</code> files. It also opens bigWig, bedGraph, bedMethyl, Hi-C, cooler, BEDPE, bigInteract, SEG and MAF files, GWAS summary statistics and tabix tables. It sorts and indexes files without an index in its cache.</li>
+    <li>genie reads files on web servers and in public Amazon S3 and Google Cloud Storage buckets, from their <code>https://</code>, <code>s3://</code> and <code>gs://</code> addresses. It also reads from <code>htsget</code> servers. Offline copies of the tracks show without a network.</li>
+    <li>Read tracks show pairs, split reads, base modifications such as 5mC, groups by haplotype or tag, splice junction arcs and Sashimi plots. They also show the isoforms of long RNA reads, epialleles, the consensus of each haplotype, and the alleles of tandem repeats. genie calls the small variants of the reads in view.</li>
+    <li>Variant tracks show the genotypes of the samples in groups, structural variants with their breakends, and the annotations of VEP and SnpEff. They also show linkage disequilibrium (LD), B-allele frequencies, and the new variants of a child. Filters work on any field, and the variant table sorts and exports the variants. Two variant files compare with each other, and a table counts the reads with each variant in a tumor and a normal sample.</li>
+    <li>The protein view shows the variants of a gene on its protein and on a structure of it. The exon view shows a gene with short introns, and the circular view shows a genome or a plasmid as a circle.</li>
     <li>Species tracks show the genomes of other species under the reference. Reference tracks show GC content, CpG islands, repeats and motif sites. A dot plot and a synteny view show the alignments of whole genomes.</li>
     <li>Regions, labels and notes annotate the tracks, and a track holds the features that you draw. They stay in the session and show in exported images.</li>
     <li>A settings window with a search changes the look, mouse and keys, and the defaults of new tracks.</li>
@@ -117,13 +118,15 @@ cargo run -p genie</code></pre>
   </figure>
 
   <h2 id="web-viewer">Web viewer</h2>
-  <p>The web viewer shows the page of genie in a web page, with the ruler, the sequence, and BED, VCF and BAM tracks. The data goes in the page, so the page works without a server. The export dialog writes a view in one file, and the genie extension for Quarto shows it with one shortcode:</p>
+  <p>The web viewer shows the page of genie in a web page, with the ruler, the sequence, and tracks of features, variants, reads, signals and Hi-C maps. The export dialog saves a view as one web page with its data in it, so the page works without a server. It can also write the view in one file, which the genie extension for Quarto shows with one shortcode:</p>
 <pre><code>{{&lt; genie brca1.json &gt;}}</code></pre>
   <p>The <a href="manual/web.html">manual</a> tells how to put the viewer in other web pages.</p>
 
   <h2 id="automation">Automation</h2>
   <p>This command makes one image for each region in a BED file, without a window:</p>
 <pre><code>genie snapshot work.genie regions.bed pictures</code></pre>
+  <p>This command writes a web page with a table of variants and the reads at each one:</p>
+<pre><code>genie report calls.vcf.gz report.html reads.bam genes.gtf.gz --genome genome.fa</code></pre>
   <p>While genie runs, programs on the same computer can control it through port 60151 with the batch commands of IGV. Examples of programs are R, Python and Jupyter, and examples of commands are <code>goto</code>, <code>load</code> and <code>snapshot</code>.</p>
 <pre><code>import socket
 
