@@ -38,6 +38,11 @@ pub enum Doubt {
     Quality(f32),
     /// The sample has no reads at the place.
     NoReads,
+    /// The sample has only this many reads at the place.
+    Few(u32),
+    /// Only this many of all the reads at the place show an allele of the genotype. Two alleles of
+    /// two copies have about half of the reads each.
+    Share(u32, u32),
     /// Another variant lies over the place, and the file does not tell its bases there.
     Covered,
     /// The gene has one copy, and the genotype has two different alleles.
@@ -86,6 +91,8 @@ pub struct Shown {
     pub doubts: Vec<Option<Doubt>>,
     /// The changes of the protein that no allele of the gene has.
     pub strays: Vec<Stray>,
+    /// More such changes, whose genotype has a doubt. They do not count for the names.
+    pub unsure: Vec<(String, Doubt)>,
 }
 
 impl Shown {
@@ -478,21 +485,25 @@ pub fn shown(
         all.push(whole);
         known.extend(parts);
     }
-    let strays = transcript.map(|transcript| {
-        let mut strays: Vec<Stray> = Vec::new();
-        for (change, name) in altered(&checked, &known, transcript, &genome) {
-            let (seen, _) = look(&change);
-            if strays.iter().all(|stray| stray.name != name) && seen.copies.least > 0 {
-                strays.push(Stray { name, seen });
-            }
+    let mut strays: Vec<Stray> = Vec::new();
+    let mut unsure: Vec<(String, Doubt)> = Vec::new();
+    let altered = transcript.map(|transcript| altered(&checked, &known, transcript, &genome));
+    for (change, name) in altered.into_iter().flatten() {
+        let (seen, doubt) = look(&change);
+        let is_new = strays.iter().all(|stray| stray.name != name)
+            && unsure.iter().all(|(other, _)| *other != name);
+        if is_new && seen.copies.least > 0 {
+            strays.push(Stray { name, seen });
+        } else if is_new && let Some(doubt) = doubt {
+            unsure.push((name, doubt));
         }
-        strays
-    });
+    }
     Shown {
         copies,
         seen: all,
         doubts,
-        strays: strays.unwrap_or_default(),
+        strays,
+        unsure,
     }
 }
 
@@ -976,6 +987,32 @@ mod tests {
             [("p.Arg3His".to_owned(), 1), ("p.Arg3Pro".to_owned(), 1)]
         );
         assert_eq!(show(&own, &records(&["1037 G A 0/1"])).strays, []);
+    }
+
+    /// The evidence also has the changes of the protein that do not count, with the reason.
+    #[test]
+    fn a_weak_change_of_the_protein_is_unsure() {
+        let own = gene("chr1", &["1036-C-A"]);
+        let transcript = Feature::new("T", Region::between(1_025, 1_050), Strand::Forward)
+            .with_coding(Some(Region::between(1_030, 1_045)));
+        let of = |texts: &[&str], weak: usize| {
+            let mut records = records(texts);
+            for record in &mut records[..weak] {
+                record.doubt = Some(Doubt::Share(3, 30));
+            }
+            let shown = shown(&own, &records, Some(&transcript), (BASES, START));
+            let sure: Vec<String> = shown.strays.into_iter().map(|stray| stray.name).collect();
+            (sure, shown.unsure)
+        };
+        let name = || "p.Arg3His".to_owned();
+        let weak = vec![(name(), Doubt::Share(3, 30))];
+        assert_eq!(of(&["1037 G A 0/1"], 0), (vec![name()], Vec::new()));
+        assert_eq!(of(&["1037 G A 0/1"], 1), (Vec::new(), weak.clone()));
+        // Each change comes once, and a good record is enough.
+        let twice = ["1037 G A 0/1", "1037 G A 0/1"];
+        assert_eq!(of(&twice, 2), (Vec::new(), weak));
+        assert_eq!(of(&twice, 1), (vec![name()], Vec::new()));
+        assert_eq!(of(&["1036 C A 0/1"], 1), (Vec::new(), Vec::new()));
     }
 
     /// A change of a splice site has no protein name, so it keeps the name in the transcript.
