@@ -107,7 +107,8 @@ impl Way {
 }
 
 /// The alleles of the lane in their rows. A row has room for a limited number of them. The ones
-/// with the most bases stay, so a large bubble shows in a wide view too.
+/// with the most bases stay, so a large bubble shows in a wide view too. A bubble around the whole
+/// view has only lines in it, so it gets the room that the others leave.
 fn ways(viewport: Viewport, variants: &[Variant]) -> Vec<Way> {
     let visible = viewport.visible();
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
@@ -140,7 +141,10 @@ fn ways(viewport: Viewport, variants: &[Variant]) -> Vec<Way> {
         let [left, right] = way.reach();
         right - left
     };
-    all.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    let (first, last) = (px(visible.start()), px(visible.end()));
+    let is_around = |way: &Way| way.ends[0] < first && way.ends[1] > last;
+    let by_size = |a: &Way, b: &Way| size(b).total_cmp(&size(a));
+    all.sort_by(|a, b| is_around(a).cmp(&is_around(b)).then(by_size(a, b)));
     let mut kept: Vec<Way> = Vec::new();
     for way in all {
         if kept.iter().filter(|other| way.overlaps(other)).count() < ROWS {
@@ -331,6 +335,29 @@ mod tests {
         let start = view().show(Region::between(0, 50));
         assert_eq!(start.visible().end(), 50);
         assert_eq!(ways(start, &variants[3..]), []);
+    }
+
+    /// The bubbles around the whole view get the rows that the ones with an end in it leave.
+    #[test]
+    fn bubbles_around_the_view_come_last() {
+        let around = |end: u64| {
+            let size = end - 11;
+            variant(&format!(
+                "c 11 . A <DEL> . . SVTYPE=DEL;SVLEN=-{size};END={end}"
+            ))
+        };
+        let mut variants: Vec<Variant> = (150..155).map(around).collect();
+        variants.push(variant("c 61 . A G,T . . ."));
+        let near = view().show(Region::between(50, 100));
+        assert_eq!(
+            rows(&ways(near, &variants)),
+            [(3, 2), (4, 3), (5, 0), (5, 1)]
+        );
+        // The end of the first one is in this view, so it comes before the others.
+        let edge = view().show(Region::between(110, 150));
+        assert_eq!(edge.visible(), Region::between(110, 150));
+        let found = rows(&ways(edge, &variants));
+        assert_eq!(found, [(0, 0), (2, 1), (3, 2), (4, 3)]);
     }
 
     /// A segment is as wide as its bases, between a least and a most width.
