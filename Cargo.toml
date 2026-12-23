@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.4.0"
@@ -23,6 +24,10 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 rustls-platform-verifier = "0.7.1"
 fontdb = { version = "0.23", default-features = false }
 vstd = "=0.0.0-2026-11-01-0251"
+
+# The software renderer of iced, as in release 0.14.1.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

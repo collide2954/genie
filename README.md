@@ -1542,3 +1542,5 @@ genie runs without a window, and a script in `crates/genie/src/app/clips.rs` mov
 Apache-2.0. Refer to [LICENSE](LICENSE).
 
 The fonts in `crates/genie/assets/fonts` (Inter, JetBrains Mono) use the SIL Open Font License 1.1. The license texts are in the same folder.
+
+The software renderer in `vendor/iced_tiny_skia` is a part of iced. It uses the MIT License. The license text is in the same folder.
