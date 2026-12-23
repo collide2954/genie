@@ -1284,7 +1284,7 @@ fn coded(
     let mut changed = genomic[..at].to_vec();
     changed.extend(&edit.inserted);
     changed.extend(genomic.get(after..)?);
-    let (at, reference, alternate) = if numbers.forward {
+    let (at, reference, mut alternate) = if numbers.forward {
         (at, genomic, changed)
     } else {
         let at = genomic.len() - after;
@@ -1308,12 +1308,37 @@ fn coded(
         gained: edit.inserted.len(),
     };
     let reference = translated(&reference);
-    let changed = translated(&alternate);
+    let mut changed = translated(&alternate);
+    let missing = (3 * reference.len()).saturating_sub(alternate.len());
+    if (1..6).contains(&missing) && reference.starts_with(&changed) {
+        // The change takes the stop codon, and bases of no more than one codon before it. The
+        // bases after the stop codon give the amino acid in its place.
+        alternate.extend(after_stop(transcript, missing as u64, bases));
+        changed = translated(&alternate);
+    }
     Some(Effect {
         coding,
         protein: Some(protein_change(&reference, &changed, swap)),
         place: None,
     })
+}
+
+/// The first exon bases after the coding part, in the order of the transcript, or the ones that it
+/// has.
+fn after_stop(
+    transcript: &Feature,
+    count: u64,
+    bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    let forward = transcript.strand() != Strand::Reverse;
+    let found = (1..=count).map_while(|place| {
+        let at = coding_position(transcript, Exonic::After(place), 0)?;
+        let base = bases(Region::between(at, at + 1))?
+            .first()?
+            .to_ascii_uppercase();
+        Some(if forward { base } else { complement(base) })
+    });
+    found.collect()
 }
 
 impl Places {
@@ -1780,6 +1805,35 @@ mod tests {
             let found = named(&genome, position, reference, alternate);
             assert_eq!(found, pair(coding, protein));
         }
+    }
+
+    /// A change that moves the stop codon out of the frame reads the first bases after it.
+    #[test]
+    fn a_lost_stop_codon_names_the_amino_acid_in_its_place() {
+        let forward = genome(Strand::Forward);
+        let found = named(&forward, 220, "CT", "C");
+        assert_eq!(found, pair("c.58del", "p.Ter20AsnextTer?"));
+        let mut reverse = genome(Strand::Reverse);
+        let found = |genome: &[u8]| {
+            let found = change_in(genome, Strand::Reverse, 106, "TA", "T");
+            (found.coding.unwrap(), found.protein.unwrap())
+        };
+        assert_eq!(found(&reverse), pair("c.58del", "p.Ter20LysextTer?"));
+        reverse[104] = b'A';
+        assert_eq!(found(&reverse), pair("c.58del", "p.Ter20AsnextTer?"));
+        // The deletion of a whole codon, and of four bases, which leave one base of a codon.
+        let found = named(&forward, 221, "TTAA", "T");
+        assert_eq!(found, pair("c.58_60del", "p.Ter20ProextTer?"));
+        let mut long = forward.clone();
+        long[219..222].copy_from_slice(b"AAA");
+        long[225] = b'G';
+        let found = named(&long, 220, "AATAA", "A");
+        assert_eq!(found, pair("c.57_60del", "p.Ter20ProextTer?"));
+        // Another change before the lost stop codon gives a deletion.
+        let found = named(&forward, 216, "CTGTCTTAA", "CTG");
+        assert_eq!(found, pair("c.55_60del", "p.Ser19_Ter20del"));
+        let cut = transcript(Strand::Forward).with_coding(None);
+        assert_eq!(super::after_stop(&cut, 3, &mut |_| Some(vec![b'A'])), []);
     }
 
     #[test]
