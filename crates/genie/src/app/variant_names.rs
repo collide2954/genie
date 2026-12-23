@@ -10,7 +10,7 @@ use genie_formats::ensembl::{self, Site};
 use iced::Task;
 
 use super::gnomad::genome_of;
-use super::{Genie, Message};
+use super::{Genie, Message, Session};
 use crate::reference::Reference;
 use crate::track::{self, Content, Job, Lift, Source, domains};
 
@@ -69,6 +69,21 @@ fn on_features<'a>(
         }
     }
     found
+}
+
+/// The transcripts of the tracks in memory that can have a name.
+fn candidates(session: &Session, name: &str) -> Vec<Candidates> {
+    let tracks = session.tracks.iter().filter_map(|track| {
+        let named = track.names.as_deref()?.find(name)?;
+        let place = (&session.reference.assembly, named.contig);
+        Some(Candidates {
+            contig: named.contig,
+            span: named.span,
+            source: Arc::clone(&track.source),
+            job: Job::of(&session.tracks, track, place, (1, 1))?.unfiltered(),
+        })
+    });
+    tracks.collect()
 }
 
 /// The places of a name on the open transcripts, each one time. The tracks in memory come
@@ -146,20 +161,7 @@ impl Genie {
                 .map(|contig| (contig, region));
             return self.variant_placed(text, place.as_slice());
         }
-        let candidates: Vec<Candidates> = session
-            .tracks
-            .iter()
-            .filter_map(|track| {
-                let named = track.names.as_deref()?.find(&name.reference)?;
-                let place = (assembly, named.contig);
-                Some(Candidates {
-                    contig: named.contig,
-                    span: named.span,
-                    source: Arc::clone(&track.source),
-                    job: Job::of(&session.tracks, track, place, (1, 1))?.unfiltered(),
-                })
-            })
-            .collect();
+        let candidates = candidates(session, &name.reference);
         if candidates.is_empty() && indexed.is_empty() {
             return self.variant_placed(text, &[]);
         }
@@ -292,11 +294,15 @@ impl Genie {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use genie_core::hgvs::Hgvs;
     use genie_core::{Assembly, Contig, Feature, Region, Strand};
     use genie_formats::ensembl::Site;
 
-    use super::{is_named, on_assembly, on_features, variant};
+    use super::{candidates, is_named, on_assembly, on_features, on_tracks, variant};
+    use crate::app::{Genie, Message};
+    use crate::scratch::Scratch;
 
     /// A transcript with a coding part from `start`, and one exon to 400 around it.
     fn transcript(name: &str, start: u64) -> Feature {
@@ -347,6 +353,52 @@ mod tests {
         assert_eq!(places("NM_2:c.5C>G", 3), [first]);
         assert_eq!(places("NM_9.1:c.5C>G", 3), [] as [Region; 0]);
         assert_eq!(places("NM_2.1:c.900C>G", 3), [] as [Region; 0]);
+    }
+
+    /// The ID of a transcript finds it in each kind of file, also without its version.
+    #[test]
+    fn transcripts_have_their_id_in_each_kind_of_file() {
+        let scratch = Scratch::new("variant-name-ids");
+        let bed = "chr1\t50\t500\tNM_1.2\t0\t+\t60\t360\t0\t2\t350,50,\t0,400,\tGENE1\tcmpl\tcmpl\t0,0,\n";
+        let part = |kind: &str, (start, end): (u32, u32), attributes: &str| {
+            format!("chr1\tx\t{kind}\t{start}\t{end}\t.\t+\t.\t{attributes}\n")
+        };
+        let parts = [
+            ("exon", (51, 400)),
+            ("exon", (451, 500)),
+            ("CDS", (61, 360)),
+        ];
+        let gtf = "gene_id \"G1\"; transcript_id \"NM_1.2\"; gene_name \"GENE1\";";
+        let gff = part("gene", (51, 500), "ID=gene-1;Name=GENE1")
+            + &part(
+                "mRNA",
+                (51, 500),
+                "ID=rna-1;Parent=gene-1;transcript_id=NM_1.2",
+            )
+            + &parts
+                .map(|(kind, span)| part(kind, span, "Parent=rna-1"))
+                .concat();
+        let gtf = part("transcript", (51, 500), gtf)
+            + &parts.map(|(kind, span)| part(kind, span, gtf)).concat();
+        let files = [("a.bed", bed), ("a.gtf", &gtf), ("a.gff3", &gff)];
+        for (file, text) in files {
+            let mut genie = Genie::default();
+            let reference = scratch.reference(&[("chr1", &"ACGTTGCA".repeat(125))]);
+            let _ = genie.update(Message::Opened(Ok(reference)));
+            let source = crate::track::open(scratch.file(file, text)).unwrap();
+            let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+            let session = genie.session.as_mut().unwrap();
+            let assembly = &session.reference.assembly;
+            let names = crate::track::names(&session.tracks[0].source, assembly, None).unwrap();
+            session.tracks[0].names = Some(Arc::new(names));
+            for name in ["NM_1.2:c.5C>G", "nm_1:c.5C>G", "GENE1:c.5C>G"] {
+                let name = Hgvs::parse(name).unwrap();
+                let found = candidates(session, &name.reference);
+                let places = on_tracks(&found, &[], &session.reference, &name);
+                assert_eq!(places, [(0, Region::between(64, 65))], "{file} {name:?}");
+            }
+            assert!(candidates(session, "NM_1.3").is_empty());
+        }
     }
 
     #[test]

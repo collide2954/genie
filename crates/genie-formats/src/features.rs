@@ -16,7 +16,7 @@ pub struct Entry {
 }
 
 pub fn names(kind: Kind, mut reader: impl BufRead) -> Result<Vec<Entry>, Error> {
-    let mut entries = Vec::new();
+    let mut found = Vec::new();
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
@@ -28,39 +28,43 @@ pub fn names(kind: Kind, mut reader: impl BufRead) -> Result<Vec<Entry>, Error> 
         if line.starts_with("##FASTA") {
             break;
         }
-        entries.extend(match kind.lines() {
-            Some(parse) => parse(line)
-                .ok()
-                .flatten()
-                .and_then(|(contig, feature)| bed_name(contig, &feature)),
-            None => kind.records()(line)
-                .ok()
-                .flatten()
-                .as_ref()
-                .and_then(gff_name),
-        });
+        match kind.lines() {
+            Some(parse) => {
+                if let Ok(Some((contig, feature))) = parse(line) {
+                    found.extend(entries(contig, &feature));
+                }
+            }
+            None => {
+                if let Ok(Some(record)) = kind.records()(line) {
+                    found.extend(record_entries(&record));
+                }
+            }
+        }
     }
-    Ok(entries)
+    Ok(found)
 }
 
-fn bed_name(contig: &str, feature: &Feature) -> Option<Entry> {
-    (!feature.name().is_empty()).then(|| Entry {
-        name: feature.name().to_owned(),
-        contig: contig.to_owned(),
-        span: feature.span(),
-    })
+/// The names that find a feature. They are its name and its own ID, as the ID of a transcript.
+pub fn entries(contig: &str, feature: &Feature) -> Vec<Entry> {
+    named(contig, feature.span(), [Some(feature.name()), feature.id()])
 }
 
-fn gff_name(record: &gff::Record) -> Option<Entry> {
+fn record_entries(record: &gff::Record) -> Vec<Entry> {
     if gff::is_part(&record.kind) {
-        return None;
+        return Vec::new();
     }
-    let name = record.get("Name").or_else(|| record.get("gene_name"))?;
-    Some(Entry {
+    let name = record.get("Name").or_else(|| record.get("gene_name"));
+    named(&record.contig, record.span, [name, gff::own_id(record)])
+}
+
+fn named(contig: &str, span: Region, names: [Option<&str>; 2]) -> Vec<Entry> {
+    let names = names.into_iter().flatten().filter(|name| !name.is_empty());
+    let entry = |name: &str| Entry {
         name: name.to_owned(),
-        span: record.span,
-        contig: record.contig.clone(),
-    })
+        contig: contig.to_owned(),
+        span,
+    };
+    names.map(entry).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -127,7 +131,7 @@ pub fn read_table(
     mut reader: impl BufRead,
 ) -> Result<(Table<Feature>, Vec<Entry>), Error> {
     let mut rows = Vec::new();
-    let mut entries = Vec::new();
+    let mut names = Vec::new();
     let mut groups: Vec<(String, Vec<gff::Record>)> = Vec::new();
     let mut slots = HashMap::new();
     let mut bytes = Vec::new();
@@ -150,13 +154,13 @@ pub fn read_table(
         match kind.lines() {
             Some(parse) => {
                 if let Some((contig, feature)) = parse(line).map_err(failed)? {
-                    entries.extend(bed_name(contig, &feature));
+                    names.extend(entries(contig, &feature));
                     rows.push((contig.to_owned(), feature.span(), feature));
                 }
             }
             None => {
                 if let Some(record) = kind.records()(line).map_err(failed)? {
-                    entries.extend(gff_name(&record));
+                    names.extend(record_entries(&record));
                     let slot = *slots.entry(record.contig.clone()).or_insert_with(|| {
                         groups.push((record.contig.clone(), Vec::new()));
                         groups.len() - 1
@@ -171,7 +175,7 @@ pub fn read_table(
             rows.push((contig.clone(), feature.span(), feature));
         }
     }
-    Ok((Table::new(rows), entries))
+    Ok((Table::new(rows), names))
 }
 
 /// The lines of GFF3 or GTF text that a part of a contig needs, as a page of the web viewer takes
@@ -360,6 +364,14 @@ mod tests {
             names(Kind::Bed, text.as_bytes()).unwrap(),
             [entry("geneA", "chr1", 10, 20), entry("geneB", "chr2", 5, 9)]
         );
+        let gene = "chr1\t10\t20\tNM_1.2\t0\t+\t10\t20\t0\t1\t10,\t0,\tgeneA\tcmpl\tcmpl\t0,";
+        assert_eq!(
+            names(Kind::Bed, gene.as_bytes()).unwrap(),
+            [
+                entry("geneA", "chr1", 10, 20),
+                entry("NM_1.2", "chr1", 10, 20)
+            ]
+        );
     }
 
     #[test]
@@ -379,8 +391,19 @@ mod tests {
             names(Kind::Gff, text.as_bytes()).unwrap(),
             [
                 entry("ABC", "chr1", 1_000, 2_000),
+                entry("g1", "chr1", 1_000, 2_000),
                 entry("ABC-201", "chr1", 1_000, 2_000),
+                entry("t1", "chr1", 1_000, 2_000),
                 entry("XYZ", "chr1", 3_000, 4_000),
+                entry("t2", "chr1", 3_000, 4_000),
+            ]
+        );
+        let transcript = "chr1\t.\ttranscript\t1001\t2000\t.\t+\t.\tgene_id \"g1\"; transcript_id \"NM_1.2\"; gene_name \"ABC\";";
+        assert_eq!(
+            names(Kind::Gtf, transcript.as_bytes()).unwrap(),
+            [
+                entry("ABC", "chr1", 1_000, 2_000),
+                entry("NM_1.2", "chr1", 1_000, 2_000),
             ]
         );
     }

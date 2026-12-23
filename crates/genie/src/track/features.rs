@@ -51,17 +51,7 @@ impl FeatureFile {
         let mut names = Vec::new();
         for record in crate::reference::records(location)? {
             for feature in record.features {
-                let mut words = vec![feature.name().to_owned()];
-                if let Some(id) = feature.id().filter(|id| *id != feature.name()) {
-                    words.push(id.to_owned());
-                }
-                for name in words.into_iter().filter(|name| !name.is_empty()) {
-                    names.push(Entry {
-                        name,
-                        contig: record.name.clone(),
-                        span: feature.span(),
-                    });
-                }
+                names.extend(features::entries(&record.name, &feature));
                 rows.push((record.name.clone(), feature.span(), feature));
             }
         }
@@ -286,13 +276,7 @@ fn bigbed_names(
     let mut entries = Vec::new();
     for contig in index.names() {
         for feature in index.features(reader, contig, whole)? {
-            if !feature.name().is_empty() {
-                entries.push(Entry {
-                    name: feature.name().to_owned(),
-                    contig: contig.clone(),
-                    span: feature.span(),
-                });
-            }
+            entries.extend(features::entries(contig, &feature));
         }
     }
     Ok(entries)

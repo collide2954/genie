@@ -57,11 +57,19 @@ impl Names {
             .map(|(_, named)| named)
     }
 
+    /// The entry with a name, else the first version of an ID without its version. `NM_000546`
+    /// finds `NM_000546.6`.
     pub fn find(&self, name: &str) -> Option<&Named> {
-        let key = name.trim().to_lowercase();
-        self.entries
-            .get(self.first(&key))
-            .filter(|(entry, _)| *entry == key)
+        let mut key = name.trim().to_lowercase();
+        let exact = self.entries.get(self.first(&key));
+        if let Some((_, named)) = exact.filter(|(entry, _)| *entry == key) {
+            return Some(named);
+        }
+        key.push('.');
+        self.entries[self.first(&key)..]
+            .iter()
+            .map_while(|(entry, named)| Some((entry.strip_prefix(key.as_str())?, named)))
+            .find(|(version, _)| version.bytes().all(|byte| byte.is_ascii_digit()))
             .map(|(_, named)| named)
     }
 
@@ -110,6 +118,29 @@ mod tests {
         let names = names();
         assert_eq!(names.find("tp53"), Some(&named("TP53", 0, 5, 10)));
         assert_eq!(names.find("TP5"), None);
+    }
+
+    /// An ID without a version finds the first of its versions, and an ID with a version finds
+    /// only that one.
+    #[test]
+    fn finds_ids_without_their_version() {
+        let names = Names::new([
+            named("NM_1.2", 0, 5, 10),
+            named("NM_1.10", 0, 20, 30),
+            named("NM_12.1", 1, 5, 10),
+            named("NM_1.x", 1, 50, 60),
+            named("HLA-A", 2, 5, 10),
+            named("HLA-A.b", 2, 50, 60),
+            named("NM_3.b", 2, 70, 80),
+        ]);
+        let find = |name: &str| names.find(name).map(|named| named.name.as_str());
+        assert_eq!(find("nm_1"), Some("NM_1.10"));
+        assert_eq!(find("NM_1.2"), Some("NM_1.2"));
+        assert_eq!(find("NM_12"), Some("NM_12.1"));
+        assert_eq!(find("HLA-A"), Some("HLA-A"));
+        for name in ["NM_1.3", "NM_1.", "NM_", "NM_3", "NM_2", ""] {
+            assert_eq!(find(name), None, "{name}");
+        }
     }
 
     #[test]

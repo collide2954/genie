@@ -524,11 +524,13 @@ fn every_fixture_variant_parses() {
 #[test]
 fn names_cover_every_gene() {
     let entries = features::names(Kind::Gff, reader("genes.gff3.gz")).unwrap();
-    let genes = entries
+    // The IDs of the 240 genes and of their 264 transcripts start with the contig.
+    let (ids, names): (Vec<_>, Vec<_>) = entries
         .iter()
-        .filter(|entry| !entry.name.contains('-'))
-        .count();
-    assert_eq!(genes, 2 * 120);
+        .partition(|entry| entry.name.starts_with("chr"));
+    assert_eq!(ids.len(), 240 + 264);
+    let genes = names.iter().filter(|entry| !entry.name.contains('-'));
+    assert_eq!(genes.count(), 2 * 120);
     let names = features::names(Kind::Bed, reader("genes.bed.gz")).unwrap();
     assert_eq!(names.len(), 3 * 900);
 }

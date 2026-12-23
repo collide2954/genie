@@ -301,14 +301,19 @@ pub fn fields(extra: &str) -> Vec<Field> {
         .collect()
 }
 
+/// The own ID of the feature of a record. It is the transcript ID, else the ID of the line.
+pub fn own_id(record: &Record) -> Option<&str> {
+    // Ensembl puts the kind before an ID, as in "transcript:ENST00000269305".
+    let own = record.get("ID");
+    let own = own.map(|id| id.rsplit_once(':').map_or(id, |(_, after)| after));
+    record.get("transcript_id").or(own)
+}
+
 /// The feature of a record with the name of its gene, and with its own ID if that is another one.
 fn named(record: &Record, parent: Option<&Record>) -> Feature {
     let label = label(record, parent);
     let feature = |name| Feature::new(name, record.span, record.strand);
-    // Ensembl puts the kind before an ID, as in "transcript:ENST00000269305".
-    let own = record.get("ID");
-    let own = own.map(|id| id.rsplit_once(':').map_or(id, |(_, after)| after));
-    match record.get("transcript_id").or(own) {
+    match own_id(record) {
         Some(id) if id != label => feature(id).with_label(label),
         _ => feature(label),
     }
