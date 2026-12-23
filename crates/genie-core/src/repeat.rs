@@ -595,10 +595,38 @@ fn allele(sorted: &[u32]) -> Allele {
     }
 }
 
+/// The most copies of an allele for which one copy counts as one copy. In a longer allele, 4% of
+/// its copies count as one.
+const SCALE: u32 = 25;
+/// The reads that the smaller of two alleles needs, except when it is far from the other one.
+const FEWEST: usize = 4;
+
+/// True when the sorted copies of the reads of two sides are those of two alleles. Three things
+/// must be true. The distance between the middle copies of the two sides and the share of the
+/// smaller side must be large enough together. That is 30% of the reads for a distance of one
+/// copy, and 5% less for each copy more. The smaller side must have 4 reads, or the distance must
+/// be 5 copies. The reads must be away from the middle copies of their side by a quarter of the
+/// distance or less on average.
+fn are_two(low: &[u32], high: &[u32]) -> bool {
+    let (short, long) = (middle(low), middle(high));
+    let distance = u64::from(long - short);
+    let scale = u64::from(long.max(SCALE));
+    let reads = (low.len() + high.len()) as u64;
+    let fewest = low.len().min(high.len());
+    let away = |side: &[u32], middle: u32| {
+        let each = side.iter().map(|copies| u64::from(copies.abs_diff(middle)));
+        each.sum::<u64>()
+    };
+    // The share of the smaller side and 5% for each copy of the distance make 35% or more.
+    let copies = u64::from(SCALE) * distance;
+    let is_large = 20 * fewest as u64 * scale + copies * reads >= 7 * reads * scale;
+    let has_reads = fewest >= FEWEST || copies >= 5 * scale;
+    is_large && has_reads && 4 * (away(low, short) + away(high, long)) <= distance * reads
+}
+
 /// The alleles of the copies of a repeat in reads, the shorter first, and the allele of each
-/// read. A split of the sorted copies with the least sum of squares can make two alleles. Each
-/// side must have 2 reads and a tenth of the reads or more. Their middle copies must differ by 2
-/// copies and a twentieth or more. Else there is one allele.
+/// read. The sorted copies split where the sum of squares of the two sides is the least, with 2
+/// reads and a tenth of the reads or more on each side. The sides can be two alleles or one.
 pub fn alleles(copies: &[u32]) -> (Vec<Allele>, Vec<usize>) {
     if copies.is_empty() {
         return (Vec::new(), Vec::new());
@@ -613,15 +641,12 @@ pub fn alleles(copies: &[u32]) -> (Vec<Allele>, Vec<usize>) {
     };
     let least = 2.max(sorted.len().div_ceil(10));
     let split = (least..=sorted.len().saturating_sub(least))
-        .filter(|&at| at > 0 && at < sorted.len())
+        .filter(|&at| sorted[at - 1] < sorted[at])
         .min_by(|&a, &b| {
             let cost = |at: usize| squares(&sorted[..at]) + squares(&sorted[at..]);
             cost(a).partial_cmp(&cost(b)).unwrap_or(Ordering::Equal)
         })
-        .filter(|&at| {
-            let (low, high) = (middle(&sorted[..at]), middle(&sorted[at..]));
-            high - low >= 2.max(high.div_ceil(20))
-        });
+        .filter(|&at| are_two(&sorted[..at], &sorted[at..]));
     let Some(at) = split else {
         return (vec![allele(&sorted)], vec![0; copies.len()]);
     };
@@ -1103,6 +1128,69 @@ mod tests {
         let lone = [20, 20, 20, 20, 20, 20, 50];
         assert_eq!(alleles(&lone).0.len(), 1, "one read is not an allele");
         assert_eq!(alleles(&[]).0, []);
+    }
+
+    /// The copies of each allele and its reads, for reads with some copy numbers.
+    fn split(reads: &[(u32, usize)]) -> Vec<(u32, usize)> {
+        let copies: Vec<u32> = reads
+            .iter()
+            .flat_map(|&(copies, reads)| std::iter::repeat_n(copies, reads))
+            .collect();
+        let (found, _) = alleles(&copies);
+        found
+            .iter()
+            .map(|allele| (allele.copies, allele.reads))
+            .collect()
+    }
+
+    #[test]
+    fn alleles_can_differ_by_one_copy() {
+        assert_eq!(split(&[(12, 14), (13, 6)]), [(12, 14), (13, 6)]);
+        assert_eq!(split(&[(12, 6), (13, 14)]), [(12, 6), (13, 14)]);
+        assert_eq!(split(&[(12, 15), (13, 5)]), [(12, 20)], "5 of 20 reads");
+        assert_eq!(split(&[(12, 4), (13, 4)]), [(12, 4), (13, 4)]);
+        assert_eq!(split(&[(12, 4), (13, 3)]), [(12, 7)], "3 reads");
+    }
+
+    #[test]
+    fn alleles_far_from_each_other_need_fewer_reads() {
+        assert_eq!(split(&[(12, 24), (15, 6)]), [(12, 24), (15, 6)]);
+        assert_eq!(split(&[(12, 25), (15, 5)]), [(12, 30)]);
+        assert_eq!(split(&[(12, 18), (17, 2)]), [(12, 18), (17, 2)]);
+        assert_eq!(split(&[(12, 9), (17, 3)]), [(12, 9), (17, 3)]);
+        assert_eq!(split(&[(12, 9), (16, 3)]), [(12, 12)], "4 copies, 3 reads");
+        assert_eq!(split(&[(12, 19), (40, 2)]), [(12, 21)], "2 of 21 reads");
+        assert_eq!(split(&[(96, 14), (100, 6)]), [(96, 14), (100, 6)]);
+        assert_eq!(split(&[(97, 14), (100, 6)]), [(97, 20)]);
+    }
+
+    #[test]
+    fn reads_between_two_alleles_leave_one() {
+        let close = [(11, 1), (12, 3), (13, 3), (14, 1)];
+        assert_eq!(split(&close), [(12, 4), (13, 4)]);
+        let spread = [(11, 1), (12, 3), (13, 2), (14, 2)];
+        assert_eq!(split(&spread), [(12, 8)]);
+    }
+
+    #[test]
+    fn an_allele_has_the_middle_copies_of_its_reads() {
+        let reads = [(18, 1), (19, 2), (20, 6), (42, 2), (43, 5)];
+        assert_eq!(split(&reads), [(20, 9), (43, 7)]);
+    }
+
+    /// The sum of squares finds the place, and not the number of the reads or their share of the
+    /// copies.
+    #[test]
+    fn reads_split_where_each_side_is_closest_together() {
+        let late = [(20, 6), (21, 6), (42, 4)];
+        assert_eq!(split(&late), [(20, 12), (42, 4)]);
+        let short = [(2, 4), (6, 4), (12, 4)];
+        assert_eq!(split(&short), [(2, 8), (12, 4)]);
+    }
+
+    #[test]
+    fn a_lone_long_read_does_not_hide_a_short_allele() {
+        assert_eq!(split(&[(5, 4), (12, 10), (32, 1)]), [(5, 4), (12, 11)]);
     }
 
     #[test]
