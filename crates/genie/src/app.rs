@@ -6956,6 +6956,14 @@ ORIGIN
         let _ = genie.update(Message::TrackHovered(0, 0, Some(over(15.0, 5.0))));
         let _ = genie.update(Message::Command(Command::Zoom(2.0)));
         assert!(genie.hover.is_none());
+        let mut genie = with_features();
+        let _ = genie.update(Message::TrackHovered(0, 0, Some(over(15.0, 5.0))));
+        assert!(genie.hover.is_some());
+        go(&mut genie, "chr1:301-400");
+        assert!(
+            genie.hover.is_none(),
+            "a jump leaves no card of the old place"
+        );
     }
 
     fn read(name: &str, start: u64) -> genie_core::alignment::Alignment {

@@ -480,6 +480,7 @@ impl Genie {
     }
 
     pub(super) fn go_to(&mut self, target: Target) -> Task<Message> {
+        self.drop_hover();
         let width = self.width;
         let Some(session) = &mut self.session else {
             return Task::none();
