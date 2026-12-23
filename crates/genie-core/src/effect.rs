@@ -173,14 +173,18 @@ fn aminos(letters: &[u8]) -> String {
     letters.iter().map(|letter| amino(*letter)).collect()
 }
 
-/// The amino acids of the codons of a coding sequence. A stop codon before the last codon is an
-/// amino acid too, because the coding part goes on after it. TGA is then selenocysteine (U), as in
-/// TXNRD2, and the other two are unknown (X).
-pub fn protein(coding: &[u8]) -> Vec<u8> {
+/// The amino acids of the codons of the coding part of a transcript. The first codon is
+/// methionine when exon bases come before it, because some genes start with another codon than
+/// ATG, for example CTG in LCK. Without these bases, the start of the coding part can be unknown.
+/// A stop codon before the last codon is an amino acid too, because the coding part goes on after
+/// it. TGA is then selenocysteine (U), as in TXNRD2, and the other two are unknown (X).
+pub fn protein(transcript: &Feature, coding: &[u8]) -> Vec<u8> {
     let codons = coding.as_chunks::<3>().0;
+    let starts = coding_position(transcript, Exonic::Before(1), 0).is_some();
     let inside = codons.len().saturating_sub(1);
     let letters = codons.iter().enumerate();
     let letters = letters.map(|(at, codon)| match translate(*codon) {
+        _ if at == 0 && starts => b'M',
         b'*' if at < inside && codon.eq_ignore_ascii_case(b"TGA") => b'U',
         b'*' if at < inside => b'X',
         letter => letter,
@@ -1334,7 +1338,7 @@ fn coded(
         lost: edit.deleted.len(),
         gained: edit.inserted.len(),
     };
-    let reference = protein(&reference);
+    let reference = protein(transcript, &reference);
     let mut changed = swap.protein(&alternate, &reference);
     let missing = (3 * reference.len()).saturating_sub(alternate.len());
     if (1..6).contains(&missing) && reference.starts_with(&changed) {
@@ -1808,6 +1812,31 @@ mod tests {
         assert_eq!(found, pair("c.25_27delinsTAA", "p.Asn9Ter"));
         let found = named(&genome, 158, "G", "A");
         assert_eq!(found, pair("c.24G>A", "p.Xaa8Ter"));
+    }
+
+    /// Some genes start with another codon than ATG. A coding part that starts with its
+    /// transcript can lack its start.
+    #[test]
+    fn the_first_codon_after_other_exon_bases_is_the_start_codon() {
+        let mut genome = genome(Strand::Forward);
+        genome[105] = b'C';
+        assert_eq!(named(&genome, 107, "G", "A"), pair("c.3G>A", "p.Met1?"));
+        assert_eq!(named(&genome, 105, "C", "A"), pair("c.1C>A", "p.Met1="));
+        assert_eq!(
+            named(&genome, 107, "GAAA", "G"),
+            pair("c.4_6del", "p.Lys2del")
+        );
+        let span = Region::between(105, 120);
+        let cut = Feature::new("T", span, Strand::Forward).with_blocks(vec![span]);
+        let mut bases =
+            |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
+        let found = effect(&cut, (107, b"G", b"A"), &mut bases).unwrap();
+        assert_eq!(written(&found), (Some("c.3G>A"), Some("p.Leu1="), None));
+        let found = effect(&cut, (105, b"C", b"CGAC"), &mut bases).unwrap();
+        assert_eq!(
+            written(&found),
+            (Some("c.1_2insGAC"), Some("p.Leu1delinsArgLeu"), None)
+        );
     }
 
     /// Codons that go in or out before the stop codon leave the stop codon as it is.

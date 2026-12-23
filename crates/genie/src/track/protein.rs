@@ -172,7 +172,7 @@ fn letters(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>
         coding.reverse();
         coding = coding.into_iter().map(complement).collect();
     }
-    effect::protein(&coding)
+    effect::protein(transcript, &coding)
 }
 
 /// Reads the variants and the domains of a protein.
