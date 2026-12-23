@@ -393,6 +393,9 @@ pub fn color(paint: Paint, tokens: &Tokens, data: &DataColors) -> Rgba {
         Paint::Tint(hue) => data.hues[hue as usize].scale_alpha(FADED),
         Paint::Wash(hue) => data.hues[hue as usize].scale_alpha(WASH),
         Paint::Pair(hue) => data.hues[hue as usize].scale_alpha(PAIR),
+        Paint::Share(hue, share) => {
+            data.hues[hue as usize].scale_alpha(f32::from(share.min(100)) / 100.0)
+        }
         Paint::Rgb(rgb) => Rgba::rgb8(rgb),
         Paint::Strand(Strand::Reverse) => data.strands[1],
         Paint::Strand(Strand::Forward | Strand::Unknown) => data.strands[0],
@@ -810,6 +813,10 @@ mod tests {
             color(Paint::Faded(Base::C), &LIGHT, &LIGHT_DATA),
             LIGHT_DATA.bases[1].scale_alpha(0.35)
         );
+        let share = |share| color(Paint::Share(Hue::Green, share), &LIGHT, &LIGHT_DATA);
+        let green = LIGHT_DATA.hues[Hue::Green as usize];
+        assert_eq!([share(100), share(200)], [green; 2]);
+        assert_eq!(share(20), green.scale_alpha(0.2));
     }
 
     #[test]

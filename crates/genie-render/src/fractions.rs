@@ -1,8 +1,9 @@
 //! The B-allele frequency lane of a variant track. It has a dot for each site of one sample. The
 //! height of the dot is the fraction of the reads of the site that carry an allele that is not
 //! the reference allele. The fraction goes from 0 at the bottom to 1 at the top, with a line at
-//! 0.5. Zoomed out, each pixel shows a height once. The labels are at the bottom, where the file
-//! of one sample has no dots, because such a file has no homozygous reference calls.
+//! 0.5. Zoomed out, each pixel shows a height once, and in a crowded view the lane has cells with
+//! the share of the sites at each height. The labels are at the bottom, where the file of one
+//! sample has no dots, because such a file has no homozygous reference calls.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -22,6 +23,14 @@ const INSET: f32 = 2.0;
 /// The farthest that the pointer can be from the edge of a dot to show its card.
 const REACH: f32 = 3.0;
 const RANGE: &str = "0-1";
+
+/// The side of a cell, and how many cells the lane has over each other.
+const CELL: f32 = 2.0;
+const ROWS: usize = ((HEIGHT - 2.0 * INSET) / CELL) as usize;
+/// With more sites than this for each pixel, a view has cells in place of dots.
+const CROWDED: f64 = 5.0;
+/// The share of the sites of a column that gives a cell its full color.
+const FULL: f32 = 0.1;
 
 /// The top of the dot of a fraction.
 fn top(value: f32) -> f32 {
@@ -53,11 +62,14 @@ pub fn lane(
         Some(fractions) => {
             let visible = viewport.visible();
             let first = fractions.partition_point(|site| site.position < visible.start());
+            let last = fractions.partition_point(|site| site.position < visible.end());
+            let sites = &fractions[first..last];
+            let crowded = sites.len() as f64 > CROWDED * viewport.width();
+            if crowded {
+                primitives.extend(cells(viewport, sites, hue));
+            }
             let mut drawn = HashSet::new();
-            for site in fractions[first..]
-                .iter()
-                .take_while(|site| site.position < visible.end())
-            {
+            for site in sites.iter().filter(|_| !crowded) {
                 let (x, y) = (middle(viewport, site.position) - DOT / 2.0, top(site.value));
                 if drawn.insert((x.round() as i32, y.round() as i32)) {
                     primitives.push(Primitive::Rect {
@@ -96,6 +108,33 @@ pub fn lane(
         align: Align::End,
     });
     primitives
+}
+
+/// The cells of a crowded view. The color of a cell is the share of the sites of its column that
+/// are at its height, so that a few sites between many others are pale.
+fn cells(viewport: Viewport, sites: &[Fraction], hue: Hue) -> Vec<Primitive> {
+    let column = |site: &Fraction| (middle(viewport, site.position) / CELL).floor();
+    let mut cells = Vec::new();
+    for near in sites.chunk_by(|a, b| column(a) as i32 == column(b) as i32) {
+        let mut counts = [0_u32; ROWS];
+        for site in near {
+            let down = (1.0 - site.value.clamp(0.0, 1.0)) * (ROWS - 1) as f32;
+            counts[down.round() as usize] += 1;
+        }
+        for (row, count) in counts.into_iter().enumerate() {
+            let share = count as f32 / near.len() as f32 / FULL;
+            if count > 0 {
+                cells.push(Primitive::Rect {
+                    x: column(&near[0]) * CELL,
+                    y: INSET + row as f32 * CELL,
+                    width: CELL,
+                    height: CELL,
+                    paint: Paint::Share(hue, (100.0 * share.min(1.0)).round() as u8),
+                });
+            }
+        }
+    }
+    cells
 }
 
 /// The site whose dot is nearest to a point of the lane, when the point is at most `REACH`
@@ -203,6 +242,34 @@ mod tests {
         assert_eq!(found.len(), 3);
         assert!((found[1].1 - top(0.5)).abs() < 1e-4);
         assert!((found[2].1 - top(0.0)).abs() < 1e-4);
+    }
+
+    /// A crowded view tells how many sites are at each height. The first column has 600 sites, of
+    /// which 30 are at 0.5 and 6 at 0. The other column has 10 sites at 0.5.
+    #[test]
+    fn crowded_views_show_the_share_of_the_sites_at_each_height() {
+        let viewport = Viewport::new(1_000_000, 100.0).show(Region::between(0, 1_000_000));
+        let sites = |start: u64, count: u64, value: f32| {
+            (start..start + count).map(move |position| site(position, value))
+        };
+        let near = sites(0, 564, 1.0).chain(sites(564, 30, 0.5));
+        let mut all: Vec<Fraction> = near.chain(sites(594, 6, 0.0)).collect();
+        all.extend(sites(500_000, 10, 0.5));
+        let lane = |sites: &[Fraction]| {
+            let label = ("NA1", LABEL_SIZE);
+            rects(&lane(viewport, Some(sites), Hue::Blue, label))[1..].to_vec()
+        };
+        let cell = |x: f32, y: f32, share: u8| (x, y, 2.0, 2.0, Paint::Share(Hue::Blue, share));
+        let wanted = [
+            cell(0.0, 2.0, 100),
+            cell(0.0, 20.0, 50),
+            cell(0.0, 36.0, 10),
+            cell(50.0, 20.0, 100),
+        ];
+        assert_eq!(lane(&all), wanted);
+        assert_eq!(lane(&all[..501]), wanted[..1]);
+        let dots = lane(&all[..500]);
+        assert!(dots.iter().all(|dot| dot.4 == Paint::Hue(Hue::Blue)));
     }
 
     #[test]

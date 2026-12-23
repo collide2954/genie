@@ -53,6 +53,8 @@ pub enum Paint {
     /// The fill of a colored range, under the data of all tracks.
     Wash(Hue),
     Pair(Hue),
+    /// A hue for a share, from 0 for clear to 100 for the full color.
+    Share(Hue, u8),
     Rgb([u8; 3]),
     Strand(Strand),
     Faint(Strand),

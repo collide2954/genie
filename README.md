@@ -502,7 +502,8 @@ The B-allele frequency of a sample at a site is the fraction of its reads with a
 - To show a different sample, click its name under **B-allele frequency** in the track menu. The menu lists up to 8 samples around the sample that shows. The palette has **Show the B-allele frequency of** each sample, for example **Show the B-allele frequency of NA12878**. To remove the lane, click **B-allele frequency** again, or use **Remove the B-allele frequency lane** in the palette.
 - genie gets the fraction from the AD field of the sample. The fraction is the reads of the other alleles, divided by all its reads. If the sample has no AD values, genie uses its `VAF`, `AF` or `BAF` field, as DeepVariant, Mutect2 or a genotyping array writes it. It then uses the DP field for the reads. A site without reads in the file shows too.
 - In a wide view, up to a whole chromosome, the lane is under the density of the track. The data of the view must be 32 MB or less (8 MB for a file on the web). With more data, the lane tells you to zoom in. genie reads all of a file without an index one time for each sample.
-- When you zoom out, the sites in one pixel at the same height show as one dot.
+- When you zoom out, the sites in one pixel at the same height show as one dot. A view with more than 5 sites for each pixel has small cells in place of dots. The color of a cell shows how many of the sites near it are at its height. It is full when they are one in 10 or more.
+- In such a view, the heterozygous sites of a chromosome with two copies are a band at 0.5. A part of a tumor that lost one copy has only pale cells there. With one copy more, there are two bands, near 0.33 and 0.67.
 - Put the pointer on a dot to see the sample, fraction, reads and call.
 - The lane does not use the filter of the track. Sessions, images and undo keep the lane and its sample.
 
