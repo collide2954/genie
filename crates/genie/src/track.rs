@@ -5336,8 +5336,10 @@ mod tests {
             },
         )
         .map;
-        assert_eq!(ratios.value(0, 1), Some(1.0));
-        assert!((ratios.value(0, 0).unwrap() - 10.0 / 9.0).abs() < 1e-6);
+        // Of the 3 bins in view, bin 2 has no contact. The mean is 5 / 2 for the 2 pairs next to
+        // each other, and 18 / 3 on the diagonal.
+        assert_eq!(ratios.value(0, 1), Some(2.0));
+        assert_eq!(ratios.value(0, 0), Some(10.0 / 6.0));
         assert_eq!(contact_map(&source, 100, Showing::default()).map.bin, 2_000);
     }
 

@@ -1,5 +1,7 @@
 //! Contacts between the bins of a chromosome, as Hi-C measures them.
 
+use std::collections::HashMap;
+
 /// The contacts of a region at one bin size.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ContactMap {
@@ -43,9 +45,53 @@ impl ContactMap {
     }
 }
 
+/// Divides each contact by the mean value of the pairs of bins at its distance. The pairs are the
+/// ones of a window of bins, and `used` has a value for each of them. A pair without a contact
+/// counts as 0. A pair with a bin that is not in use does not count.
+pub fn over_expected(contacts: &mut [(u32, u32, f32)], used: &[bool]) {
+    let mut sums: HashMap<u32, f64> = HashMap::new();
+    for (x, y, value) in contacts.iter() {
+        *sums.entry(y - x).or_default() += f64::from(*value);
+    }
+    let expected: HashMap<u32, f64> = sums
+        .into_iter()
+        .map(|(distance, sum)| {
+            let others = used.iter().skip(distance as usize);
+            let pairs = used.iter().zip(others).filter(|(x, y)| **x && **y);
+            (distance, sum / pairs.count() as f64)
+        })
+        .collect();
+    for (x, y, value) in contacts {
+        *value = (f64::from(*value) / expected[&(*y - *x)]) as f32;
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ContactMap;
+    use super::{ContactMap, over_expected};
+
+    /// In a window of 5 bins, 5 pairs have the distance 0, 4 have the distance 1, and 1 has the
+    /// distance 4. Most pairs of far bins have no contact.
+    #[test]
+    fn expected_values_count_the_pairs_without_a_contact() {
+        let contacts = [
+            (7, 7, 10.0),
+            (8, 8, 5.0),
+            (7, 8, 6.0),
+            (10, 11, 2.0),
+            (7, 11, 3.0),
+        ];
+        let values = |used: [bool; 5]| {
+            let mut found = contacts;
+            over_expected(&mut found, &used);
+            found.map(|(_, _, value)| value)
+        };
+        let all = [true; 5];
+        assert_eq!(values(all), [10.0 / 3.0, 5.0 / 3.0, 3.0, 1.0, 1.0]);
+        // The bin 9 has no weight. So 4 pairs have the distance 0, and 2 have the distance 1.
+        let some = [true, true, false, true, true];
+        assert_eq!(values(some), [40.0 / 15.0, 20.0 / 15.0, 1.5, 0.5, 1.0]);
+    }
 
     #[test]
     fn values_come_from_either_order_of_the_bins() {

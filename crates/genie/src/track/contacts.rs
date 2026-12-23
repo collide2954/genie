@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use genie_core::Region;
-use genie_core::contact::ContactMap;
+use genie_core::contact::{ContactMap, over_expected};
 use genie_formats::cool::{self, Cooler};
 use genie_formats::hic::{self, Contact, Hic, Matrix};
 
@@ -310,7 +310,7 @@ fn hic_values(
 
 /// The contacts of a view in a cooler file, multiplied by the balancing weights of their two
 /// bins. Cooler files have no expected values, so a ratio divides each value by the mean value
-/// of the contacts in view at its distance.
+/// of the pairs of bins in view at its distance. The bins without a weight do not count.
 fn cool_values(
     cooler: &Cooler,
     reader: &mut Reader,
@@ -332,16 +332,17 @@ fn cool_values(
         value
     });
     if ratio {
-        let mut sums: HashMap<u32, (f64, u32)> = HashMap::new();
-        for (x, y, value) in &values {
-            let sum = sums.entry(y - x).or_default();
-            sum.0 += f64::from(*value);
-            sum.1 += 1;
-        }
-        for (x, y, value) in &mut values {
-            let (sum, count) = sums[&(*y - *x)];
-            *value = (f64::from(*value) * f64::from(count) / sum) as f32;
-        }
+        let bins = cooler.chromosomes[chromosome].1.div_ceil(u64::from(bin));
+        let window = u64::from(first)..=u64::from(last).min(bins.saturating_sub(1));
+        let used: Vec<bool> = window
+            .map(|at| {
+                let weight = |weights: &Vec<f64>| weights.get(at as usize).copied();
+                weights
+                    .as_ref()
+                    .is_none_or(|weights| weight(weights).is_some_and(f64::is_finite))
+            })
+            .collect();
+        over_expected(&mut values, &used);
     }
     Ok(Some(values))
 }
