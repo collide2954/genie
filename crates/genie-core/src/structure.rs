@@ -148,7 +148,7 @@ pub fn folds(chains: &[Chain], chain: usize) -> Vec<Fold> {
     straight.sort_unstable_by(|a, b| first(*a).total_cmp(&first(*b)));
     for (index, &one) in straight.iter().enumerate() {
         let near = |two: &&Spot| first(**two) - first(one) <= BESIDE;
-        for &two in straight[index + 1..].iter().take_while(near) {
+        for &two in straight[index..].iter().take_while(near) {
             if (one.0 == chain || two.0 == chain) && is_ladder(chains, one, two) {
                 for spot in [one, two].iter().filter(|spot| spot.0 == chain) {
                     folds[spot.1] = Fold::Strand;
@@ -540,6 +540,9 @@ mod tests {
         assert_eq!(found(-108.0), ".S.....S.");
         assert_eq!(found(108.0), ".SSSSSSS.");
         assert_eq!(found(-150.0), ".SSSSSSS.");
+        // The chain turns by 103 and 107 degrees here, and by 66 and 63.
+        assert_eq!([found(-120.0), found(-76.0)], [".S.....S."; 2]);
+        assert_eq!([found(-124.0), found(-72.0)], [".SSSSSSS."; 2]);
     }
 
     /// The distance of the strands has a limit, and the chain must be straight.
@@ -568,6 +571,16 @@ mod tests {
         assert_eq!(bent(6.15, 6.15), ".S..S.");
         assert_eq!(bent(6.25, 5.0), "......");
         assert_eq!(bent(5.0, 6.25), "......");
+        // With strands in opposite directions, too.
+        let turned = |last: f32, first: f32| {
+            let mut points = sheet(&[(3, false, 0), (3, true, 0)]);
+            points[5][1] = last;
+            points[3][1] = first;
+            words(points)
+        };
+        assert_eq!(turned(6.15, 6.15), ".S..S.");
+        assert_eq!(turned(6.25, 5.0), "......");
+        assert_eq!(turned(5.0, 6.25), "......");
     }
 
     /// A chain that comes back to itself has the two strands of a hairpin.
@@ -669,11 +682,12 @@ mod tests {
         assert_eq!((whole.chain, whole.same), (0, 70));
         assert_eq!(whole.places, (1..=70).map(Some).collect::<Vec<_>>());
         // The second chain has a part of the protein, with other numbers and one mutation. The
-        // third one has less of it.
+        // third one has as much of it, and the fourth one less.
         let parts = model(vec![
             chain(&[(1, "GGGGGGGGGGGGGG")]),
             chain(&[(101, "SDPSVEPPLSAETFSD")]),
             chain(&[(6, part(6, 20))]),
+            chain(&[(6, part(6, 17))]),
             chain(&[]),
         ]);
         let placed = place(&parts, PROTEIN).unwrap();
@@ -724,6 +738,12 @@ mod tests {
             runs(chain(&[(1, &short(48))]), PROTEIN),
             [(0, 1, 20), (20, 43, 6)]
         );
+        // An amino acid that comes two times has its place one time.
+        let twice = format!("{}{}", part(1, 20), part(20, 40));
+        assert_eq!(
+            runs(chain(&[(1, &twice)]), PROTEIN),
+            [(0, 1, 19), (20, 20, 21)]
+        );
         // The places only go up, so one of two parts in the other order has no place.
         let turned = format!("{}{}", part(41, 70), part(1, 20));
         assert_eq!(runs(chain(&[(1, &turned)]), PROTEIN), [(0, 41, 30)]);
@@ -744,6 +764,9 @@ mod tests {
                 "{second}"
             );
         }
+        // A start with as many other amino acids as own ones does not count.
+        let start = format!("MW{}", part(3, 30));
+        assert_eq!(runs(chain(&[(1, &start)]), PROTEIN), [(2, 3, 28)]);
         // An amino acid can be another one without a loss of the ones after it.
         let mut own = part(1, 60).to_owned();
         own.replace_range(20..24, "WWWW");
