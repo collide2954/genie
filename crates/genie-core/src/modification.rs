@@ -252,6 +252,9 @@ mod tests {
         assert_eq!(parse("C+m,0;", &[1, 2], b"ACGT", false), empty);
         assert_eq!(parse("Cm,0;", &[1], b"ACGT", false), empty);
         assert_eq!(parse("C+m,x;", &[1], b"ACGT", false), empty);
+        assert_eq!(parse("C*m,0;", &[1], b"ACGT", false), empty);
+        assert_eq!(parse("X+m;", &[], b"ACGT", false), empty);
+        assert_eq!(parse("C+m1,0;", &[1], b"ACGT", false), empty);
         assert_eq!(parse("C+mh,0;", &[1], b"ACGT", false), empty);
         assert_eq!(parse("", &[], b"ACGT", false), empty);
     }

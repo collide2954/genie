@@ -82,10 +82,11 @@ impl<K: Ord + Copy> Tally<K> {
             if misread(position, modification::aligned(letter, reverse)) {
                 continue;
             }
-            let cpg =
-                position > 0 && upper(position) == Some(b'G') && upper(position - 1) == Some(b'C');
-            let flips = reverse && letter == b'C';
-            let at = if flips && cpg { position - 1 } else { position };
+            let flips = reverse && letter == b'C' && upper(position) == Some(b'G');
+            let before = position
+                .checked_sub(1)
+                .filter(|&before| flips && upper(before) == Some(b'C'));
+            let at = before.unwrap_or(position);
             let entry = sites.entry((name, group, at)).or_default();
             entry.0 += modified;
             entry.1 += total;
@@ -544,6 +545,22 @@ mod tests {
             forward.finish(base, &variant).sites("5mC", 0),
             [site(102, 1, 1)]
         );
+    }
+
+    /// A C of the reverse strand that is not in a CpG keeps its place, also at the start of the
+    /// contig.
+    #[test]
+    fn calls_on_other_bases_of_the_reverse_strand_keep_their_place() {
+        let found = |start: u64, at: u32, base: &dyn Fn(u64) -> Option<u8>| {
+            let mut tally = Tally::default();
+            tally.add(&read(start, REVERSE, &[(at, 0, 200)]), 0);
+            let place = start + u64::from(at);
+            let coverage = covered(place, [0, 0, 1, 0, 0]);
+            tally.finish(base, &coverage).sites("5mC", 0)
+        };
+        assert_eq!(found(102, 5, &base), [site(107, 1, 1)]);
+        assert_eq!(found(100, 4, &base), [site(104, 1, 1)]);
+        assert_eq!(found(0, 0, &|_| Some(b'G')), [site(0, 1, 1)]);
     }
 
     /// A C where the reference has another base is a misread base when fewer than a fifth of the

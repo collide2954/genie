@@ -519,6 +519,17 @@ mod tests {
         assert_eq!(under.finish_with_left(), (vec!["one"], Vec::new()));
     }
 
+    /// Each letter has its own count, in lower case too. Other letters count as N.
+    #[test]
+    fn coverage_counts_the_reads_with_a_base() {
+        let counts = vec![[1, 2, 3, 4, 5]];
+        let coverage = Coverage::with_counts(region(7, 8), counts).unwrap();
+        let count = |base| coverage.count(7, base);
+        assert_eq!(b"ACGTN".map(count), [1, 2, 3, 4, 5].map(Some));
+        assert_eq!(b"acgtR".map(count), [1, 2, 3, 4, 5].map(Some));
+        assert_eq!(coverage.count(8, b'A'), None);
+    }
+
     #[test]
     fn coverage_takes_the_counts_of_each_place_of_its_region() {
         let counts = vec![[1, 0, 0, 0, 0], [0, 2, 0, 1, 0]];

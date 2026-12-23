@@ -340,6 +340,11 @@ mod tests {
             cpg_calls(&reverse, "5mC", base),
             [(101, true), (104, false)]
         );
+        let next_to_g = Alignment {
+            start: 102,
+            ..read(0, &[(4, 0, 200)])
+        };
+        assert_eq!(cpg_calls(&next_to_g, "5mC", base), []);
         assert_eq!(cpg_calls(&read(0, &[]), "5mC", base), []);
     }
 
