@@ -69,7 +69,7 @@ pub fn place(change: &str) -> Option<u64> {
 
 /// A change with one letter for each amino acid, for example `R248W` for `p.Arg248Trp`.
 pub fn short(change: &str) -> String {
-    const NAMES: [(&str, char); 21] = [
+    const NAMES: [(&str, char); 23] = [
         ("Ala", 'A'),
         ("Arg", 'R'),
         ("Asn", 'N'),
@@ -85,12 +85,14 @@ pub fn short(change: &str) -> String {
         ("Met", 'M'),
         ("Phe", 'F'),
         ("Pro", 'P'),
+        ("Sec", 'U'),
         ("Ser", 'S'),
         ("Ter", '*'),
         ("Thr", 'T'),
         ("Trp", 'W'),
         ("Tyr", 'Y'),
         ("Val", 'V'),
+        ("Xaa", 'X'),
     ];
     let mut left = change.strip_prefix("p.").unwrap_or(change);
     let mut found = String::with_capacity(left.len());
@@ -158,6 +160,8 @@ mod tests {
                 "*394Rext*?",
             ),
             ("p.Ter394=", Some(Kind::Synonymous), Some(394), "*394="),
+            ("p.Sec498Arg", Some(Kind::Missense), Some(498), "U498R"),
+            ("p.Xaa8Trp", Some(Kind::Missense), Some(8), "X8W"),
             ("p.?", None, None, "?"),
         ] {
             assert_eq!(Kind::of(&effect_of(Some(change), None)), kind, "{change}");

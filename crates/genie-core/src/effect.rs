@@ -173,17 +173,19 @@ fn aminos(letters: &[u8]) -> String {
     letters.iter().map(|letter| amino(*letter)).collect()
 }
 
-/// The protein of a coding sequence, up to and with the first stop.
-fn translated(cds: &[u8]) -> Vec<u8> {
-    let mut protein = Vec::with_capacity(cds.len() / 3);
-    for codon in cds.as_chunks::<3>().0 {
-        let letter = translate(*codon);
-        protein.push(letter);
-        if letter == b'*' {
-            break;
-        }
-    }
-    protein
+/// The amino acids of the codons of a coding sequence. A stop codon before the last codon is an
+/// amino acid too, because the coding part goes on after it. TGA is then selenocysteine (U), as in
+/// TXNRD2, and the other two are unknown (X).
+pub fn protein(coding: &[u8]) -> Vec<u8> {
+    let codons = coding.as_chunks::<3>().0;
+    let inside = codons.len().saturating_sub(1);
+    let letters = codons.iter().enumerate();
+    let letters = letters.map(|(at, codon)| match translate(*codon) {
+        b'*' if at < inside && codon.eq_ignore_ascii_case(b"TGA") => b'U',
+        b'*' if at < inside => b'X',
+        letter => letter,
+    });
+    letters.collect()
 }
 
 /// A change of a coding sequence, in the order of the transcript. The `lost` bases from the place
@@ -199,6 +201,31 @@ impl Swap {
     /// Whether the change moves the reading frame after it.
     fn shifts(self) -> bool {
         !self.lost.abs_diff(self.gained).is_multiple_of(3)
+    }
+
+    /// The codon of the reference that a codon of the changed sequence is. Nothing for a codon
+    /// with changed bases and for the codons after a shift of the frame.
+    fn source(self, codon: usize) -> Option<usize> {
+        if 3 * codon + 3 <= self.at {
+            return Some(codon);
+        }
+        let after = (3 * codon).checked_sub(self.at + self.gained)?;
+        (!self.shifts()).then_some((self.at + self.lost + after) / 3)
+    }
+
+    /// The protein of the changed sequence, up to and with its first stop codon. The codons that
+    /// the change leaves whole have the amino acids of the reference.
+    fn protein(self, changed: &[u8], reference: &[u8]) -> Vec<u8> {
+        let mut protein = Vec::with_capacity(changed.len() / 3);
+        for (at, codon) in changed.as_chunks::<3>().0.iter().enumerate() {
+            let known = self.source(at).and_then(|codon| reference.get(codon));
+            let letter = known.copied().unwrap_or_else(|| translate(*codon));
+            protein.push(letter);
+            if letter == b'*' {
+                break;
+            }
+        }
+        protein
     }
 }
 
@@ -1307,14 +1334,14 @@ fn coded(
         lost: edit.deleted.len(),
         gained: edit.inserted.len(),
     };
-    let reference = translated(&reference);
-    let mut changed = translated(&alternate);
+    let reference = protein(&reference);
+    let mut changed = swap.protein(&alternate, &reference);
     let missing = (3 * reference.len()).saturating_sub(alternate.len());
     if (1..6).contains(&missing) && reference.starts_with(&changed) {
         // The change takes the stop codon, and bases of no more than one codon before it. The
         // bases after the stop codon give the amino acid in its place.
         alternate.extend(after_stop(transcript, missing as u64, bases));
-        changed = translated(&alternate);
+        changed = swap.protein(&alternate, &reference);
     }
     Some(Effect {
         coding,
@@ -1743,6 +1770,44 @@ mod tests {
 
     fn pair(coding: &str, protein: &str) -> (String, String) {
         (coding.to_owned(), protein.to_owned())
+    }
+
+    /// The coding part goes on after a stop codon in it, so the reference reads this codon as an
+    /// amino acid. Codon 8 is TGA here, as in the gene of a selenoprotein, and then TAG.
+    #[test]
+    fn stop_codons_inside_the_coding_part_are_amino_acids_of_the_reference() {
+        let mut genome = genome(Strand::Forward);
+        genome[158] = b'A';
+        for (position, reference, alternate, coding, protein) in [
+            (113, "T", "C", "c.9T>C", "p.Arg3="),
+            (163, "A", "G", "c.29A>G", "p.Gln10Arg"),
+            (209, "C", "A", "c.45C>A", "p.Tyr15Ter"),
+            (158, "A", "G", "c.24A>G", "p.Sec8Trp"),
+            (116, "CTTT", "C", "c.13_15del", "p.Phe5del"),
+            (110, "A", "AAAA", "c.4_6dup", "p.Lys2dup"),
+            (161, "C", "CCGA", "c.28_29insGAC", "p.Asn9_Gln10insArg"),
+            (114, "GG", "G", "c.11del", "p.Gly4fs"),
+            (163, "AG", "A", "c.30del", "p.Gln10fs"),
+        ] {
+            let found = named(&genome, position, reference, alternate);
+            assert_eq!(found, pair(coding, protein));
+        }
+        genome[157..159].copy_from_slice(b"AG");
+        let found = named(&genome, 163, "A", "G");
+        assert_eq!(found, pair("c.29A>G", "p.Gln10Arg"));
+        let found = named(&genome, 157, "A", "G");
+        assert_eq!(found, pair("c.23A>G", "p.Xaa8Trp"));
+        // The last codon stays a stop codon, also when it is TGA.
+        genome[223] = b'G';
+        let found = named(&genome, 222, "T", "C");
+        assert_eq!(found, pair("c.58T>C", "p.Ter20ArgextTer?"));
+        // A change can make a stop codon next to this codon, or another stop codon in its place.
+        let found = named(&genome, 153, "GAT", "TAA");
+        assert_eq!(found, pair("c.19_21delinsTAA", "p.Asp7Ter"));
+        let found = named(&genome, 159, "AAC", "TAA");
+        assert_eq!(found, pair("c.25_27delinsTAA", "p.Asn9Ter"));
+        let found = named(&genome, 158, "G", "A");
+        assert_eq!(found, pair("c.24G>A", "p.Xaa8Ter"));
     }
 
     /// Codons that go in or out before the stop codon leave the stop codon as it is.

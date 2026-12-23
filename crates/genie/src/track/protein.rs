@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use genie_core::codon::{complement, translate};
+use genie_core::codon::complement;
 use genie_core::effect::{self, Effect};
 use genie_core::protein::{self, Kind};
 use genie_core::variant::Variant;
@@ -172,8 +172,7 @@ fn letters(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>
         coding.reverse();
         coding = coding.into_iter().map(complement).collect();
     }
-    let (codons, _) = coding.as_chunks::<3>();
-    codons.iter().map(|codon| translate(*codon)).collect()
+    effect::protein(&coding)
 }
 
 /// Reads the variants and the domains of a protein.
@@ -368,6 +367,8 @@ mod tests {
         let two = |end| vec![Region::between(0, 4), Region::between(6, end)];
         assert_eq!(of(b"ATGTCCAA", Strand::Forward, two(8)), "M*");
         assert_eq!(of(b"ATGTCCAC", Strand::Forward, two(8)), "MY");
+        // A stop codon inside the coding part is an amino acid.
+        assert_eq!(of(b"ATGTCCGACAC", Strand::Forward, two(11)), "MUH");
         // The reverse strand reads CAT and then TTA, which is a stop codon there.
         assert_eq!(of(b"TTACCCAT", Strand::Reverse, two(8)), "M*");
         assert_eq!(of(b"TTCCCCAT", Strand::Reverse, two(8)), "ME");
