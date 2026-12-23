@@ -8,17 +8,17 @@ use crate::alignment::{Alignment, Op, REVERSE};
 
 /// The least quality of a base that counts. A read without qualities has this one.
 const LEAST_QUALITY: u8 = 10;
-const NO_QUALITY: u8 = 20;
+pub(crate) const NO_QUALITY: u8 = 20;
 /// The largest quality of a base. Errors of the sample and of the mapping make higher ones wrong.
-const MOST_QUALITY: u8 = 40;
+pub(crate) const MOST_QUALITY: u8 = 40;
 /// The least reads with another allele, and their least share, that make a place a candidate.
 const LEAST_READS: u32 = 3;
 const LEAST_SHARE: f64 = 0.12;
 /// The largest chance that a base is wrong, which is the one of a base by accident.
-const MOST_ERROR: f64 = 0.75;
+pub(crate) const MOST_ERROR: f64 = 0.75;
 /// The least chance of a variant in one copy before the reads. Half of it is the chance of the same
 /// variant in both copies, and its square is the chance of two different ones.
-const ONE_COPY: f64 = 1e-3;
+pub(crate) const ONE_COPY: f64 = 1e-3;
 /// The chance of an insertion or a deletion in one copy at a repeat, from its least number of
 /// copies on. The first list is for a repeat of one base, the second for longer units. These are the
 /// shares of the repeats of chromosome 1 with such a variant in one copy, in the confident regions
@@ -34,7 +34,7 @@ const REPEATS: [(u32, &[f64]); 2] = [
 /// by a factor for each copy of a repeat, up to the largest chance.
 const GAP_ERROR: f64 = 0.01;
 const GAP_GROWTH: f64 = 1.35;
-const MOST_GAP_ERROR: f64 = 0.35;
+pub(crate) const MOST_GAP_ERROR: f64 = 0.35;
 /// The longest unit of a repeat that makes gaps more likely.
 const UNIT: u64 = 6;
 /// The quality and the depth under which a call is weak. In a long repeat, the genotype needs this
@@ -46,8 +46,8 @@ const LONG_REPEAT: u32 = 9;
 /// The chance of the strands of an allele under which they are out of balance.
 const STRAND_CHANCE: f64 = 0.001;
 /// The least reads of a haplotype, and their least share with one allele, that phase a call.
-const PHASE_READS: u32 = 3;
-const PHASE_SHARE: f64 = 0.8;
+pub(crate) const PHASE_READS: u32 = 3;
+pub(crate) const PHASE_SHARE: f64 = 0.8;
 
 /// A reason to look at a call with care.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -133,7 +133,7 @@ pub(crate) struct Reference<'a> {
 }
 
 impl Reference<'_> {
-    fn base(&self, position: u64) -> Option<u8> {
+    pub(crate) fn base(&self, position: u64) -> Option<u8> {
         let index = usize::try_from(position.checked_sub(self.start)?).ok()?;
         self.bases.get(index).map(u8::to_ascii_uppercase)
     }
@@ -163,7 +163,7 @@ impl Reference<'_> {
     }
 
     /// How far to the right a gap at its leftmost place can move.
-    fn reach(&self, gap: &Gap) -> u64 {
+    pub(crate) fn reach(&self, gap: &Gap) -> u64 {
         let size = gap.deleted.max(gap.inserted.len() as u64);
         let unit = |index: u64| {
             let index = index % size;
@@ -179,7 +179,7 @@ impl Reference<'_> {
 
     /// The copies and the length of the unit of the repeat of short units at a place, for the unit
     /// with the most copies.
-    fn repeat(&self, position: u64) -> (u32, u64) {
+    pub(crate) fn repeat(&self, position: u64) -> (u32, u64) {
         let copies = |unit: u64| {
             let same = |index: &u64| {
                 let base = self.base(position + index);
@@ -194,7 +194,7 @@ impl Reference<'_> {
 }
 
 /// The chance of an insertion or a deletion in one copy of the genome at a repeat, before the reads.
-fn variable((copies, unit): (u32, u64)) -> f64 {
+pub(crate) fn variable((copies, unit): (u32, u64)) -> f64 {
     let (least, chances) = REPEATS[usize::from(unit > 1)];
     let index = copies.checked_sub(least).map(|index| index as usize);
     let chance = index.and_then(|index| chances.get(index).or(chances.last()));
@@ -202,7 +202,7 @@ fn variable((copies, unit): (u32, u64)) -> f64 {
 }
 
 /// The chance that a read has a wrong insertion or deletion at a repeat of some copies.
-fn gap_error(copies: u32) -> f64 {
+pub(crate) fn gap_error(copies: u32) -> f64 {
     GAP_ERROR * GAP_GROWTH.powf(f64::from(copies.saturating_sub(1)))
 }
 
@@ -218,15 +218,15 @@ fn before(genotype: [usize; 2], one: f64) -> f64 {
 
 /// What one read shows at a place, with the chance that it is wrong.
 #[derive(Debug, Clone, Copy)]
-struct Seen {
+pub(crate) struct Seen {
     /// The place of the allele in the list, or nothing for another allele.
-    allele: Option<usize>,
-    error: f64,
-    is_reverse: bool,
-    haplotype: Option<usize>,
+    pub(crate) allele: Option<usize>,
+    pub(crate) error: f64,
+    pub(crate) is_reverse: bool,
+    pub(crate) haplotype: Option<usize>,
 }
 
-fn chance(quality: u8) -> f64 {
+pub(crate) fn chance(quality: u8) -> f64 {
     10_f64.powf(-f64::from(quality) / 10.0)
 }
 
@@ -242,13 +242,13 @@ fn haplotype(read: &Alignment) -> Option<usize> {
 }
 
 /// Whether a quality is too low for a call without care.
-fn is_weak(quality: f64) -> bool {
+pub(crate) fn is_weak(quality: f64) -> bool {
     quality < WEAK_QUALITY
 }
 
 /// Goes along a read. `base` gets the place, the base and the quality of each aligned base with
 /// enough quality. `gap` gets each insertion and deletion where the aligner put it.
-fn walk(read: &Alignment, mut base: impl FnMut(u64, u8, u8), mut gap: impl FnMut(Gap)) {
+pub(crate) fn walk(read: &Alignment, mut base: impl FnMut(u64, u8, u8), mut gap: impl FnMut(Gap)) {
     let (mut at, mut index) = (read.start, 0_usize);
     for &(op, length) in &read.cigar {
         let (size, count) = (u64::from(length), length as usize);
@@ -371,7 +371,7 @@ fn gaps(
 }
 
 /// The chance of what the reads show for a genotype, as a natural logarithm.
-fn likelihood(seen: &[Seen], genotype: [usize; 2], others: f64) -> f64 {
+pub(crate) fn likelihood(seen: &[Seen], genotype: [usize; 2], others: f64) -> f64 {
     let of = |one: &Seen, allele: usize| match one.allele {
         Some(own) if own == allele => 1.0 - one.error,
         _ => one.error / others,
@@ -412,7 +412,7 @@ fn genotype(seen: &[Seen], alleles: usize, others: f64, one: f64) -> ([usize; 2]
 
 /// The chance that the reads of an allele are on their strands by accident, when the other reads
 /// are on theirs. This is the two-sided exact test of Fisher.
-fn strands(allele: [u32; 2], other: [u32; 2]) -> f64 {
+pub(crate) fn strands(allele: [u32; 2], other: [u32; 2]) -> f64 {
     use crate::depth::ln_gamma;
     let ln = |count: u32| ln_gamma(f64::from(count) + 1.0);
     let (rows, total) = (
@@ -436,6 +436,17 @@ fn strands(allele: [u32; 2], other: [u32; 2]) -> f64 {
 /// Whether a chance of the strands is too small for an accident.
 fn is_rare(chance: f64) -> bool {
     chance < STRAND_CHANCE
+}
+
+/// Whether all reads of an allele are on one strand, and the reads of the other alleles are not.
+pub(crate) fn is_biased(counts: &[[u32; 2]], allele: usize) -> bool {
+    let others = counts.iter().enumerate();
+    let others = others.filter(|(other, _)| *other != allele);
+    let others = others.fold([0, 0], |sum: [u32; 2], (_, count)| {
+        [sum[0] + count[0], sum[1] + count[1]]
+    });
+    let own = counts[allele];
+    own.contains(&0) && is_rare(strands(own, others))
 }
 
 /// The place of a call and the texts of its alleles, with the reference first.
@@ -473,24 +484,14 @@ fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
         .iter()
         .map(|allele| place.alleles[*allele].clone())
         .collect();
-    let own = phased(&counts, genotype);
-    genotype = own.unwrap_or(genotype);
+    let ordered = phased(&counts, genotype);
+    genotype = ordered.unwrap_or(genotype);
     let depth = u32::try_from(seen.len()).unwrap_or(u32::MAX);
-    let is_biased = |allele: usize| {
-        let others = counts
-            .iter()
-            .enumerate()
-            .filter(|(other, _)| *other != allele);
-        let others = others.fold([0, 0], |sum: [u32; 2], (_, count)| {
-            [sum[0] + count.strands[0], sum[1] + count.strands[1]]
-        });
-        let own = counts[allele].strands;
-        own.contains(&0) && is_rare(strands(own, others))
-    };
+    let own: Vec<[u32; 2]> = counts.iter().map(|count| count.strands).collect();
     let has = |doubt: Doubt| match doubt {
         Doubt::Quality => is_weak(quality),
         Doubt::Depth => depth < WEAK_DEPTH,
-        Doubt::Strand => (1..counts.len()).any(is_biased),
+        Doubt::Strand => (1..own.len()).any(|allele| is_biased(&own, allele)),
         Doubt::Repeat => {
             is_weak(genotype_quality)
                 && place
@@ -505,7 +506,7 @@ fn call(place: &Place, seen: &[Seen], others: f64) -> Option<Call> {
         reference: texts.next()?,
         alternates: texts.collect(),
         genotype,
-        is_phased: own.is_some(),
+        is_phased: ordered.is_some(),
         quality,
         genotype_quality,
         depth,
@@ -531,12 +532,12 @@ fn phased(counts: &[Count], genotype: [usize; 2]) -> Option<[usize; 2]> {
 }
 
 /// Whether enough reads have an allele for a closer look.
-fn is_enough(count: u32, depth: usize) -> bool {
+pub(crate) fn is_enough(count: u32, depth: usize) -> bool {
     count >= LEAST_READS && f64::from(count) >= LEAST_SHARE * depth as f64
 }
 
 /// The alleles with enough reads, the most frequent ones first. A genome with two copies has two.
-fn candidates<T: Clone + Ord>(counts: &[(T, u32)], depth: usize) -> Vec<T> {
+pub(crate) fn candidates<T: Clone + Ord>(counts: &[(T, u32)], depth: usize) -> Vec<T> {
     let mut found: Vec<&(T, u32)> = counts
         .iter()
         .filter(|(_, count)| is_enough(*count, depth))
@@ -583,7 +584,10 @@ fn substitution(position: u64, pile: &Pile, reference: &Reference<'_>) -> Option
 
 /// Whether a read has the base before a part of the reference and the base after it, without an
 /// intron between them.
-fn spans(read: &Alignment, from: u64, to: u64) -> bool {
+pub(crate) fn spans(read: &Alignment, from: u64, to: u64) -> bool {
+    if read.start >= from {
+        return false;
+    }
     let mut at = read.start;
     let is_skipped = read.cigar.iter().any(|(op, length)| {
         let start = at;
@@ -594,7 +598,7 @@ fn spans(read: &Alignment, from: u64, to: u64) -> bool {
         };
         *op == Op::Skip && start <= to && at >= from
     });
-    read.start < from && to < at && !is_skipped
+    to < at && !is_skipped
 }
 
 /// The insertions and deletions at one leftmost place.
@@ -604,6 +608,9 @@ fn gap(
     reference: &Reference<'_>,
 ) -> Option<Call> {
     let at = gaps.first()?.0.at;
+    if gaps.iter().all(|(_, count)| *count < LEAST_READS) {
+        return None;
+    }
     // The read must go over all places where the gaps can stand.
     let end = gaps
         .iter()
@@ -616,45 +623,58 @@ fn gap(
     if found.is_empty() {
         return None;
     }
-    // The alleles start with the base before the gap.
-    let position = at.checked_sub(1)?;
     let repeat = reference.repeat(at);
-    let error = gap_error(repeat.0);
-    let seen: Vec<Seen> = covering
+    let shown = |(read, own): &(&Alignment, &Vec<Gap>)| {
+        let error = gap_error(repeat.0) + chance(read.mapq);
+        seen(
+            read,
+            gap_allele(own, &found, (at, end)),
+            error.min(MOST_GAP_ERROR),
+        )
+    };
+    let seen: Vec<Seen> = covering.iter().map(shown).collect();
+    let place = Place {
+        position: at.checked_sub(1)?,
+        alleles: gap_texts(at, &found, reference)?,
+        repeat: Some(repeat),
+    };
+    call(&place, &seen, 2.0)
+}
+
+/// What a read shows, with the chance that it is wrong.
+pub(crate) fn seen(read: &Alignment, allele: Option<usize>, error: f64) -> Seen {
+    Seen {
+        allele,
+        error,
+        is_reverse: read.has(REVERSE),
+        haplotype: haplotype(read),
+    }
+}
+
+/// The allele of a read that has some gaps, at a place where the gaps `found` can stand: 0 for no
+/// gap, and nothing for another gap or for more than one.
+pub(crate) fn gap_allele(own: &[Gap], found: &[Gap], (at, end): (u64, u64)) -> Option<usize> {
+    let mut near = own
         .iter()
-        .map(|(read, own)| {
-            let mut near = own
-                .iter()
-                .filter(|gap| gap.at <= end && gap.at + gap.deleted >= at);
-            let first = near.next();
-            let allele = match (first, near.next()) {
-                (None, _) => Some(0),
-                (Some(gap), None) => found.iter().position(|one| one == gap).map(|one| one + 1),
-                _ => None,
-            };
-            Seen {
-                allele,
-                error: (error + chance(read.mapq)).min(MOST_GAP_ERROR),
-                is_reverse: read.has(REVERSE),
-                haplotype: haplotype(read),
-            }
-        })
-        .collect();
+        .filter(|gap| gap.at <= end && gap.at + gap.deleted >= at);
+    match (near.next(), near.next()) {
+        (None, _) => Some(0),
+        (Some(gap), None) => found.iter().position(|one| one == gap).map(|one| one + 1),
+        _ => None,
+    }
+}
+
+/// The texts of the reference and of the gaps at one place. They start with the base before it.
+pub(crate) fn gap_texts(at: u64, found: &[Gap], reference: &Reference<'_>) -> Option<Vec<String>> {
     let deleted = found.iter().map(|gap| gap.deleted).max()?;
-    let all = reference.text(position, at + deleted)?;
+    let all = reference.text(at.checked_sub(1)?, at + deleted)?;
     let text = |gap: &Gap| -> Option<String> {
         let rest = usize::try_from(gap.deleted).ok()? + 1;
         let inserted: String = gap.inserted.iter().map(|base| char::from(*base)).collect();
         Some(format!("{}{inserted}{}", &all[..1], &all[rest..]))
     };
     let others: Option<Vec<String>> = found.iter().map(text).collect();
-    let alleles = std::iter::once(all.clone()).chain(others?).collect();
-    let place = Place {
-        position,
-        alleles,
-        repeat: Some(repeat),
-    };
-    call(&place, &seen, 2.0)
+    Some(std::iter::once(all.clone()).chain(others?).collect())
 }
 
 /// The variants of the reads in a region, in the order of their places. The reference has the bases
@@ -956,6 +976,26 @@ mod tests {
             )
         });
         assert_eq!(words(&called(&insertion)), ["25 C>CAT 0/1"]);
+    }
+
+    #[test]
+    fn three_reads_are_enough_for_a_gap() {
+        let some = |gaps: usize| {
+            reads(8, |number| {
+                if number >= gaps {
+                    return whole(|_| {});
+                }
+                let mut bases = REFERENCE.to_vec();
+                bases.remove(20);
+                let rest = REFERENCE.len() as u32 - 21;
+                (
+                    vec![(Op::Match, 20), (Op::Deletion, 1), (Op::Match, rest)],
+                    bases,
+                )
+            })
+        };
+        assert_eq!(words(&called(&some(2))), [""; 0]);
+        assert_eq!(words(&called(&some(3))), ["19 TG>T 0/1"]);
     }
 
     /// Two lengths of a repeat are two alleles of one call.
