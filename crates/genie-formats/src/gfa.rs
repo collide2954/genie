@@ -238,7 +238,8 @@ fn strand(step: &str) -> Result<(&str, bool), Reason> {
 }
 
 /// The haplotype, the contig and the start of a path. A name such as `HG002#1#chr20[500-900]` has
-/// all of them. Another name is the haplotype and the contig.
+/// all of them, and `grch38#chr20` is a sample with one haplotype. Another name, such as `HG002#1`,
+/// is the haplotype and the contig.
 fn path_name(name: &str) -> (String, &str, u64) {
     let (name, start) = match name
         .strip_suffix(']')
@@ -253,6 +254,9 @@ fn path_name(name: &str) -> (String, &str, u64) {
     let mut parts = name.splitn(4, '#');
     match (parts.next(), parts.next(), parts.next()) {
         (Some(sample), Some(number), Some(contig)) => (haplotype(sample, number), contig, start),
+        (Some(sample), Some(contig), None) if contig.parse::<u32>().is_err() => {
+            (sample.to_owned(), contig, start)
+        }
         _ => (name.to_owned(), name, start),
     }
 }
@@ -830,6 +834,11 @@ mod tests {
             ("GRCh38".to_owned(), "chr20", 0)
         );
         assert_eq!(path_name("a#2#c#0"), ("a#2".to_owned(), "c", 0));
+        assert_eq!(
+            path_name("grch38#chrY[7-9]"),
+            ("grch38".to_owned(), "chrY", 7)
+        );
+        assert_eq!(path_name("a#12"), ("a#12".to_owned(), "a#12", 0));
         assert_eq!(path_name("chr1"), ("chr1".to_owned(), "chr1", 0));
         assert_eq!(path_name("chr1[x]"), ("chr1".to_owned(), "chr1", 0));
         let names = ["HG1#1", "hg38", "CHM13#0", "CHM13b"].map(str::to_owned);
