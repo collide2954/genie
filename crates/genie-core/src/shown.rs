@@ -507,6 +507,29 @@ pub fn shown(
     }
 }
 
+/// The name of a change that alters the protein. Nothing for another change.
+pub(crate) fn altering(
+    transcript: &Feature,
+    change: &Change,
+    genome: &Reference<'_>,
+) -> Option<String> {
+    let mut bases = |region: Region| {
+        let text = genome.text(region.start(), region.end())?;
+        Some(text.into_bytes())
+    };
+    let (reference, alternate) = (change.reference.as_bytes(), change.alternate.as_bytes());
+    let effect = effect::effect(
+        transcript,
+        (change.position, reference, alternate),
+        &mut bases,
+    )?;
+    match effect.protein?.as_str() {
+        "p.?" => effect.coding,
+        same if same.ends_with('=') => None,
+        protein => Some(protein.to_owned()),
+    }
+}
+
 /// The changes in the records that alter the protein, without the known ones, each with its name.
 fn altered(
     records: &[Checked],
@@ -514,18 +537,13 @@ fn altered(
     transcript: &Feature,
     genome: &Reference,
 ) -> Vec<(Change, String)> {
-    let mut bases = |region: Region| {
-        let text = genome.text(region.start(), region.end())?;
-        Some(text.into_bytes())
-    };
-    let mut name = |position: u64, reference: &str, alternate: &str| {
-        let change = (position, reference.as_bytes(), alternate.as_bytes());
-        let effect = effect::effect(transcript, change, &mut bases)?;
-        match effect.protein?.as_str() {
-            "p.?" => effect.coding,
-            same if same.ends_with('=') => None,
-            protein => Some(protein.to_owned()),
-        }
+    let name = |position: u64, reference: &str, alternate: &str| {
+        let change = Change {
+            position,
+            reference: reference.to_owned(),
+            alternate: alternate.to_owned(),
+        };
+        altering(transcript, &change, genome)
     };
     let mut found = Vec::new();
     for one in records {

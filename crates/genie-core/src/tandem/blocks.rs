@@ -140,6 +140,11 @@ impl Piece {
     }
 }
 
+/// The alignment of the pseudogene to the gene.
+pub(super) fn steps(gene: &[u8], pseudogene: &[u8]) -> Option<Vec<Step>> {
+    aligned(gene, pseudogene, |_, _| DIFFERENCE)
+}
+
 /// A base that differs between the gene and the pseudogene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Difference {
@@ -186,7 +191,7 @@ impl Index {
         let mut other = unit.clone();
         let (mut same, mut differences) = (Vec::new(), Vec::new());
         let mut place = 0;
-        for step in aligned(gene, &pseudogene, |_, _| DIFFERENCE)? {
+        for step in steps(gene, &pseudogene)? {
             if step != Step::Missing {
                 let base = pseudogene[same.len()];
                 if step == Step::Pair && gene[place] != base {

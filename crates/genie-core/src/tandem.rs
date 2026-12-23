@@ -21,6 +21,7 @@ pub use pair::{Pair, Row};
 
 use crate::alignment::Alignment;
 use crate::calling::Reference;
+use crate::consensus::Step;
 
 /// The most times that the pair of chromosomes makes the groups of copies better.
 const ROUNDS: usize = 6;
@@ -79,6 +80,24 @@ fn kind(copies: &[Copy], members: &Group, index: &Index, places: &Places) -> Kin
         marks: marks.collect(),
         reads: reads.collect(),
     }
+}
+
+/// The place in the pseudogene of each base of the gene. A base that the pseudogene lacks has none.
+pub(crate) fn twin(genome: &Reference<'_>, places: &Places) -> Option<Vec<Option<u64>>> {
+    let text = |from, to| Some(genome.text(from, to)?.into_bytes());
+    let gene = text(places.gene, places.after)?;
+    let pseudogene = text(places.pseudogene, places.right)?;
+    let mut next = places.pseudogene;
+    let mut found = Vec::new();
+    for step in blocks::steps(&gene, &pseudogene)? {
+        match step {
+            Step::Pair => found.push(Some(next)),
+            Step::Missing => found.push(None),
+            Step::Extra => {}
+        }
+        next += u64::from(step != Step::Missing);
+    }
+    Some(found)
 }
 
 /// The copies of the gene in some reads. `bases` are the bases of the genome from `start`, with all

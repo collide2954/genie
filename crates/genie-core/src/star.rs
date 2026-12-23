@@ -161,7 +161,7 @@ impl Gene {
     }
 
     /// The alleles that names use. A subvariant is one only when the table lacks its main allele.
-    fn mains(&self) -> Vec<usize> {
+    pub(crate) fn mains(&self) -> Vec<usize> {
         let listed = |name: &str| self.alleles.iter().any(|allele| allele.name == name);
         let alleles = (0..self.alleles.len()).zip(&self.alleles);
         alleles
@@ -170,8 +170,24 @@ impl Gene {
             .collect()
     }
 
+    /// The function of the allele with a name, when the source has one.
+    pub(crate) fn function(&self, name: &str) -> Option<&str> {
+        let allele = self.alleles.iter().find(|allele| allele.name == name)?;
+        (!allele.function.is_empty()).then_some(allele.function.as_str())
+    }
+
+    /// Tells if an allele has a change, or can have it.
+    pub(crate) fn can_have(&self, allele: usize, change: usize) -> bool {
+        let forms = self.subvariants(allele);
+        let mut all = std::iter::once(allele).chain(forms);
+        all.any(|allele| {
+            let changes = self.alleles[allele].changes();
+            changes.is_some_and(|(has, may)| has.contains(&change) || may.contains(&change))
+        })
+    }
+
     /// The subvariants of an allele.
-    fn subvariants(&self, main: usize) -> Vec<usize> {
+    pub(crate) fn subvariants(&self, main: usize) -> Vec<usize> {
         let main = Some(self.alleles[main].name.as_str());
         let alleles = (0..self.alleles.len()).zip(&self.alleles);
         alleles

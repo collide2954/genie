@@ -62,8 +62,18 @@ pub(crate) type Own<'a> = (&'a [u8], bool);
 
 impl Made {
     pub(crate) fn new() -> Self {
+        Self::with_sides(3_000)
+    }
+
+    /// The same blocks with far more bases on both sides, so that the depth of a chromosome has
+    /// places to come from.
+    pub(crate) fn wide() -> Self {
+        Self::with_sides(160_000)
+    }
+
+    fn with_sides(sides: usize) -> Self {
         let mut dice = Dice(7);
-        let far = dice.bases(3_000);
+        let far = dice.bases(sides);
         let [left, repeat, gene, after, spacer, right] =
             [600, 400, GENE, 500, 300, 700].map(|count| dice.bases(count));
         let mut pseudogene = gene.clone();

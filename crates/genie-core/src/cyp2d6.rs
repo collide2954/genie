@@ -2,6 +2,8 @@
 //! more copies than one. A copy can also be a hybrid with the pseudogene `CYP2D7`. `PharmVar` names
 //! a hybrid by the place where the copy changes from one gene to the other.
 
+pub mod short;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::alignment::Alignment;
