@@ -53,7 +53,9 @@ fn record_entries(record: &gff::Record) -> Vec<Entry> {
     if gff::is_part(&record.kind) {
         return Vec::new();
     }
-    let name = record.get("Name").or_else(|| record.get("gene_name"));
+    let name = ["Name", "gene_name", "gene"]
+        .iter()
+        .find_map(|key| record.get(key));
     named(&record.contig, record.span, [name, gff::own_id(record)])
 }
 

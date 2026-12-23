@@ -26,7 +26,8 @@ pub fn parse(line: &str) -> Result<Option<Record>, Reason> {
     let mut parents = Vec::new();
     match columns.kind {
         "gene" => {
-            let name = get("gene_name");
+            // NCBI has the name in "gene".
+            let name = get("gene_name").or_else(|| get("gene"));
             attributes.extend(gene.map(|gene| ("ID".to_owned(), format!("gene:{gene}"))));
             attributes.extend(name.map(|name| ("Name".to_owned(), name)));
         }
@@ -80,6 +81,7 @@ pub fn complete(records: &mut Vec<Record>) {
         attributes.extend(
             record
                 .get("gene_name")
+                .or_else(|| record.get("gene"))
                 .map(|name| ("gene_name".to_owned(), name.to_owned())),
         );
         let text: Vec<&str> = record
@@ -172,6 +174,39 @@ mod tests {
             features(&PARTS)[0].extra(),
             "gene_id=g1\ttranscript_id=t1\tgene_name=ABC"
         );
+    }
+
+    /// NCBI has the name of a gene in `gene`, and its gene lines have an empty transcript ID.
+    #[test]
+    fn genes_of_ncbi_have_their_name() {
+        let line = |kind: &str, transcript: &str| {
+            format!(
+                "chr1\tRefSeq\t{kind}\t1001\t2000\t.\t+\t.\tgene_id \"L1\"; transcript_id \"{transcript}\"; gene \"ABC\"; gbkey \"Gene\";"
+            )
+        };
+        let gene = line("gene", "");
+        let of = |lines: &[&str]| {
+            let (table, names) = crate::features::read_table(
+                crate::features::Kind::Gtf,
+                lines.join("\n").as_bytes(),
+            )
+            .unwrap();
+            let words =
+                |feature: &Feature| (feature.name().to_owned(), feature.id().map(str::to_owned));
+            let features: Vec<_> = table.items().map(words).collect();
+            let names: Vec<String> = names.into_iter().map(|entry| entry.name).collect();
+            (features, names)
+        };
+        let with = |id: &str| vec![("ABC".to_owned(), Some(id.to_owned()))];
+        assert_eq!(of(&[&gene]).0, with("L1"));
+        let (features, names) = of(&[
+            &gene,
+            &line("transcript", "NM_1.1"),
+            &line("exon", "NM_1.1"),
+        ]);
+        assert_eq!(features, with("NM_1.1"));
+        assert_eq!(names, ["ABC", "L1", "ABC", "NM_1.1"]);
+        assert_eq!(of(&[&line("exon", "NM_1.1")]).0, with("NM_1.1"));
     }
 
     #[test]

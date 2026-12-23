@@ -11,25 +11,38 @@ use crate::{
 };
 
 const COLUMNS: usize = 9;
-const PARTS: [&str; 9] = [
+/// The kinds of the lines that are a part of a transcript. UCSC writes "5UTR" and "3UTR", GENCODE
+/// marks the codons of selenocysteine, and gene finders such as AUGUSTUS write the introns.
+const PARTS: [&str; 14] = [
     "exon",
     "CDS",
     "five_prime_UTR",
     "three_prime_UTR",
     "five_prime_utr",
     "three_prime_utr",
+    "5UTR",
+    "3UTR",
     "UTR",
     "start_codon",
     "stop_codon",
+    "Selenocysteine",
+    "stop_codon_redefined_as_selenocysteine",
+    "intron",
 ];
+/// The kinds that a gene or a transcript can have before its ID.
+const KINDS: [&str; 2] = ["gene", "transcript"];
+/// The kinds of the lines for a whole sequence.
+const SEQUENCES: [&str; 4] = ["chromosome", "scaffold", "supercontig", "contig"];
 const EXONS: [&str; 1] = ["exon"];
 const CODING: [&str; 1] = ["CDS"];
-const PIECES: [&str; 6] = [
+const PIECES: [&str; 8] = [
     "CDS",
     "five_prime_UTR",
     "three_prime_UTR",
     "five_prime_utr",
     "three_prime_utr",
+    "5UTR",
+    "3UTR",
     "UTR",
 ];
 
@@ -104,7 +117,7 @@ pub fn parse(line: &str) -> Result<Option<Record>, Reason> {
         }
         attributes.push((decode(key), decode(value)));
     }
-    Ok(Some(Record {
+    let record = Record {
         contig: columns.contig.to_owned(),
         kind: columns.kind.to_owned(),
         span: columns.span,
@@ -112,7 +125,8 @@ pub fn parse(line: &str) -> Result<Option<Record>, Reason> {
         parents,
         text: text(&attributes),
         attributes,
-    }))
+    };
+    Ok((!is_sequence(&record)).then_some(record))
 }
 
 /// A feature for a GFF3 file, with its type and its note.
@@ -303,10 +317,24 @@ pub fn fields(extra: &str) -> Vec<Field> {
 
 /// The own ID of the feature of a record. It is the transcript ID, else the ID of the line.
 pub fn own_id(record: &Record) -> Option<&str> {
-    // Ensembl puts the kind before an ID, as in "transcript:ENST00000269305".
-    let own = record.get("ID");
-    let own = own.map(|id| id.rsplit_once(':').map_or(id, |(_, after)| after));
-    record.get("transcript_id").or(own)
+    let transcript = record.get("transcript_id").filter(|id| !id.is_empty());
+    transcript.or_else(|| record.get("ID").map(bare))
+}
+
+/// An ID without its kind. Ensembl and `WormBase` write the kind before the ID of a gene or of a
+/// transcript, as in "transcript:ENST00000269305".
+fn bare(id: &str) -> &str {
+    match id.split_once(':') {
+        Some((kind, rest)) if KINDS.iter().any(|known| kind.eq_ignore_ascii_case(known)) => rest,
+        _ => id,
+    }
+}
+
+/// Whether a record is a whole sequence, as NCBI and Ensembl write one for each contig.
+fn is_sequence(record: &Record) -> bool {
+    let is_whole = SEQUENCES.contains(&record.kind.as_str())
+        || (record.kind == "region" && record.get("gbkey") == Some("Src"));
+    is_whole && record.span.start() == 0
 }
 
 /// The feature of a record with the name of its gene, and with its own ID if that is another one.
@@ -325,12 +353,12 @@ fn label<'a>(record: &'a Record, parent: Option<&'a Record>) -> &'a str {
             parent
                 .get("Name")
                 .or_else(|| parent.get("gene_name"))
-                .or_else(|| parent.get("ID"))
+                .or_else(|| parent.get("ID").map(bare))
         })
         .or_else(|| record.get("gene_name"))
         .or_else(|| record.get("gene"))
         .or_else(|| record.get("Name"))
-        .or_else(|| record.get("ID"))
+        .or_else(|| record.get("ID").map(bare))
         .unwrap_or_default()
 }
 
@@ -365,6 +393,7 @@ mod tests {
 
     use super::{Record, assemble, fields, parse};
     use crate::Reason;
+    use crate::features::Kind;
     use crate::fields::Field;
 
     #[test]
@@ -484,6 +513,73 @@ mod tests {
             features(&[GENE, MRNA, EXONS[0], CDS[0]])[0].extra(),
             "ID=t1\tParent=g1\tName=ABC-201"
         );
+    }
+
+    /// UCSC, GENCODE and AUGUSTUS have more words for the parts of a transcript. A part is no
+    /// feature of its own, and an untranslated part is a block of a transcript without exons.
+    #[test]
+    fn the_parts_of_a_transcript_are_no_features() {
+        let part = |kind: &str, (start, end): (u32, u32)| {
+            format!("chr1\tsrc\t{kind}\t{start}\t{end}\t.\t+\t.\tParent=t1")
+        };
+        let words = [
+            "Selenocysteine",
+            "stop_codon_redefined_as_selenocysteine",
+            "intron",
+        ];
+        let mut lines = vec![part("5UTR", (1001, 1100)), part("3UTR", (1901, 2000))];
+        lines.extend(words.map(|kind| part(kind, (1301, 1303))));
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let with = |more: &[&str]| features(&[&[GENE, MRNA], &lines[..], more].concat());
+        let blocks = |start, end| vec![region(1000, start), region(end, 2000)];
+        let whole = with(&EXONS);
+        assert_eq!(
+            (whole.len(), whole[0].blocks()),
+            (1, &blocks(1200, 1800)[..])
+        );
+        let bare = with(&[]);
+        assert_eq!((bare.len(), bare[0].blocks()), (1, &blocks(1100, 1900)[..]));
+    }
+
+    /// Ensembl and `WormBase` write the kind of a gene before its ID, which is no part of a name.
+    /// Another colon in an ID stays.
+    #[test]
+    fn a_gene_without_a_name_shows_its_id() {
+        let of = |gene: &str, own: &str| {
+            let gene = format!("chr1\tsrc\tgene\t1001\t2000\t.\t+\t.\tID={gene}");
+            let own = format!("chr1\tsrc\tmRNA\t1001\t2000\t.\t+\t.\tID={own};Parent=");
+            let own = own + gene.rsplit('=').next().unwrap();
+            let found = features(&[&gene, &own]);
+            (
+                found[0].name().to_owned(),
+                found[0].id().unwrap().to_owned(),
+            )
+        };
+        let named = |name: &str, id: &str| (name.to_owned(), id.to_owned());
+        assert_eq!(of("gene:G1", "transcript:T1"), named("G1", "T1"));
+        assert_eq!(of("Gene:G1", "Transcript:T1"), named("G1", "T1"));
+        assert_eq!(of("MGI:G1", "MGI:T1"), named("MGI:G1", "MGI:T1"));
+    }
+
+    /// NCBI and Ensembl have a line for each whole sequence. It is no feature.
+    #[test]
+    fn whole_sequences_are_no_features() {
+        let line = |kind: &str, start: u32, attributes: &str| {
+            format!("chr1\tsrc\t{kind}\t{start}\t9000\t.\t.\t.\t{attributes}")
+        };
+        let count = |line: String| {
+            let (table, names) = crate::features::read_table(Kind::Gff, line.as_bytes()).unwrap();
+            assert_eq!(table.items().count(), names.len());
+            names.len()
+        };
+        for kind in ["chromosome", "scaffold", "supercontig", "contig"] {
+            assert_eq!(count(line(kind, 1, "ID=chromosome:1")), 0, "{kind}");
+            assert_eq!(count(line(kind, 2, "ID=chromosome:1")), 1, "{kind}");
+        }
+        assert_eq!(count(line("region", 1, "ID=NC_1.1:1..9000;gbkey=Src")), 0);
+        assert_eq!(count(line("region", 1, "ID=r1")), 1);
+        assert_eq!(count(line("region", 5, "ID=r1;gbkey=Src")), 1);
+        assert_eq!(count(line("gene", 1, "ID=g1;gbkey=Src")), 1);
     }
 
     #[test]
