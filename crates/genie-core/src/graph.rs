@@ -2,6 +2,7 @@
 //! them. The places where a haplotype leaves the walk of a reference are bubbles.
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use crate::Region;
@@ -149,21 +150,24 @@ impl Graph {
         for from in anchors.iter().flatten() {
             let mut left = WAYS;
             let mut open: Vec<Vec<Step>> = vec![Vec::new()];
-            while let Some(way) = open.pop() {
+            'ways: while let Some(way) = open.pop() {
                 let at = way.last().copied().unwrap_or(from.step);
                 for step in next.get(&at).into_iter().flatten() {
                     match anchor(*step) {
                         Some(to) if to.walk == from.walk && to.order > from.order => {
-                            if left > 0 && (to.order > from.order + 1 || !way.is_empty()) {
-                                left -= 1;
+                            if to.order > from.order + 1 || !way.is_empty() {
                                 found(*from, to, &way);
+                                left -= 1;
+                                if left == 0 {
+                                    break 'ways;
+                                }
                             }
                         }
                         Some(_) => {}
                         None => {
                             let is_reference = anchors[step.segment()].is_some();
                             let known = way.contains(step) || is_reference;
-                            if left > 0 && !known && way.len() < DEEPEST {
+                            if !known && way.len() < DEEPEST {
                                 open.push([way.as_slice(), &[*step]].concat());
                             }
                         }
@@ -294,7 +298,7 @@ impl Finder {
     fn finish(self, names: Vec<String>, span: impl Fn(usize, [u32; 2]) -> Region) -> Bubbles {
         let mut order: Vec<(Key, Ways)> = self.sites.into_iter().collect();
         // A larger bubble comes before the ones inside it.
-        order.sort_unstable_by_key(|((walk, [from, to]), _)| (*walk, *from, u32::MAX - *to));
+        order.sort_unstable_by_key(|((walk, [from, to]), _)| (*walk, *from, Reverse(*to)));
         let mut contigs: Vec<(String, [usize; 2])> =
             names.into_iter().map(|name| (name, [0, 0])).collect();
         let mut sites = Vec::with_capacity(order.len());
@@ -302,7 +306,7 @@ impl Finder {
         let mut moved: HashMap<Key, (usize, Vec<usize>)> = HashMap::new();
         for (index, ((walk, ends), ways)) in order.into_iter().enumerate() {
             let mut ranks: Vec<usize> = (0..ways.len()).collect();
-            ranks.sort_by_key(|way| std::cmp::Reverse(ways[*way].1));
+            ranks.sort_by_key(|way| Reverse(ways[*way].1));
             let mut place = vec![0; ways.len()];
             for (rank, way) in ranks.iter().enumerate() {
                 place[*way] = rank;
@@ -458,6 +462,7 @@ mod tests {
         let step = Step::new(7, true);
         assert_eq!((step.segment(), step.is_reverse()), (7, true));
         assert_eq!(step.flipped(), Step::new(7, false));
+        assert!(!step.flipped().is_reverse());
         assert_eq!(steps(">1<12"), [Step::new(1, false), Step::new(12, true)]);
     }
 
@@ -524,6 +529,13 @@ mod tests {
             ]
         );
         assert_eq!(calls(&bubbles, 2), [[Some(1), Some(0)], [Some(0), Some(1)]]);
+    }
+
+    /// Two of the three segments are on the other strand, so the walk goes the other way.
+    #[test]
+    fn most_segments_give_the_direction_of_a_walk() {
+        let bubbles = graph(&["<3>2<1"]).bubbles(0);
+        assert_eq!(sites(&bubbles), [(120, 130, vec![(vec![2], 1)])]);
     }
 
     /// A copy of earlier segments is a part of one bubble.
@@ -594,10 +606,31 @@ mod tests {
                 (140, 140, vec![(vec![6, 7], 1)]),
             ]
         );
-        // A loop does not go on without an end.
-        graph.links.push(link(">6>6"));
-        graph.links.push(link(">7>6"));
-        assert_eq!(sites(&graph.bubbles(0)).len(), 3);
+        // A loop does not go on without an end. A way back to the same place of the reference or to
+        // an earlier one is no bubble, and neither is a way that has the reference reversed.
+        let more = [">6>6", ">7>6", ">6>3", ">6>1", ">1<2", "<2>3"];
+        graph.links.extend(more.map(link));
+        assert_eq!(sites(&graph.bubbles(0)), sites(&bubbles));
+    }
+
+    /// The links between two contigs of the reference make no bubble.
+    #[test]
+    fn links_between_contigs_are_no_ways() {
+        let mut graph = graph(&[]);
+        graph.walks[0].steps = steps(">0>1");
+        graph.walks.push(Walk {
+            contig: "chr2".to_owned(),
+            ..walk(0, ">2>3>4")
+        });
+        let link = |words: &str| {
+            let two = steps(words);
+            (two[0], two[1])
+        };
+        graph.links = [">0>5", ">5>4", ">2>5"].map(link).to_vec();
+        let bubbles = graph.bubbles(0);
+        assert_eq!(sites(&bubbles), []);
+        let other = bubbles.within("chr2", Region::between(0, 1_000));
+        assert_eq!(other.count(), 1);
     }
 
     /// A tangle of links gives a limited number of ways.
@@ -621,6 +654,22 @@ mod tests {
         }
         let bubbles = graph.bubbles(0);
         assert_eq!(sites(&bubbles)[0].2.len(), super::WAYS);
+    }
+
+    /// A way through a graph has 100 segments or fewer.
+    #[test]
+    fn long_ways_have_a_limit() {
+        let ways = |count: u32| {
+            let mut graph = graph(&[]);
+            graph.lengths.extend(vec![1; count as usize]);
+            let segment = |number| Step::new(number, false);
+            let chain = (0..count - 1).map(|index| (segment(8 + index), segment(9 + index)));
+            graph.links = chain.collect();
+            graph.links.push((segment(0), segment(8)));
+            graph.links.push((segment(7 + count), segment(1)));
+            sites(&graph.bubbles(0)).len()
+        };
+        assert_eq!((ways(100), ways(101)), (1, 0));
     }
 
     #[test]
