@@ -140,7 +140,7 @@ impl Layout {
     }
 
     /// Whether the name of a site has room at the right of its head. Pins that stand in the way are
-    /// the ones of the same row or of a higher row.
+    /// the later ones of the same row, and the ones of a higher row whose stem is there.
     fn has_room(&self, site: usize, wide: f32) -> bool {
         let (x, row) = self.sites[site];
         let end = x + HEAD + wide;
@@ -148,7 +148,9 @@ impl Layout {
         let near = after
             .by_ref()
             .take_while(|(other, _)| other - HEAD / 2.0 <= end);
-        let blocks = |(other, higher): &(f32, usize)| *higher >= row && *other > x + HEAD / 2.0;
+        let blocks = |(other, higher): &(f32, usize)| {
+            *higher == row || *higher > row && *other > x + HEAD / 2.0
+        };
         end <= self.width && !near.into_iter().any(blocks)
     }
 }
@@ -559,6 +561,24 @@ mod tests {
         let mut heights: Vec<f32> = dots(&found).into_iter().map(|(_, y, _)| y).collect();
         heights.dedup();
         assert_eq!(heights.len(), MOST);
+        // The names in the highest row would lie over each other, so only its last pin has one.
+        let named = |sites: Vec<Site>| -> Vec<String> {
+            let many = Protein {
+                sites,
+                domains: Vec::new(),
+                ..protein()
+            };
+            let texts = texts(&scene(&many, WIDTH, None).0).into_iter();
+            let names = texts.map(|(name, ..)| name);
+            names.filter(|name| name.starts_with('A')).collect()
+        };
+        assert_eq!(named(many.sites.clone()), ["A200V"; MOST]);
+        let mut near = many.sites[..MOST].to_vec();
+        near.push(site(202, Kind::Missense, "A202V"));
+        near.push(site(203, Kind::Missense, "A203V"));
+        let mut wanted = vec!["A200V"; MOST - 1];
+        wanted.push("A203V");
+        assert_eq!(named(near), wanted);
         assert!(heights.iter().all(|y| *y > HEAD / 2.0));
         let (_, empty) = scene(&Protein::default(), WIDTH, None);
         assert!(empty > BAR && empty < height);
