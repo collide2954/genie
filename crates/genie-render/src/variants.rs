@@ -5,7 +5,7 @@ use genie_core::interaction::Interaction;
 use genie_core::review::Verdict;
 use genie_core::trio::{self, Inheritance, Trio};
 use genie_core::variant::{Call, Kind, Structure, Sv, Variant};
-use genie_core::{Region, Viewport};
+use genie_core::{Region, Viewport, same_contig};
 
 use crate::features::Mode;
 use crate::figure::Shape;
@@ -463,7 +463,7 @@ impl Breakends {
             };
             let here = Region::between(variant.span.start(), variant.span.start() + 1);
             let there = Region::between(*position, position + 1);
-            let elsewhere = (other != contig).then(|| other.clone());
+            let elsewhere = (!same_contig(other, contig)).then(|| other.clone());
             let mut link = Interaction::new(here, there, elsewhere);
             if link.elsewhere.is_none() && !seen.insert((link.near.start(), link.far.start())) {
                 continue;
@@ -770,6 +770,11 @@ mod tests {
             ]
         );
         assert_eq!(breakends.links[1].elsewhere.as_deref(), Some("chr7"));
+        // SnpEff writes the alternate alleles in capitals.
+        let mut capitals = sites.clone();
+        let structure = capitals[0].structure.as_mut().unwrap();
+        structure.mate = Some(("CHR1".to_owned(), 900));
+        assert_eq!(Breakends::new(&capitals, "chr1").links, breakends.links);
         let viewport = view(0, 1_000);
         let arcs = breakends.scene(viewport, Hue::Blue);
         assert!(
