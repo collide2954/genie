@@ -1336,15 +1336,18 @@ impl Places {
             String::from_utf8_lossy(&bases).into_owned()
         };
         let ordered = |a: String, b: String| if forward { (a, b) } else { (b, a) };
-        if edit.duplicate {
+        let copy = || {
             let length = edit.inserted.len() as u64;
             let (first, last) = if forward {
                 (edit.start.checked_sub(length)?, edit.start.checked_sub(1)?)
             } else {
                 (edit.start, edit.start + length - 1)
             };
-            let (low, high) = ordered(self.name(first)?, self.name(last)?);
-            return Some(if length == 1 {
+            Some(ordered(self.name(first)?, self.name(last)?))
+        };
+        // The bases of a dup can start before the transcript. Then the change is an insertion.
+        if let Some((low, high)) = edit.duplicate.then(copy).flatten() {
+            return Some(if edit.inserted.len() == 1 {
                 format!("c.{low}dup")
             } else {
                 format!("c.{low}_{high}dup")
@@ -1695,6 +1698,26 @@ mod tests {
         assert_eq!(forward(116, "CTTT", "C"), pair("c.13_15del", "p.Phe5del"));
         assert_eq!(forward(110, "A", "AAAA"), pair("c.4_6dup", "p.Lys2dup"));
         assert_eq!(forward(110, "A", "AT"), pair("c.6_7insT", "p.Arg3fs"));
+    }
+
+    /// The c. name and the p. name of a change of a genome on the forward strand.
+    fn named(genome: &[u8], position: u64, reference: &str, alternate: &str) -> (String, String) {
+        let found = change_in(genome, Strand::Forward, position, reference, alternate);
+        (found.coding.unwrap(), found.protein.unwrap())
+    }
+
+    fn pair(coding: &str, protein: &str) -> (String, String) {
+        (coding.to_owned(), protein.to_owned())
+    }
+
+    /// The bases before an insertion can start before the transcript. Then no c. name of a dup
+    /// fits, and the change is an insertion.
+    #[test]
+    fn a_copy_of_bases_outside_the_transcript_is_an_insertion() {
+        let found = named(&genome(Strand::Forward), 107, "G", "GCCCCCCCATG");
+        assert_eq!(found, pair("c.3_4insCCCCCCCATG", "p.Lys2fs"));
+        let found = named(&genome(Strand::Forward), 107, "G", "GCCCATG");
+        assert_eq!(found, pair("c.-3_3dup", "p.Met1_Lys2insProMet"));
     }
 
     /// In a repeat, the same change can sit at several places. HGVS names the place nearest
