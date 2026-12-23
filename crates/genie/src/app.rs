@@ -3964,6 +3964,33 @@ ORIGIN
         assert_eq!(genie.pointed, Some(0));
     }
 
+    /// A tooltip under the pointer goes away too, so it does not hide the first item of the menu.
+    #[test]
+    fn an_open_menu_keeps_the_pointer_from_what_is_under_it() {
+        let hovers = |genie: &Genie| {
+            let mut ui = simulator(genie.view());
+            let name = ui.find("genes.bed.gz").unwrap().bounds();
+            let at = Point::new(900.0, name.center().y);
+            ui.point_at(at);
+            let _ = ui.simulate(vec![Event::Mouse(mouse::Event::CursorMoved {
+                position: at,
+            })]);
+            ui.into_messages()
+                .any(|message| matches!(message, Message::TrackHovered(0, _, Some(_))))
+        };
+        let mut genie = with_track();
+        go(&mut genie, "chr1:101-200");
+        let track = &genie.session.as_ref().unwrap().tracks[0];
+        let (id, (_, region)) = (track.id, track.slot(0).wanted.unwrap());
+        let loaded = Arc::new(Loaded::features(region, Vec::new()));
+        let _ = genie.update(Message::TrackLoaded(id, 0, 0, region, Ok(loaded)));
+        assert!(hovers(&genie));
+        let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 200.0)));
+        assert!(!hovers(&genie));
+        let _ = genie.update(Message::MenuDismissed);
+        assert!(hovers(&genie));
+    }
+
     #[test]
     fn feature_and_variant_menus_offer_jumps() {
         let mut genie = with_track();

@@ -259,7 +259,9 @@ impl Genie {
             .or_else(|| self.dialog())
             .or_else(|| self.palette_view())
         {
+            // The pointer has a shape of its own here, so it is not over the parts under the layer.
             let dismiss = mouse_area(space().width(Length::Fill).height(Length::Fill))
+                .interaction(mouse::Interaction::Idle)
                 .on_press(Message::MenuDismissed)
                 .on_right_press(Message::MenuDismissed);
             layers = layers.push(dismiss).push(focus::marker()).push(menu);
