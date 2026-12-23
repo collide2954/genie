@@ -36,7 +36,7 @@ fn complement(base: u8) -> u8 {
 }
 
 /// The base that an alignment shows for the base of a code.
-pub(crate) fn aligned(base: u8, reverse: bool) -> u8 {
+pub fn aligned(base: u8, reverse: bool) -> u8 {
     match (base, reverse) {
         (_, true) => complement(base),
         (b'U', false) => b'T',

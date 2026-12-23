@@ -6784,6 +6784,20 @@ ORIGIN
             .collect();
         assert_eq!(shown, loaded);
         assert!(shown.len() >= 10, "{}", shown.len());
+        // A read has its bases in the window, and N in place of the others.
+        let own = &pile.reads[0].alignment;
+        let small = region(own.start + 10, own.start + 20);
+        let part = super::cut(&source, place, (small, small), (options, &[]), reference);
+        let few = genie_web::data::bam_reads(&part.unwrap().bam, "NC_1", small).unwrap();
+        let read = few.alignments.iter().find(|read| read.name == own.name);
+        let read = read.unwrap();
+        assert_eq!((&read.cigar, read.start), (&own.cigar, own.start));
+        let known = |bases: &[u8]| bases.iter().filter(|base| **base != b'N').count();
+        assert_eq!(known(&read.bases), 12);
+        assert_eq!(
+            (known(&own.bases), read.bases.len()),
+            (own.bases.len(), own.bases.len())
+        );
         let counts = genie_formats::counts::read(&cut.counts).unwrap();
         assert_eq!(counts.coverage, pile.coverage);
         assert_eq!(counts.left, []);

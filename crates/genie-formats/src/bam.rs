@@ -253,6 +253,70 @@ pub fn set_references(record: &mut [u8], reference: Option<usize>, mate: Option<
     }
 }
 
+/// Takes the bases and the qualities out of a record that are not in a region or next to it. The
+/// bases become N and the qualities 0, which need almost no space in a compressed file. The read
+/// keeps its place, its length and its CIGAR. The tag MM counts the bases that can have a
+/// modification, so these bases stay.
+pub fn clear_outside(record: &mut [u8], alignment: &Alignment, region: Region) {
+    let name = record.get(8).copied().map(usize::from);
+    let operations = record.get(12..14).map(|at| [at[0], at[1]]);
+    let (Some(name), Some(operations)) = (name, operations) else {
+        return;
+    };
+    let count = alignment.bases.len();
+    let bases = FIXED + name + 4 * usize::from(u16::from_le_bytes(operations));
+    let qualities = bases + count.div_ceil(2);
+    if record.len() < qualities + count {
+        return;
+    }
+    let (_, rest) = record.split_at_mut(bases);
+    let (packed, rest) = rest.split_at_mut(qualities - bases);
+    let qualities = &mut rest[..count];
+    let is_reverse = alignment.has(REVERSE);
+    let codes = alignment.tags.mods.codes.iter();
+    let counted: Vec<u8> = codes
+        .map(|code| modification::aligned(code.base, is_reverse))
+        .collect();
+    let inside = inside(alignment, region);
+    for (index, base) in alignment.bases.iter().enumerate() {
+        if !inside.contains(&index) && !counted.contains(&base.to_ascii_uppercase()) {
+            packed[index / 2] |= if index % 2 == 0 { 0xF0 } else { 0x0F };
+        }
+    }
+    // Records without qualities have 255 at the first base.
+    if qualities.first().is_some_and(|quality| *quality != 0xFF) {
+        qualities[..inside.start].fill(0);
+        qualities[inside.end..].fill(0);
+    }
+}
+
+/// The bases of a read that a region or a place next to it has, also in insertions there.
+fn inside(alignment: &Alignment, region: Region) -> std::ops::Range<usize> {
+    let (from, to) = (region.start().saturating_sub(1), region.end() + 1);
+    let (mut at, mut index) = (alignment.start, 0);
+    let mut found: Option<std::ops::Range<usize>> = None;
+    for &(op, length) in &alignment.cigar {
+        let (size, count) = (u64::from(length), length as usize);
+        let part = if op.consumes_reference() && op.consumes_read() {
+            let (first, last) = (from.max(at), to.min(at + size));
+            (first < last).then(|| index + (first - at) as usize..index + (last - at) as usize)
+        } else {
+            let is_near = op == Op::Insertion && (from..=to).contains(&at);
+            is_near.then_some(index..index + count)
+        };
+        if let Some(part) = part {
+            found = Some(found.map_or(part.start, |found| found.start)..part.end);
+        }
+        if op.consumes_reference() {
+            at += size;
+        }
+        if op.consumes_read() {
+            index += count;
+        }
+    }
+    found.unwrap_or(0..0)
+}
+
 /// The bytes of the record of an alignment, as `raw` gives them. `aux` holds the tags as BAM
 /// holds them. A CIGAR of more than 65,535 operations goes in the tag CG, as htslib writes it.
 /// Nothing for a name of more than 254 bytes, or for more bases than a record holds.
@@ -700,6 +764,99 @@ pub mod tests {
                 all: vec![(*b"NM", "0".to_owned())],
                 ..genie_core::alignment::Tags::default()
             },
+        }
+    }
+
+    /// The bases and the qualities of a record after the ones outside a region are gone.
+    fn cleared(alignment: &Alignment, region: (u64, u64), aux: &[u8]) -> (String, Vec<u8>) {
+        let mut record = super::encode(Some(0), alignment, aux).unwrap();
+        let tags = record.split_off(record.len() - aux.len());
+        super::clear_outside(&mut record, alignment, Region::between(region.0, region.1));
+        record.extend(tags);
+        let mut bytes = Vec::new();
+        super::write_record(&mut bytes, &record).unwrap();
+        let read = super::record(&mut bytes.as_slice(), &mut Vec::new());
+        let (_, read) = read.unwrap().unwrap();
+        assert_eq!((read.start, &read.name), (alignment.start, &alignment.name));
+        assert_eq!(read.cigar, alignment.cigar);
+        (String::from_utf8(read.bases).unwrap(), read.qualities)
+    }
+
+    /// The bases next to a region stay, because a view can show a part of them.
+    #[test]
+    fn records_can_have_the_bases_of_a_region_only() {
+        let read = |cigar: Vec<(Op, u32)>, bases| alignment(100, "read", 0, cigar, bases);
+        let of = |alignment: &Alignment, start, end| {
+            let (bases, qualities) = cleared(alignment, (start, end), b"");
+            let kept = bases.bytes().map(|base| if base == b'N' { 0 } else { 30 });
+            assert_eq!(qualities, kept.collect::<Vec<u8>>());
+            bases
+        };
+        let plain = read(vec![(Op::Match, 9)], "ACGTACGTA");
+        assert_eq!(of(&plain, 104, 106), "NNNTACGNN");
+        assert_eq!(of(&plain, 101, 103), "ACGTNNNNN");
+        assert_eq!(of(&plain, 0, 101), "ACNNNNNNN");
+        assert_eq!(of(&plain, 108, 200), "NNNNNNNTA");
+        assert_eq!(of(&plain, 0, 500), "ACGTACGTA");
+        assert_eq!(of(&plain, 200, 300), "NNNNNNNNN");
+        assert_eq!(of(&plain, 109, 120), "NNNNNNNNA");
+        assert_eq!(of(&plain, 110, 120), "NNNNNNNNN");
+        // Clips, deletions, skips and insertions move the bases.
+        let clipped = read(
+            vec![
+                (Op::HardClip, 5),
+                (Op::SoftClip, 2),
+                (Op::Match, 2),
+                (Op::Deletion, 10),
+                (Op::Equal, 2),
+                (Op::Skip, 100),
+                (Op::Diff, 2),
+                (Op::SoftClip, 1),
+            ],
+            "ACGTACGTA",
+        );
+        assert_eq!(of(&clipped, 112, 113), "NNNNACNNN");
+        assert_eq!(of(&clipped, 104, 106), "NNNNNNNNN");
+        assert_eq!(of(&clipped, 101, 113), "NNGTACNNN");
+        assert_eq!(of(&clipped, 213, 220), "NNNNNNGTN");
+        // Two bases are before the insertion, and it is between the places 101 and 102.
+        let long = read(
+            vec![(Op::Match, 2), (Op::Insertion, 3), (Op::Match, 4)],
+            "ACGTACGTA",
+        );
+        assert_eq!(of(&long, 100, 101), "ACGTANNNN");
+        assert_eq!(of(&long, 103, 104), "NNGTACGTN");
+        assert_eq!(of(&long, 104, 105), "NNNNNNGTA");
+        assert_eq!(of(&long, 90, 99), "NNNNNNNNN");
+    }
+
+    /// A record without qualities stays without them, and a short record stays as it is.
+    #[test]
+    fn records_without_qualities_have_none_after_a_cut() {
+        let mut read = alignment(100, "read", 0, vec![(Op::Match, 4)], "ACGT");
+        read.qualities.clear();
+        let (bases, qualities) = cleared(&read, (102, 103), b"");
+        assert_eq!((bases.as_str(), &qualities[..]), ("NCGT", &[][..]));
+        let whole = super::encode(Some(0), &read, b"").unwrap();
+        for size in [0, 9, 13, whole.len() - 1] {
+            let mut short = whole[..size].to_vec();
+            super::clear_outside(&mut short, &read, Region::between(0, 10));
+            assert_eq!(short, whole[..size]);
+        }
+        let none = alignment(100, "read", 0, vec![(Op::Match, 4)], "");
+        assert_eq!(cleared(&none, (0, 10), b""), (String::new(), Vec::new()));
+    }
+
+    /// The tag MM counts the bases from the start of the molecule, so these bases stay.
+    #[test]
+    fn records_keep_the_bases_that_their_modifications_count() {
+        let bases = "ACGTCGACCG";
+        for (flags, kept) in [(0, "NCNNCGACCN"), (0x10, "NNGNNGANNG")] {
+            let mut read = alignment(100, "mods", flags, vec![(Op::Match, 10)], bases);
+            let mm =
+                genie_core::modification::parse("C+m?,0,1;", &[200, 30], b"ACGTCGACCG", flags > 0);
+            read.tags.mods = mm;
+            assert_eq!(cleared(&read, (106, 106), b"").0, kept, "{flags}");
         }
     }
 

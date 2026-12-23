@@ -215,7 +215,8 @@ impl ReadFile {
     /// A cut of the reads of a region for the web viewer. It has the reads that pass the options
     /// and the rules, as `load` gives them. As `load` does, it keeps up to `limit` of the reads
     /// that start in each window. A read at an edge of the region is in the cut, as in a view of
-    /// the app. The counts have the depth of all the reads that pass. The reads of a CRAM file go
+    /// the app. A read has only its bases and qualities in the region, because the page shows no
+    /// others. The counts have the depth of all the reads that pass. The reads of a CRAM file go
     /// in the cut as BAM records, built with the bases of `reference`. The contig comes with its
     /// name in the file and its name in the cut.
     pub fn cut(
@@ -247,7 +248,9 @@ impl ReadFile {
             if keeps(&alignment) && touches(alignment.span()) {
                 coverage.add(&alignment);
                 let mate = alignment.mate.map(|mate| mate.contig);
-                sampler.push_at(alignment.start, (record.to_vec(), mate));
+                let mut record = record.to_vec();
+                bam::clear_outside(&mut record, &alignment, region);
+                sampler.push_at(alignment.start, (record, mate));
             }
         };
         let contigs = match &self.index {

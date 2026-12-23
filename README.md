@@ -1097,7 +1097,9 @@ Point at a feature, a variant, a read or a value of a signal to see its card, an
 
 A VCF track with breakends (BND) shows them as arcs above its sites, as in the app. Two breakends that join each other give one arc, and a breakend to another chromosome gives a stub. Point at an arc or a stub to see the card of its breakend.
 
-A BAM track shows the coverage and the reads under it, as in the app. Its data is usually a cut of a BAM file from `genie page` or the export dialog, with the reads that the app shows. Where the reads are deep, the app keeps up to 100 of the reads that start in each window of 50 bases, as IGV does. A line under the coverage marks the windows with reads that were left out, and the card of a mark gives their number. Data without `coverage`, such as a small BAM file, gets the same limit. The viewer then also hides duplicates, secondary reads and reads that failed the quality checks.
+A BAM track shows the coverage and the reads under it, as in the app. Its data is usually a cut of a BAM file from `genie page` or the export dialog, with the reads that the app shows. Each read keeps its full length, but it has bases and qualities only in the region of the page.
+
+Where the reads are deep, the app keeps up to 100 of the reads that start in each window of 50 bases, as IGV does. A line under the coverage marks the windows with reads that were left out, and the card of a mark gives their number. Data without `coverage`, such as a small BAM file, gets the same limit. The viewer then also hides duplicates, secondary reads and reads that failed the quality checks.
 
 The menu of a read track has **Group by phase**, when the reads have haplotypes, and **Consensus**. They show the reads of each haplotype and the consensus of its reads, as in the app.
 
