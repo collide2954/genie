@@ -10,4 +10,6 @@ exclude_re = [
     'src/leb128\.rs.* replace \| with \^ in push',
     # A query reads one more record, which starts after the region.
     'src/bam\.rs.* replace < with <= in query_records',
+    # Two real numbers with noise are almost never equal, and both answers are right then.
+    'src/depth\.rs.* replace > with >= in (split|joined)',
 ]

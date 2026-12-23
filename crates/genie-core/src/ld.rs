@@ -73,7 +73,7 @@ pub struct Matrix {
 fn squared(n: f64, (sum_a, squares_a): (f64, f64), (sum_b, squares_b): (f64, f64), dot: f64) -> u8 {
     let spread_a = n * squares_a - sum_a * sum_a;
     let spread_b = n * squares_b - sum_b * sum_b;
-    if n < 2.0 || spread_a <= 0.0 || spread_b <= 0.0 {
+    if spread_a <= 0.0 || spread_b <= 0.0 {
         return NONE;
     }
     let covariance = n * dot - sum_a * sum_b;
@@ -140,6 +140,16 @@ mod tests {
     use super::Matrix;
     use crate::variant::Call::{self, Alternate, Het, Missing, Reference};
 
+    /// The calls of 200 samples, without an order.
+    fn row(mut state: u32) -> Vec<Call> {
+        let calls = [Reference, Reference, Het, Alternate, Missing];
+        let next = || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            calls[(state >> 16) as usize % calls.len()]
+        };
+        std::iter::repeat_with(next).take(200).collect()
+    }
+
     #[test]
     fn pairs_of_variants_have_the_r2_of_their_allele_counts() {
         let a = [Reference, Het, Alternate, Het];
@@ -155,8 +165,10 @@ mod tests {
         assert_eq!(matrix.get(0, 3), None);
         assert_eq!(matrix.get(0, 4), Some(0.5));
         assert_eq!(matrix.get(2, 2), Some(1.0));
-        assert_eq!(matrix.get(4, 5), None);
-        assert!(Matrix::new(&[], None).is_empty());
+        assert_eq!((matrix.get(0, 5), matrix.get(5, 0)), (None, None));
+        assert_eq!(Matrix::new(&[&a[..1], &a[..1]], None).get(0, 1), None);
+        assert_eq!(Matrix::new(&[&a[..0], &a[..0]], None).get(0, 1), None);
+        assert!(!matrix.is_empty() && Matrix::new(&[], None).is_empty());
     }
 
     #[test]
@@ -172,19 +184,35 @@ mod tests {
         assert_eq!(short.get(0, 1), Some(1.0));
     }
 
+    /// Each pair of many variants has its own place.
+    #[test]
+    fn each_pair_has_the_r2_of_its_two_variants() {
+        let rows: Vec<Vec<Call>> = (0..7_u8)
+            .map(|at| {
+                let same = 60 + usize::from(at) * 20;
+                [&row(7)[..same], &row(8 + u32::from(at))[same..]].concat()
+            })
+            .collect();
+        let rows: Vec<&[Call]> = rows.iter().map(Vec::as_slice).collect();
+        let matrix = Matrix::new(&rows, None);
+        let mut values = Vec::new();
+        for a in 0..7 {
+            for b in a + 1..7 {
+                let alone = Matrix::new(&[rows[a], rows[b]], None).get(0, 1);
+                assert_eq!(matrix.get(a, b), alone, "{a} {b}");
+                assert_eq!(matrix.get(b, a), alone, "{a} {b}");
+                values.push(alone.map(f32::to_bits));
+            }
+        }
+        values.sort_unstable();
+        values.dedup();
+        assert!(values.len() > 10, "{values:?}");
+    }
+
     /// The r² of 200 samples is the same as that of a look at the calls one after the other.
     #[test]
     fn many_samples_count_as_each_sample_alone() {
-        let mut state = 7_u32;
-        let mut row = || -> Vec<Call> {
-            let calls = [Reference, Reference, Het, Alternate, Missing];
-            let next = || {
-                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                calls[(state >> 16) as usize % calls.len()]
-            };
-            std::iter::repeat_with(next).take(200).collect()
-        };
-        let (a, mut b) = (row(), row());
+        let (a, mut b) = (row(7), row(8));
         b[..90].copy_from_slice(&a[..90]);
         let count = |call: &Call| match call {
             Reference => Some(0.0),

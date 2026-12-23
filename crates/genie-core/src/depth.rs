@@ -206,15 +206,15 @@ fn split(values: &[f64]) -> Option<(usize, usize)> {
     let last = count - LEAST_BINS;
     let n = count as f64;
     let mean = values.iter().sum::<f64>() / n;
-    let (mut sum, mut spread) = (0.0, 0.0);
+    let mut spread = 0.0;
     let mut sums = vec![0.0];
-    for value in values {
-        sum += value - mean;
+    for (index, value) in values.iter().enumerate() {
         spread += (value - mean).powi(2);
-        sums.push(sum);
+        sums.push(sums[index] + value - mean);
     }
     // Bins of one ratio have only the spread of their rounding.
-    if spread < n * 1e-18 {
+    let rounding = n * 1e-18;
+    if rounding > spread {
         return None;
     }
     // The spread between a part and the other bins is the square of the sum of the part, times a
@@ -236,7 +236,8 @@ fn split(values: &[f64]) -> Option<(usize, usize)> {
     }
     let freedom = n - 2.0;
     let t = (between / ((spread - between).max(0.0) / freedom)).sqrt();
-    (two_sided(t, freedom) * (parts as f64) < SPLIT_P).then_some(found)
+    let chance = two_sided(t, freedom) * parts as f64;
+    if chance > SPLIT_P { None } else { Some(found) }
 }
 
 /// The two-sided p of a t with `freedom` degrees of freedom. It is the regularized incomplete
@@ -534,6 +535,22 @@ mod tests {
         assert_eq!(sizes(&[5]), [5, 5, 90]);
         assert_eq!(sizes(&[90]), [90, 5, 5]);
         assert_eq!(sizes(&[40, 50]), [40, 5, 5, 5, 45]);
+    }
+
+    /// Ten bins can be two segments and nine cannot. The step must be large enough for the noise of
+    /// ten bins. With 8 degrees of freedom, a p under 0.001 needs a t over 5.04. The t here is
+    /// 4.74 for the smaller step, and 5.53 for the larger one.
+    #[test]
+    fn segments_need_a_step_that_is_not_by_chance() {
+        let halves = |step: f64| -> Vec<f64> {
+            let low = [10.0, -10.0, 10.0, -10.0, 0.0];
+            low.into_iter()
+                .chain(low.map(|value| value + step))
+                .collect()
+        };
+        assert_eq!(segments(&bins(&halves(30.0))).len(), 1);
+        assert_eq!(segments(&bins(&halves(35.0))).len(), 2);
+        assert_eq!(segments(&bins(&halves(35_000.0)[1..])).len(), 1);
     }
 
     /// The last bins of a run have another ratio, and more noise. They do not hide a step in the
