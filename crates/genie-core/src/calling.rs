@@ -119,17 +119,17 @@ pub struct Call {
 
 /// An insertion or a deletion at its leftmost place.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct Gap {
+pub(crate) struct Gap {
     /// The first base after the insertion, or the first deleted base.
-    at: u64,
-    deleted: u64,
-    inserted: Vec<u8>,
+    pub(crate) at: u64,
+    pub(crate) deleted: u64,
+    pub(crate) inserted: Vec<u8>,
 }
 
 /// The bases of the reference around the region.
-struct Reference<'a> {
-    bases: &'a [u8],
-    start: u64,
+pub(crate) struct Reference<'a> {
+    pub(crate) bases: &'a [u8],
+    pub(crate) start: u64,
 }
 
 impl Reference<'_> {
@@ -138,14 +138,14 @@ impl Reference<'_> {
         self.bases.get(index).map(u8::to_ascii_uppercase)
     }
 
-    fn text(&self, from: u64, to: u64) -> Option<String> {
+    pub(crate) fn text(&self, from: u64, to: u64) -> Option<String> {
         (from..to)
             .map(|position| self.base(position).map(char::from))
             .collect()
     }
 
     /// The gap at its leftmost place. In a repeat, a gap can stand at more than one place.
-    fn leftmost(&self, mut gap: Gap) -> Gap {
+    pub(crate) fn leftmost(&self, mut gap: Gap) -> Gap {
         while let Some(before) = gap.at.checked_sub(1).and_then(|place| self.base(place)) {
             let last = match gap.inserted.last() {
                 Some(last) => Some(*last),
