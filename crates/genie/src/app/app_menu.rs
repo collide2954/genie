@@ -13,7 +13,7 @@ use super::hubs::Hubbing;
 use super::{Genie, Making, Message, Popup, Updating, additions};
 use crate::track::Made;
 
-const WIDTH: f32 = 200.0;
+const WIDTH: f32 = 216.0;
 const RECENT_WIDTH: f32 = 280.0;
 const MADE_WIDTH: f32 = 168.0;
 const ROW: f32 = 24.0;

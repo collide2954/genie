@@ -3810,6 +3810,24 @@ ORIGIN
         assert!(!shows(&genie, "Open file…"));
     }
 
+    /// The keys of an item have the room that they need, so they do not go over the edge of the
+    /// menu. Ctrl+Shift+F of the search for a sequence is the longest one.
+    #[test]
+    fn the_keys_of_the_app_menu_stay_inside_it() {
+        let mut genie = opened();
+        let _ = genie.update(Message::AppMenu);
+        let mut ui = simulator(genie.view());
+        for command in [Command::Open, Command::Export, Command::Find, Command::Help] {
+            let keys = genie.settings.keys.hint(command);
+            let room = ui.find(keys.as_str()).unwrap().bounds().width;
+            let words: iced::Element<'_, Message> =
+                iced::widget::text(keys.clone()).size(11).into();
+            let mut alone = simulator(words);
+            let need = alone.find(keys.as_str()).unwrap().bounds().width;
+            assert!(room > need - 0.5, "{keys}: {room} of {need}");
+        }
+    }
+
     #[test]
     fn the_app_menu_lists_recent_files() {
         let mut genie = opened();
