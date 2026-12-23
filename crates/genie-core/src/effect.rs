@@ -186,76 +186,86 @@ fn translated(cds: &[u8]) -> Vec<u8> {
     protein
 }
 
-/// The HGVS protein change between two proteins. `at` is the amino acid at the edit, for a
-/// change that keeps the protein.
-fn protein_change(reference: &[u8], alternate: &[u8], frameshift: bool, at: usize) -> String {
-    let first = reference
-        .iter()
-        .zip(alternate)
-        .take_while(|(a, b)| a == b)
-        .count();
-    if first == reference.len().min(alternate.len()) && reference.len() == alternate.len() {
-        let at = at.min(reference.len().saturating_sub(1));
-        return format!(
-            "p.{}{}=",
-            amino(reference.get(at).copied().unwrap_or(b'X')),
-            at + 1
-        );
+/// A change of a coding sequence, in the order of the transcript. The `lost` bases from the place
+/// `at` become `gained` bases.
+#[derive(Debug, Clone, Copy)]
+struct Swap {
+    at: usize,
+    lost: usize,
+    gained: usize,
+}
+
+impl Swap {
+    /// Whether the change moves the reading frame after it.
+    fn shifts(self) -> bool {
+        !self.lost.abs_diff(self.gained).is_multiple_of(3)
     }
-    let name = |index: usize| amino(reference.get(index).copied().unwrap_or(b'X'));
+}
+
+/// The HGVS name of the change of a protein. The two proteins end at their stop codon, if they
+/// have one.
+fn protein_change(reference: &[u8], alternate: &[u8], swap: Swap) -> String {
+    let name = |index: usize| {
+        let letter = reference.get(index).copied().unwrap_or(b'X');
+        format!("{}{}", amino(letter), index + 1)
+    };
+    let range = |first: usize, last: usize| {
+        if first == last {
+            name(first)
+        } else {
+            format!("{}_{}", name(first), name(last))
+        }
+    };
+    // The first codon with changed bases, and the one after the last. An insertion between two
+    // codons changes no codon.
+    let (from, to) = (swap.at / 3, (swap.at + swap.lost).div_ceil(3));
+    if reference == alternate {
+        let last = reference.len().saturating_sub(1);
+        let first = from.min(last);
+        return format!("p.{}=", range(first, (to.max(1) - 1).clamp(first, last)));
+    }
+    let same = reference.iter().zip(alternate);
+    let first = same.take_while(|(a, b)| a == b).count();
     if first == 0 && reference.first() == Some(&b'M') {
         return "p.Met1?".to_owned();
     }
-    if alternate.get(first) == Some(&b'*') {
-        return format!("p.{}{}Ter", name(first), first + 1);
+    let ends = alternate.last() == Some(&b'*');
+    // The last codon stays the last when the protein changes its length as the bases do.
+    let stays = 3 * alternate.len() + swap.lost == 3 * reference.len() + swap.gained;
+    let stops = ends && !stays;
+    if stops && alternate.len() == first + 1 {
+        return format!("p.{}Ter", name(first));
     }
-    if reference.get(first) == Some(&b'*') {
+    if reference.get(first) == Some(&b'*') && !(ends && stays) {
         let next = alternate.get(first).copied().unwrap_or(b'X');
-        return format!("p.Ter{}{}extTer?", first + 1, amino(next));
+        return format!("p.{}{}extTer?", name(first), amino(next));
     }
-    if frameshift {
-        return format!("p.{}{}fs", name(first), first + 1);
+    if swap.shifts() {
+        return format!("p.{}fs", name(first));
     }
-    let shared = reference[first..]
-        .iter()
-        .rev()
-        .zip(alternate[first..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let lost = &reference[first..reference.len() - shared];
-    let gained = &alternate[first..alternate.len() - shared];
-    let end = first + lost.len().saturating_sub(1);
-    match (lost.len(), gained.len()) {
-        (0, 1) if first >= 1 && reference[first - 1..first] == *gained => {
-            format!("p.{}{}dup", name(first - 1), first)
-        }
-        (0, size) if first >= size && reference[first - size..first] == *gained => format!(
-            "p.{}{}_{}{}dup",
-            name(first - size),
-            first - size + 1,
-            name(first - 1),
-            first
-        ),
-        (0, _) if first > 0 => format!(
-            "p.{}{}_{}{}ins{}",
-            name(first - 1),
-            first,
-            name(first),
-            first + 1,
-            aminos(gained)
-        ),
-        (1, 1) => format!("p.{}{}{}", name(first), first + 1, aminos(gained)),
-        (1, 0) => format!("p.{}{}del", name(first), first + 1),
-        (_, 0) => format!("p.{}{}_{}{}del", name(first), first + 1, name(end), end + 1),
-        (1, _) => format!("p.{}{}delins{}", name(first), first + 1, aminos(gained)),
-        _ => format!(
-            "p.{}{}_{}{}delins{}",
-            name(first),
-            first + 1,
-            name(end),
-            end + 1,
-            aminos(gained)
-        ),
+    // The amino acids that go out and in. A new stop codon ends the ones that go in.
+    let (lost, gained) = if stops {
+        (to.max(first) - first, &alternate[first..])
+    } else {
+        let (old, new) = (&reference[first..], &alternate[first..]);
+        // Nothing comes before the first amino acid, so a change there names it.
+        let ends = old.iter().skip(usize::from(first == 0)).rev();
+        let ends = ends.zip(new.iter().rev());
+        let shared = ends.take_while(|(a, b)| a == b).count();
+        (old.len() - shared, &new[..new.len() - shared])
+    };
+    let copied = gained.len();
+    if lost == 0 && first >= copied && reference[first - copied..first] == *gained {
+        return format!("p.{}dup", range(first - copied, first - 1));
+    }
+    if let Some(before) = first.checked_sub(1).filter(|_| lost == 0) {
+        return format!("p.{}ins{}", range(before, first), aminos(gained));
+    }
+    let place = range(first, first + lost.max(1) - 1);
+    match (lost, copied) {
+        (1, 1) => format!("p.{place}{}", aminos(gained)),
+        (_, 0) => format!("p.{place}del"),
+        _ => format!("p.{place}delins{}", aminos(gained)),
     }
 }
 
@@ -1270,39 +1280,38 @@ fn coded(
     } else {
         usize::try_from(numbers.index(edit.start)?).ok()?
     };
+    let after = at + edit.deleted.len();
     let mut changed = genomic[..at].to_vec();
     changed.extend(&edit.inserted);
-    changed.extend(genomic.get(at + edit.deleted.len()..)?);
-    let forward = numbers.forward;
-    let (reference, alternate) = if forward {
-        (genomic, changed)
+    changed.extend(genomic.get(after..)?);
+    let (at, reference, alternate) = if numbers.forward {
+        (at, genomic, changed)
     } else {
-        (reverse_complement(&genomic), reverse_complement(&changed))
+        let at = genomic.len() - after;
+        (
+            at,
+            reverse_complement(&genomic),
+            reverse_complement(&changed),
+        )
     };
-    let start = numbers.number(edit.start)?;
-    let coding = places.change(edit)?;
+    let coding = Some(places.change(edit)?);
     if edit.inserted.iter().any(|base| !b"ACGT".contains(base)) {
         return Some(Effect {
-            coding: Some(coding),
+            coding,
             protein: Some("p.?".to_owned()),
             place: None,
         });
     }
-    let frameshift = !edit
-        .deleted
-        .len()
-        .abs_diff(edit.inserted.len())
-        .is_multiple_of(3);
-    let around = usize::try_from(start.saturating_sub(1) / 3).ok()?;
-    let protein = protein_change(
-        &translated(&reference),
-        &translated(&alternate),
-        frameshift,
-        around,
-    );
+    let swap = Swap {
+        at,
+        lost: edit.deleted.len(),
+        gained: edit.inserted.len(),
+    };
+    let reference = translated(&reference);
+    let changed = translated(&alternate);
     Some(Effect {
-        coding: Some(coding),
-        protein: Some(protein),
+        coding,
+        protein: Some(protein_change(&reference, &changed, swap)),
         place: None,
     })
 }
@@ -1711,6 +1720,68 @@ mod tests {
         (coding.to_owned(), protein.to_owned())
     }
 
+    /// Codons that go in or out before the stop codon leave the stop codon as it is.
+    #[test]
+    fn changes_next_to_the_stop_codon_keep_it() {
+        let genome = genome(Strand::Forward);
+        for (position, reference, alternate, coding, protein) in [
+            (221, "T", "TTCT", "c.56_58dup", "p.Ser19dup"),
+            (215, "ACTGTCT", "A", "c.52_57del", "p.Leu18_Ser19del"),
+            (
+                218,
+                "GTCT",
+                "GGCAGCA",
+                "c.55_57delinsGCAGCA",
+                "p.Ser19delinsAlaAla",
+            ),
+        ] {
+            let found = named(&genome, position, reference, alternate);
+            assert_eq!(found, pair(coding, protein));
+        }
+    }
+
+    /// The name of a change with a stop codon in it ends at the stop codon.
+    #[test]
+    fn codons_that_go_in_can_have_a_stop_codon() {
+        let genome = genome(Strand::Forward);
+        for (position, reference, alternate, coding, protein) in [
+            (
+                117,
+                "TTT",
+                "GCATAA",
+                "c.13_15delinsGCATAA",
+                "p.Phe5delinsAlaTer",
+            ),
+            (
+                116,
+                "C",
+                "CGCATAA",
+                "c.12_13insGCATAA",
+                "p.Gly4_Phe5insAlaTer",
+            ),
+            (
+                117,
+                "T",
+                "TCATAAG",
+                "c.13_14insCATAAG",
+                "p.Phe5delinsSerTer",
+            ),
+            (
+                153,
+                "GATTGG",
+                "GCAGCATAG",
+                "c.20_23delinsCAGCATA",
+                "p.Asp7_Trp8delinsAlaAlaTer",
+            ),
+            (116, "C", "CTAAGCA", "c.13_14insAAGCAT", "p.Phe5Ter"),
+            (208, "AC", "A", "c.45del", "p.Tyr15Ter"),
+            (208, "ACAA", "A", "c.45_47del", "p.Tyr15Ter"),
+        ] {
+            let found = named(&genome, position, reference, alternate);
+            assert_eq!(found, pair(coding, protein));
+        }
+    }
+
     #[test]
     fn changes_to_the_other_strand_are_inversions() {
         let forward = genome(Strand::Forward);
@@ -1730,6 +1801,12 @@ mod tests {
         assert_eq!(found, pair("c.3_4insCCCCCCCATG", "p.Lys2fs"));
         let found = named(&genome(Strand::Forward), 107, "G", "GCCCATG");
         assert_eq!(found, pair("c.-3_3dup", "p.Met1_Lys2insProMet"));
+    }
+
+    #[test]
+    fn a_change_of_two_codons_that_keeps_both_names_both() {
+        let found = named(&genome(Strand::Forward), 164, "GCGC", "AAGA");
+        assert_eq!(found, pair("c.30_33delinsAAGA", "p.Gln10_Arg11="));
     }
 
     /// In a repeat, the same change can sit at several places. HGVS names the place nearest
