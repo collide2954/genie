@@ -262,6 +262,15 @@ pub enum Extra {
     Stray(usize),
 }
 
+impl Extra {
+    fn text(self, gene: &Gene, strays: &[Stray]) -> String {
+        match self {
+            Self::Change(place) => gene.difference(place).text(),
+            Self::Stray(place) => strays[place].name.clone(),
+        }
+    }
+}
+
 type Extras = Vec<(Extra, Side)>;
 
 /// The alleles that fit a sample, one for each copy of the gene.
@@ -291,33 +300,40 @@ impl Fit {
         (!function.is_empty()).then_some(function)
     }
 
+    /// The name of the allele of a copy, from 0, for example `*1` or `[*2 + p.Gly42Arg]`. A
+    /// question mark stands after a change that the other copy can have instead.
+    pub fn copy_text(&self, gene: &Gene, strays: &[Stray], copy: usize) -> String {
+        self.copy_with(gene, strays, copy, true)
+    }
+
+    fn copy_with(&self, gene: &Gene, strays: &[Stray], copy: usize, has_loose: bool) -> String {
+        let own = if copy == 0 { Side::First } else { Side::Second };
+        let name = &gene.alleles[self.alleles[copy]].name;
+        let extras = self.extras.iter().filter_map(|(extra, side)| {
+            let is_loose = *side == Side::Either;
+            let is_own = *side == own || *side == Side::Both || (is_loose && has_loose);
+            let mark = if is_loose { "?" } else { "" };
+            is_own.then(|| format!(" + {}{mark}", extra.text(gene, strays)))
+        });
+        let extras: String = extras.collect();
+        if extras.is_empty() {
+            name.clone()
+        } else {
+            format!("[{name}{extras}]")
+        }
+    }
+
     /// The names of the alleles, for example `*1/*2` or `*1/[*2 + p.Gly42Arg]`.
     pub fn text(&self, gene: &Gene, strays: &[Stray]) -> String {
-        let extra = |extra: Extra| match extra {
-            Extra::Change(place) => gene.difference(place).text(),
-            Extra::Stray(place) => strays[place].name.clone(),
-        };
-        let copy = |(own, allele): (Side, &usize)| {
-            let name = &gene.alleles[*allele].name;
-            let extras: Vec<String> = self
-                .extras
-                .iter()
-                .filter(|(_, side)| *side == own || *side == Side::Both)
-                .map(|(change, _)| format!(" + {}", extra(*change)))
-                .collect();
-            if extras.is_empty() {
-                name.clone()
-            } else {
-                format!("[{name}{}]", extras.concat())
-            }
-        };
-        let sides = [Side::First, Side::Second].into_iter();
-        let copies: Vec<String> = sides.zip(&self.alleles).map(copy).collect();
+        let copies = 0..self.alleles.len();
+        let copies: Vec<String> = copies
+            .map(|copy| self.copy_with(gene, strays, copy, false))
+            .collect();
         let loose = self
             .extras
             .iter()
             .filter(|(_, side)| *side == Side::Either)
-            .map(|(change, _)| format!(", and {} on one copy", extra(*change)));
+            .map(|(extra, _)| format!(", and {} on one copy", extra.text(gene, strays)));
         copies.join("/") + &loose.collect::<String>()
     }
 }
@@ -789,6 +805,26 @@ mod tests {
         let texts = naming.fits.iter().map(|fit| fit.text(gene, strays));
         let texts = texts.collect();
         (naming, texts)
+    }
+
+    #[test]
+    fn a_copy_has_its_own_changes() {
+        let gene = gene(&[("*1", ""), ("*2", "a"), ("*3", "b")]);
+        let stray = |name: &str, seen: Seen| Stray {
+            name: name.to_owned(),
+            seen,
+        };
+        let strays = [
+            stray("p.One", Seen::new(1, 1)),
+            stray("p.Two", Seen::new(2, 2)),
+        ];
+        let (naming, texts) = named(&gene, 2, "x1 x2", &strays);
+        assert_eq!(texts[0], "[*2 + p.Two]/[*3 + p.Two], and p.One on one copy");
+        let copies = [0, 1].map(|copy| naming.fits[0].copy_text(&gene, &strays, copy));
+        assert_eq!(copies, ["[*2 + p.One? + p.Two]", "[*3 + p.One? + p.Two]"]);
+        let (naming, _) = named(&gene, 2, "x1 0", &[]);
+        let copies = [0, 1].map(|copy| naming.fits[0].copy_text(&gene, &[], copy));
+        assert_eq!(copies, ["*1", "*2"]);
     }
 
     fn texts(gene: &Gene, text: &str) -> Vec<String> {
