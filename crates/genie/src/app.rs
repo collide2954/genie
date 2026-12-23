@@ -923,7 +923,7 @@ pub enum Message {
     /// The changes of the variant of a card, with the number of the request.
     Effects(u64, Changes),
     Jump(u64, bool),
-    Jumped(u64, bool, Result<Option<(usize, Region)>, String>),
+    Jumped(u64, bool, Result<Option<(usize, track::Item)>, String>),
     Regions(Regions),
     Label(Labeling),
     Lift(Lifting),
@@ -3907,11 +3907,11 @@ ORIGIN
         let mut genie = with_track();
         go(&mut genie, "chr1:101-200");
         settle(&mut genie);
-        let near = Ok(Some((0, Region::between(500, 520))));
+        let near = Ok(Some((0, Region::between(500, 520).into())));
         let _ = genie.update(Message::Jumped(0, true, near));
         settle(&mut genie);
         assert!(shows(&genie, "chr1:461-561"));
-        let wide = Ok(Some((1, Region::between(100, 400))));
+        let wide = Ok(Some((1, Region::between(100, 400).into())));
         let _ = genie.update(Message::Jumped(0, true, wide));
         settle(&mut genie);
         assert!(shows(&genie, "chr2:101-400"));
@@ -3945,7 +3945,7 @@ ORIGIN
         go(&mut genie, "chr1:101-200");
         settle(&mut genie);
         assert_eq!(genie.jump_from(), Some(150));
-        let near = Ok(Some((0, Region::between(500, 520))));
+        let near = Ok(Some((0, Region::between(500, 520).into())));
         let _ = genie.update(Message::Jumped(0, true, near));
         settle(&mut genie);
         assert_eq!(genie.jump_from(), Some(500));
@@ -9896,7 +9896,7 @@ ORIGIN
         assert!(ui.into_messages().any(|message| message == open));
         let _ = genie.update(open);
         assert!(shows(&genie, "Finding a variant…"));
-        let found = Ok(Some((0, Region::between(20, 21))));
+        let found = Ok(Some((0, Region::between(20, 21).into())));
         let _ = genie.update(Message::Jumped(0, true, found));
         assert!(shows(&genie, "chr1:21 A > G rs20"));
         let _ = genie.update(Message::Command(Command::Mark(Verdict::False)));
@@ -9924,6 +9924,37 @@ ORIGIN
         assert_eq!(reviews(&genie), 0);
     }
 
+    /// A mark goes to the variant that the jump found and not to another one at its place, such as
+    /// one that the filter hides.
+    #[test]
+    fn the_review_bar_marks_the_right_one_of_the_variants_at_a_place() {
+        use genie_core::review::Verdict;
+        let mut genie = with_variants();
+        let region = Region::between(0, 1_000);
+        let track = &mut genie.session.as_mut().unwrap().tracks[0];
+        track.contigs[0] = Some("chr1".to_owned());
+        let other = Variant {
+            id: "other".to_owned(),
+            alternates: vec!["C".to_owned(), "T".to_owned()],
+            ..site(20, vec![Call::Het, Call::Alternate])
+        };
+        let variants = vec![site(20, vec![Call::Het, Call::Alternate]), other];
+        let loaded = Loaded::variants(region, variants, 2);
+        track.slot.wanted = Some((0, region));
+        track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
+        let _ = genie.update(Message::Review(Reviewing::Open(0)));
+        let item = crate::track::Item {
+            span: Region::between(20, 21),
+            alleles: Some(("A".to_owned(), "C,T".to_owned())),
+        };
+        let _ = genie.update(Message::Jumped(0, true, Ok(Some((0, item)))));
+        assert!(shows(&genie, "chr1:21 A > C, T other"));
+        let _ = genie.update(Message::Command(Command::Mark(Verdict::True)));
+        let text = genie.saved().unwrap().text(std::path::Path::new("/data"));
+        assert!(text.contains("review = true chr1 21 A C,T other"), "{text}");
+        assert!(!text.contains("rs20"), "{text}");
+    }
+
     /// The review bar goes to a region of a feature track, and it marks the region pass or fail.
     #[test]
     fn the_review_bar_marks_the_regions_of_a_feature_track() {
@@ -9936,7 +9967,7 @@ ORIGIN
         let _ = genie.update(Message::Review(Reviewing::Open(0)));
         assert!(shows(&genie, "Finding a region…"));
         let region = Region::between(300, 500);
-        let _ = genie.update(Message::Jumped(0, true, Ok(Some((0, region)))));
+        let _ = genie.update(Message::Jumped(0, true, Ok(Some((0, region.into())))));
         // The view shows the region with 70 bases on each side.
         assert_eq!(span(&genie), (230, 570));
         assert!(shows(&genie, "chr1:301-500"));

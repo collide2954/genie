@@ -256,9 +256,9 @@ mod tests {
     use genie_formats::fields::{Rule, Test};
     use genie_formats::tabix;
 
+    use super::super::tests::neighbor;
     use super::super::{
-        Change, Content, Format, Job, Keep, Source, Track, VariantFile, change, hides, neighbor,
-        open,
+        Change, Content, Format, Job, Keep, Source, Track, VariantFile, change, hides, open,
     };
     use super::{BLOCK, BLOCKS, Blocks, COMPARISON, Rival, differences, set};
     use crate::location::Location;

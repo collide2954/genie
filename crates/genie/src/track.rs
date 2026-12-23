@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -3986,15 +3987,85 @@ impl Keep {
     }
 }
 
+/// A feature or a variant that a jump goes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub span: Region,
+    /// The reference allele and the alternate alleles of a variant, as in the key of its review.
+    /// Variants of the same place have different alleles.
+    pub alleles: Option<(String, String)>,
+}
+
+impl From<Region> for Item {
+    fn from(span: Region) -> Self {
+        let alleles = None;
+        Self { span, alleles }
+    }
+}
+
+impl Item {
+    fn of(variant: &Variant) -> Self {
+        let alternates = variant.alternates.join(",");
+        Self {
+            span: variant.span,
+            alleles: Some((variant.reference.clone(), alternates)),
+        }
+    }
+
+    /// Where the item is in the order of a track.
+    fn order(&self) -> impl Ord + '_ {
+        (self.span.start(), self.span.end(), &self.alleles)
+    }
+
+    /// True for the variant of the item. An item without alleles is each variant of its place.
+    pub fn is(&self, variant: &Variant) -> bool {
+        variant.span.start() == self.span.start()
+            && (self.alleles.is_none() || self.alleles == Self::of(variant).alleles)
+    }
+}
+
+/// The place from which a jump goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Origin {
+    /// A jump goes to an item with another start.
+    Position(u64),
+    /// A jump goes to the item after or before this one, which can have the same start.
+    Item(Item),
+}
+
+impl Origin {
+    /// True for an item on the side of the jump.
+    fn precedes(&self, item: &Item, forward: bool) -> bool {
+        let side = match self {
+            Self::Position(position) => item.span.start().cmp(position),
+            Self::Item(from) => item.order().cmp(&from.order()),
+        };
+        side == if forward {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        }
+    }
+
+    fn start(&self) -> u64 {
+        match self {
+            Self::Position(position) => *position,
+            Self::Item(item) => item.span.start(),
+        }
+    }
+}
+
+/// The next or the previous item of a track from a place on a contig, on this contig or on the
+/// contigs after or before it.
 pub fn neighbor(
     source: &Source,
     names: &[Option<String>],
     assembly: &Assembly,
     contig: usize,
-    position: u64,
+    from: &Origin,
     forward: bool,
     keep: &Keep,
-) -> Result<Option<(usize, Region)>, String> {
+) -> Result<Option<(usize, Item)>, String> {
     let count = assembly.contigs().len().min(names.len());
     if !source.can_jump() || contig >= count {
         return Ok(None);
@@ -4009,9 +4080,9 @@ pub fn neighbor(
             continue;
         };
         let length = assembly.contigs()[index].length;
-        let threshold = (index == contig).then_some(position);
-        if let Some(span) = nearest(source, name, length, threshold, forward, keep)? {
-            return Ok(Some((index, span)));
+        let from = (index == contig).then_some(from);
+        if let Some(item) = nearest(source, name, length, from, forward, keep)? {
+            return Ok(Some((index, item)));
         }
     }
     Ok(None)
@@ -4021,34 +4092,34 @@ fn nearest(
     source: &Source,
     name: &str,
     length: u64,
-    threshold: Option<u64>,
+    from: Option<&Origin>,
     forward: bool,
     keep: &Keep,
-) -> Result<Option<Region>, String> {
-    let spans = |source: &Source, name: &str, window: Region| kept(source, name, window, keep);
-    let key = |span: &Region| (span.start(), span.end());
+) -> Result<Option<Item>, String> {
+    let items = |low: u64, high: u64| -> Result<_, String> {
+        let found = kept(source, name, Region::between(low, high), keep)?;
+        let is_in = move |item: &Item| (low..high).contains(&item.span.start());
+        let is_beyond = move |item: &Item| from.is_none_or(|from| from.precedes(item, forward));
+        Ok(found
+            .into_iter()
+            .filter(move |item| is_in(item) && is_beyond(item)))
+    };
     let mut size = SEARCH;
     if forward {
-        let mut low = threshold.map_or(0, |position| position + 1);
+        let mut low = from.map_or(0, Origin::start);
         while low < length {
             let high = low.saturating_add(size).min(length);
-            let found = spans(source, name, Region::between(low, high))?
-                .into_iter()
-                .filter(|span| span.start() >= low && span.start() < high)
-                .min_by_key(key);
+            let found = items(low, high)?.min_by(|one, other| one.order().cmp(&other.order()));
             if found.is_some() {
                 return Ok(found);
             }
             (low, size) = (high, size.saturating_mul(2));
         }
     } else {
-        let mut high = threshold.unwrap_or(length).min(length);
+        let mut high = from.map_or(length, |from| from.start() + 1).min(length);
         while high > 0 {
             let low = high.saturating_sub(size);
-            let found = spans(source, name, Region::between(low, high))?
-                .into_iter()
-                .filter(|span| span.start() >= low && span.start() < high)
-                .max_by_key(key);
+            let found = items(low, high)?.max_by(|one, other| one.order().cmp(&other.order()));
             if found.is_some() {
                 return Ok(found);
             }
@@ -4058,42 +4129,25 @@ fn nearest(
     Ok(None)
 }
 
-fn spans(source: &Source, contig: &str, region: Region) -> Result<Vec<Region>, String> {
-    match &source.format {
-        Format::Features(file) => file.spans(source.data(), contig, region),
-        Format::Variants(file) => file.spans(source.data(), contig, region),
-        Format::Reads(_)
-        | Format::Signal(_)
-        | Format::Links(_)
-        | Format::Segments(_)
-        | Format::Contacts(_)
-        | Format::Columns(_)
-        | Format::Gwas(_)
-        | Format::Junctions(_)
-        | Format::Fragments(_)
-        | Format::Ratio(_)
-        | Format::Species(_) => Ok(Vec::new()),
-    }
-}
-
-fn kept(source: &Source, contig: &str, region: Region, keep: &Keep) -> Result<Vec<Region>, String> {
-    if keep.rules.is_empty() {
-        return spans(source, contig, region);
-    }
+/// The features or the variants of a region that pass the filter.
+fn kept(source: &Source, contig: &str, region: Region, keep: &Keep) -> Result<Vec<Item>, String> {
+    let passes = |feature: &&Feature| {
+        keep.rules.is_empty() || fields::passes(&keep.rules, &feature_fields(source, feature))
+    };
     Ok(match &source.format {
         Format::Features(file) => file
             .features(source.data(), contig, region)?
             .1
             .iter()
-            .filter(|feature| fields::passes(&keep.rules, &feature_fields(source, feature)))
-            .map(Feature::span)
+            .filter(passes)
+            .map(|feature| feature.span().into())
             .collect(),
         Format::Variants(file) => {
             let judge = keep.judge(source, contig);
             keep.variants(source, file, contig, region)?
                 .iter()
                 .filter(|variant| judge(variant))
-                .map(|variant| variant.span)
+                .map(Item::of)
                 .collect()
         }
         Format::Reads(_)
@@ -4254,10 +4308,10 @@ mod tests {
     use super::reads::Reads;
     use super::{
         Change, Contacts, Content, FeatureFile, Format, Gather, Grouping, Keep, Kept, Kinds,
-        Loaded, Methyl, Options, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source, Splices,
-        TAG_GROUPS, Toggle, Track, Typed, VariantFile, change, contig_names, feature_fields, fits,
-        hides, is_track, junctions, link_fields, load, load_kept, lookup, names, neighbor, open,
-        open_bbi, open_typed, open_with, spans, variant_fields,
+        Loaded, Methyl, Options, Origin, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source,
+        Splices, TAG_GROUPS, Toggle, Track, Typed, VariantFile, change, contig_names,
+        feature_fields, fits, hides, is_track, junctions, kept, link_fields, load, load_kept,
+        lookup, names, open, open_bbi, open_typed, open_with, variant_fields,
     };
     use crate::location::Location;
     use crate::scratch::Scratch;
@@ -5663,8 +5717,8 @@ ORIGIN
         };
         order.into_iter().find_map(|index| {
             let name = names[index].as_deref()?;
-            let all = spans(source, name, region(0, 3_000_000)).unwrap();
-            let after = all.into_iter().filter(|span| {
+            let all = kept(source, name, region(0, 3_000_000), &Keep::default()).unwrap();
+            let after = all.into_iter().map(|item| item.span).filter(|span| {
                 index != contig || (span.start() > position) == forward && span.start() != position
             });
             let key = |span: &Region| (span.start(), span.end());
@@ -5675,6 +5729,21 @@ ORIGIN
             };
             best.map(|span| (index, span))
         })
+    }
+
+    /// The place of the next or the previous item from a position.
+    pub(super) fn neighbor(
+        source: &Source,
+        names: &[Option<String>],
+        assembly: &Assembly,
+        contig: usize,
+        position: u64,
+        forward: bool,
+        keep: &Keep,
+    ) -> Result<Option<(usize, Region)>, String> {
+        let from = Origin::Position(position);
+        let found = super::neighbor(source, names, assembly, contig, &from, forward, keep)?;
+        Ok(found.map(|(contig, item)| (contig, item.span)))
     }
 
     #[test]
@@ -5707,6 +5776,75 @@ ORIGIN
                 }
             }
         }
+    }
+
+    /// Steps from item to item give each one, also the items that start at the same base. A
+    /// file such as `ClinVar` has more than one variant at many places.
+    #[test]
+    fn steps_from_an_item_give_the_items_with_the_same_start_too() {
+        let scratch = Scratch::new("same-start");
+        let calls = "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+                     chr1\t21\tfirst\tA\tT\t9\t.\t.\nchr1\t21\tsecond\tA\tC,G\t50\t.\t.\n\
+                     chr1\t21\tthird\tAC\tA\t50\t.\t.\nchr1\t30\tlast\tC\tT\t50\t.\t.\n\
+                     chr2\t21\tother\tA\tT\t50\t.\t.\n";
+        let regions = "chr1\t20\t40\nchr1\t20\t30\nchr1\t20\t40\nchr1\t25\t26\nchr2\t20\t30\n";
+        let quality = [Rule {
+            label: "Quality".to_owned(),
+            test: Test::AtLeast(20.0),
+        }];
+        let assembly = three_contigs();
+        let walk = |file: PathBuf, rules: &[Rule], forward: bool| {
+            let source = open(file).unwrap();
+            let names = contig_names(source.contigs(), &assembly);
+            let (mut contig, mut from) = if forward {
+                (0, Origin::Position(0))
+            } else {
+                (2, Origin::Position(2_999_999))
+            };
+            let mut words = Vec::new();
+            while let Some((next, item)) = super::neighbor(
+                &source,
+                &names,
+                &assembly,
+                contig,
+                &from,
+                forward,
+                &keeping(rules),
+            )
+            .unwrap()
+            {
+                let (start, end) = (item.span.start(), item.span.end());
+                let alleles = item.alleles.clone().unwrap_or_default();
+                words.push(format!("{next} {start}-{end} {} {}", alleles.0, alleles.1));
+                assert!(words.len() < 9, "{words:?}");
+                (contig, from) = (next, Origin::Item(item));
+            }
+            words
+        };
+        let calls = scratch.file("calls.vcf", calls);
+        let regions = scratch.file("regions.bed", regions);
+        let variants = [
+            "0 20-21 A C,G",
+            "0 20-21 A T",
+            "0 20-22 AC A",
+            "0 29-30 C T",
+            "1 20-21 A T",
+        ];
+        assert_eq!(walk(calls.clone(), &[], true), variants);
+        let back: Vec<&str> = variants.into_iter().rev().collect();
+        assert_eq!(walk(calls.clone(), &[], false), back);
+        let kept = [
+            "0 20-21 A C,G",
+            "0 20-22 AC A",
+            "0 29-30 C T",
+            "1 20-21 A T",
+        ];
+        assert_eq!(walk(calls, &quality, true), kept);
+        // Two lines with the same region are one region in the review.
+        let places = ["0 20-30  ", "0 20-40  ", "0 25-26  ", "1 20-30  "];
+        assert_eq!(walk(regions.clone(), &[], true), places);
+        let back: Vec<&str> = places.into_iter().rev().collect();
+        assert_eq!(walk(regions, &[], false), back);
     }
 
     #[test]

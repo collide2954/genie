@@ -528,7 +528,7 @@ Look at the variants of a file one after the other, for example the calls of a v
 - Right-click a variant track and click **Review variants…**. The palette also has **Review the variants**. A bar under the tracks shows the first variant from the left edge of the view, in the middle of the view. When the view is wider than 1 Mb, genie shows 200 bp around each variant.
 - Push T to mark the variant true, F to mark it false and U to mark it not sure. You can also click **True**, **False** or **Not sure** in the bar. **Clear** removes the mark.
 - Type a note in the note field of the bar. The note goes with the mark. Push Enter in the field to use the keys of the review again.
-- Push N or P, or click the arrows, to go to the next or the previous variant of the file. **Next variant** and **Previous variant** do the same. They skip the variants that the filter of the track hides. For example, hide the Review values true, false and not sure to go only to the variants without a mark.
+- Push N or P, or click the arrows, to go to the next or the previous variant of the file. **Next variant** and **Previous variant** do the same. Variants at the same position come one after the other. The arrows skip the variants that the filter of the track hides. For example, hide the Review values true, false and not sure to go only to the variants without a mark.
 - A strip over the sites shows the mark of each variant: green for true, vermillion for false and gray for not sure. The card and the variant table show the fields **Review** and **Review note**, and filters can use them.
 - **Export…** saves the marks as a TSV file with the chromosome, position, ID, alleles, mark and note. For a VCF file on the computer, it can also save a copy of the file. The copy has the INFO fields REVIEW and REVIEW_NOTE on the marked variants. A name that ends in .gz gives a copy with bgzip. genie does not write over the open file.
 - Sessions and undo keep the marks. genie cannot review the variants of a lifted track.
@@ -536,7 +536,7 @@ Look at the variants of a file one after the other, for example the calls of a v
 You can also review the regions of a feature track. Examples are the targets of a BED file, the peaks of a peak caller and the genes of an annotation.
 
 - Right-click the track and click **Review regions…**. The palette also has **Review the regions**. The view shows each region with some bases on each side of it.
-- Mark a region **Pass**, **Fail** or **Not sure**. The keys and the note work as for variants. The card of the region shows **Review** and **Review note**.
+- Mark a region **Pass**, **Fail** or **Not sure**. The keys and the note work as for variants. Regions with the same start and end are one region in the review and share its mark. The card of the region shows **Review** and **Review note**.
 - **Export…** saves the marks as a TSV file with the chromosome, start, end, name, mark and note. The positions count from 1.
 
 ## Variant comparison

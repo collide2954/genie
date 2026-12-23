@@ -11,7 +11,7 @@ use crate::chrome;
 use crate::focus;
 use crate::scene::Pointer;
 use crate::shortcuts::Command;
-use crate::track::{self, Keep, Lift, Source};
+use crate::track::{self, Item, Keep, Lift, Origin, Source};
 
 use super::{
     Filtering, Genie, MAX_PANELS, Message, Paneling, Popup, Regions, Session, Suggestion, Sweep,
@@ -614,15 +614,20 @@ impl Genie {
     }
 
     pub(super) fn jump(&mut self, id: u64, forward: bool) -> Task<Message> {
-        let Some(position) = self.jump_from() else {
+        let place = self.jump_from().map(Origin::Position);
+        let Some((from, session)) = place.zip(self.session.as_ref()) else {
             return Task::none();
         };
-        self.jump_at(id, forward, position)
+        self.jump_at(id, forward, (session.contig, from))
     }
 
-    /// Goes to the next or the previous feature or variant of a track from a place of the
-    /// contig in view.
-    pub(super) fn jump_at(&mut self, id: u64, forward: bool, position: u64) -> Task<Message> {
+    /// Goes to the next or the previous feature or variant of a track from a place of a contig.
+    pub(super) fn jump_at(
+        &mut self,
+        id: u64,
+        forward: bool,
+        (contig, from): (usize, Origin),
+    ) -> Task<Message> {
         self.close_menus();
         let Some(session) = &self.session else {
             return Task::none();
@@ -640,7 +645,7 @@ impl Genie {
         let source = Arc::clone(&track.source);
         let names = track.contigs.clone();
         let keep = Keep::of(&session.tracks, track, &session.reference);
-        let (reference, contig) = (Arc::clone(&session.reference), session.contig);
+        let reference = Arc::clone(&session.reference);
         Task::perform(
             async move {
                 track::neighbor(
@@ -648,7 +653,7 @@ impl Genie {
                     &names,
                     &reference.assembly,
                     contig,
-                    position,
+                    &from,
                     forward,
                     &keep,
                 )
@@ -661,13 +666,14 @@ impl Genie {
         &mut self,
         id: u64,
         forward: bool,
-        result: Result<Option<(usize, Region)>, String>,
+        result: Result<Option<(usize, Item)>, String>,
     ) -> Task<Message> {
         let Some(session) = &self.session else {
             return Task::none();
         };
         match result {
-            Ok(Some((contig, span))) => {
+            Ok(Some((contig, item))) => {
+                let span = item.span;
                 let span_bp = span.len() as f64;
                 let target = if let Some(around) = self.review_span(id, span) {
                     around
@@ -676,7 +682,7 @@ impl Genie {
                 } else {
                     Span::Region(span)
                 };
-                self.reviewed_at(id, contig, span);
+                self.reviewed_at(id, contig, item);
                 let task = self.go_to(Target {
                     contig,
                     span: target,

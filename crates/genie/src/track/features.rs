@@ -177,16 +177,6 @@ impl FeatureFile {
         Ok(Loaded::features(region, features))
     }
 
-    pub fn spans(
-        &self,
-        location: &Location,
-        contig: &str,
-        region: Region,
-    ) -> Result<Vec<Region>, String> {
-        let (_, features) = self.features(location, contig, region)?;
-        Ok(features.iter().map(Feature::span).collect())
-    }
-
     pub fn features(
         &self,
         location: &Location,

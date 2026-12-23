@@ -215,7 +215,7 @@
 <li>Right-click a variant track and click <b>Review variants…</b>. The palette also has <b>Review the variants</b>. A bar under the tracks shows the first variant from the left edge of the view, in the middle of the view. When the view is wider than 1 Mb, genie shows 200 bp around each variant.</li>
 <li>Push T to mark the variant true, F to mark it false and U to mark it not sure. You can also click <b>True</b>, <b>False</b> or <b>Not sure</b> in the bar. <b>Clear</b> removes the mark.</li>
 <li>Type a note in the note field of the bar. The note goes with the mark. Push Enter in the field to use the keys of the review again.</li>
-<li>Push N or P, or click the arrows, to go to the next or the previous variant of the file. <b>Next variant</b> and <b>Previous variant</b> do the same. They skip the variants that the filter of the track hides. For example, hide the Review values true, false and not sure to go only to the variants without a mark.</li>
+<li>Push N or P, or click the arrows, to go to the next or the previous variant of the file. <b>Next variant</b> and <b>Previous variant</b> do the same. Variants at the same position come one after the other. The arrows skip the variants that the filter of the track hides. For example, hide the Review values true, false and not sure to go only to the variants without a mark.</li>
 <li>A strip over the sites shows the mark of each variant: green for true, vermillion for false and gray for not sure. The card and the variant table show the fields <b>Review</b> and <b>Review note</b>, and filters can use them.</li>
 <li><b>Export…</b> saves the marks as a TSV file with the chromosome, position, ID, alleles, mark and note. For a VCF file on the computer, it can also save a copy of the file. The copy has the INFO fields REVIEW and REVIEW_NOTE on the marked variants. A name that ends in .gz gives a copy with bgzip. genie does not write over the open file.</li>
 <li>Sessions and undo keep the marks. genie cannot review the variants of a lifted track.</li>
@@ -223,7 +223,7 @@
 <p>You can also review the regions of a feature track. Examples are the targets of a BED file, the peaks of a peak caller and the genes of an annotation.</p>
 <ul>
 <li>Right-click the track and click <b>Review regions…</b>. The palette also has <b>Review the regions</b>. The view shows each region with some bases on each side of it.</li>
-<li>Mark a region <b>Pass</b>, <b>Fail</b> or <b>Not sure</b>. The keys and the note work as for variants. The card of the region shows <b>Review</b> and <b>Review note</b>.</li>
+<li>Mark a region <b>Pass</b>, <b>Fail</b> or <b>Not sure</b>. The keys and the note work as for variants. Regions with the same start and end are one region in the review and share its mark. The card of the region shows <b>Review</b> and <b>Review note</b>.</li>
 <li><b>Export…</b> saves the marks as a TSV file with the chromosome, start, end, name, mark and note. The positions count from 1.</li>
 </ul>
 <h2 id="variant-comparison">Variant comparison</h2>

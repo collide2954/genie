@@ -25,7 +25,7 @@ use crate::icon::Icon;
 use crate::location::Location;
 use crate::paths::{self, file_name};
 use crate::shortcuts::{Command, Keys};
-use crate::track::{Content, Track, VariantFile, is_bcf, is_compressed};
+use crate::track::{Content, Item, Origin, Track, VariantFile, is_bcf, is_compressed};
 use crate::{font, style};
 
 /// The width of the view around a variant in review when the view is too wide to show its
@@ -57,24 +57,22 @@ pub enum Reviewing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Reviewer {
     pub track: u64,
-    /// The variant or the region in review, with its contig in view and its bases.
-    pub current: Option<(usize, Region)>,
+    /// The variant or the region in review, with its contig in view.
+    pub current: Option<(usize, Item)>,
     /// The words that somebody typed as the note of the variant in review. Without them, the
     /// field shows the note of the mark of the variant.
     pub draft: Option<String>,
 }
 
-/// The variant of a track at a place, in all of its loaded data, also when the filter hides
-/// it.
-fn variant_at(track: &Track, contig: usize, position: u64) -> Option<&Variant> {
+/// The variant of a track that a jump found, in all of its loaded data, also when the filter
+/// hides it.
+fn variant_at<'a>(track: &'a Track, contig: usize, item: &Item) -> Option<&'a Variant> {
     let (loaded, data) = track.slot.loaded.as_ref()?;
     let Content::Variants(calls) = &data.content else {
         return None;
     };
     let found = (*loaded == contig).then_some(&calls.variants)?;
-    found
-        .iter()
-        .find(|variant| variant.span.start() == position)
+    found.iter().find(|variant| item.is(variant))
 }
 
 /// The feature of a track with a region, or else a feature with the start of the region, in the
@@ -96,12 +94,12 @@ fn feature_at(track: &Track, contig: usize, region: Region) -> Option<&Feature> 
 }
 
 /// The key of a variant or a region of a track in its review, and its ID.
-fn key_at(track: &Track, (contig, region): (usize, Region)) -> Option<(Key, String)> {
+fn key_at(track: &Track, contig: usize, item: &Item) -> Option<(Key, String)> {
     if track.source.has_variants() {
-        let variant = variant_at(track, contig, region.start())?;
+        let variant = variant_at(track, contig, item)?;
         return Some((track.review_key(contig, variant)?, variant.id.clone()));
     }
-    let feature = feature_at(track, contig, region)?;
+    let feature = feature_at(track, contig, item.span)?;
     let key = track.region_key(contig, feature.span())?;
     // A line of a session has the words of a mark with spaces between them, so a name has none.
     let name: Vec<&str> = feature.name().split_whitespace().collect();
@@ -117,12 +115,13 @@ fn can_copy(track: &Track) -> bool {
 
 /// The words of the variant in review, for example "chr1:12,346 A > G rs123", or of the region,
 /// for example "chr1:101-900 BRCA1".
-fn place_words(session: &Session, track: &Track, current: Option<(usize, Region)>) -> String {
+fn place_words(session: &Session, track: &Track, current: Option<&(usize, Item)>) -> String {
     let variants = track.source.has_variants();
-    let Some((contig, region)) = current else {
+    let Some((contig, item)) = current else {
         let what = if variants { "variant" } else { "region" };
         return format!("Finding a {what}…");
     };
+    let (contig, region) = (*contig, item.span);
     if !variants {
         let place = session.region_text(contig, region);
         return match feature_at(track, contig, region) {
@@ -130,11 +129,10 @@ fn place_words(session: &Session, track: &Track, current: Option<(usize, Region)
             None => place,
         };
     }
-    let position = region.start();
     let name = &session.reference.assembly.contigs()[contig].name;
     let counting = session.counting();
-    let place = format!("{name}:{}", counting.place(position));
-    let Some(variant) = variant_at(track, contig, position) else {
+    let place = format!("{name}:{}", counting.place(region.start()));
+    let Some(variant) = variant_at(track, contig, item) else {
         return place;
     };
     let change = card::change(variant, counting);
@@ -266,26 +264,28 @@ impl Genie {
             return self.inform(words.to_owned());
         }
         let start = session.destination().visible().start();
+        let from = (session.contig, Origin::Position(start.saturating_sub(1)));
         self.review = Some(Reviewer {
             track: id,
             current: None,
             draft: None,
         });
-        self.jump_at(id, true, start.saturating_sub(1))
+        self.jump_at(id, true, from)
     }
 
-    /// Goes to the next or the previous variant from the variant in review.
+    /// Goes to the next or the previous variant from the variant in review. Variants or regions
+    /// with the same start come one after the other.
     pub(super) fn step_review(&mut self, forward: bool) -> Task<Message> {
         let Some(review) = &mut self.review else {
             return Task::none();
         };
         let id = review.track;
-        let from = review.current.map(|(_, region)| region.start());
+        let current = review.current.clone();
         review.draft = None;
-        let Some(position) = from.or_else(|| self.jump_from()) else {
-            return Task::none();
+        let Some((contig, item)) = current else {
+            return self.jump(id, forward);
         };
-        self.jump_at(id, forward, position)
+        self.jump_at(id, forward, (contig, Origin::Item(item)))
     }
 
     /// The place to show for a variant or a region that the review goes to. For a variant, the view
@@ -307,9 +307,9 @@ impl Genie {
     }
 
     /// Takes the variant or the region that a jump found as the one in review.
-    pub(super) fn reviewed_at(&mut self, id: u64, contig: usize, span: Region) {
+    pub(super) fn reviewed_at(&mut self, id: u64, contig: usize, item: Item) {
         if let Some(review) = self.review.as_mut().filter(|review| review.track == id) {
-            review.current = Some((contig, span));
+            review.current = Some((contig, item));
             review.draft = None;
         }
     }
@@ -317,13 +317,13 @@ impl Genie {
     /// The key of the variant in review, with its ID and its mark.
     fn in_review(&self) -> Option<(u64, Key, String, Option<Review>)> {
         let review = self.review.as_ref()?;
-        let current = review.current?;
+        let (contig, item) = review.current.as_ref()?;
         let session = self.session.as_ref()?;
         let track = session
             .tracks
             .iter()
             .find(|track| track.id == review.track)?;
-        let (key, id) = key_at(track, current)?;
+        let (key, id) = key_at(track, *contig, item)?;
         let mark = track.reviews.get(&key).cloned();
         Some((track.id, key, id, mark))
     }
@@ -422,8 +422,8 @@ impl Genie {
             .find(|track| track.id == review.track)?;
         let variants = track.source.has_variants();
         let what = if variants { "variant" } else { "region" };
-        let mark = review.current.and_then(|current| {
-            let (key, _) = key_at(track, current)?;
+        let mark = review.current.as_ref().and_then(|(contig, item)| {
+            let (key, _) = key_at(track, *contig, item)?;
             track.reviews.get(&key)
         });
         let below = tooltip::Position::Bottom;
@@ -457,7 +457,7 @@ impl Genie {
             .on_press(Message::Review(Reviewing::Export));
         let bar = row![
             text("Review").size(11).style(style::muted),
-            text(place_words(session, track, review.current))
+            text(place_words(session, track, review.current.as_ref()))
                 .size(11)
                 .font(font::MONO)
                 .width(PLACE_WIDTH)

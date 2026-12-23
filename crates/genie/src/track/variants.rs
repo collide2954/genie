@@ -313,16 +313,6 @@ impl VariantFile {
         }
     }
 
-    pub fn spans(
-        &self,
-        location: &Location,
-        contig: &str,
-        region: Region,
-    ) -> Result<Vec<Region>, String> {
-        let variants = self.variants(location, contig, region)?;
-        Ok(variants.iter().map(|variant| variant.span).collect())
-    }
-
     pub fn variants(
         &self,
         location: &Location,
