@@ -12,6 +12,12 @@ pub const LEAST_BINS: usize = 5;
 /// The largest p of the split of a segment, after the correction for the number of places where
 /// the split could be.
 pub const SPLIT_P: f64 = 0.001;
+/// The usual difference between bins next to each other, in log2, under which bins do not join.
+pub const SMOOTH: f64 = 0.3;
+/// The fewest bins that can join. Fewer bins do not show how much noise they have.
+const LEAST_JOINED: usize = 10;
+/// The most windows of an index that join to one bin.
+pub const MOST_JOINED: usize = 64;
 
 /// A bin, with its span, the depth of each file over its usual depth, and the log2 of their
 /// ratio.
@@ -32,13 +38,9 @@ pub struct Segment {
     pub mean: f64,
 }
 
-/// The median of the values above 0, or nothing when no value is above 0.
-pub fn median(values: &[f64]) -> Option<f64> {
-    let mut found: Vec<f64> = values
-        .iter()
-        .copied()
-        .filter(|value| *value > 0.0)
-        .collect();
+/// The median of values, or nothing without values.
+pub fn median(values: impl IntoIterator<Item = f64>) -> Option<f64> {
+    let mut found: Vec<f64> = values.into_iter().collect();
     if found.is_empty() {
         return None;
     }
@@ -71,6 +73,34 @@ pub fn ratios(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> 
             }
         })
         .collect()
+}
+
+/// The bins of two files as `ratios` gives them, for dots. Bins with much noise join in twos,
+/// again and again, until the bins next to each other are almost the same. An index gives the
+/// depth of long reads only roughly in each window, but well in larger parts.
+pub fn joined(spans: &[Region], depths: (&[f64], &[f64]), usual: (f64, f64)) -> Vec<Bin> {
+    let mut size = 1;
+    loop {
+        let mean = |values: &[f64]| -> Vec<f64> {
+            values
+                .chunks(size)
+                .map(|part| part.iter().sum::<f64>() / part.len() as f64)
+                .collect()
+        };
+        let wide: Vec<Region> = spans
+            .chunks(size)
+            .map(|part| part[0].hull(part[part.len() - 1]))
+            .collect();
+        let bins = ratios(&wide, (&mean(depths.0), &mean(depths.1)), usual);
+        let steps = bins
+            .windows(2)
+            .map(|pair| (pair[1].ratio - pair[0].ratio).abs());
+        let noisy = median(steps).is_some_and(|step| step > SMOOTH);
+        if !noisy || bins.len() < LEAST_JOINED || size == MOST_JOINED {
+            return bins;
+        }
+        size *= 2;
+    }
 }
 
 /// Counts the reads of a region in bins. Each read is one record in total, and its bases are in
@@ -283,7 +313,7 @@ pub(crate) fn ln_gamma(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bin, Counter, LEAST_BINS, median, ratios, segments, two_sided};
+    use super::{Bin, Counter, LEAST_BINS, joined, median, ratios, segments, two_sided};
     use crate::Region;
     use crate::alignment::{Alignment, Op, Tags};
 
@@ -334,9 +364,9 @@ mod tests {
 
     #[test]
     fn depths_go_over_the_median_of_their_file() {
-        assert_eq!(median(&[0.0, 4.0, 1.0, 9.0]), Some(4.0));
-        assert_eq!(median(&[3.0, 1.0]), Some(2.0));
-        assert_eq!(median(&[0.0]), None);
+        assert_eq!(median([4.0, 1.0, 9.0]), Some(4.0));
+        assert_eq!(median([3.0, 1.0]), Some(2.0));
+        assert_eq!(median([]), None);
         let spans = [
             Region::between(0, 10),
             Region::between(10, 20),
@@ -352,6 +382,62 @@ mod tests {
         assert!(found[1].ratio.abs() < 1e-12);
         assert!((found[0].first - 2.0).abs() < 1e-12);
         assert_eq!(ratios(&spans, (&[1.0; 3], &[1.0; 3]), (0.0, 1.0)), []);
+    }
+
+    /// Depths over their usual depth, as `ratios` takes them, for bins of 1 kb.
+    fn joined_bins(first: &[f64], second: &[f64]) -> Vec<Bin> {
+        let spans: Vec<Region> = bins(first).iter().map(|bin| bin.span).collect();
+        joined(&spans, (first, second), (1.0, 1.0))
+    }
+
+    /// The index of a file of long reads gives most reads to some of the windows. The bins join
+    /// until the bins next to each other are almost the same. Also the windows without reads
+    /// count in the joined bins.
+    #[test]
+    fn bins_with_much_noise_join() {
+        let first: Vec<f64> = (0..64)
+            .map(|index| [0.125, 1.0, 0.5, 2.375][index % 4])
+            .collect();
+        let second: Vec<f64> = (0..64)
+            .map(|index| [1.5, 0.0, 0.375, 0.125][index % 4])
+            .collect();
+        let found = joined_bins(&first, &second);
+        assert_eq!(found.len(), 16);
+        assert_eq!(found[1].span, Region::between(4_000, 8_000));
+        for bin in found {
+            assert_eq!((bin.first, bin.second, bin.ratio), (1.0, 0.5, 1.0));
+        }
+    }
+
+    /// Short reads have little noise, so each bin stays. A step between two ratios is not noise.
+    #[test]
+    fn bins_with_little_noise_stay() {
+        let first: Vec<f64> = (0..101)
+            .map(|index| (noise(index) + if index < 40 { 0.0 } else { 1.0 }).exp2())
+            .collect();
+        let found = joined_bins(&first, &[1.0; 101]);
+        assert_eq!(found.len(), 101);
+        assert_eq!(joined_bins(&[2.0; 9], &[1.0; 9]).len(), 9);
+        assert_eq!(joined_bins(&[], &[]), []);
+    }
+
+    /// A few bins do not show their noise.
+    #[test]
+    fn a_few_bins_do_not_join() {
+        let first = [1.0, 8.0, 2.0, 16.0, 1.0, 4.0, 1.0, 9.0, 1.0, 4.0];
+        assert_eq!(joined_bins(&first[..9], &[1.0; 9]).len(), 9);
+        assert_eq!(joined_bins(&first, &[1.0; 10]).len(), 5);
+    }
+
+    /// Bins that stay noisy at all sizes join up to 64 windows. The last bin can have fewer.
+    #[test]
+    fn joined_bins_have_a_largest_size() {
+        let first: Vec<f64> = (0_i32..1_300)
+            .map(|index| 1.5_f64.powi(index.count_ones().cast_signed()))
+            .collect();
+        let found = joined_bins(&first, &[1.0; 1_300]);
+        assert_eq!(found.len(), 21);
+        assert_eq!(found[20].span, Region::between(1_280_000, 1_300_000));
     }
 
     /// A read counts as one record. Its bases are in all the bins that it covers, not only in the

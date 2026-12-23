@@ -99,11 +99,11 @@ impl Depths {
     }
 }
 
-/// The bins of the indexes over a whole contig, and the segments of the bins. The usual depth of
-/// each file is in the unit of its index.
+/// The bins of the indexes over a whole contig, joined for the dots, and the segments of the
+/// single bins. The usual depth of each file is in the unit of its index.
 #[derive(Debug)]
 struct Whole {
-    bins: Vec<Bin>,
+    dots: Vec<Bin>,
     usual: (f64, f64),
     segments: Vec<Segment>,
 }
@@ -166,7 +166,7 @@ impl RatioFile {
             (bins, true)
         } else {
             let bins = whole
-                .bins
+                .dots
                 .iter()
                 .filter(|bin| bin.span.intersection(region).is_some())
                 .copied()
@@ -197,16 +197,15 @@ impl RatioFile {
         };
         let usual = (usual(first)?, usual(second)?);
         let depths = |input: &Input| indexed(&input.source, &input.contig, input.length);
-        let bins = match (depths(first), depths(second)) {
-            (Some((spans, a)), Some((_, b))) => depth::ratios(&spans, (&a, &b), usual),
-            // An index has nothing for a contig without reads.
-            _ => Vec::new(),
+        // An index has nothing for a contig without reads.
+        let (spans, a, b) = match (depths(first), depths(second)) {
+            (Some((spans, a)), Some((_, b))) => (spans, a, b),
+            _ => Default::default(),
         };
-        let segments = depth::segments(&bins);
         let whole = Arc::new(Whole {
-            bins,
+            dots: depth::joined(&spans, (&a, &b), usual),
             usual,
-            segments,
+            segments: depth::segments(&depth::ratios(&spans, (&a, &b), usual)),
         });
         kept.wholes.insert(key, Arc::clone(&whole));
         Ok(whole)
@@ -216,13 +215,12 @@ impl RatioFile {
 /// The usual depth of a read file, from its index alone. It is the median of the windows with
 /// reads of all main chromosomes. So the gain or the loss of a whole chromosome shows.
 fn usual_depth(input: &Input) -> Option<f64> {
-    let depths: Vec<f64> = input
+    let depths = input
         .genome
         .iter()
         .filter_map(|(contig, length)| indexed(&input.source, contig, *length))
-        .flat_map(|(_, depths)| depths)
-        .collect();
-    depth::median(&depths)
+        .flat_map(|(_, depths)| depths);
+    depth::median(depths.filter(|depth| *depth > 0.0))
 }
 
 /// The bins of a region and a value for each one.
