@@ -203,7 +203,7 @@ pub fn tag(
 
 #[cfg(test)]
 mod tests {
-    use super::{Pairs, Phased, Votes, phase_of, phase_set};
+    use super::{LEAST_QUALITY, Pairs, Phased, Votes, phase_of, phase_set};
     use crate::alignment::{Alignment, Op, PAIRED, Tags};
 
     fn read(start: u64, cigar: &[(Op, u32)], bases: &str, low: &[usize]) -> Alignment {
@@ -282,6 +282,11 @@ mod tests {
         assert_eq!(found("nnnnnnAnnn", &[]), Some(2));
         assert_eq!(found("nnAnTnGnnn", &[2, 4]), Some(1));
         assert_eq!(found("nnAnCnGnnn", &[2, 4, 6]), None);
+        let mut edge = read(8, &all, "nnAnnnnnnn", &[]);
+        edge.qualities[2] = LEAST_QUALITY;
+        assert_eq!(haplotype(&edge, &sites()), Some(1));
+        edge.qualities[2] = LEAST_QUALITY - 1;
+        assert_eq!(haplotype(&edge, &sites()), None);
         let other_base = read(13, &all, "nCnnnnnnnn", &[]);
         assert_eq!(haplotype(&other_base, &sites()), None);
     }
@@ -300,6 +305,9 @@ mod tests {
         );
         let both = read(8, &deleted, "nnAnGnnn", &[]);
         assert_eq!(haplotype(&both, &sites()), Some(1));
+        // The base after the deletion is not the base at 12, which is the first one that is missing.
+        let next = read(8, &deleted, "nnAnTnnn", &[]);
+        assert_eq!(haplotype(&next, &sites()), Some(1));
     }
 
     #[test]
@@ -371,6 +379,9 @@ mod tests {
             (swapped.tags.phase, swapped.tags.phase_from_vcf),
             (Some(1), true)
         );
+        let mut first = read(8, &all, "nnAnCnGnnn", &[]);
+        assert_eq!(tag(&mut first, &sites(), &[5]), Some(5));
+        assert_eq!(first.tags.phase, Some(2));
         let mut other_set = read(8, &all, "nnGnTnAnnn", &[]);
         assert_eq!(tag(&mut other_set, &sites(), &[9]), Some(5));
         assert_eq!(other_set.tags.phase, Some(2));
