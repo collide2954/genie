@@ -13,8 +13,11 @@ use genie_core::{Region, Strand};
 use crate::{Error, Reason, vcf};
 
 /// The most bases of the segments and the most steps of the walks.
-const BASES: usize = 1 << 30;
-const STEPS: usize = 200_000_000;
+const MOST: Most = Most {
+    segments: 1 << 31,
+    bases: 1 << 30,
+    steps: 200_000_000,
+};
 /// The longest allele that a record has as bases. A longer one has a symbol and its length.
 const LONGEST: u64 = 1_000;
 /// The most segments of an allele that a record names.
@@ -29,6 +32,14 @@ pub fn is_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let name = name.strip_suffix(".gz").unwrap_or(&name);
     [".gfa", ".rgfa"].iter().any(|end| name.ends_with(end))
+}
+
+/// The most segments, bases of segments, and steps of walks that genie reads.
+#[derive(Clone, Copy)]
+struct Most {
+    segments: usize,
+    bases: usize,
+    steps: usize,
 }
 
 /// A graph with the sequences and the names of its segments.
@@ -97,7 +108,7 @@ fn tag<'a>(fields: impl Iterator<Item = &'a str>, name: &str) -> Option<&'a str>
 }
 
 impl Segments {
-    fn line(&mut self, line: &str) -> Result<(), Reason> {
+    fn line(&mut self, line: &str, most: Most) -> Result<(), Reason> {
         let mut fields = line.split('\t');
         match fields.next() {
             Some("H") => {
@@ -109,7 +120,7 @@ impl Segments {
                 let names = names.split([' ', ',']).filter(|name| !name.is_empty());
                 self.references.extend(names.map(str::to_owned));
             }
-            Some("S") => self.segment(fields)?,
+            Some("S") => self.segment(fields, most)?,
             _ => {}
         }
         Ok(())
@@ -118,14 +129,12 @@ impl Segments {
     fn segment<'a>(
         &mut self,
         mut fields: impl Iterator<Item = &'a str> + Clone,
+        most: Most,
     ) -> Result<(), Reason> {
         let name = fields.next().ok_or(Reason::MissingField)?;
         let bases = fields.next().ok_or(Reason::MissingField)?;
         let found = &mut self.found;
-        let id = u32::try_from(found.names.len())
-            .ok()
-            .filter(|id| *id < 1 << 31);
-        let id = id.ok_or(Reason::LargeGraph)?;
+        let id = u32::try_from(found.names.len()).map_err(|_| Reason::LargeGraph)?;
         let length = if bases == "*" {
             let length = tag(fields.clone(), "LN:i:").ok_or(Reason::MissingField)?;
             found.starts.push(None);
@@ -137,11 +146,11 @@ impl Segments {
                 .extend(bases.bytes().map(|base| base.to_ascii_uppercase()));
             bases.len() as u64
         };
-        if found.bases.len() > BASES {
-            return Err(Reason::LargeGraph);
-        }
         found.graph.lengths.push(length);
         found.names.push(name.into());
+        if found.names.len() > most.segments || found.bases.len() > most.bases {
+            return Err(Reason::LargeGraph);
+        }
         self.ids.insert(name.into(), id);
         if tag(fields.clone(), "SR:i:") == Some("0")
             && let Some(contig) = tag(fields.clone(), "SN:Z:")
@@ -263,6 +272,8 @@ struct Walks<'a> {
     graph: Graph,
     ids: HashMap<String, usize>,
     steps: usize,
+    /// The most steps of all walks.
+    most: usize,
 }
 
 impl Walks<'_> {
@@ -312,7 +323,7 @@ impl Walks<'_> {
         steps: Vec<Step>,
     ) -> Result<(), Reason> {
         self.steps += steps.len();
-        if self.steps > STEPS {
+        if self.steps > self.most {
             return Err(Reason::LargeGraph);
         }
         let haplotypes = &mut self.graph.haplotypes;
@@ -361,14 +372,23 @@ fn references(haplotypes: &[String], named: &[String]) -> Vec<usize> {
 }
 
 /// Reads a graph. The file opens two times, because its walks can come before its segments.
-pub fn read<R: BufRead>(mut open: impl FnMut() -> Result<R, Error>) -> Result<Pangenome, Error> {
+pub fn read<R: BufRead>(open: impl FnMut() -> Result<R, Error>) -> Result<Pangenome, Error> {
+    read_to(MOST, open)
+}
+
+/// Reads a graph with no more segments, bases and steps than `most`.
+fn read_to<R: BufRead>(
+    most: Most,
+    mut open: impl FnMut() -> Result<R, Error>,
+) -> Result<Pangenome, Error> {
     let mut segments = Segments::default();
-    lines(open()?, |line| segments.line(line))?;
+    lines(open()?, |line| segments.line(line, most))?;
     let mut walks = Walks {
         segments: &segments,
         graph: Graph::default(),
         ids: HashMap::new(),
         steps: 0,
+        most: most.steps,
     };
     lines(open()?, |line| {
         if line.is_empty() {
@@ -577,8 +597,11 @@ mod tests {
     use genie_core::Region;
     use genie_core::variant::{Call, Kind, Sv};
 
-    use super::{LONGEST, NAMED, Pangenome, infos, is_name, path_name, read, references};
+    use super::{
+        LONGEST, Most, NAMED, Pangenome, infos, is_name, path_name, read, read_to, references,
+    };
     use crate::Error;
+    use crate::error::Reason;
 
     /// The walks come before the segments, and the second haplotype of the sample is on the other
     /// strand.
@@ -725,6 +748,42 @@ mod tests {
         let _ = writeln!(text, "P\tref\ta+,b+\t*\nP\tx\ta+,{steps},b+\t*");
         let line = records(&graph(&text).unwrap(), "ref", &[1]).remove(0);
         assert!(line.contains(">18>19…\tGT"), "{line}");
+        let text = text.replace(&steps, steps.strip_prefix("0+,").unwrap());
+        let line = records(&graph(&text).unwrap(), "ref", &[1]).remove(0);
+        assert!(line.contains(">19>20\tGT"), "{line}");
+    }
+
+    /// The header names the samples of the references. Else their names tell it.
+    #[test]
+    fn headers_name_the_references() {
+        let walks = WALKS.replace("RS:Z:GRCh38 CHM13", "RS:Z:HG002");
+        let found = graph(&walks).unwrap().graph;
+        assert_eq!(found.haplotypes[found.references[0]], "HG002#1");
+        assert_eq!(found.references.len(), 2);
+    }
+
+    #[test]
+    fn graphs_have_a_limit() {
+        let text = "S\t1\tACG\nS\t2\tTT\nW\ta\t0\tx\t0\t5\t>1>2\nP\tb\t1+\t*\n";
+        let read = |segments, bases, steps| {
+            let most = Most {
+                segments,
+                bases,
+                steps,
+            };
+            read_to(most, || Ok(text.as_bytes())).map_err(|error| error.to_string())
+        };
+        assert_eq!(read(2, 5, 3).unwrap().graph.walks.len(), 2);
+        let large = |line| {
+            Error::Format {
+                line,
+                reason: Reason::LargeGraph,
+            }
+            .to_string()
+        };
+        assert_eq!(read(1, 5, 3).err(), Some(large(2)));
+        assert_eq!(read(2, 4, 3).err(), Some(large(2)));
+        assert_eq!(read(2, 5, 2).err(), Some(large(4)));
     }
 
     #[test]
