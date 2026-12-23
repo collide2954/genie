@@ -62,6 +62,7 @@ pub mod support;
 pub mod taxa;
 mod tile;
 pub mod trio;
+pub mod typing;
 pub mod variant;
 mod viewport;
 pub mod waterfall;

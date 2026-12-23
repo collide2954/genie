@@ -132,7 +132,7 @@ impl Stretch {
 
 /// The form of a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Form {
+pub(crate) enum Form {
     Base,
     Insertion,
     Deletion,
@@ -140,7 +140,7 @@ enum Form {
     Mixed,
 }
 
-fn form(change: &Change) -> Form {
+pub(crate) fn form(change: &Change) -> Form {
     let (old, new) = (change.reference.as_bytes(), change.alternate.as_bytes());
     match (old.len(), new.len()) {
         (1, 1) => Form::Base,
@@ -165,7 +165,7 @@ fn stretch(change: &Change) -> Stretch {
 
 /// The smallest changes that put bases in the place of a region. Nothing when the region is not in
 /// the bases of the genome.
-fn parts(genome: &Reference, region: Region, new: &str) -> Option<Vec<Change>> {
+pub(crate) fn parts(genome: &Reference, region: Region, new: &str) -> Option<Vec<Change>> {
     genome.text(region.start(), region.end())?;
     let Some(whole) = Change::of(genome.bases, genome.start, region, new) else {
         return Some(Vec::new());
