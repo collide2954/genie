@@ -40,6 +40,78 @@
 </div>
 <div class="wrap prose release">
 
+<h2 id="unreleased">Unreleased</h2>
+<h3 id="new-views">New views</h3>
+<ul>
+<li><b>Circular view</b> shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.</li>
+<li><b>Exon view</b> shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.</li>
+<li><b>Protein view</b> shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. <b>Structure…</b> adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.</li>
+<li><b>Dot plot with itself</b> compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.</li>
+<li>A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.</li>
+<li><b>Signal around features</b> lines up the signal tracks around the features of a track, as <code>deepTools</code> does. Each signal has a profile of the means and a heatmap with a row for each feature.</li>
+</ul>
+<h3 id="reads">Reads</h3>
+<ul>
+<li><b>Call variants</b> in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual tells how many variants of the HG002 benchmark of Genome in a Bottle it finds.</li>
+<li><b>Consensus</b> shows what most of the reads have, in a lane for each haplotype or each other group. It can be saved as FASTA, or as a table of what differs from the reference.</li>
+<li><b>Read quality</b> shows histograms of the insert sizes, the lengths, the mapping qualities and the base qualities of the reads in view.</li>
+<li><b>Exon depth</b> lists the exons of genes or of a panel that have a low depth in the read tracks.</li>
+<li><b>Allele expression</b> counts the RNA reads of the two alleles of each gene, over the heterozygous SNVs of the sample. It lists the genes that are out of balance.</li>
+<li>A line under the coverage marks the windows where down-sampling left reads out. Its card counts them.</li>
+</ul>
+<h3 id="variants">Variants</h3>
+<ul>
+<li>The locus box goes to a variant by its rs number or its name of the Human Genome Variation Society (HGVS), for example <code>rs6265</code> or <code>NM_000546.6:c.215C&gt;G</code>. genie looks in the open tracks. If they do not have the variant, a click on <b>Ask Ensembl</b> sends the name to Ensembl.</li>
+<li>Two variant tracks compare with each other. A strip, the cards, the filters and the variant table show which variants both files have, which have another genotype, and which only one file has.</li>
+<li><b>Variant reads</b> counts the reads with each variant in each read track. With a tumor and a normal sample, it finds the variants that the normal sample does not have.</li>
+<li><b>Ask AlphaMissense</b> in the open card of a variant on hg38 or hg19 shows how likely the change of an amino acid causes disease. genie reads the score from UCSC after the click.</li>
+<li>A pangenome graph in a graphical fragment assembly (GFA) file opens as a variant track, with a row for each haplotype. A lane draws the other alleles as segments over the reference, and VCF tracks can show the same lane.</li>
+<li>The review also goes through the regions of a feature track, and marks each one pass, fail or not sure.</li>
+</ul>
+<h3 id="files-on-the-web">Files on the web</h3>
+<ul>
+<li>Reads and variants open from <code>htsget</code> servers, which send the data of a region in place of a file.</li>
+<li>Tracks from the web can have offline copies. With the offline copy of the genome, they show without a network.</li>
+</ul>
+<h3 id="web-pages">Web pages</h3>
+<ul>
+<li>The export dialog and <code>genie page</code> save the view as one web page, with its data and the web viewer in it. The page opens without a network.</li>
+<li><code>genie report</code> writes a web page with a table of variants and the tracks at each one.</li>
+<li>The web viewer shows reads, signals, GFF3 and GTF files, Hi-C maps and the links of BEDPE files. <code>genie page</code> and the export dialog cut the files to the region of the page. The viewer can also read BAM, CRAM and bigWig files on a server, and asks only for the parts in view.</li>
+<li>Read tracks of the web viewer have the groups by haplotype and the consensus.</li>
+<li>Pages step through a list of views with <b>Back</b> and <b>Next</b>. Links in the text of a Quarto document show a locus or a view in the viewer.</li>
+<li>A page has a link to its view, and the locus box of genie takes such a link.</li>
+</ul>
+<h3 id="keyboard">Keyboard</h3>
+<ul>
+<li>The keyboard reaches each button, menu and track, in the app and in the web viewer. A screen reader can use the web viewer.</li>
+<li>The letter N has a gray that stays apart from A for people with color blindness.</li>
+</ul>
+<h3 id="fixes">Fixes</h3>
+<ul>
+<li>The first region of a view follows its drag. Before, it stayed one base wide.</li>
+<li>A load error shows only at the place that failed. Before, it stayed on the track in each view.</li>
+<li>On a computer without a graphics card, cards stay readable and new labels leave nothing of the old ones. Before, the shadow of a card got darker until the card was black.</li>
+<li>The HGVS names of variants are right in more cases. These are inversions, new and lost stop codons, silent changes of two codons, the selenocysteine of a gene, and start codons other than ATG. In GTF files, the coding part now includes the stop codon, so the variants after it have the right names, such as <code>c.*1</code> where <code>c.*4</code> was.</li>
+<li>The review goes to each of the variants at one position, and a mark goes to the variant in view. Before, it went to the first one and skipped the others.</li>
+<li>The two alleles of a tandem repeat can differ by one copy. Without haplotypes, genie showed one allele for such a repeat before, and noisy reads often made a second one.</li>
+<li><b>Phase by</b> finds the haplotype of a read from one phased SNV, and the two mates of a pair have the same haplotype. Before, most short reads stayed without one.</li>
+<li>The methylation lane shows 5mC first when the reads have it. Bases that the MM tag leaves out count as not modified, unless the tag says that they are unknown.</li>
+<li>A depth ratio shows the copy number of long reads in narrow and in wide views. Its segments also show a short gain or loss in the middle of a chromosome.</li>
+<li><b>Splicing difference</b> counts each read or read pair one time at the sites of a junction. Before, the percent spliced in (PSI) of a skipped exon was wrong, and p was too small.</li>
+<li><b>Observed/expected</b> of a cooler file counts the pairs of bins without a contact, as Juicer does. Before, far contacts were too pale.</li>
+<li>The gene files of UCSC, NCBI, Ensembl and GENCODE show only their transcripts, each with the name of its gene. The card shows the ID of the transcript, and the locus box finds it. Before, UTR lines, stop codons and whole contigs were features too.</li>
+<li>Bacterial genes in GFF3 and GTF files have their names, and each protein of a gene is a feature. The locus box finds a gene by its locus tag, such as <code>b0149</code>.</li>
+<li>A breakend shows its arc also when the file writes the name of the contig in capitals, as SnpEff does. The length of an insertion comes from the fields of nanomonsv and DELLY too.</li>
+<li>The LD of variants with missing calls is ready about 20 times faster.</li>
+<li>The B-allele frequency lane of a whole chromosome shows its bands. Before, it was a solid block.</li>
+<li>A track that genie must sort or index first keeps its place in the session and its links to other tracks.</li>
+<li>A card goes away when the view jumps to another place or when the track under it changes.</li>
+<li>The view of the whole genome shows the same kind of data for short and long chromosomes. The density of features is the mean of each pixel. Before, it was the highest value.</li>
+<li>A narrow title bar hides only the buttons without room. A narrow figure leaves out a scale bar without room beside the title.</li>
+<li>The hints of narrow panels start after the name of the lane, so the name does not cover them.</li>
+<li>An open menu takes the pointer from what is under it, so the tooltip of its button does not cover its first item. The genie menu is wide enough for its keys.</li>
+</ul>
 <h2 id="v0.4.0">0.4.0 <a href="https://github.com/collide2954/genie/releases/tag/v0.4.0">Release page</a></h2>
 <p>genie shows isoforms, epialleles, LD, motif sites and the genomes of other species, and it designs primers. You can annotate the tracks, change the look and the keys in a settings window, and show genie in a web page.</p>
 <h3 id="new-tracks">New tracks</h3>

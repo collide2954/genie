@@ -1,5 +1,78 @@
 # Changelog
 
+## Unreleased
+
+### New views
+
+- **Circular view** shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.
+- **Exon view** shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.
+- **Protein view** shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. **Structure…** adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.
+- **Dot plot with itself** compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.
+- A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.
+- **Signal around features** lines up the signal tracks around the features of a track, as `deepTools` does. Each signal has a profile of the means and a heatmap with a row for each feature.
+
+### Reads
+
+- **Call variants** in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual tells how many variants of the HG002 benchmark of Genome in a Bottle it finds.
+- **Consensus** shows what most of the reads have, in a lane for each haplotype or each other group. It can be saved as FASTA, or as a table of what differs from the reference.
+- **Read quality** shows histograms of the insert sizes, the lengths, the mapping qualities and the base qualities of the reads in view.
+- **Exon depth** lists the exons of genes or of a panel that have a low depth in the read tracks.
+- **Allele expression** counts the RNA reads of the two alleles of each gene, over the heterozygous SNVs of the sample. It lists the genes that are out of balance.
+- A line under the coverage marks the windows where down-sampling left reads out. Its card counts them.
+
+### Variants
+
+- The locus box goes to a variant by its rs number or its name of the Human Genome Variation Society (HGVS), for example `rs6265` or `NM_000546.6:c.215C>G`. genie looks in the open tracks. If they do not have the variant, a click on **Ask Ensembl** sends the name to Ensembl.
+- Two variant tracks compare with each other. A strip, the cards, the filters and the variant table show which variants both files have, which have another genotype, and which only one file has.
+- **Variant reads** counts the reads with each variant in each read track. With a tumor and a normal sample, it finds the variants that the normal sample does not have.
+- **Ask AlphaMissense** in the open card of a variant on hg38 or hg19 shows how likely the change of an amino acid causes disease. genie reads the score from UCSC after the click.
+- A pangenome graph in a graphical fragment assembly (GFA) file opens as a variant track, with a row for each haplotype. A lane draws the other alleles as segments over the reference, and VCF tracks can show the same lane.
+- The review also goes through the regions of a feature track, and marks each one pass, fail or not sure.
+
+### Files on the web
+
+- Reads and variants open from `htsget` servers, which send the data of a region in place of a file.
+- Tracks from the web can have offline copies. With the offline copy of the genome, they show without a network.
+
+### Web pages
+
+- The export dialog and `genie page` save the view as one web page, with its data and the web viewer in it. The page opens without a network.
+- `genie report` writes a web page with a table of variants and the tracks at each one.
+- The web viewer shows reads, signals, GFF3 and GTF files, Hi-C maps and the links of BEDPE files. `genie page` and the export dialog cut the files to the region of the page. The viewer can also read BAM, CRAM and bigWig files on a server, and asks only for the parts in view.
+- Read tracks of the web viewer have the groups by haplotype and the consensus.
+- Pages step through a list of views with **Back** and **Next**. Links in the text of a Quarto document show a locus or a view in the viewer.
+- A page has a link to its view, and the locus box of genie takes such a link.
+
+### Keyboard
+
+- The keyboard reaches each button, menu and track, in the app and in the web viewer. A screen reader can use the web viewer.
+- The letter N has a gray that stays apart from A for people with color blindness.
+
+### Fixes
+
+- The first region of a view follows its drag. Before, it stayed one base wide.
+- A load error shows only at the place that failed. Before, it stayed on the track in each view.
+- On a computer without a graphics card, cards stay readable and new labels leave nothing of the old ones. Before, the shadow of a card got darker until the card was black.
+- The HGVS names of variants are right in more cases. These are inversions, new and lost stop codons, silent changes of two codons, the selenocysteine of a gene, and start codons other than ATG. In GTF files, the coding part now includes the stop codon, so the variants after it have the right names, such as `c.*1` where `c.*4` was.
+- The review goes to each of the variants at one position, and a mark goes to the variant in view. Before, it went to the first one and skipped the others.
+- The two alleles of a tandem repeat can differ by one copy. Without haplotypes, genie showed one allele for such a repeat before, and noisy reads often made a second one.
+- **Phase by** finds the haplotype of a read from one phased SNV, and the two mates of a pair have the same haplotype. Before, most short reads stayed without one.
+- The methylation lane shows 5mC first when the reads have it. Bases that the MM tag leaves out count as not modified, unless the tag says that they are unknown.
+- A depth ratio shows the copy number of long reads in narrow and in wide views. Its segments also show a short gain or loss in the middle of a chromosome.
+- **Splicing difference** counts each read or read pair one time at the sites of a junction. Before, the percent spliced in (PSI) of a skipped exon was wrong, and p was too small.
+- **Observed/expected** of a cooler file counts the pairs of bins without a contact, as Juicer does. Before, far contacts were too pale.
+- The gene files of UCSC, NCBI, Ensembl and GENCODE show only their transcripts, each with the name of its gene. The card shows the ID of the transcript, and the locus box finds it. Before, UTR lines, stop codons and whole contigs were features too.
+- Bacterial genes in GFF3 and GTF files have their names, and each protein of a gene is a feature. The locus box finds a gene by its locus tag, such as `b0149`.
+- A breakend shows its arc also when the file writes the name of the contig in capitals, as SnpEff does. The length of an insertion comes from the fields of nanomonsv and DELLY too.
+- The LD of variants with missing calls is ready about 20 times faster.
+- The B-allele frequency lane of a whole chromosome shows its bands. Before, it was a solid block.
+- A track that genie must sort or index first keeps its place in the session and its links to other tracks.
+- A card goes away when the view jumps to another place or when the track under it changes.
+- The view of the whole genome shows the same kind of data for short and long chromosomes. The density of features is the mean of each pixel. Before, it was the highest value.
+- A narrow title bar hides only the buttons without room. A narrow figure leaves out a scale bar without room beside the title.
+- The hints of narrow panels start after the name of the lane, so the name does not cover them.
+- An open menu takes the pointer from what is under it, so the tooltip of its button does not cover its first item. The genie menu is wide enough for its keys.
+
 ## 0.4.0
 
 genie shows isoforms, epialleles, LD, motif sites and the genomes of other species, and it designs primers. You can annotate the tracks, change the look and the keys in a settings window, and show genie in a web page.
