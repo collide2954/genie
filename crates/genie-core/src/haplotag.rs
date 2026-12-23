@@ -2,7 +2,9 @@
 //! `whatshap haplotag` finds it. Each base of the read at such an SNV votes for the haplotype that
 //! has the base.
 
-use crate::alignment::{Alignment, Op};
+use std::collections::HashMap;
+
+use crate::alignment::{Alignment, Op, PAIRED};
 
 /// The least quality of a base that votes.
 pub const LEAST_QUALITY: u8 = 20;
@@ -18,66 +20,112 @@ pub struct Phased {
     pub set: u64,
 }
 
-/// The haplotype of a read, 1 or 2, from the phased SNVs that it covers, in the order of their
-/// places. It is the haplotype of `phase_of`.
-pub fn haplotype(alignment: &Alignment, sites: &[Phased]) -> Option<i64> {
-    phase_of(alignment, sites).map(|(_, haplotype)| haplotype)
+/// The votes for haplotype 1 and 2 of the bases of a read, or of a read pair, in each phase set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ballot(Vec<(u64, [u32; 2])>);
+
+impl Ballot {
+    /// The votes of a read at the phased SNVs, which are in the order of their places. Each base
+    /// with a quality of `LEAST_QUALITY` or more votes for the haplotype with that base.
+    fn of(alignment: &Alignment, sites: &[Phased]) -> Self {
+        let mut votes = Self::default();
+        let (mut at, mut index) = (alignment.start, 0_usize);
+        for &(op, length) in &alignment.cigar {
+            let size = u64::from(length);
+            match op {
+                Op::Match | Op::Equal | Op::Diff => {
+                    let first = sites.partition_point(|site| site.position < at);
+                    let inside = sites[first..]
+                        .iter()
+                        .take_while(|site| site.position < at + size);
+                    for site in inside {
+                        let offset = index + (site.position - at) as usize;
+                        let Some(&base) = alignment.bases.get(offset) else {
+                            continue;
+                        };
+                        let quality = alignment.qualities.get(offset).copied();
+                        if quality.unwrap_or(u8::MAX) < LEAST_QUALITY {
+                            continue;
+                        }
+                        let base = base.to_ascii_uppercase();
+                        let named = site.bases.iter().position(|&known| known == base);
+                        if let Some(haplotype) = named {
+                            let mut vote = [0, 0];
+                            vote[haplotype] = 1;
+                            votes.add(site.set, vote);
+                        }
+                    }
+                    at += size;
+                    index += length as usize;
+                }
+                Op::Insertion | Op::SoftClip => index += length as usize,
+                Op::Deletion | Op::Skip => at += size,
+                Op::HardClip | Op::Padding => {}
+            }
+        }
+        votes
+    }
+
+    fn add(&mut self, set: u64, votes: [u32; 2]) {
+        if let Some((_, counts)) = self.0.iter_mut().find(|(known, _)| *known == set) {
+            counts[0] += votes[0];
+            counts[1] += votes[1];
+        } else {
+            self.0.push((set, votes));
+        }
+    }
+
+    /// The phase set with the most votes, and the haplotype with the most votes in it. The
+    /// haplotype must have twice the votes of the other one or more.
+    fn winner(&self) -> Option<(u64, i64)> {
+        let (set, counts) = self
+            .0
+            .iter()
+            .max_by_key(|(_, counts)| counts[0] + counts[1])?;
+        let (winner, other, haplotype) = if counts[0] >= counts[1] {
+            (counts[0], counts[1], 1)
+        } else {
+            (counts[1], counts[0], 2)
+        };
+        (winner >= 2 * other).then_some((*set, haplotype))
+    }
+}
+
+/// The votes of the read pairs with a base at a phased SNV, by the names of the reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pairs(HashMap<String, Ballot>);
+
+impl Pairs {
+    /// Adds the votes of a mate of a pair. A read that is not in a pair does not count.
+    pub fn count(&mut self, alignment: &Alignment, sites: &[Phased]) {
+        if !alignment.has(PAIRED) {
+            return;
+        }
+        let votes = Ballot::of(alignment, sites);
+        if votes.0.is_empty() {
+            return;
+        }
+        let pair = self.0.entry(alignment.name.clone()).or_default();
+        for (set, votes) in votes.0 {
+            pair.add(set, votes);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// The phase set and the haplotype of a read, 1 or 2, from the phased SNVs that it covers, in
-/// the order of their places. Each base of the read with a quality of `LEAST_QUALITY` or more
-/// votes for the haplotype with that base, in each phase set apart. The set with the most votes
-/// decides. The read gets its haplotype with more votes when it has twice the votes of the other
-/// one or more. Else the read has no haplotype.
-pub fn phase_of(alignment: &Alignment, sites: &[Phased]) -> Option<(u64, i64)> {
-    let mut votes: Vec<(u64, [u32; 2])> = Vec::new();
-    let (mut at, mut index) = (alignment.start, 0_usize);
-    for &(op, length) in &alignment.cigar {
-        let size = u64::from(length);
-        match op {
-            Op::Match | Op::Equal | Op::Diff => {
-                let first = sites.partition_point(|site| site.position < at);
-                let inside = sites[first..]
-                    .iter()
-                    .take_while(|site| site.position < at + size);
-                for site in inside {
-                    let offset = index + (site.position - at) as usize;
-                    let Some(&base) = alignment.bases.get(offset) else {
-                        continue;
-                    };
-                    let quality = alignment.qualities.get(offset).copied();
-                    if quality.unwrap_or(u8::MAX) < LEAST_QUALITY {
-                        continue;
-                    }
-                    let base = base.to_ascii_uppercase();
-                    let Some(haplotype) = site.bases.iter().position(|&known| known == base) else {
-                        continue;
-                    };
-                    if let Some((_, counts)) = votes.iter_mut().find(|(set, _)| *set == site.set) {
-                        counts[haplotype] += 1;
-                    } else {
-                        let mut counts = [0, 0];
-                        counts[haplotype] = 1;
-                        votes.push((site.set, counts));
-                    }
-                }
-                at += size;
-                index += length as usize;
-            }
-            Op::Insertion | Op::SoftClip => index += length as usize,
-            Op::Deletion | Op::Skip => at += size,
-            Op::HardClip | Op::Padding => {}
-        }
+/// the order of their places. A read of a pair has the votes of its two mates. The votes of each
+/// phase set count apart, and the set with the most votes decides. The read gets its haplotype
+/// with more votes when it has twice the votes of the other one or more. Else the read has no
+/// haplotype.
+pub fn phase_of(alignment: &Alignment, sites: &[Phased], pairs: &Pairs) -> Option<(u64, i64)> {
+    match pairs.0.get(&alignment.name) {
+        Some(votes) if alignment.has(PAIRED) => votes.winner(),
+        _ => Ballot::of(alignment, sites).winner(),
     }
-    let (set, counts) = votes
-        .iter()
-        .max_by_key(|(_, counts)| counts[0] + counts[1])?;
-    let (winner, other, haplotype) = if counts[0] >= counts[1] {
-        (counts[0], counts[1], 1)
-    } else {
-        (counts[1], counts[0], 2)
-    };
-    (winner >= 2 * other).then_some((*set, haplotype))
 }
 
 /// In each phase set, the reads with an HP tag of 1 or 2 that also get a haplotype from the phased
@@ -94,7 +142,7 @@ impl Votes {
             Some(tagged @ (1 | 2)) if !alignment.tags.phase_from_vcf => tagged,
             _ => return,
         };
-        let Some((set, found)) = phase_of(alignment, sites) else {
+        let Some((set, found)) = phase_of(alignment, sites, &Pairs::default()) else {
             return;
         };
         let at = self
@@ -123,11 +171,16 @@ impl Votes {
 /// of `swapped`, 1 and 2 are the other way round. The read notes that its haplotype comes from the
 /// phased SNVs. A read with an HP tag keeps its haplotype. Gives the phase set of the haplotype
 /// that the read gets.
-pub fn tag(alignment: &mut Alignment, sites: &[Phased], swapped: &[u64]) -> Option<u64> {
+pub fn tag(
+    alignment: &mut Alignment,
+    sites: &[Phased],
+    pairs: &Pairs,
+    swapped: &[u64],
+) -> Option<u64> {
     if alignment.tags.phase.is_some() || sites.is_empty() {
         return None;
     }
-    let (set, found) = phase_of(alignment, sites)?;
+    let (set, found) = phase_of(alignment, sites, pairs)?;
     let haplotype = if swapped.contains(&set) {
         3 - found
     } else {
@@ -140,8 +193,8 @@ pub fn tag(alignment: &mut Alignment, sites: &[Phased], swapped: &[u64]) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::{Phased, Votes, haplotype, phase_of, tag};
-    use crate::alignment::{Alignment, Op, Tags};
+    use super::{Pairs, Phased, Votes, phase_of};
+    use crate::alignment::{Alignment, Op, PAIRED, Tags};
 
     fn read(start: u64, cigar: &[(Op, u32)], bases: &str, low: &[usize]) -> Alignment {
         let mut qualities = vec![30; bases.len()];
@@ -159,6 +212,15 @@ mod tests {
             mate: None,
             tags: Tags::default(),
         }
+    }
+
+    /// The haplotype of a read without a mate.
+    fn haplotype(alignment: &Alignment, sites: &[Phased]) -> Option<i64> {
+        phase_of(alignment, sites, &Pairs::default()).map(|(_, haplotype)| haplotype)
+    }
+
+    fn tag(alignment: &mut Alignment, sites: &[Phased], swapped: &[u64]) -> Option<u64> {
+        super::tag(alignment, sites, &Pairs::default(), swapped)
     }
 
     fn site(position: u64, first: u8, second: u8, set: u64) -> Phased {
@@ -307,7 +369,11 @@ mod tests {
         assert_eq!(tag(&mut tagged, &sites(), &[5]), None);
         assert_eq!(tagged.tags.phase, Some(1));
         assert_eq!(
-            phase_of(&read(8, &all, "nnAnCnGnnn", &[]), &sites()),
+            phase_of(
+                &read(8, &all, "nnAnCnGnnn", &[]),
+                &sites(),
+                &Pairs::default()
+            ),
             Some((5, 1))
         );
     }
@@ -324,5 +390,59 @@ mod tests {
         assert_eq!(haplotype(&first, &sites), Some(1));
         let second = read(8, &all, "nnGnTnAnCCCn", &[]);
         assert_eq!(haplotype(&second, &sites), Some(2));
+    }
+
+    /// The two mates of a pair come from one molecule, so they share their votes. A mate without
+    /// an SNV gets the haplotype of the other mate. Reads that are not in a pair vote alone.
+    #[test]
+    fn mates_share_their_votes() {
+        let all = [(Op::Match, 10)];
+        let mate = |name: &str, start: u64, bases: &str| Alignment {
+            name: name.to_owned(),
+            flags: PAIRED,
+            ..read(start, &all, bases, &[])
+        };
+        let sites = [
+            site(10, b'A', b'G', 5),
+            site(110, b'C', b'T', 5),
+            site(112, b'C', b'T', 5),
+            site(114, b'C', b'T', 9),
+        ];
+        let reads = [
+            mate("one", 8, "nnGnnnnnnn"),
+            mate("one", 200, "nnnnnnnnnn"),
+            mate("both", 8, "nnGnnnnnnn"),
+            mate("both", 108, "nnTnCnnnnn"),
+            mate("against", 8, "nnGnnnnnnn"),
+            mate("against", 108, "nnCnnnnnnn"),
+            mate("sets", 8, "nnGnnnnnnn"),
+            mate("sets", 108, "nnTnnnCnnn"),
+            mate("none", 200, "nnnnnnnnnn"),
+        ];
+        let mut pairs = Pairs::default();
+        pairs.count(&reads[1], &sites);
+        assert!(pairs.is_empty());
+        for read in &reads {
+            pairs.count(read, &sites);
+        }
+        assert!(!pairs.is_empty());
+        let found: Vec<Option<(u64, i64)>> = reads
+            .iter()
+            .map(|read| phase_of(read, &sites, &pairs))
+            .collect();
+        let (first, second) = (Some((5, 1)), Some((5, 2)));
+        assert_eq!(first.map(|(set, _)| set), Some(5));
+        assert_eq!(
+            found,
+            [
+                second, second, second, second, None, None, second, second, None
+            ]
+        );
+        let mut alone = read(8, &all, "nnAnnnnnnn", &[]);
+        alone.name = "one".to_owned();
+        assert_eq!(phase_of(&alone, &sites, &pairs), first);
+        let mut single = Pairs::default();
+        single.count(&alone, &sites);
+        assert!(single.is_empty());
     }
 }

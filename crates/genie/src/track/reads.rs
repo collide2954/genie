@@ -2,7 +2,7 @@ use std::io::{self, BufReader, Cursor};
 
 use genie_core::Region;
 use genie_core::alignment::{Alignment, DUPLICATE, Filter, QC_FAIL, SECONDARY, SUPPLEMENTARY};
-use genie_core::haplotag::{self, Phased, Votes};
+use genie_core::haplotag::{self, Pairs, Phased, Votes};
 use genie_core::pileup::{Coverage, Sampler};
 use genie_formats::bgzf::{self, Bgzf};
 use genie_formats::cram::{Cram, crai};
@@ -346,29 +346,33 @@ fn written(
 type Stream<'a> = dyn FnMut(&mut dyn FnMut(Alignment)) -> Result<(), String> + 'a;
 
 /// The reads of a stream that `keeps` keeps, in a new gather. A read without an HP tag gets the
-/// haplotype of the phased SNVs that it covers. In a phase set, most of the reads with an HP tag
-/// and a haplotype from the SNVs can disagree. Then the SNVs name the haplotypes there the other
-/// way round from the tags. The stream is read again, and the reads of that set get the other
-/// haplotype.
+/// haplotype of the phased SNVs that it covers, and the two mates of a pair share their votes.
+/// In a phase set, most of the reads with an HP tag and a haplotype from the SNVs can disagree.
+/// Then the SNVs name the haplotypes there the other way round from the tags. For read pairs and
+/// for such a set, the stream is read again when all the votes are known.
 fn gather_phased(
     new: impl Fn() -> Gather,
     keeps: impl Fn(&Alignment) -> bool,
     phased: &[Phased],
     stream: &mut Stream<'_>,
 ) -> Result<Gather, String> {
-    let (mut votes, mut given) = (Votes::default(), Vec::new());
+    let (mut votes, mut pairs, mut given) = (Votes::default(), Pairs::default(), Vec::new());
     let mut gather = new();
     stream(&mut |mut alignment| {
         if keeps(&alignment) {
             if !phased.is_empty() {
                 votes.count(&alignment, phased);
+                pairs.count(&alignment, phased);
             }
-            if let Some(set) = haplotag::tag(&mut alignment, phased, &[])
+            if let Some(set) = haplotag::tag(&mut alignment, phased, &Pairs::default(), &[])
                 && !given.contains(&set)
             {
                 given.push(set);
             }
-            gather.add(alignment);
+            // The votes of a pair need a second look at the stream, so this gather stops.
+            if pairs.is_empty() {
+                gather.add(alignment);
+            }
         }
     })?;
     let swapped: Vec<u64> = votes
@@ -376,14 +380,14 @@ fn gather_phased(
         .into_iter()
         .filter(|set| given.contains(set))
         .collect();
-    if swapped.is_empty() {
+    if swapped.is_empty() && pairs.is_empty() {
         return Ok(gather);
     }
     drop(gather);
     let mut gather = new();
     stream(&mut |mut alignment| {
         if keeps(&alignment) {
-            haplotag::tag(&mut alignment, phased, &swapped);
+            haplotag::tag(&mut alignment, phased, &pairs, &swapped);
             gather.add(alignment);
         }
     })?;
@@ -393,7 +397,7 @@ fn gather_phased(
 #[cfg(test)]
 mod tests {
     use genie_core::Region;
-    use genie_core::alignment::{Alignment, Op, Tags};
+    use genie_core::alignment::{Alignment, Op, PAIRED, Tags};
     use genie_core::haplotag::Phased;
 
     use super::gather_phased;
@@ -489,5 +493,26 @@ mod tests {
         let (found, passes) = gathered(&[plain]);
         assert_eq!(found, [("plain".to_owned(), Some(2), true)]);
         assert_eq!(passes, 1);
+    }
+
+    /// The mate of a read with phased SNVs has the haplotype of that read, also when the mate
+    /// comes first. The phase set can name the haplotypes the other way round from the HP tags.
+    #[test]
+    fn mates_without_a_phased_snv_take_the_haplotype_of_the_other_mate() {
+        let mut pair = [read("pair", 2, None), read("pair", 2, None)];
+        pair[0].start = 40;
+        for mate in &mut pair {
+            mate.flags = PAIRED;
+        }
+        let (found, passes) = gathered(&pair);
+        let both = [
+            ("pair".to_owned(), Some(2), true),
+            ("pair".to_owned(), Some(2), true),
+        ];
+        assert_eq!((found, passes), (both.to_vec(), 2));
+        let [first, second] = pair;
+        let (found, _) = gathered(&[first, second, read("tagged", 2, Some(1))]);
+        assert_eq!(found[0], ("pair".to_owned(), Some(1), true));
+        assert_eq!(found[1], ("pair".to_owned(), Some(1), true));
     }
 }
