@@ -208,6 +208,8 @@ mod tests {
         for other in [
             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1",
             "",
+            "#6\t100\t.\tA\tC\t.\t.\t.\tGT\t0/1",
+            "\t100\t.\tA\tC\t.\t.\t.\tGT\t0/1",
             "chr6\t100\t.\tA\tC\t.\t.\t.",
             "chr6\t100\t.\tA\tC\t.\t.\t.\tGQ:DP\t50:30",
             "chr6\tx\t.\tA\tC\t.\t.\t.\tGT\t0/1",

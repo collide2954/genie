@@ -330,13 +330,13 @@ fn seen(records: &[&Checked], change: &Change, copies: u8) -> (Seen, Option<Doub
             continue;
         }
         let mut own = Seen::new(has, copies - count(&sights, &[Sight::Lacks, Sight::Other]));
-        if let (Some(set), [first, second], 1, 1) = (
+        if let (Some(set), [_, second], 1, 1) = (
             one.record.set,
             &sights[..],
             own.copies.least,
             own.copies.most,
         ) {
-            let is_second = *first != Sight::Has && *second == Sight::Has;
+            let is_second = *second == Sight::Has;
             own.phase = Some(Phase { set, is_second });
         }
         // Two records of the same change can differ.
@@ -550,7 +550,7 @@ fn altered(
 
 #[cfg(test)]
 mod tests {
-    use super::{Doubt, Record, Shown, region, shown};
+    use super::{Doubt, Form, Record, Shown, form, region, shown, stretch};
     use crate::star::{Allele, Change, Definition, Gene, Phase};
     use crate::{Feature, Region, Strand};
 
@@ -630,6 +630,37 @@ mod tests {
     }
 
     #[test]
+    fn changes_have_a_form_and_a_place() {
+        for (text, wanted, start, end) in [
+            ("5-A-C", Form::Base, 10, 11),
+            ("5-A-AC", Form::Insertion, 11, 12),
+            ("5-ACG-A", Form::Deletion, 12, 15),
+            ("5-A-CC", Form::Mixed, 10, 12),
+            ("5-ACG-T", Form::Mixed, 10, 16),
+            ("5-AC-GT", Form::Mixed, 10, 14),
+        ] {
+            let change = change(text);
+            assert_eq!(form(&change), wanted, "{text}");
+            let place = stretch(&change);
+            assert_eq!((place.start, place.end), (start, end), "{text}");
+        }
+        for (one, two, wanted) in [
+            ("5-A-C", "5-A-G", true),
+            ("5-A-C", "6-A-C", false),
+            ("5-A-C", "5-A-AC", false),
+            ("5-ACG-A", "7-G-C", true),
+            ("5-ACG-A", "5-A-C", false),
+            ("5-ACG-A", "8-T-C", false),
+            ("5-ACG-T", "7-G-GT", true),
+            ("5-ACG-T", "8-T-C", false),
+        ] {
+            let [first, second] = [one, two].map(|text| stretch(&change(text)));
+            assert_eq!(first.meets(second), wanted, "{one} {two}");
+            assert_eq!(second.meets(first), wanted, "{two} {one}");
+        }
+    }
+
+    #[test]
     fn a_genotype_gives_the_copies_of_a_change() {
         for (genotype, expected) in [
             ("0/0", (0, 0)),
@@ -656,6 +687,8 @@ mod tests {
         let near = ["1001 G A 0/1", "1003 T A 1/1", "1002 TT T 0/0"];
         assert_eq!(copies("1002-T-C", &near), (0, 2));
         assert_eq!(doubt("1002-T-C", &near), Some(Doubt::Unlisted));
+        // The record has no genotype, but it is not about the base.
+        assert_eq!(doubt("1002-T-C", &["1002 TT T ./."]), Some(Doubt::Unlisted));
         // A deletion takes the base away, so its copy lacks the change.
         assert_eq!(copies("1002-T-C", &["1001 GTT G 0/1"]), (0, 1));
         assert_eq!(copies("1002-T-C", &["1001 GTT G 1/1"]), (0, 0));
@@ -765,6 +798,22 @@ mod tests {
             assert_eq!(doubt("1002-T-C", &[&record("0/0")]), Some(Doubt::Unlisted));
             assert_eq!(doubt("1030-G-C", &[&record("0/1")]), Some(Doubt::Unlisted));
         }
+        // Another record of the place says that one copy has no base there.
+        assert_eq!(
+            copies("1002-T-C", &["1002 T C ./1", "1002 T G ./1"]),
+            (1, 1)
+        );
+        assert_eq!(
+            copies("1002-T-C", &["1002 T C ./1", "1002 T G,* ./2"]),
+            (1, 1)
+        );
+        // The gap of the first allele is at 1009 too, and the other allele starts after it.
+        for alternate in ["<DEL>", "*"] {
+            let text = format!("1011 A ACA,{alternate} 0/2");
+            assert_eq!(copies("1009-T-TCA", &[&text]), (0, 0), "{alternate}");
+            let two = ["1009 T TCA ./1", text.as_str()];
+            assert_eq!(copies("1009-T-TCA", &two), (1, 2), "{alternate}");
+        }
         // A copy with another base that the caller did not name.
         assert_eq!(copies("1002-T-C", &["1002 T C,<*> 0/2"]), (0, 1));
     }
@@ -852,6 +901,10 @@ mod tests {
         assert_eq!(
             shown("chrX", &["1002 T C 1", "1005 G A ./."]),
             (1, 1, 1, None)
+        );
+        assert_eq!(
+            shown("chrX", &["1000:1020 G <DEL> 1"]),
+            (1, 0, 1, Some(Doubt::Covered))
         );
         let unlisted = Some(Doubt::Unlisted);
         assert_eq!(
