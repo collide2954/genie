@@ -15,6 +15,7 @@ pub mod composition;
 pub mod consensus;
 pub mod contact;
 pub mod cpg;
+pub mod cyp2d6;
 pub mod depth;
 pub mod dotplot;
 pub mod effect;
