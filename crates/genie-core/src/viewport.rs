@@ -337,6 +337,13 @@ mod tests {
     }
 
     #[test]
+    fn retarget_shows_a_contig_from_its_first_base() {
+        let part = Viewport::part(region(400, 500), 100.0);
+        assert_eq!(part.first(), 400);
+        assert_eq!(part.retarget(2_000).first(), 0);
+    }
+
+    #[test]
     fn lerp_ends_exactly_at_both_viewports() {
         let from = Viewport::new(1_000, 100.0);
         let to = zoomed_in();
