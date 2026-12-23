@@ -240,52 +240,37 @@ fn split(values: &[f64]) -> Option<(usize, usize)> {
     if chance > SPLIT_P { None } else { Some(found) }
 }
 
-/// The two-sided p of a t with `freedom` degrees of freedom. It is the regularized incomplete
-/// beta function of freedom / (freedom + t²), with the parameters freedom / 2 and 1 / 2.
+/// The two-sided p of a t with `freedom` degrees of freedom. Up to a t of 2 it is 1, because the
+/// p is then over 0.045, which is by chance. The p is the regularized incomplete beta function of
+/// freedom / (freedom + t²), with the parameters freedom / 2 and 1 / 2.
 fn two_sided(t: f64, freedom: f64) -> f64 {
     if !t.is_finite() {
         return 0.0;
     }
-    incomplete_beta(freedom / 2.0, 0.5, freedom / (freedom + t * t))
-}
-
-/// The regularized incomplete beta function of `x` with the parameters `a` and `b`, by its
-/// continued fraction.
-fn incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if x >= 1.0 {
+    if t < 2.0 {
         return 1.0;
     }
-    let front =
-        (ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp();
-    if x < (a + 1.0) / (a + b + 2.0) {
-        front * fraction(a, b, x) / a
-    } else {
-        1.0 - front * fraction(b, a, 1.0 - x) / b
-    }
+    let (a, x) = (freedom / 2.0, freedom / (freedom + t * t));
+    let gammas = ln_gamma(a + 0.5) - ln_gamma(a) - ln_gamma(0.5);
+    let front = (gammas + a * x.ln() + 0.5 * (1.0 - x).ln()).exp();
+    front * fraction(a, 0.5, x) / a
 }
 
 /// The continued fraction of the incomplete beta function of `x` with the parameters `a` and
-/// `b`, by the method of Lentz.
+/// `b`, by the method of Lentz. With an `x` under 1 no divisor is 0. For the `x` of a t from 2,
+/// 30 terms give 12 digits.
 fn fraction(a: f64, b: f64, x: f64) -> f64 {
-    const TINY: f64 = 1e-300;
-    let away = |value: f64| if value.abs() < TINY { TINY } else { value };
     let mut upper = 1.0;
-    let mut lower = 1.0 / away(1.0 - (a + b) * x / (a + 1.0));
+    let mut lower = 1.0 / (1.0 - (a + b) * x / (a + 1.0));
     let mut value = lower;
-    for term in 1..300 {
+    for term in 1..=30 {
         let term = f64::from(term);
         let even = term * (b - term) * x / ((a + 2.0 * term - 1.0) * (a + 2.0 * term));
         let odd = -(a + term) * (a + b + term) * x / ((a + 2.0 * term) * (a + 2.0 * term + 1.0));
         for step in [even, odd] {
-            lower = 1.0 / away(1.0 + step * lower);
-            upper = away(1.0 + step / upper);
+            lower = 1.0 / (1.0 + step * lower);
+            upper = 1.0 + step / upper;
             value *= lower * upper;
-        }
-        if (lower * upper - 1.0).abs() < 1e-12 {
-            break;
         }
     }
     value
@@ -357,9 +342,17 @@ mod tests {
 
     #[test]
     fn t_tests_give_the_p_of_student() {
-        assert!((two_sided(2.0, 10.0) - 0.0734).abs() < 1e-4);
-        assert!((two_sided(3.0, 20.0) - 0.007_08).abs() < 1e-4);
-        assert!((two_sided(0.0, 5.0) - 1.0).abs() < 1e-9);
+        for (t, freedom, p) in [
+            (2.0, 8.0, 0.080_516_237_957_260),
+            (2.0, 1_000_000.0, 0.045_500_533_826_211),
+            (3.0, 10.0, 0.013_343_655_022_568),
+            (4.0, 3.0, 0.028_008_456_010_146),
+            (5.0, 20.0, 0.000_068_730_285_795),
+        ] {
+            let found = two_sided(t, freedom);
+            assert!((found / p - 1.0).abs() < 1e-7, "{t} {freedom} {found}");
+        }
+        assert!((two_sided(1.99, 5.0) - 1.0).abs() < 1e-9);
         assert!(two_sided(f64::INFINITY, 5.0) < 1e-12);
     }
 
@@ -379,6 +372,8 @@ mod tests {
             (20.0, 10.0),
         );
         assert_eq!(found.len(), 2);
+        let missing = ratios(&spans, (&[1.0; 3], &[1.0, 0.0, 1.0]), (1.0, 1.0));
+        assert_eq!(missing.len(), 2);
         assert!((found[0].ratio - 1.0).abs() < 1e-12);
         assert!(found[1].ratio.abs() < 1e-12);
         assert!((found[0].first - 2.0).abs() < 1e-12);
@@ -453,6 +448,7 @@ mod tests {
         ));
         counter.add(&read(0, vec![(Op::Match, 50)]));
         counter.add(&read(200, vec![(Op::Match, 50)]));
+        counter.add(&read(110, vec![(Op::SoftClip, 50)]));
         let (spans, depths) = counter.finish();
         let lengths: Vec<u64> = spans.iter().map(|span| span.len()).collect();
         assert_eq!(lengths, [10, 10, 5]);
