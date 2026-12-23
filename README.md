@@ -46,7 +46,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 | Yeast | sacCer3 | R64 | NCBI RefSeq |
 
 - genie gets the genome files from the UCSC Genome Browser download server. It reads the sequence over the web, as for other [files on the web](#files-on-the-web).
-- RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts.
+- RefSeq Select has one transcript for each gene. NCBI RefSeq has all transcripts. The card of a gene shows the ID of its transcript, for example `NM_000546.6`.
 - Type a gene name, for example BRCA1, in the locus box to go to the gene.
 - Paste a link to a view of a web page of genie in the locus box to go to its locus.
 - Type the name of a variant, for example `rs6265`, `NM_000546.6:c.215C>G`, `TP53:p.Pro72Arg` or `chr17:g.7676154G>C`, to go to the variant. genie finds an rs number in the open variant tracks. It finds a c. or p. name on the transcripts of the open gene tracks.
@@ -404,7 +404,7 @@ The circular view shows the main chromosomes around a circle, or one contig that
 ## Tracks
 
 - Put the pointer on a feature, a read or a variant to see its data. Click to keep the card open.
-- A card also shows the other fields of the file. These are bigBed fields with their descriptions, GFF3 and GTF attributes, and the BED columns after column 12 (Column 13 and so on). A variant card shows the INFO entries with the descriptions from the `##INFO` lines of the header. If two descriptions give the same short label, the card shows the INFO IDs, for example `AF_EUR` and `AF_EUR_unrel`. genie does not show empty fields, fields with the value `none` or `.`, and bigBed fields that UCSC hides (names that start with `_`).
+- A card also shows the other fields of the file. These are bigBed fields with their descriptions, GFF3 and GTF attributes, and the BED columns after column 12 (Column 13 and so on). A BED file can have the columns of the bigGenePred format of UCSC. Then a transcript has the name of its gene, and its card shows its ID. A variant card shows the INFO entries with the descriptions from the `##INFO` lines of the header. If two descriptions give the same short label, the card shows the INFO IDs, for example `AF_EUR` and `AF_EUR_unrel`. genie does not show empty fields, fields with the value `none` or `.`, and bigBed fields that UCSC hides (names that start with `_`).
 - In a bigBed card, each item of a list keeps its place, and an item without a value (empty, `-inf` or `nan`) shows as –. For example, the alleles and the frequencies of the projects in dbSNP agree item by item. A Sequence Ontology number shows its term, for example `5_prime_UTR_variant (SO:0001623)`. genie does not show 0, which is no term.
 - A card shows up to 6 fields. Click to keep the card open and see all fields. If the card is taller than the window, scroll it. Ctrl+C (Cmd+C on macOS) copies the card with all fields.
 - genie keeps the first 400 characters of the INFO column of each variant, without the annotations of VEP, SnpEff and bcftools (see below). If it cuts the INFO column, the card shows **More INFO**.

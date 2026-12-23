@@ -364,6 +364,7 @@ fn header<'a>(view: &ExonView, session: &Session) -> Element<'a, Message> {
 mod tests {
     use std::sync::Arc;
 
+    use genie_core::Feature;
     use genie_core::alignment::{Alignment, Op};
     use iced_test::simulator;
 
@@ -468,6 +469,39 @@ mod tests {
         assert!(genie.folded.is_none());
         let view = genie.session.as_ref().unwrap().view(0).1.visible();
         assert_eq!((view.start(), view.end()), (4_965, 5_185));
+    }
+
+    /// A GTF file has the name of the gene and the ID of each transcript.
+    #[test]
+    fn each_transcript_shows_its_id() {
+        let scratch = Scratch::new("folded-ids");
+        let mut genie = Genie::default();
+        let reference = scratch.reference(&[("chr1", &"ACGTTGCA".repeat(1_250))]);
+        let _ = genie.update(Message::Opened(Ok(reference)));
+        let _ = genie.update(Message::Resized(1_000.0));
+        let exon = |id: &str, start: u32| {
+            let end = start + 99;
+            format!(
+                "chr1\tx\texon\t{start}\t{end}\t.\t+\t.\tgene_id \"G1\"; transcript_id \"{id}\"; gene_name \"GENEA\";\n"
+            )
+        };
+        let lines = [
+            ("NM_1.1", 1_001),
+            ("NM_1.1", 5_001),
+            ("NM_2.1", 1_001),
+            ("NM_2.1", 9_001),
+        ];
+        let text: String = lines.map(|(id, start)| exon(id, start)).concat();
+        let source = crate::track::open(scratch.file("genes.gtf", &text)).unwrap();
+        let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        load_genes(&mut genie);
+        send(&mut genie, Folding::Open(0));
+        let view = genie.folded.as_ref().unwrap();
+        let names: Vec<&str> = view.transcripts.iter().map(Feature::name).collect();
+        assert_eq!(
+            (view.gene.as_str(), names),
+            ("GENEA", vec!["NM_1.1", "NM_2.1"])
+        );
     }
 
     #[test]

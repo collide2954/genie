@@ -342,16 +342,9 @@ fn keys(transcript: &Feature, fields: &[Field]) -> Vec<String> {
 
 /// The ID of a transcript in the fields of its domains, from its transcript ID, else its name.
 pub fn transcript_id(transcript: &Feature, fields: &[Field]) -> String {
-    let field = |label: &str| {
-        fields
-            .iter()
-            .find(|field| field.label == label)
-            .map(|field| field.value.as_str())
-    };
-    let id = field("transcript_id")
-        .or_else(|| transcript.id())
-        .or_else(|| field("ID").map(|id| id.rsplit_once(':').map_or(id, |(_, after)| after)))
-        .unwrap_or_else(|| transcript.name());
+    let field = fields.iter().find(|field| field.label == "transcript_id");
+    let id = field.map(|field| field.value.as_str());
+    let id = id.or(transcript.id()).unwrap_or(transcript.name());
     id.to_owned()
 }
 

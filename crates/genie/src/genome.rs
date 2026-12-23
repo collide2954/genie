@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Cursor, Write};
+use std::io::{self, BufRead, BufReader, Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use genie_core::{Band, Feature};
 use genie_formats::bbi;
 use genie_formats::http::{self, Url};
-use genie_formats::{bed, contigs, cytoband, genepred, gzip};
+use genie_formats::{contigs, cytoband, genepred, gzip};
 
 use crate::location::Location;
 use crate::paths;
@@ -211,14 +211,14 @@ pub fn prepare(genome: &Genome, folder: &Path, now: SystemTime) -> Result<Prepar
     keep(
         &genome.sizes,
         &folder.join(SIZES),
-        now,
+        fresh(&folder.join(SIZES), now),
         &what("contig sizes"),
         text,
     )?;
     keep(
         &genome.aliases,
         &folder.join(ALIASES),
-        now,
+        fresh(&folder.join(ALIASES), now),
         &what("contig names"),
         text,
     )?;
@@ -227,16 +227,21 @@ pub fn prepare(genome: &Genome, folder: &Path, now: SystemTime) -> Result<Prepar
         keep(
             &bands.url,
             &folder.join(BANDS),
-            now,
+            fresh(&folder.join(BANDS), now),
             &what("bands"),
             |bytes| band_text(bytes, big),
         )?;
     }
     let genes = genome.genes_in(folder);
     let big = genome.genes.big;
-    keep(&genome.genes.url, &genes, now, &what("genes"), |bytes| {
-        gene_text(bytes, big)
-    })?;
+    let is_fresh = fresh(&genes, now) && has_ids(&genes);
+    keep(
+        &genome.genes.url,
+        &genes,
+        is_fresh,
+        &what("genes"),
+        |bytes| gene_text(bytes, big),
+    )?;
     let offline = folder.join(SEQUENCE);
     let sequence = if offline.exists() {
         Location::File(offline)
@@ -252,11 +257,11 @@ pub fn prepare(genome: &Genome, folder: &Path, now: SystemTime) -> Result<Prepar
 fn keep(
     url: &str,
     path: &Path,
-    now: SystemTime,
+    is_fresh: bool,
     what: &str,
     convert: impl FnOnce(Vec<u8>) -> Result<String, String>,
 ) -> Result<(), String> {
-    if fresh(path, now) {
+    if is_fresh {
         return Ok(());
     }
     let fetched = Url::parse(url)
@@ -274,6 +279,13 @@ fn fresh(path: &Path, now: SystemTime) -> bool {
     fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .is_ok_and(|modified| now.duration_since(modified).unwrap_or_default() < FRESH)
+}
+
+/// Whether a file of genes has the IDs of the transcripts, which are in it since version 0.5.
+fn has_ids(path: &Path) -> bool {
+    let mut line = String::new();
+    File::open(path).is_ok_and(|file| BufReader::new(file).read_line(&mut line).is_ok())
+        && line.split('\t').count() > 12
 }
 
 fn text(bytes: Vec<u8>) -> Result<String, String> {
@@ -334,12 +346,9 @@ fn gene_text(bytes: Vec<u8>, big: bool) -> Result<String, String> {
         genepred::read(plain.as_slice()).map_err(|error| error.to_string())?
     };
     let mut written = Vec::new();
-    bed::write_features(
-        &mut written,
-        rows.iter()
-            .map(|(contig, feature)| (contig.as_str(), feature)),
-    )
-    .map_err(|error| error.to_string())?;
+    for (contig, feature) in &rows {
+        genepred::write(&mut written, contig, feature).map_err(|error| error.to_string())?;
+    }
     text(written)
 }
 
@@ -480,13 +489,35 @@ mod tests {
         assert_eq!(prepared.extras.bands.len(), 2);
         let genes = fs::read_to_string(served(&server).genes_in(&folder)).unwrap();
         assert!(
-            genes.starts_with("NC_1\t0\t4\tGENE1\t0\t+\t1\t3\t"),
+            genes.starts_with("NC_1\t0\t4\tNM_1\t0\t+\t1\t3\t") && genes.contains("\tGENE1\t"),
             "{genes}"
         );
         prepare(&served(&server), &folder, now).unwrap();
         assert_eq!(server.requests(), 4);
         prepare(&served(&server), &folder, now + MONTH).unwrap();
         assert_eq!(server.requests(), 8);
+    }
+
+    /// Earlier versions wrote only the names of the genes. genie gets such a file again, and keeps
+    /// it when the server does not answer.
+    #[test]
+    fn a_file_of_genes_without_ids_is_not_fresh() {
+        let server = serve(files());
+        let scratch = Scratch::new("genome-ids");
+        let folder = scratch.file("marker", "").with_file_name("test");
+        let now = SystemTime::now();
+        let genome = served(&server);
+        prepare(&genome, &folder, now).unwrap();
+        let old = "NC_1\t0\t4\tGENE1\t0\t+\t1\t3\t0\t1\t4,\t0,\n";
+        fs::write(genome.genes_in(&folder), old).unwrap();
+        let mut away = served(&server);
+        away.genes.url = server.url("/nothing.txt.gz");
+        prepare(&away, &folder, now).unwrap();
+        assert_eq!(fs::read_to_string(genome.genes_in(&folder)).unwrap(), old);
+        prepare(&genome, &folder, now).unwrap();
+        let genes = fs::read_to_string(genome.genes_in(&folder)).unwrap();
+        assert!(genes.contains("\tNM_1\t"), "{genes}");
+        assert_eq!(server.requests(), 6);
     }
 
     const ACGT_2BIT: [u8; 39] = [

@@ -17,7 +17,7 @@ use genie_formats::features::Kind as FeatureKind;
 use genie_formats::fields::{Field, Rule};
 use genie_formats::json::{self, Json};
 use genie_formats::vcf::{self, Header};
-use genie_formats::{bed, bedpe, counts, fields, gff, url};
+use genie_formats::{bed, bedpe, counts, fields, genepred, gff, url};
 use genie_render::card::{
     annotations, contact_words, feature_words, genotype, group_lines, link_words, row_call,
     signal_facts, trio_lines, variant_words,
@@ -167,6 +167,8 @@ impl Track {
     fn feature_fields(&self, feature: &Feature) -> Vec<Field> {
         if matches!(self.kind.as_str(), "gff3" | "gtf") {
             gff::fields(feature.extra())
+        } else if self.columns.is_empty() && feature.id().is_some() {
+            genepred::fields(feature)
         } else {
             bed::named_fields(feature.extra(), &self.columns)
         }

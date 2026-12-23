@@ -132,7 +132,8 @@ mod tests {
     }
 
     fn transcript() -> Feature {
-        Feature::new("ABC", region(1000, 2000), Strand::Forward)
+        Feature::new("t1", region(1000, 2000), Strand::Forward)
+            .with_label("ABC")
             .with_blocks(vec![region(1000, 1200), region(1800, 2000)])
             .with_coding(Some(region(1100, 1900)))
     }

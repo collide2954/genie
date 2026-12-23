@@ -11,7 +11,7 @@ use genie_core::variant::Variant;
 use genie_core::{Feature, Region, same_contig};
 pub use genie_formats::data_url::bytes_of;
 use genie_formats::features::{self, Kind};
-use genie_formats::{Error, bam, bbi, bed, bedgraph, bedpe, contacts, gzip, signals, vcf};
+use genie_formats::{Error, bam, bbi, bedgraph, bedpe, contacts, genepred, gzip, signals, vcf};
 
 /// The most bytes of the reads of a track that the viewer inflates.
 const MOST_READS: usize = 256 << 20;
@@ -30,7 +30,7 @@ pub fn text(bytes: &[u8]) -> Result<String, String> {
 pub fn bed_features(text: &str, contig: &str) -> Result<Vec<Feature>, String> {
     let mut features = Vec::new();
     for (index, line) in text.lines().enumerate() {
-        match bed::parse(line.trim_end_matches('\r')) {
+        match genepred::bed(line.trim_end_matches('\r')) {
             Ok(Some((name, feature))) if same_contig(name, contig) => features.push(feature),
             Ok(_) => {}
             Err(reason) => {

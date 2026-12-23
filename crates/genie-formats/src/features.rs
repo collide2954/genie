@@ -4,7 +4,7 @@ use std::io::{BufRead, Read, Seek};
 use genie_core::{Feature, Region};
 
 pub use crate::table::Table;
-use crate::{Error, Reason, bed, bgzf::Bgzf, gff, gtf, paf, psl, tabix::Index};
+use crate::{Error, Reason, bgzf::Bgzf, genepred, gff, gtf, paf, psl, tabix::Index};
 
 const PASSES: usize = 4;
 
@@ -99,7 +99,7 @@ impl Kind {
     /// join several lines into a feature.
     fn lines(self) -> Option<Line> {
         match self {
-            Self::Bed => Some(bed::parse),
+            Self::Bed => Some(genepred::bed),
             Self::Paf => Some(paf::parse),
             Self::Psl => Some(psl::parse),
             Self::Gff | Self::Gtf => None,
@@ -487,7 +487,8 @@ mod tests {
             ">chr1",
         ];
         let table = table(Kind::Gff, &lines).unwrap();
-        let expected = Feature::new("ABC", region(1_000, 9_000), Strand::Forward)
+        let expected = Feature::new("t1", region(1_000, 9_000), Strand::Forward)
+            .with_label("ABC")
             .with_blocks(vec![region(1_000, 1_200), region(8_800, 9_000)])
             .with_coding(None)
             .with_extra("ID=t1\tParent=g1");
@@ -513,7 +514,8 @@ mod tests {
         ];
         let (loaded, features) = run(Kind::Gff, &lines, region(4_000, 5_000));
         assert_eq!(loaded, region(1_000, 9_000));
-        let expected = Feature::new("ABC", region(1_000, 9_000), Strand::Forward)
+        let expected = Feature::new("t1", region(1_000, 9_000), Strand::Forward)
+            .with_label("ABC")
             .with_blocks(vec![region(1_000, 1_200), region(8_800, 9_000)])
             .with_coding(None)
             .with_extra("ID=t1\tParent=g1");

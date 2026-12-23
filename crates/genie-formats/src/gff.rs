@@ -267,8 +267,7 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
                 extra.push_str("protein_id=");
                 extra.push_str(&protein.replace('\t', " "));
             }
-            let feature =
-                Feature::new(label(record, parent), record.span, record.strand).with_extra(extra);
+            let feature = named(record, parent).with_extra(extra);
             if parts[index].is_empty() {
                 return feature;
             }
@@ -300,6 +299,19 @@ pub fn fields(extra: &str) -> Vec<Field> {
             value: fields::plain(value),
         })
         .collect()
+}
+
+/// The feature of a record with the name of its gene, and with its own ID if that is another one.
+fn named(record: &Record, parent: Option<&Record>) -> Feature {
+    let label = label(record, parent);
+    let feature = |name| Feature::new(name, record.span, record.strand);
+    // Ensembl puts the kind before an ID, as in "transcript:ENST00000269305".
+    let own = record.get("ID");
+    let own = own.map(|id| id.rsplit_once(':').map_or(id, |(_, after)| after));
+    match record.get("transcript_id").or(own) {
+        Some(id) if id != label => feature(id).with_label(label),
+        _ => feature(label),
+    }
 }
 
 fn label<'a>(record: &'a Record, parent: Option<&'a Record>) -> &'a str {
@@ -436,7 +448,8 @@ mod tests {
 
     #[test]
     fn assembles_transcripts_from_exons_and_cds() {
-        let expected = Feature::new("ABC", region(1000, 2000), Strand::Forward)
+        let expected = Feature::new("t1", region(1000, 2000), Strand::Forward)
+            .with_label("ABC")
             .with_blocks(vec![region(1000, 1200), region(1800, 2000)])
             .with_coding(Some(region(1100, 1900)))
             .with_extra("ID=t1\tParent=g1\tName=ABC-201");
@@ -476,6 +489,28 @@ mod tests {
         assert_eq!(names, ["ABC", "ABC"]);
     }
 
+    /// The ID of a transcript is its transcript ID, or the ID of its line without the kind that
+    /// Ensembl puts before it.
+    #[test]
+    fn features_with_the_name_of_a_gene_keep_their_own_id() {
+        let of = |attributes: &str| {
+            let line = format!("chr1\tsrc\tmRNA\t1001\t2000\t.\t+\t.\t{attributes}");
+            let gene = attributes.contains("Parent").then_some(GENE);
+            let lines: Vec<&str> = gene.into_iter().chain([line.as_str()]).collect();
+            let found = features(&lines);
+            (found[0].name().to_owned(), found[0].id().map(str::to_owned))
+        };
+        let named = |name: &str, id: &str| (name.to_owned(), Some(id.to_owned()));
+        assert_eq!(of("ID=t1;Parent=g1;Name=ABC-201"), named("ABC", "t1"));
+        assert_eq!(of("ID=transcript:t1;Parent=g1"), named("ABC", "t1"));
+        assert_eq!(
+            of("ID=rna-NM_1.2;Parent=g1;transcript_id=NM_1.2"),
+            named("ABC", "NM_1.2")
+        );
+        assert_eq!(of("ID=t1"), ("t1".to_owned(), None));
+        assert_eq!(of("Name=ABC-201"), ("ABC-201".to_owned(), None));
+    }
+
     #[test]
     fn prefers_the_gene_name_attribute_without_a_gene_line() {
         let line = "chr1\tsrc\ttranscript\t1\t100\t.\t+\t.\tID=t9;gene_name=XYZ;Name=XYZ-201";
@@ -493,7 +528,8 @@ mod tests {
     fn uses_cds_as_blocks_without_exons() {
         let gene = "chr1\tsrc\tgene\t101\t400\t.\t-\t.\tID=g2;Name=dnaA";
         let cds = "chr1\tsrc\tCDS\t101\t400\t.\t-\t0\tParent=g2";
-        let expected = Feature::new("dnaA", region(100, 400), Strand::Reverse)
+        let expected = Feature::new("g2", region(100, 400), Strand::Reverse)
+            .with_label("dnaA")
             .with_blocks(vec![region(100, 400)])
             .with_extra("ID=g2\tName=dnaA");
         assert_eq!(features(&[gene, cds]), [expected]);

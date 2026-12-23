@@ -25,7 +25,7 @@ use genie_core::variant::{Call, Fraction, Variant};
 use genie_core::{Assembly, Feature, Named, Names, Region, Strand, Viewport};
 use genie_formats::features::Kind;
 use genie_formats::fields::{self, Field, Rule};
-use genie_formats::{bbi, bed, bedmethyl, gfa, gff, gzip, htsget, tabix, vcf};
+use genie_formats::{bbi, bed, bedmethyl, genepred, gfa, gff, gzip, htsget, tabix, vcf};
 use genie_render::alignments::{self, Look, MethylationLane};
 use genie_render::consensus::Lane;
 use genie_render::features::Mode;
@@ -3541,6 +3541,8 @@ pub fn feature_fields(source: &Source, feature: &Feature) -> Vec<Field> {
         Format::Features(FeatureFile::BigBed { index }) => index.fields(feature.extra()),
         Format::Features(FeatureFile::Indexed { kind, .. } | FeatureFile::Table { kind, .. }) => {
             match kind {
+                // Only the transcripts of a big gene prediction have an ID.
+                Kind::Bed if feature.id().is_some() => genepred::fields(feature),
                 Kind::Bed => bed::fields(feature.extra()),
                 Kind::Gff | Kind::Gtf => gff::fields(feature.extra()),
                 Kind::Paf => genie_formats::paf::fields(feature.extra()),
