@@ -65,6 +65,8 @@ pub mod motifs;
 #[cfg(feature = "net")]
 mod pace;
 pub mod paf;
+#[cfg(feature = "net")]
+pub mod pharmvar;
 pub mod png;
 pub mod psl;
 #[cfg(feature = "net")]

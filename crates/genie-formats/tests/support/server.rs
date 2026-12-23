@@ -202,6 +202,15 @@ fn answer(stream: TcpStream, files: &HashMap<String, Vec<u8>>, counts: &Counts) 
             }
             continue;
         }
+        // The `/keyed` route is only for a request with the key `sesame`.
+        let (keyed, path) = route(path, "/keyed");
+        if keyed && value("Api-Key: ") != Some("sesame") {
+            let head = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
+            if writer.write_all(head.as_bytes()).is_err() {
+                return;
+            }
+            continue;
+        }
         // As in the GitHub API, parts say `bytes 0-4194303/*`, the range asked for and no size.
         let (sizeless, path) = route(path, "/unsized");
         let (chunked, path) = route(path, "/chunked");
