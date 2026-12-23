@@ -21,7 +21,7 @@ use iced_debug as debug;
 pub use iced_graphics as graphics;
 pub use iced_graphics::core;
 
-pub use layer::Layer;
+pub use layer::{Layer, changed_parts};
 pub use primitive::Primitive;
 pub use settings::Settings;
 
@@ -77,7 +77,9 @@ impl Renderer {
         self.layers.flush();
 
         for &damage_bounds in damage {
-            let damage_bounds = damage_bounds * scale_factor;
+            // A part that ended inside a pixel would draw that pixel again
+            // over its last content
+            let damage_bounds = engine::whole_pixels(damage_bounds * scale_factor);
 
             let path = tiny_skia::PathBuilder::from_rect(
                 tiny_skia::Rect::from_xywh(

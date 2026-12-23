@@ -25,9 +25,20 @@ pub enum Primitive {
 impl Primitive {
     /// Returns the visible bounds of the [`Primitive`].
     pub fn visible_bounds(&self) -> Rectangle {
-        let bounds = match self {
-            Primitive::Fill { path, .. } => path.bounds(),
-            Primitive::Stroke { path, .. } => path.bounds(),
+        let (bounds, reach) = match self {
+            Primitive::Fill { path, .. } => (path.bounds(), 0.0),
+            Primitive::Stroke { path, stroke, .. } => {
+                // A corner of a miter join is the farthest from the path
+                let corner = match stroke.line_join {
+                    tiny_skia::LineJoin::Miter
+                    | tiny_skia::LineJoin::MiterClip => {
+                        stroke.miter_limit.max(2.0)
+                    }
+                    _ => 2.0,
+                };
+
+                (path.bounds(), stroke.width / 2.0 * corner)
+            }
         };
 
         Rectangle {
@@ -36,5 +47,6 @@ impl Primitive {
             width: bounds.width(),
             height: bounds.height(),
         }
+        .expand(reach)
     }
 }

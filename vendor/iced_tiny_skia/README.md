@@ -8,8 +8,11 @@ iced draws only the parts of the window that changed. In release 0.14.1, some of
 - A change at the edge of a card cut its shadow, and a card that closed left the edge of its shadow behind.
 - A new label left a part of the last label behind, unless its position was at its top left corner.
 - The labels of a canvas that moved stayed at the old place too.
+- All shapes of a canvas counted as changed in each drawing, and the shapes around a circle made hundreds of parts. A circular view of a human genome took 19 seconds for each move of the pointer.
+- A flat line in a canvas counted as empty, so a new one did not show.
+- A part could stop in the middle of a pixel. The shapes at its edge were then drawn there again, over the old ones.
 
-The fixes are in `src/engine.rs` and `src/layer.rs`. The test `crates/genie/tests/software_renderer.rs` draws only the changed parts, and compares the result with a drawing of the whole window.
+The fixes are in `src/engine.rs`, `src/layer.rs`, `src/lib.rs`, `src/primitive.rs` and `src/window/compositor.rs`. The test `crates/genie/tests/software_renderer.rs` draws only the changed parts, and compares the result with a drawing of the whole window.
 
 ## Removal of this copy
 

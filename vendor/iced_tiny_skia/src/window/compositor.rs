@@ -1,8 +1,8 @@
 use crate::core::{Color, Rectangle, Size};
 use crate::graphics::compositor::{self, Information};
-use crate::graphics::damage;
 use crate::graphics::error::{self, Error};
 use crate::graphics::{self, Shell, Viewport};
+use crate::layer::changed_parts;
 use crate::{Layer, Renderer, Settings};
 
 use std::collections::VecDeque;
@@ -176,11 +176,10 @@ pub fn present(
     let damage = last_layers
         .and_then(|last_layers| {
             (surface.background_color == background_color).then(|| {
-                damage::diff(
+                changed_parts(
                     last_layers,
                     renderer.layers(),
-                    |layer| vec![layer.bounds],
-                    Layer::damage,
+                    Rectangle::with_size(viewport.logical_size()),
                 )
             })
         })
@@ -193,11 +192,6 @@ pub fn present(
     } else {
         surface.layer_stack.push_front(renderer.layers().to_vec());
         surface.background_color = background_color;
-
-        let damage = damage::group(
-            damage,
-            Rectangle::with_size(viewport.logical_size()),
-        );
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),

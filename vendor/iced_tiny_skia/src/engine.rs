@@ -840,6 +840,18 @@ fn shadow_bounds(quad: &Quad) -> Rectangle {
     }
 }
 
+/// The bounds of all pixels that touch a rectangle.
+pub fn whole_pixels(bounds: Rectangle) -> Rectangle {
+    let (x, y) = (bounds.x.floor(), bounds.y.floor());
+
+    Rectangle {
+        x,
+        y,
+        width: (bounds.x + bounds.width).ceil() - x,
+        height: (bounds.y + bounds.height).ceil() - y,
+    }
+}
+
 /// The bounds of a quad and its shadow.
 pub fn drawn_bounds(quad: &Quad) -> Rectangle {
     if quad.shadow.color.a > 0.0 {

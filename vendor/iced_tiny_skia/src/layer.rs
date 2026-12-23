@@ -263,34 +263,53 @@ impl Layer {
             },
         );
 
-        let primitives = damage::list(
+        let primitive_bounds = |item: &Item<Primitive>| match item {
+            Item::Live(primitive) => vec![primitive.visible_bounds()],
+            Item::Group(primitives, bounds, transformation) => primitives
+                .iter()
+                .filter_map(|primitive| {
+                    drawn_in(primitive, *bounds, *transformation)
+                })
+                .collect(),
+            Item::Cached(_primitives, bounds, _transformation) => {
+                vec![*bounds]
+            }
+        };
+
+        let primitives = damage::diff(
             &previous.primitives,
             &current.primitives,
-            |item| match item {
-                Item::Live(primitive) => vec![primitive.visible_bounds()],
-                Item::Group(primitives, group_bounds, transformation) => {
-                    primitives
-                        .as_slice()
-                        .iter()
-                        .map(Primitive::visible_bounds)
-                        .map(|bounds| bounds * *transformation)
-                        .filter_map(|bounds| bounds.intersection(group_bounds))
-                        .collect()
-                }
-                Item::Cached(_primitives, bounds, _transformation) => {
-                    vec![*bounds]
-                }
-            },
-            |primitive_a, primitive_b| match (primitive_a, primitive_b) {
+            primitive_bounds,
+            |item_a, item_b| match (item_a, item_b) {
                 (
                     Item::Cached(cache_a, bounds_a, transformation_a),
                     Item::Cached(cache_b, bounds_b, transformation_b),
-                ) => {
-                    Arc::ptr_eq(cache_a, cache_b)
-                        && bounds_a == bounds_b
-                        && transformation_a == transformation_b
+                ) if Arc::ptr_eq(cache_a, cache_b)
+                    && bounds_a == bounds_b
+                    && transformation_a == transformation_b =>
+                {
+                    vec![]
                 }
-                _ => false,
+                // Only the primitives that changed need a new drawing
+                (
+                    Item::Group(group_a, bounds_a, transformation_a),
+                    Item::Group(group_b, bounds_b, transformation_b),
+                ) if bounds_a == bounds_b
+                    && transformation_a == transformation_b =>
+                {
+                    damage::list(
+                        group_a,
+                        group_b,
+                        |primitive| {
+                            drawn_in(primitive, *bounds_a, *transformation_a)
+                                .into_iter()
+                                .collect()
+                        },
+                        Primitive::eq,
+                    )
+                }
+                _ => [primitive_bounds(item_a), primitive_bounds(item_b)]
+                    .concat(),
             },
         );
 
@@ -306,6 +325,55 @@ impl Layer {
         damage.extend(images);
         damage
     }
+}
+
+/// The bounds of a primitive of a group on the screen, with the pixels at its
+/// edges.
+fn drawn_in(
+    primitive: &Primitive,
+    group_bounds: Rectangle,
+    transformation: Transformation,
+) -> Option<Rectangle> {
+    (primitive.visible_bounds() * transformation)
+        .expand(1.0)
+        .intersection(&group_bounds)
+}
+
+/// The parts of a window that changed between two pictures of it. All that is
+/// in a part is drawn again, so two parts become one when that is not much
+/// larger than the two.
+pub fn changed_parts(
+    previous: &[Layer],
+    current: &[Layer],
+    window: Rectangle,
+) -> Vec<Rectangle> {
+    let changed = damage::diff(
+        previous,
+        current,
+        |layer| vec![layer.bounds],
+        Layer::damage,
+    );
+
+    // The cost of one more part, as an area
+    const PART: f32 = 20_000.0;
+
+    let mut parts: Vec<Rectangle> = Vec::new();
+
+    for region in changed {
+        let Some(mut region) = region.intersection(&window) else {
+            continue;
+        };
+
+        while let Some(near) = parts.iter().position(|part| {
+            part.union(&region).area() <= part.area() + region.area() + PART
+        }) {
+            region = region.union(&parts.swap_remove(near));
+        }
+
+        parts.push(region);
+    }
+
+    parts
 }
 
 /// The bounds of a text on the screen. Those of a cached text start at its
