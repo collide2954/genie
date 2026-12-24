@@ -222,7 +222,7 @@ mod tests {
             Reference => Some(0.0),
             Het => Some(1.0),
             Alternate => Some(2.0),
-            Missing => None,
+            Missing | Call::Half => None,
         };
         let pairs: Vec<(f64, f64)> = a
             .iter()

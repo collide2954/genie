@@ -193,6 +193,14 @@ impl Source {
         }
     }
 
+    /// The name in the file of each contig of an assembly.
+    pub fn names_on(&self, assembly: &Assembly) -> Vec<Option<String>> {
+        match &self.format {
+            Format::Gwas(file) => file.names_on(assembly),
+            _ => contig_names(self.contigs(), assembly),
+        }
+    }
+
     /// True for the ratio of the depths of two read tracks.
     pub fn has_ratio(&self) -> bool {
         matches!(self.format, Format::Ratio(_))
@@ -2163,7 +2171,7 @@ impl Track {
             let names = assembly.contigs().iter();
             names.map(|contig| Some(contig.name.clone())).collect()
         } else {
-            contig_names(source.contigs(), assembly)
+            source.names_on(assembly)
         };
         let range = source.is_bedmethyl().then_some(Scale {
             min: 0.0,
@@ -2304,7 +2312,7 @@ impl Track {
     pub fn set_lift(&mut self, lift: Option<Arc<Lift>>, assembly: &Assembly) {
         self.contigs = match &lift {
             Some(lift) => contig_names(&lift.contigs(), assembly),
-            None => contig_names(self.source.contigs(), assembly),
+            None => self.source.names_on(assembly),
         };
         self.lift = lift;
         self.lifting = None;
@@ -5216,6 +5224,57 @@ mod tests {
         assert!(super::is_track(
             &PathBuf::from("/data/run.glm.linear").into()
         ));
+    }
+
+    /// PLINK writes X as 23, its regions that Y shares as 25, and MT as 26. An assembly with a
+    /// chromosome 23 has the rows of 23 there.
+    #[test]
+    fn gwas_files_can_write_chromosomes_as_numbers() {
+        let scratch = Scratch::new("gwas-numbers");
+        let text = "#CHROM\tPOS\tID\tP\n1\t10\trs1\t0.5\n23\t700\trs2\t1e-9\n\
+                    23\t900\trs3\t0.1\n25\t800\trs4\t0.2\n26\t30\trs5\t0.3\n";
+        let source = open(scratch.file("run.glm.linear", text)).unwrap();
+        let assembly = |names: &[&str]| {
+            let contig = |name: &&str| Contig {
+                name: (*name).to_owned(),
+                length: 1_000,
+            };
+            Assembly::new(names.iter().map(contig).collect())
+        };
+        let names = |names: &[&str]| source.names_on(&assembly(names));
+        let own = |name: &str| Some(name.to_owned());
+        assert_eq!(
+            names(&["chr1", "chrX", "chrY", "chrM"]),
+            [own("1"), own("23\t25"), None, own("26")]
+        );
+        assert_eq!(
+            names(&["chr23", "chr25", "chrX"]),
+            [own("23"), own("25"), None]
+        );
+        let found = associations(&source, "23\t25");
+        let places: Vec<u64> = found.iter().map(|found| found.0).collect();
+        assert_eq!(places, [699, 799, 899]);
+        // A chain moves the rows of X, which has another name in the file.
+        let chain = "chain 1 chrX 1000 + 0 1000 chrX 2000 + 500 1500 1\n1000\n";
+        let chains = genie_formats::chain::Chains::read(std::io::Cursor::new(chain));
+        let chains = Arc::new(chains.unwrap());
+        let location = Location::File(PathBuf::from("a.chain"));
+        let lift = super::Lift::of(location, chains, &source);
+        let region = Region::between(0, 2_000);
+        let scope = super::Scope {
+            step: 1,
+            detail: true,
+            length: 2_000,
+            ..super::Scope::default()
+        };
+        let options = Options::default();
+        let place = ("chrX", region);
+        let moved = super::load_lifted(&source, &lift, place, options, scope).unwrap();
+        let Content::Associations(moved) = moved.content else {
+            panic!("expected associations");
+        };
+        let places: Vec<u64> = moved.iter().map(|found| found.position).collect();
+        assert_eq!(places, [1_199, 1_299, 1_399]);
     }
 
     #[test]

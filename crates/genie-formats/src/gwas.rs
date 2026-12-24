@@ -10,6 +10,10 @@ use crate::bgzf::Bgzf;
 use crate::fields::{self, Field};
 use crate::tabix::Index;
 
+/// The place columns of the harmonized files of the GWAS Catalog. They have the place in the
+/// genome of the catalog. The columns `chromosome` and `base_pair_location` of such a file have
+/// the place that the authors gave, which can be on an older genome.
+const HARMONIZED: [&str; 2] = ["hm_chrom", "hm_pos"];
 const CHROMOSOMES: [&str; 6] = [
     "chromosome",
     "hm_chrom",
@@ -52,6 +56,8 @@ pub struct Layout {
     log10: Option<usize>,
     /// Whether spaces separate the fields in place of tabs, as in REGENIE files.
     spaces: bool,
+    /// Whether the file has the columns of the GWAS Catalog.
+    catalog: bool,
 }
 
 impl Layout {
@@ -74,14 +80,43 @@ impl Layout {
         if p.is_none() && log10.is_none() {
             return None;
         }
+        let harmonized = find(&HARMONIZED[..1]).zip(find(&HARMONIZED[1..]));
+        let (chromosome, position) = match harmonized {
+            Some(place) => place,
+            None => (find(&CHROMOSOMES)?, find(&POSITIONS)?),
+        };
         Some(Self {
-            chromosome: find(&CHROMOSOMES)?,
-            position: find(&POSITIONS)?,
+            chromosome,
+            position,
             p,
             log10,
             spaces,
+            catalog: harmonized.is_some() || find(&["base_pair_location"]).is_some(),
             names,
         })
+    }
+
+    /// The layout with the columns (from 1) of the contig and the position that the index of
+    /// the file has. The rows that the index finds then have the place that it finds them at.
+    #[must_use]
+    pub fn indexed(self, [contig, position, _]: [usize; 3]) -> Self {
+        Self {
+            chromosome: contig.saturating_sub(1),
+            position: position.saturating_sub(1),
+            ..self
+        }
+    }
+
+    /// The usual name of a human chromosome that the file writes in another way. X is 23 and Y
+    /// is 24. In the files of the GWAS Catalog, MT is 25. PLINK writes MT as 26, and the regions
+    /// that X shares with Y as 25, XY, PAR1 or PAR2.
+    pub fn chromosome(&self, name: &str) -> Option<&'static str> {
+        match (name.strip_prefix("chr").unwrap_or(name), self.catalog) {
+            ("23" | "XY" | "PAR1" | "PAR2", _) | ("25", false) => Some("X"),
+            ("24", _) => Some("Y"),
+            ("25", true) | ("26", false) => Some("MT"),
+            _ => None,
+        }
     }
 
     pub fn split<'a>(&self, line: &'a str) -> Vec<&'a str> {
@@ -259,6 +294,51 @@ mod tests {
         assert_eq!(Layout::sniff("sample\tpop\tage"), None);
         assert_eq!(catalog.row("1\tx\tA\tG\t0\t0\t0\t0.5\tid\trs"), None);
         assert_eq!(catalog.row("1\t10\tA\tG\t0\t0\t0\t2\tid\trs"), None);
+    }
+
+    /// A harmonized file has the place in the genome of the catalog, and the place that the
+    /// authors gave.
+    #[test]
+    fn harmonized_files_use_the_places_of_the_catalog() {
+        let header = "hm_variant_id\thm_rsid\thm_chrom\thm_pos\tchromosome\t\
+                      base_pair_location\tp_value";
+        let layout = Layout::sniff(header).unwrap();
+        let line = "1_900_A_G\trs1\t1\t900\t1\t1000\t1e-3";
+        assert_eq!(layout.row(line).unwrap(), ("1", 899, 3.0));
+        let labels = |layout: &Layout| -> Vec<String> {
+            let fields = layout.fields(line).into_iter();
+            fields.map(|field| field.label).collect()
+        };
+        let own = ["chromosome", "base_pair_location"];
+        assert!(
+            own.iter()
+                .all(|name| labels(&layout).contains(&(*name).to_owned()))
+        );
+        // A row without a place in the genome of the catalog does not show.
+        assert_eq!(layout.row("NA\trs2\tNA\tNA\t1\t1000\t1e-3"), None);
+        // An index has its own columns.
+        let old = layout.indexed([5, 6, 6]);
+        assert_eq!(old.row(line).unwrap(), ("1", 999, 3.0));
+        assert!(!labels(&old).contains(&own[0].to_owned()));
+        // One of the two columns is not a place.
+        let part = Layout::sniff("hm_chrom\tchromosome\tbase_pair_location\tp_value").unwrap();
+        assert_eq!(part.row("7\t1\t10\t0.1").unwrap().0, "1");
+    }
+
+    #[test]
+    fn numbers_name_the_sex_chromosomes() {
+        let catalog = Layout::sniff("chromosome\tbase_pair_location\tp_value").unwrap();
+        let plink = Layout::sniff("#CHROM\tPOS\tP").unwrap();
+        let names = ["22", "23", "24", "25", "26", "XY", "PAR1", "PAR2", "chr23"];
+        let (x, y, mt) = (Some("X"), Some("Y"), Some("MT"));
+        assert_eq!(
+            names.map(|name| catalog.chromosome(name)),
+            [None, x, y, mt, None, x, x, x, x]
+        );
+        assert_eq!(
+            names.map(|name| plink.chromosome(name)),
+            [None, x, y, x, mt, x, x, x, x]
+        );
     }
 
     #[test]

@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 
-use genie_core::Region;
 use genie_core::association::Association;
+use genie_core::{Assembly, Region};
 use genie_formats::bgzf::Bgzf;
 use genie_formats::fields::Field;
 use genie_formats::gwas::{self, Layout};
 use genie_formats::{gzip, tabix};
 
-use super::{Loaded, has_index, is_compressed, tabix_index};
+use super::{Loaded, contig_names, has_index, is_compressed, tabix_index};
 use crate::location::Location;
 
 /// The largest GWAS file without an index that genie reads whole.
@@ -61,7 +61,8 @@ impl GwasFile {
             let layout = line
                 .as_deref()
                 .and_then(Layout::sniff)
-                .ok_or_else(|| missing(name))?;
+                .ok_or_else(|| missing(name))?
+                .indexed(index.columns());
             return Ok(Self::Indexed {
                 index,
                 layout,
@@ -121,6 +122,31 @@ impl GwasFile {
         }
     }
 
+    /// The name in the file of each contig of an assembly. A file can write a chromosome as a
+    /// number that the assembly does not have, such as 23 for X. When it has more than one such
+    /// name for a contig, they have a tab between them, as [`Self::load`] takes them.
+    pub fn names_on(&self, assembly: &Assembly) -> Vec<Option<String>> {
+        let (Self::Indexed { layout, .. } | Self::Table { layout, .. }) = self;
+        let mut found = contig_names(self.contigs(), assembly);
+        for name in self.contigs() {
+            if assembly.find(name).is_some() {
+                continue;
+            }
+            let usual = layout.chromosome(name);
+            let Some(contig) = usual.and_then(|usual| assembly.find(usual)) else {
+                continue;
+            };
+            match &mut found[contig] {
+                Some(known) => {
+                    known.push('\t');
+                    known.push_str(name);
+                }
+                none => *none = Some(name.clone()),
+            }
+        }
+        found
+    }
+
     /// The widest view that shows the rows. All views show them, except for a file with an index
     /// on the web.
     pub fn span(&self) -> u64 {
@@ -130,14 +156,32 @@ impl GwasFile {
         }
     }
 
+    /// The rows of a region of a contig, by its name or its names in the file.
     pub fn load(
         &self,
         location: &Location,
         contig: &str,
         region: Region,
     ) -> Result<Loaded, String> {
-        let near = region.len() <= NEAR;
         let mut found = Vec::new();
+        for name in contig.split('\t') {
+            self.add(location, name, region, &mut found)?;
+        }
+        if contig.contains('\t') {
+            found.sort_by_key(|association| association.position);
+        }
+        Ok(Loaded::associations(region, thin(found, region)))
+    }
+
+    /// Adds the rows of a region of a contig of the file.
+    fn add(
+        &self,
+        location: &Location,
+        contig: &str,
+        region: Region,
+        found: &mut Vec<Association>,
+    ) -> Result<(), String> {
+        let near = region.len() <= NEAR;
         match self {
             Self::Indexed { index, layout, .. } => {
                 let mut reader = Bgzf::new(location.open()?);
@@ -180,7 +224,7 @@ impl GwasFile {
                 }
             }
         }
-        Ok(Loaded::associations(region, thin(found, region)))
+        Ok(())
     }
 
     /// The fields of a row for its card.

@@ -12,9 +12,13 @@ use crate::location::{Location, Reader};
 /// The bins of a map are at least this many steps wide, so that their bricks are 2 to 8 pixels
 /// wide.
 const STEPS: u64 = 16;
-/// The normalizations that a map shows when nobody chose one, the best first. Those of Juicer
-/// come first, then the balancing weights of cooler.
-const PREFERRED: [&str; 5] = ["SCALE", "KR", "VC_SQRT", "VC", "weight"];
+/// The normalizations of Juicer that a map shows when nobody chose one, the best first.
+const PREFERRED: [&str; 4] = ["SCALE", "KR", "VC_SQRT", "VC"];
+/// The weights of a cooler file that a map shows when nobody chose one, the best first.
+const BALANCED: [&str; 5] = ["weight", "KR", "VC_SQRT", "SQRT_VC", "VC"];
+/// The weights of a cooler file that divide the counts. They are vectors of Juicer, as `hic2cool`
+/// writes them, and the `cooler` library knows them by these names. Other weights multiply.
+const DIVIDING: [&str; 4] = ["KR", "VC", "VC_SQRT", "SQRT_VC"];
 
 /// What a Hi-C map shows. It has a normalization of the file, by its place in the list of the
 /// file or else the best one. It shows counts, or ratios of observed to expected contacts.
@@ -110,11 +114,19 @@ impl ContactFile {
             .map(usize::from)
             .filter(|place| *place < self.normalizations.len())
             .or_else(|| {
-                PREFERRED
+                self.preferred()
                     .iter()
                     .find_map(|kind| self.normalizations.iter().position(|known| known == kind))
             })
             .unwrap_or(0)
+    }
+
+    /// The normalizations that a map shows when nobody chose one, the best first.
+    fn preferred(&self) -> &'static [&'static str] {
+        match self.backend {
+            Backend::Hic { .. } => &PREFERRED,
+            Backend::Cool(_) => &BALANCED,
+        }
     }
 
     /// Whether the file has a normalization for a chromosome at a bin size.
@@ -133,7 +145,8 @@ impl ContactFile {
         match choice.and_then(|place| self.normalizations.get(usize::from(place))) {
             Some(kind) if self.usable(kind, chromosome, bin) => kind,
             Some(_) => hic::NONE,
-            None => PREFERRED
+            None => self
+                .preferred()
                 .iter()
                 .copied()
                 .find(|kind| self.usable(kind, chromosome, bin))
@@ -308,7 +321,17 @@ fn hic_values(
     })))
 }
 
-/// The contacts of a view in a cooler file, multiplied by the balancing weights of their two
+/// The count of a contact in a cooler file with the weights of its two bins. Weights with the
+/// name of a vector of Juicer divide the count, and others multiply it.
+fn balanced(count: f64, kind: &str, (x, y): (f64, f64)) -> f64 {
+    if DIVIDING.contains(&kind) {
+        count / (x * y)
+    } else {
+        count * x * y
+    }
+}
+
+/// The contacts of a view in a cooler file, corrected by the balancing weights of their two
 /// bins. Cooler files have no expected values, so a ratio divides each value by the mean value
 /// of the pairs of bins in view at its distance. The bins without a weight do not count.
 fn cool_values(
@@ -324,12 +347,12 @@ fn cool_values(
         .weights(reader, bin, chromosome, kind)
         .map_err(|error| error.to_string())?;
     let mut values = kept(found, |contact| {
-        let mut value = f64::from(contact.count);
-        if let Some(weights) = &weights {
-            let at = |bin: u32| weights.get(bin as usize).copied().unwrap_or(f64::NAN);
-            value *= at(contact.x) * at(contact.y);
-        }
-        value
+        let count = f64::from(contact.count);
+        let Some(weights) = &weights else {
+            return count;
+        };
+        let at = |bin: u32| weights.get(bin as usize).copied().unwrap_or(f64::NAN);
+        balanced(count, kind, (at(contact.x), at(contact.y)))
     });
     if ratio {
         let bins = cooler.chromosomes[chromosome].1.div_ceil(u64::from(bin));
@@ -339,12 +362,18 @@ fn cool_values(
                 let weight = |weights: &Vec<f64>| weights.get(at as usize).copied();
                 weights
                     .as_ref()
-                    .is_none_or(|weights| weight(weights).is_some_and(f64::is_finite))
+                    .is_none_or(|weights| weight(weights).is_some_and(is_usable))
             })
             .collect();
         over_expected(&mut values, &used);
     }
     Ok(Some(values))
+}
+
+/// Whether a bin with a weight counts. The weight of a bin that balancing left out is not a
+/// number, or 0 in a vector of Juicer.
+fn is_usable(weight: f64) -> bool {
+    weight.is_finite() && weight > 0.0
 }
 
 fn matrix(
@@ -403,4 +432,24 @@ fn vector(
         .unwrap_or_else(PoisonError::into_inner)
         .insert(key, found.clone());
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BALANCED, balanced, is_usable};
+
+    /// The vectors of Juicer divide the counts, also in a cooler file. A map of such a file is
+    /// then the same as the map of its Hi-C file.
+    #[test]
+    fn weights_with_the_names_of_juicer_divide_the_counts() {
+        assert_eq!(balanced(12.0, "weight", (0.5, 0.25)), 1.5);
+        assert_eq!(balanced(12.0, "ICE", (0.5, 0.25)), 1.5);
+        for kind in ["KR", "VC", "VC_SQRT", "SQRT_VC"] {
+            assert_eq!(balanced(12.0, kind, (0.5, 2.0)), 12.0, "{kind}");
+            assert_eq!(balanced(12.0, kind, (0.5, 0.25)), 96.0, "{kind}");
+        }
+        assert_eq!(BALANCED[0], "weight");
+        assert!(is_usable(0.1) && !is_usable(0.0) && !is_usable(f64::NAN));
+        assert!(!is_usable(f64::INFINITY));
+    }
 }

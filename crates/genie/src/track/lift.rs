@@ -29,23 +29,13 @@ impl Lift {
     /// The lift of the data of a file with these contigs. The names of the contigs of the file
     /// and of the chains can differ, as `chr1` and `1`.
     pub fn new(location: Location, chains: Arc<Chains>, contigs: &[String]) -> Self {
-        let names: Vec<String> = chains.targets().into_iter().map(str::to_owned).collect();
-        let assembly = Assembly::new(
-            names
-                .iter()
-                .map(|name| Contig {
-                    name: name.clone(),
-                    length: 0,
-                })
-                .collect(),
-        );
+        let assembly = targets_of(&chains);
         let (mut files, mut targets) = (HashMap::new(), HashMap::new());
         for contig in contigs {
             if let Some(at) = assembly.find(contig) {
-                files
-                    .entry(names[at].clone())
-                    .or_insert_with(|| contig.clone());
-                targets.insert(contig.clone(), names[at].clone());
+                let name = &assembly.contigs()[at].name;
+                files.entry(name.clone()).or_insert_with(|| contig.clone());
+                targets.insert(contig.clone(), name.clone());
             }
         }
         Self {
@@ -54,6 +44,20 @@ impl Lift {
             files,
             targets,
         }
+    }
+
+    /// The lift of the data of a source. Its file can have own names for the contigs, such as 23
+    /// for X in a GWAS file.
+    pub fn of(location: Location, chains: Arc<Chains>, source: &Source) -> Self {
+        let mut lift = Self::new(location, chains, source.contigs());
+        let assembly = targets_of(&lift.chains);
+        let names = source.names_on(&assembly);
+        for (target, name) in assembly.contigs().iter().zip(names) {
+            if let Some(name) = name {
+                lift.files.insert(target.name.clone(), name);
+            }
+        }
+        lift
     }
 
     /// The contig in view, the span and the strand change of a span of a contig of the file.
@@ -69,6 +73,16 @@ impl Lift {
             .map(str::to_owned)
             .collect()
     }
+}
+
+/// The contigs that the chains move from, without their lengths.
+fn targets_of(chains: &Chains) -> Assembly {
+    let names = chains.targets().into_iter();
+    let contig = |name: &str| Contig {
+        name: name.to_owned(),
+        length: 0,
+    };
+    Assembly::new(names.map(contig).collect())
 }
 
 /// Loads a region of the assembly in view from the regions of the file that align with it. Moves

@@ -130,9 +130,8 @@ impl Genie {
         let Some(track) = session.tracks.iter_mut().find(|track| track.id == id) else {
             return Task::none();
         };
-        let lift = lift.map(|(location, chains)| {
-            Arc::new(Lift::new(location, chains, track.source.contigs()))
-        });
+        let lift =
+            lift.map(|(location, chains)| Arc::new(Lift::of(location, chains, &track.source)));
         track.set_lift(lift, assembly);
         self.forget(id);
         Task::batch([self.fetch_features(), self.find_names(id)])
