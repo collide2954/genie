@@ -202,8 +202,8 @@ mod tests {
         assert_eq!(protein, b"MFWG***RKD");
     }
 
-    /// The codons that the codes of the mitochondria read in another way than the standard code,
-    /// and two that all codes read in the same way.
+    /// The codons that the codes of the mitochondria read in another way than the standard code.
+    /// All codes read the last two in the same way.
     #[test]
     fn mitochondria_have_their_own_codes() {
         let codons = [

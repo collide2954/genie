@@ -1289,7 +1289,9 @@ A profile is a setup of genie for one kind of work. It changes settings and adds
 
 genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11. No profile brings the results of a GWAS, so open your own file of summary statistics.
 
-To keep a setup of your own, type a name under **Your own** and click **Save the settings and web tracks**. **Export…** next to **Use** saves a profile as a small text file, for example for all people of a laboratory. **Import…** at the top of the window adds the profile of such a file. Your settings change when you use it. To replace a profile of your own, save it with the same name. It then keeps its tracks for other genomes. **Delete** shows after you stop using a profile.
+To keep a setup of your own, type a name under **Your own** and click **Save the settings and web tracks**. **Export…** next to **Use** saves a profile as a small text file, for example for all people of a laboratory. **Import…** at the top of the window adds the profile of such a file. Your settings change when you use it.
+
+To replace a profile of your own, save it with the same name. It then keeps its tracks for other genomes. **Delete** shows after you stop using a profile.
 
 A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out. The names, the folders and the addresses of the other tracks go into the file, so look at them before you share it.
 

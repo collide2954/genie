@@ -715,8 +715,8 @@ pub struct Options {
     pub contacts: Showing,
     /// What a table with a tabix index shows.
     pub table: Pick,
-    /// A number that changes each time the lift, the file or the filter of the track changes, so
-    /// that data of an earlier load does not show.
+    /// A number that changes with the lift, the file and the filter of the track. Data of an
+    /// earlier load does not show then.
     pub turn: u16,
     /// Whether the two mates of a pair share a row, with a line between them.
     pub mates: bool,
@@ -2568,8 +2568,8 @@ impl Track {
     }
 
     /// Reads, a zoomed-out bigBed density and the variants with a long INFO depend on the filter
-    /// rules, so a rule change drops them to load them again. A load that runs has the earlier
-    /// rules, so its data is old.
+    /// rules. A change of a rule drops them to load them again. The data of a load from before
+    /// the change is old then.
     pub fn forget_kept(&mut self) {
         let depends: fn(&Content) -> bool = match &self.source.format {
             Format::Reads(_) => |_| true,

@@ -753,8 +753,8 @@ mod tests {
                 assert!(is_shared(key), "{name}: {key}");
                 assert!(settings.set(key, value), "{name}: {key} = {value}");
             }
-            let changed = ROWS.iter().filter(|row| row.is_changed(&settings));
-            assert_eq!(changed.count(), profile.settings.len(), "{name}");
+            let rows = ROWS.iter().filter(|row| row.is_changed(&settings));
+            assert_eq!(rows.count(), profile.settings.len(), "{name}");
             for section in profile.starts.sections() {
                 let count = entries(&section.name).len();
                 assert_eq!(section.entries.len(), count, "{name}: {section:?}");

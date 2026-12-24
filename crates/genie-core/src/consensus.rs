@@ -185,7 +185,7 @@ impl<'a> Pileup<'a> {
     }
 
     /// Adds the votes of a read. `other` is the region of the other read of its pair, if that one
-    /// has its votes already. The two are one molecule, so the read has no second vote there.
+    /// has its votes already. The two are one molecule, so the read does not vote again there.
     fn add(&mut self, number: usize, read: &'a Alignment, other: Option<Region>) {
         let is_free = |position: u64| other.is_none_or(|other| !other.contains(position));
         let is_between =

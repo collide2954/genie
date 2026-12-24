@@ -508,7 +508,7 @@ mod tests {
         assert_eq!(moved.lost(), 0);
         let flipped = lifted_feature(&gene, (Region::between(10, 20), true), &place);
         assert_eq!(flipped.strand(), Strand::Reverse);
-        // The chains end at 3,000, so the last exon has no place. The transcript keeps its ID.
+        // The chains end at 3,000, so the last exon does not move. The transcript keeps its ID.
         let long = Feature::new("T1", Region::between(1_500, 3_200), Strand::Forward)
             .with_label("geneB")
             .with_blocks(vec![

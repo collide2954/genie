@@ -1219,8 +1219,8 @@ pub fn readable(transcript: &Feature) -> bool {
     transcript.strand() != Strand::Unknown && shaped && length >= 3 && whole
 }
 
-/// The effect of a variant on a transcript with a coding part, by a genetic code. `bases` gives
-/// the reference bases of a region of the contig.
+/// The effect of a variant on a transcript with a coding part, by a genetic code. `bases`
+/// returns the reference bases of a region of the contig.
 pub fn effect(
     transcript: &Feature,
     (position, reference, alternate): (u64, &[u8], &[u8]),
@@ -1361,7 +1361,7 @@ fn coded(
         )
     };
     let coding = Some(places.change(edit)?);
-    // A first codon that lacks bases has no known amino acid, also after a change.
+    // The amino acid of a first codon that lacks bases is unknown, also after a change.
     let at = at + usize::from(transcript.frame());
     let partial = transcript.frame() > 0 && at < 3;
     if partial || edit.inserted.iter().any(|base| !b"ACGT".contains(base)) {

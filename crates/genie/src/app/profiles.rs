@@ -591,7 +591,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Opened, Opening, Profiling};
-    use crate::app::{Genie, Message, Popup, Preferring};
+    use crate::app::{Genie, Message, Popup, Preferring, Preparation};
     use crate::location::Location;
     use crate::prepare::{self, Check};
     use crate::profile::{Profile, Wanted, is_profile};
@@ -894,7 +894,7 @@ mod tests {
         assert!(shows(&genie, "The tracks of the profile stay away."));
         let web = arrived(&genie, "Cancer genomics");
         ask(&mut genie, Profiling::Opened(web));
-        assert!(names(&genie).is_empty());
+        assert_eq!(names(&genie), [] as [&str; 0]);
     }
 
     /// The new values of a profile are for new tracks, and the line says so.
@@ -954,8 +954,8 @@ mod tests {
         needs(&mut genie);
         let item = &genie.session.as_ref().unwrap().preparing[0];
         let (id, place) = (item.id, item.location.clone());
-        let ready = crate::app::Preparation::Opened(Ok(source(place)));
-        let _ = genie.update(Message::Preparing(id, ready));
+        let opened = Preparation::Opened(Ok(source(place)));
+        let _ = genie.update(Message::Preparing(id, opened));
         let track = &genie.session.as_ref().unwrap().tracks[0];
         assert_eq!(track.name, "Tumor");
         assert_eq!(track.mode, Some(genie_render::features::Mode::Squished));

@@ -311,7 +311,7 @@ pub fn parse<'a>(line: &'a str, layouts: &[Layout]) -> Result<Option<(&'a str, V
 }
 
 /// The variants of a region, through the index of the file. A long INFO keeps its start and the
-/// fields of the `keys`, as `shortened` gives it.
+/// fields of the `keys`, as `shortened` makes it.
 pub fn query<R: Read + Seek>(
     index: &Index,
     reader: &mut Bgzf<R>,
@@ -730,7 +730,7 @@ fn field<'a>(fields: &mut Split<'a, char>) -> Result<&'a str, Reason> {
 }
 
 /// The INFO text that a view keeps of a variant. It is the start of a long text, up to 400
-/// characters, and the fields of some keys, which can be the ones of a filter. A mark at the end
+/// characters, and the fields of some keys. A filter can need these fields. A mark at the end
 /// tells that the text had more.
 pub fn shortened(info: &str, keys: &[String]) -> String {
     if info.len() <= INFO_LIMIT {
@@ -759,7 +759,7 @@ pub fn shortened(info: &str, keys: &[String]) -> String {
     text
 }
 
-/// A variant with the INFO text that a view keeps, as `shortened` gives it.
+/// A variant with the INFO text that a view keeps, as `shortened` makes it.
 pub fn short(variant: Variant, keys: &[String]) -> Variant {
     if variant.info.len() <= INFO_LIMIT {
         return variant;

@@ -5947,7 +5947,7 @@ ORIGIN
         assert!(genie.restoring.is_none());
     }
 
-    /// A track whose drive is away stays in the session with its name, its links and its labels.
+    /// A track whose drive is away stays in the session with its name, links and labels.
     /// Its lane opens it again or removes it.
     #[test]
     fn sessions_keep_the_tracks_that_do_not_open() {
@@ -9464,7 +9464,7 @@ ORIGIN
     }
 
     /// A file for another genome has other lengths of the contigs. Its data would show at wrong
-    /// places with no sign of that.
+    /// places without a sign of that.
     #[test]
     fn a_file_for_another_genome_shows_the_two_lengths() {
         let reads = |length: u64| {

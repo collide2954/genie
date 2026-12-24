@@ -75,25 +75,27 @@
 <div class="table"><table>
 <thead><tr><th>Profile</th><th>Settings</th><th>Tracks for hg38</th></tr></thead>
 <tbody>
-<tr><td>Clinical genetics</td><td>Center line, 16 fields in a card, a row for each genotype</td><td>MANE Select, ClinVar, dbSNP</td></tr>
+<tr><td>Clinical genetics</td><td>Center line, 16 fields in a card, a row for each genotype</td><td>MANE Select, GENCODE, ClinVar, ClinVar long variants, dbSNP</td></tr>
 <tr><td>Cancer genomics</td><td>Center line, bases from 5 % in the coverage, soft clips</td><td>MANE Select, ClinVar</td></tr>
-<tr><td>Pharmacogenomics</td><td>Reads in groups by phase, 16 fields in a card, a row for each genotype</td><td>MANE Select, ClinVar, dbSNP</td></tr>
+<tr><td>Pharmacogenomics</td><td>Reads in groups by phase and in views of 200 kb, 16 fields in a card, a row for each genotype</td><td>MANE Select, ClinVar, dbSNP</td></tr>
 <tr><td>Epigenetics</td><td>Modified bases, reads in groups by phase</td><td>GENCODE, ENCODE cCREs, CpG islands</td></tr>
-<tr><td>RNA and splicing</td><td>Sashimi arcs from 2 reads, high coverage, a row for each transcript</td><td>GENCODE, MANE Select</td></tr>
+<tr><td>RNA and splicing</td><td>Duplicates, high coverage, reads in views of 200 kb, a row for each transcript</td><td>GENCODE, MANE Select</td></tr>
 <tr><td>Population and GWAS</td><td>Low rows for the genotypes</td><td>MANE Select, dbSNP, phyloP</td></tr>
-<tr><td>Long reads and SVs</td><td>Reads in low rows and in groups by phase, no indels under 10 bp</td><td>MANE Select, tandem repeats</td></tr>
-<tr><td>Microbial genomics</td><td>A row for each gene, reads in views of 100 kb</td><td>GC content</td></tr>
+<tr><td>Long reads and SVs</td><td>Reads in low rows, in groups by phase and in views of 200 kb</td><td>MANE Select, tandem repeats</td></tr>
+<tr><td>Microbial genomics</td><td>Overlapping genes in rows of their own, reads in views of 100 kb</td><td>GC content</td></tr>
 </tbody></table></div>
 <ul>
 <li>Click <b>Profiles</b> in the settings window, then click a profile. The window shows each setting that changes, with its value now and its value in the profile.</li>
-<li><b>Use with 3 tracks</b> changes the settings and adds the tracks. <b>Use without tracks</b> changes the settings alone. <b>Undo</b> at the bottom brings the old settings back and removes these tracks.</li>
+<li><b>Use with 3 tracks</b> changes the settings and adds the tracks. <b>Use without tracks</b> changes the settings alone. <b>Undo</b> at the bottom brings the old settings back and removes these tracks. Tracks that were open before keep their look.</li>
+<li><b>Stop using</b> brings the settings from before the profile back, also after genie starts again. The tracks stay open. When you use another profile, the settings of the old one go away first.</li>
 <li>The start view also has the profiles, until you use one or click <b>Skip</b>. Ctrl+K finds them by their names.</li>
-<li>After you open another genome, a line shows how many tracks the profile in use has for it. Click <b>Add</b> to open them. genie reads no track of a profile from the web before a click.</li>
-<li>Pharmacogenomics has 20 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name.</li>
+<li>After you open another genome, a line shows how many tracks the profile in use has for it. Click <b>Add</b> to open them. genie reads no track of a profile from the web before a click. The window shows which servers the tracks come from.</li>
+<li>Pharmacogenomics has 22 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name. DPYD is longer than 200 kb, so zoom in to see its reads.</li>
 </ul>
-<p>genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11.</p>
+<p>genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11. No profile brings the results of a GWAS, so open your own file of summary statistics.</p>
 <p>To keep a setup of your own, type a name under <b>Your own</b> and click <b>Save the settings and web tracks</b>. <b>Export…</b> next to <b>Use</b> saves a profile as a small text file, for example for all people of a laboratory. <b>Import…</b> at the top of the window adds the profile of such a file. Your settings change when you use it.</p>
-<p>A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out.</p>
+<p>To replace a profile of your own, save it with the same name. It then keeps its tracks for other genomes. <b>Delete</b> shows after you stop using a profile.</p>
+<p>A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out. The names, the folders and the addresses of the other tracks go into the file, so look at them before you share it.</p>
 <h3 id="new-tracks">New tracks</h3>
 <p>To make new tracks start with the look of an open track, click <b>Use for new tracks</b> in the menu of that track. New tracks of the same kind then start with its rows, color, height, groups, filter and the other choices of its menu. The kinds are read tracks, tracks of genes or other features, signal tracks, variant tracks and Hi-C tracks.</p>
 <p>What belongs to one file stays with its track. That is the name, the typed range, the viewpoint, a group by repeat or by cell type, and the links to other tracks and files. Open tracks do not change. The tracks of a session keep the look of the session.</p>
@@ -142,6 +144,7 @@
 <tr><td>Card delay</td><td>The time that the pointer stays on something before its card shows</td><td>0 ms</td></tr>
 <tr><td>Fields in a card</td><td>The number of fields in a card under the pointer. An open card has all fields</td><td>6</td></tr>
 <tr><td>First base</td><td>The number of the first base of a chromosome in the positions on the screen</td><td>1</td></tr>
+<tr><td>Mitochondrial code</td><td>The genetic code of the genes on the mitochondrial chromosome, such as chrM</td><td>Vertebrate</td></tr>
 </tbody></table></div>
 <h3 id="reads">Reads</h3>
 <div class="table"><table>

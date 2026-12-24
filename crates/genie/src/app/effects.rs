@@ -261,7 +261,7 @@ fn unlike(reference: &Reference, contig: usize, site: &Site) -> Option<String> {
 
 /// The changes of a variant on transcripts with their IDs, with the bases of the reference and
 /// the genetic code of its contig. A change of a codon has its domain. A variant with another
-/// reference allele than the genome has no changes, and a line tells why.
+/// reference allele than the genome stays without changes, and a line tells why.
 fn compute(
     reference: &Reference,
     (contig, code): (usize, Code),

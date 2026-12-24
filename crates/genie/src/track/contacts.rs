@@ -332,8 +332,8 @@ fn balanced(count: f64, kind: &str, (x, y): (f64, f64)) -> f64 {
 }
 
 /// The contacts of a view in a cooler file, corrected by the balancing weights of their two
-/// bins. Cooler files have no expected values, so a ratio divides each value by the mean value
-/// of the pairs of bins in view at its distance. The bins without a weight do not count.
+/// bins. Cooler files lack the expected values. A ratio divides each value by the mean of the
+/// pairs of bins in view at its distance. The bins without a weight do not count.
 fn cool_values(
     cooler: &Cooler,
     reader: &mut Reader,

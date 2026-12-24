@@ -103,7 +103,7 @@ pub fn allele(
 }
 
 /// The reads of a sample at a variant. The two reads of a pair count as one where both have the
-/// place, and a pair whose two reads have different alleles does not count.
+/// place. A pair whose two reads have different alleles does not count.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Support {
     /// The reads that have an alternate allele.

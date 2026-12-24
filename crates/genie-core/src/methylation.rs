@@ -325,7 +325,7 @@ pub fn fisher(table: [[u32; 2]; 2]) -> f64 {
         return 1.0;
     }
     // The first count of a table sets the other three. The chance of a table follows from the
-    // chance of the table with one less, so the walk starts at the most likely table and goes to
+    // chance of the table with one less. The walk starts at the most likely table and goes to
     // both sides. It ends where no table is, or where a chance is too small for a number. Its work
     // and its memory stay small for all counts that a file can have.
     let grows = move |count: u64| {
