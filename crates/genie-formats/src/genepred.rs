@@ -57,9 +57,9 @@ pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
 
 /// The bases of its first codon that a transcript lacks, from the frames of its exons in the order
 /// of the genome. The frame of an exon without coding bases is -1.
-fn frame(strand: Strand, frames: Option<&&str>) -> u8 {
+fn frame(strand: Strand, frames: Option<&&str>) -> u64 {
     let frames = frames.into_iter().flat_map(|text| text.split(','));
-    let mut known = frames.filter_map(|frame| frame.trim().parse::<u8>().ok());
+    let mut known = frames.filter_map(|frame| frame.trim().parse::<u64>().ok());
     let first = if strand == Strand::Reverse {
         known.next_back()
     } else {
@@ -329,6 +329,9 @@ mod tests {
                 assert_eq!(back.with_extra(""), feature);
             }
         }
+        let ends = [Strand::Forward, Strand::Reverse, Strand::Unknown];
+        let ends = ends.map(|strand| super::frame(strand, Some(&"-1,2,1,-1,")));
+        assert_eq!(ends, [2, 1, 2]);
         let bare = parse(&line("+", "-1,2,2,")).unwrap().unwrap().1;
         let bare = Feature::new("NM_1", bare.span(), bare.strand())
             .with_blocks(bare.blocks().to_vec())

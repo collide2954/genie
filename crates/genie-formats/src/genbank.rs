@@ -496,7 +496,6 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
             } else {
                 0
             };
-            let frame = ((lacks + ahead) % 3) as u8;
             let span = parts
                 .iter()
                 .copied()
@@ -510,7 +509,7 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
                 feature = feature.with_blocks(parts.clone());
             }
             if let Some(coding) = coded {
-                feature = feature.with_coding(coding).with_frame(frame);
+                feature = feature.with_coding(coding).with_frame(lacks + ahead);
             }
             features.push(feature.with_color(color).with_extra(extra.clone()));
         }
@@ -1042,6 +1041,9 @@ SQ   Sequence 30 BP; 8 A; 7 C; 7 G; 8 T; 0 other;
             pairs(&record.features[0]),
             [pair("type", "rep_origin"), pair("label", "ori")]
         );
+        let whole = &record.features[1];
+        let blocked = whole.clone().with_blocks(whole.blocks().to_vec());
+        assert_ne!(*whole, blocked, "a feature in one part needs no blocks");
     }
 
     #[test]

@@ -540,7 +540,8 @@ mod tests {
     fn partners_are_the_two_ends_of_one_molecule() {
         let read = |name: &str, flags: u16| Alignment {
             name: name.to_owned(),
-            ..pair(flags, 0, 0, 0, 0)
+            flags,
+            ..pair(0, 0, 0, 0, 0)
         };
         let found = |reads: &[Alignment]| partners(&reads.iter().collect::<Vec<_>>());
         let (one, two) = (PAIRED | FIRST, PAIRED | SECOND);

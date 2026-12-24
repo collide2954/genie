@@ -317,15 +317,14 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
 }
 
 /// The bases of its first codon that a transcript lacks, from the phase of its first CDS line.
-fn frame(strand: Strand, children: &[&Record]) -> u8 {
+fn frame(strand: Strand, children: &[&Record]) -> u64 {
     let pieces = children.iter().filter(|child| child.kind == "CDS");
     let first = if strand == Strand::Reverse {
         pieces.max_by_key(|piece| piece.span.end())
     } else {
         pieces.min_by_key(|piece| piece.span.start())
     };
-    let phase = first.and_then(|piece| piece.phase).unwrap_or(0);
-    (3 - phase) % 3
+    3 - u64::from(first.and_then(|piece| piece.phase).unwrap_or(0))
 }
 
 /// Adds a part to the block that it touches. A part that touches no block is a block.
@@ -568,6 +567,11 @@ mod tests {
         assert_eq!(frame("-", ["0", "1"]), 2);
         assert_eq!(frame("+", [".", "1"]), 0);
         assert_eq!(frame("+", ["3", "1"]), 0);
+        let phase = |phase: u8| {
+            let line = format!("chr1\t.\tCDS\t1\t10\t.\t+\t{phase}\tID=a");
+            record(&line).phase
+        };
+        assert_eq!([0, 2, 3].map(phase), [Some(0), Some(2), None]);
     }
 
     #[test]

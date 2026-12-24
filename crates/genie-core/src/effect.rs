@@ -2071,6 +2071,23 @@ mod tests {
             written(&forward(228, "C", "A")),
             (Some("c.*4C>A"), None, Some("3′ UTR"))
         );
+        // The change has bases on the two sides of the start codon, or of the stop codon.
+        assert_eq!(
+            written(&forward(104, "CA", "TT")),
+            (
+                Some("c.-1_1delinsTT"),
+                Some("p.?"),
+                Some("start or stop codon")
+            )
+        );
+        assert_eq!(
+            written(&forward(224, "AC", "GG")),
+            (
+                Some("c.60_*1delinsGG"),
+                Some("p.?"),
+                Some("start or stop codon")
+            )
+        );
     }
 
     #[test]
@@ -2185,7 +2202,7 @@ mod tests {
                         .collect(),
                 )
                 .with_coding(Some(Region::between(coding.0, coding.1)))
-                .with_frame(lost)
+                .with_frame(lost_bases)
         };
         let named = |strand, lost, variant: (u64, &str, &str)| {
             let genome = genome(strand);

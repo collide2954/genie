@@ -99,8 +99,8 @@ impl Feature {
     /// Sets how many bases of its first codon a transcript lacks. A transcript without its start
     /// can begin in a codon.
     #[must_use]
-    pub fn with_frame(mut self, frame: u8) -> Self {
-        self.frame = frame % 3;
+    pub fn with_frame(mut self, frame: u64) -> Self {
+        self.frame = (frame % 3) as u8;
         self
     }
 

@@ -505,12 +505,15 @@ fn node(
     Ok((leaf, count, items))
 }
 
+/// The name of a contig, with its ID and its length.
+type Chromosome = (String, (u32, u32));
+
 /// The names of the contigs of a file, each with its ID and its length.
 fn chromosomes(
     reader: &mut (impl Read + Seek),
     offset: u64,
     big: bool,
-) -> Result<Vec<(String, (u32, u32))>, Error> {
+) -> Result<Vec<Chromosome>, Error> {
     let head = chunk(reader, offset, 32)?;
     let mut bytes = Bytes::new(&head, big);
     let bad = Error::Invalid(Reason::BadIndex);
