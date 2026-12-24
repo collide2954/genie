@@ -3,8 +3,8 @@
 --   {{< genie brca1.json >}}
 --
 -- An HTML page gets the viewer with the data of its files in the page, so the page works
--- without a server. For a page with reads or signals, genie-cli puts the parts of their files at
--- the reference of the page in it. Other formats, such as PDF, get a PNG image of the same page
+-- without a server. For a page with large files, such as reads or signals, genie-cli puts the parts
+-- of the files at the reference of the page in it. Other formats, such as PDF, get a PNG image of the same page
 -- from genie-cli. genie-cli must be on the PATH for these. The path of the JSON file is relative to
 -- the document, and the paths in the options are relative to the JSON file. The same is true for the
 -- addresses of tracks that name no server.
@@ -75,9 +75,23 @@ local function embed(options, folder)
   return options
 end
 
--- The types of tracks that get a part of their file. They are the reads of BAM and CRAM files, and
--- the signals of bigWig and bedGraph files.
-local CUT = { bam = true, cram = true, bigwig = true, bw = true, bedgraph = true, bdg = true }
+-- The types of tracks that get a part of their file from genie-cli. They are the reads of BAM and
+-- CRAM files, the signals of bigWig and bedGraph files, the contacts of Hi-C maps, and the lines of
+-- GFF3 and GTF files.
+local CUT = {
+  bam = true,
+  cram = true,
+  bigwig = true,
+  bw = true,
+  bedgraph = true,
+  bdg = true,
+  hic = true,
+  cool = true,
+  mcool = true,
+  gff3 = true,
+  gff = true,
+  gtf = true,
+}
 
 -- True for a track that gets a part of the file at its path. The type of the track gives its type,
 -- else the name of the track does, as in the viewer.
@@ -90,7 +104,7 @@ local function is_cut(track)
 end
 
 -- The options of a page with the data of its files, from genie-cli. genie-cli cuts the files of
--- reads and signals for the reference of the page.
+-- reads, signals, contacts and annotations for the reference of the page.
 local function page(file)
   return pandoc.system.with_temporary_directory("genie", function(folder)
     local output = pandoc.path.join({ folder, "page.json" })

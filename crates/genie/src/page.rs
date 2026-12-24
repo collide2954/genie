@@ -405,7 +405,7 @@ mod tests {
     use genie_web::data::{bam_reads, bigwig_signal, bytes_of};
     use genie_web::viewer::Viewer;
 
-    use super::{USAGE, embedded, is_html, parse, run, title};
+    use super::{USAGE, embedded, is_cut, is_html, parse, run, title};
     use crate::scratch::{Scratch, read};
     use crate::track::{self, Options};
 
@@ -417,6 +417,25 @@ mod tests {
 
     fn words(text: &str) -> Vec<OsString> {
         text.split_whitespace().map(OsString::from).collect()
+    }
+
+    /// The Quarto extension asks genie-cli for the page of the same tracks that genie cuts.
+    #[test]
+    fn the_quarto_extension_knows_the_tracks_that_get_a_cut() {
+        let shortcode = include_str!("../../../quarto/_extensions/genie/genie.lua");
+        let (_, table) = shortcode.split_once("local CUT = {").unwrap();
+        let (table, _) = table.split_once('}').unwrap();
+        let kinds: Vec<&str> = table
+            .split(',')
+            .filter_map(|entry| entry.trim().strip_suffix(" = true"))
+            .collect();
+        for kind in [
+            "bam", "cram", "bigwig", "bw", "bedgraph", "bdg", "hic", "cool", "mcool", "gff3",
+            "gff", "gtf", "bed", "vcf", "bedpe", "fa",
+        ] {
+            let track = json::parse(&format!(r#"{{"type": "{kind}"}}"#)).unwrap();
+            assert_eq!(kinds.contains(&kind), is_cut(&track), "{kind}");
+        }
     }
 
     /// A page whose name ends in .html is a web page with the web viewer in it. Its title comes

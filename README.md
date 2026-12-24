@@ -1193,11 +1193,11 @@ The genie extension for Quarto shows a web viewer in a Quarto document with one 
 {{< genie brca1.json >}}
 ```
 
-The JSON file has the options of the viewer, as for `genie image`. To make it from a view of the app, use the export dialog (see [Files for the web viewer](#files-for-the-web-viewer)). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. For a page with reads or signals, the extension gets the page from `genie-cli page`, which puts the parts of their files at the reference in it.
+The JSON file has the options of the viewer, as for `genie image`. To make it from a view of the app, use the export dialog (see [Files for the web viewer](#files-for-the-web-viewer)). In an HTML page, the extension puts the data of the files in the page, so the page works without a server. For a page with reads, signals, Hi-C maps, GFF3 or GTF files, the extension gets the page from `genie-cli page`, which puts the parts of their files at the reference in it.
 
 A track can also have the `url` of a file on a server (see [Files on a server](#files-on-a-server)). The file stays there, and the page reads it while it is open. An address without a server is relative to the JSON file, as a `path` is. Add such a file to the `resources` of the Quarto project, so that Quarto puts it beside the page.
 
-The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For images and for pages with reads or signals, `genie-cli` must be on the PATH.
+The viewer opens when it comes into view, and it follows the light and dark theme of the page. In a PDF or another format, the extension puts a PNG image from `genie-cli image` in its place. For images and for these pages, `genie-cli` must be on the PATH.
 
 To add the extension to a Quarto project, use the zip file `genie-quarto-0.5.0.zip` that `tools/web.ps1` makes in `target/web`. Each release of genie has it too.
 
