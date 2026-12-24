@@ -110,11 +110,11 @@ impl Blat {
 
 /// The API key of UCSC in the settings file of a folder, or an empty text.
 pub(super) fn load_key(folder: &Path) -> String {
-    fs::read_to_string(folder.join(settings::FILE))
-        .ok()
-        .and_then(|text| ini::parse(&text).ok())
-        .and_then(|document| Some(document.section(SECTION)?.value(KEY)?.trim().to_owned()))
-        .unwrap_or_default()
+    let document = ini::read(&settings::text(folder)).0;
+    let key = document
+        .section(SECTION)
+        .and_then(|section| section.value(KEY));
+    key.map(|key| key.trim().to_owned()).unwrap_or_default()
 }
 
 /// Saves the key in the settings file, away from the work of the window.

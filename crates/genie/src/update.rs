@@ -1,6 +1,5 @@
 //! The check for a new release of genie on GitHub.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::Command;
@@ -9,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use genie_formats::http::{self, Url};
 use genie_formats::ini::{self, Section};
 
-use crate::settings::{self, FILE};
+use crate::settings;
 
 /// The newest release of genie, as the GitHub API gives it.
 pub const LATEST: &str = "https://api.github.com/repos/collide2954/genie/releases/latest";
@@ -49,11 +48,8 @@ impl Checks {
     }
 
     pub fn parse(text: &str) -> Self {
-        let document = ini::parse(text).ok();
-        let Some(section) = document
-            .as_ref()
-            .and_then(|document| document.section(SECTION))
-        else {
+        let document = ini::read(text).0;
+        let Some(section) = document.section(SECTION) else {
             return Self::default();
         };
         Self {
@@ -72,9 +68,7 @@ impl Checks {
     }
 
     pub fn load(folder: &Path) -> Self {
-        fs::read_to_string(folder.join(FILE))
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+        Self::parse(&settings::text(folder))
     }
 
     pub fn save(self, folder: &Path) -> io::Result<()> {

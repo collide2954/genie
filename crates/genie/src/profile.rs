@@ -431,8 +431,7 @@ impl Profiles {
         let mut own: Vec<Profile> = files.filter_map(|file| read(file.path())).collect();
         own.sort_by_key(|profile| (profile.name.to_lowercase(), profile.file.clone()));
         own.dedup_by(|one, two| one.is_named(&two.name));
-        let text = fs::read_to_string(folder.join(settings::FILE)).unwrap_or_default();
-        let document = ini::parse(&text).unwrap_or_default();
+        let document = ini::read(&settings::text(folder)).0;
         let head = document.section(HEAD);
         let value = |key| head.and_then(|section| section.value(key));
         Self {

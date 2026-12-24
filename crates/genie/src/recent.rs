@@ -1,11 +1,10 @@
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use genie_formats::ini::{self, Section};
 
 use crate::location::Location;
-use crate::settings::{self, FILE};
+use crate::settings;
 
 pub const LIMIT: usize = 8;
 
@@ -51,9 +50,9 @@ impl Recent {
     }
 
     pub fn parse(text: &str) -> Self {
-        let entries = ini::parse(text)
-            .ok()
-            .and_then(|document| document.section(SECTION).cloned())
+        let entries = (ini::read(text).0)
+            .section(SECTION)
+            .cloned()
             .map(|section| {
                 section
                     .entries
@@ -94,9 +93,7 @@ impl Recent {
     }
 
     pub fn load(folder: &Path) -> Self {
-        fs::read_to_string(folder.join(FILE))
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+        Self::parse(&settings::text(folder))
     }
 
     pub fn save(&self, folder: &Path) -> io::Result<()> {
@@ -123,10 +120,8 @@ impl Hubs {
 
     pub fn parse(text: &str) -> Self {
         let mut entries: Vec<(Location, String)> = Vec::new();
-        let document = ini::parse(text).ok();
-        let section = document
-            .as_ref()
-            .and_then(|document| document.section(HUBS));
+        let document = ini::read(text).0;
+        let section = document.section(HUBS);
         for (key, value) in section.iter().flat_map(|section| &section.entries) {
             match key.as_str() {
                 HUB => entries.push((
@@ -169,9 +164,7 @@ impl Hubs {
     }
 
     pub fn load(folder: &Path) -> Self {
-        fs::read_to_string(folder.join(FILE))
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+        Self::parse(&settings::text(folder))
     }
 
     pub fn save(&self, folder: &Path) -> io::Result<()> {

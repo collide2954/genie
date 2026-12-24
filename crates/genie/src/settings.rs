@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,8 @@ use rows::{Group, Kind, ROWS, Row};
 use starts::Starts;
 
 pub const FILE: &str = "settings.ini";
+/// The copy of a settings file with lines that genie cannot read.
+pub const OLD: &str = "settings-old.ini";
 pub const SECTION: &str = "settings";
 /// The first line of a file of exported settings.
 const HEADING: &str = "# The settings of genie. To use them, open the settings and click Import.";
@@ -407,9 +410,7 @@ impl Settings {
     /// its default.
     pub fn parse(text: &str) -> Self {
         let mut settings = Self::default();
-        if let Ok(document) = ini::parse(text) {
-            settings.take(&document);
-        }
+        settings.take(&ini::read(text).0);
         settings
     }
 
@@ -495,9 +496,7 @@ impl Settings {
     }
 
     pub fn load(folder: &Path) -> Self {
-        fs::read_to_string(folder.join(FILE))
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+        Self::parse(&text(folder))
     }
 
     pub fn save(&self, folder: &Path) -> io::Result<()> {
@@ -534,16 +533,50 @@ pub fn store(folder: &Path, section: Section) -> io::Result<()> {
     store_all(folder, vec![section])
 }
 
-/// Puts sections in the settings file. The other sections of the file stay as they are.
+/// The text of the settings file of a folder, or an empty text without a file. Bytes that are not
+/// text do not stop the rest of the file.
+pub fn text(folder: &Path) -> String {
+    let bytes = fs::read(folder.join(FILE)).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The sections of a settings file, and whether they have all of its lines.
+fn stored(path: &Path) -> io::Result<(Document, bool)> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok((Document::default(), true));
+        }
+        Err(error) => return Err(error),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let (document, lost) = ini::read(&text);
+    Ok((document, lost == 0 && matches!(text, Cow::Borrowed(_))))
+}
+
+/// The words about a settings file that genie cannot read, or can read only in part.
+pub fn damage(folder: &Path) -> Option<String> {
+    match stored(&folder.join(FILE)) {
+        Ok((_, true)) => None,
+        Ok((_, false)) => Some(format!(
+            "genie left out the damaged lines of {FILE}. A copy of the file stays as {OLD}."
+        )),
+        Err(error) => Some(format!("genie cannot read its settings. {error}")),
+    }
+}
+
+/// Puts sections in the settings file. The other sections of the file stay as they are. A file
+/// with lines that genie cannot read gets a copy first. A file that genie cannot read at all stays,
+/// and nothing is saved.
 fn store_all(folder: &Path, sections: Vec<Section>) -> io::Result<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     fs::create_dir_all(folder)?;
     let path = folder.join(FILE);
-    let mut document = fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| ini::parse(&text).ok())
-        .unwrap_or_default();
+    let (mut document, is_whole) = stored(&path)?;
+    if !is_whole {
+        fs::copy(&path, folder.join(OLD))?;
+    }
     document
         .sections
         .retain(|known| sections.iter().all(|section| section.name != known.name));
@@ -561,9 +594,9 @@ mod tests {
     use super::rows::Group;
     use super::starts::{Starts, TrackKind};
     use super::{
-        ColorSettings, Density, Drag, FileSettings, LabelSettings, MouseSettings, NO_SETTINGS,
-        NamePlace, ReadSettings, Rgb, Saves, Scheme, Settings, ShowSettings, Start, Wheel,
-        size_text,
+        ColorSettings, Density, Drag, FILE, FileSettings, LabelSettings, MouseSettings,
+        NO_SETTINGS, NamePlace, OLD, ReadSettings, Rgb, Saves, Scheme, Settings, ShowSettings,
+        Start, Wheel, damage, size_text, store,
     };
     use crate::paths;
     use crate::recent::Recent;
@@ -791,7 +824,7 @@ mod tests {
             name: "ucsc".to_owned(),
             entries: vec![("key".to_owned(), "0123secret".to_owned())],
         };
-        super::store(&folder, key).unwrap();
+        store(&folder, key).unwrap();
         changed().save(&folder).unwrap();
         let text = Settings::load(&folder).export();
         assert!(!text.contains("private") && !text.contains("secret"));
@@ -811,6 +844,67 @@ mod tests {
         ];
         assert_eq!(names, wanted);
         assert!(text.starts_with("# The settings of genie."), "{text}");
+    }
+
+    fn checked(day: &str) -> ini::Section {
+        ini::Section {
+            name: "updates".to_owned(),
+            entries: vec![("checked".to_owned(), day.to_owned())],
+        }
+    }
+
+    /// One damaged line does not cost the other settings and keys, and a copy of the file stays.
+    #[test]
+    fn a_damaged_file_keeps_its_other_lines_and_a_copy() {
+        let scratch = Scratch::new("settings-damaged");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        std::fs::create_dir(&folder).unwrap();
+        let (path, copy) = (folder.join(FILE), folder.join(OLD));
+        assert_eq!(damage(&folder), None, "there is no file yet");
+        let marked = "\u{feff}[settings]\nscale = 90\n[ucsc]\nkey = 0123\n";
+        std::fs::write(&path, marked).unwrap();
+        assert_eq!(damage(&folder), None);
+        assert_eq!(Settings::load(&folder).scale, 90);
+        store(&folder, checked("5")).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let kept = "[settings]\nscale = 90\n\n[ucsc]\nkey = 0123\n\n[updates]\nchecked = 5\n";
+        assert_eq!(text, kept);
+        assert!(!copy.exists(), "the file had no damage");
+
+        let damaged = format!("{kept}no equals sign\n").into_bytes();
+        let mut bytes = kept.as_bytes().to_vec();
+        bytes.extend(b"[recent]\nfile = /data/\xE9.fa\n");
+        for damaged in [damaged, bytes] {
+            std::fs::write(&path, &damaged).unwrap();
+            assert!(damage(&folder).unwrap().contains(OLD));
+            assert_eq!(Settings::load(&folder).scale, 90);
+            store(&folder, checked("6")).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains("scale = 90") && text.contains("key = 0123"),
+                "{text}"
+            );
+            assert!(text.contains("checked = 6"), "{text}");
+            assert_eq!(std::fs::read(&copy).unwrap(), damaged);
+            assert_eq!(damage(&folder), None);
+        }
+    }
+
+    /// Without a look at the file, genie does not know what a save would lose.
+    #[test]
+    fn a_file_that_genie_cannot_read_stays() {
+        let scratch = Scratch::new("settings-unread");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        // A folder in the place of the file is a file that nobody can read.
+        std::fs::create_dir_all(folder.join(FILE)).unwrap();
+        assert!(
+            damage(&folder)
+                .unwrap()
+                .starts_with("genie cannot read its settings.")
+        );
+        assert_eq!(Settings::load(&folder), Settings::default());
+        assert!(store(&folder, checked("5")).is_err());
+        assert!(folder.join(FILE).is_dir());
     }
 
     #[test]

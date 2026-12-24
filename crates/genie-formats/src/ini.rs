@@ -36,46 +36,78 @@ impl Section {
     }
 }
 
-pub fn parse(text: &str) -> Result<Document, Error> {
-    let mut document = Document::default();
-    for (index, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        let fail = |reason| Error::Format {
-            line: index as u64 + 1,
-            reason,
-        };
-        if let Some(name) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            let name = name.trim();
-            if name.is_empty() {
-                return Err(fail(Reason::BadLine));
-            }
-            document.sections.push(Section {
+/// What a line has.
+enum Line<'a> {
+    Nothing,
+    Section(&'a str),
+    Entry(&'a str, &'a str),
+}
+
+/// The parts of a line, or nothing for a line that is not valid.
+fn parts(line: &str) -> Option<Line<'_>> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        return Some(Line::Nothing);
+    }
+    let name = line
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    if let Some(name) = name.map(str::trim) {
+        return (!name.is_empty()).then_some(Line::Section(name));
+    }
+    let (key, value) = line.split_once('=')?;
+    let key = key.trim();
+    (!key.is_empty()).then(|| Line::Entry(key, value.trim()))
+}
+
+/// The lines of a text. A text editor can put a byte order mark in front of them.
+fn lines(text: &str) -> std::str::Lines<'_> {
+    text.strip_prefix('\u{feff}').unwrap_or(text).lines()
+}
+
+impl Document {
+    fn take(&mut self, line: &str) -> Result<(), Reason> {
+        match parts(line).ok_or(Reason::BadLine)? {
+            Line::Nothing => {}
+            Line::Section(name) => self.sections.push(Section {
                 name: name.to_owned(),
                 entries: Vec::new(),
-            });
-            continue;
+            }),
+            Line::Entry(key, value) => {
+                let section = self.sections.last_mut().ok_or(Reason::NoSection)?;
+                section.entries.push((key.to_owned(), value.to_owned()));
+            }
         }
-        let Some((key, value)) = line.split_once('=') else {
-            return Err(fail(Reason::BadLine));
-        };
-        let key = key.trim();
-        if key.is_empty() {
-            return Err(fail(Reason::BadLine));
-        }
-        let Some(section) = document.sections.last_mut() else {
-            return Err(fail(Reason::NoSection));
-        };
-        section
-            .entries
-            .push((key.to_owned(), value.trim().to_owned()));
+        Ok(())
+    }
+}
+
+pub fn parse(text: &str) -> Result<Document, Error> {
+    let mut document = Document::default();
+    for (index, line) in lines(text).enumerate() {
+        document.take(line).map_err(|reason| Error::Format {
+            line: index as u64 + 1,
+            reason,
+        })?;
     }
     Ok(document)
+}
+
+/// The valid lines of a text, and the number of the lines that it leaves out. Without the name of
+/// a section, the lines of the section go too, because they do not belong to the section before.
+pub fn read(text: &str) -> (Document, usize) {
+    let mut document = Document::default();
+    let (mut lost, mut nameless) = (0, false);
+    for line in lines(text) {
+        if line.trim_start().starts_with('[') {
+            nameless = parts(line).is_none();
+        }
+        let is_entry = matches!(parts(line), Some(Line::Entry(..)));
+        if (nameless && is_entry) || document.take(line).is_err() {
+            lost += 1;
+        }
+    }
+    (document, lost)
 }
 
 pub fn write(document: &Document) -> String {
@@ -98,7 +130,7 @@ pub fn write(document: &Document) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Document, Section, parse, write};
+    use super::{Document, Section, parse, read, write};
     use crate::{Error, Reason};
 
     fn failure(text: &str) -> (u64, Reason) {
@@ -149,6 +181,31 @@ mod tests {
         assert_eq!(failure("[a]\njust text\n"), (2, Reason::BadLine));
         assert_eq!(failure("[a]\n = x\n"), (2, Reason::BadLine));
         assert_eq!(failure("[]\n"), (1, Reason::BadLine));
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_a_part_of_the_text() {
+        let text = "[a]\nkey = b\n";
+        let marked = format!("\u{feff}{text}");
+        assert_eq!(parse(&marked).unwrap(), parse(text).unwrap());
+        assert_eq!(read(&marked), (parse(text).unwrap(), 0));
+    }
+
+    /// A line that is not valid does not stop the others. The entries under a damaged name of a
+    /// section do not go to the section before.
+    #[test]
+    fn reads_the_valid_lines_of_a_damaged_text() {
+        let text = "file = lost\n[a]\none = 1\njust text\n# note\n\ntwo = 2\n\
+            [b\nkey = lost\n; note\nother = lost\n [c]\nkey = 3\n";
+        let (document, lost) = read(text);
+        let kept = parse("[a]\none = 1\ntwo = 2\n[c]\nkey = 3\n").unwrap();
+        assert_eq!(document, kept);
+        assert_eq!(lost, 5);
+        assert_eq!(
+            read("[a]\none = 1\n"),
+            (parse("[a]\none = 1\n").unwrap(), 0)
+        );
+        assert_eq!(read("not ini"), (Document::default(), 1));
     }
 
     #[test]
