@@ -778,3 +778,780 @@ fn ways(alleles: usize, copies: usize) -> usize {
         ways.saturating_mul(alleles + copy) / (copy + 1)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::counts::{Hybrid, Structure};
+    use super::super::sights::{Columns, Sights};
+    use super::{Model, NEVER, Own, Prices, State, cost, ways};
+    use crate::star::{Allele, Change, Definition, Gene};
+    use crate::tandem::made::Dice;
+
+    /// A gene with its columns and what some fragments show there.
+    struct Sample {
+        gene: Gene,
+        columns: Columns,
+        sights: Sights,
+        is_common: Vec<bool>,
+        structure: Structure,
+    }
+
+    impl Sample {
+        fn model(&self) -> Model<'_> {
+            Model {
+                gene: &self.gene,
+                columns: &self.columns,
+                sights: &self.sights,
+                telling: &[0, 3],
+                is_common: &self.is_common,
+                structure: &self.structure,
+            }
+        }
+    }
+
+    /// The gene has five changes. The fourth one is silent, and the fifth one has no column.
+    fn gene(alleles: &[(&str, &[usize], &[usize])]) -> Gene {
+        let changes = (0..5).map(|place| Change {
+            position: 100 + place,
+            reference: "A".to_owned(),
+            alternate: "C".to_owned(),
+        });
+        let alleles = alleles.iter().map(|(name, has, may)| Allele {
+            name: (*name).to_owned(),
+            function: String::new(),
+            definition: Definition::Changes {
+                has: has.to_vec(),
+                may: may.to_vec(),
+            },
+        });
+        Gene {
+            symbol: "GENE".to_owned(),
+            contig: "chr1".to_owned(),
+            changes: changes.collect(),
+            silent: vec![3],
+            alleles: alleles.collect(),
+        }
+    }
+
+    const ALLELES: [(&str, &[usize], &[usize]); 5] = [
+        ("*1", &[], &[]),
+        ("*2", &[0], &[3]),
+        ("*2.001", &[0, 1], &[]),
+        ("*2.002", &[0, 3, 2], &[]),
+        ("*4", &[1], &[]),
+    ];
+
+    /// The pseudogene has another base at 100, 200 and 300. Many people have the other base at 200.
+    /// The second change is that base, and the third one is a third base there.
+    fn sample(fragments: &[Vec<Option<usize>>], structure: Structure) -> Sample {
+        Sample {
+            gene: gene(&ALLELES),
+            columns: Columns::made(
+                &[
+                    (100, &["A", "C"], 1),
+                    (150, &["G", "T"], 0),
+                    (200, &["C", "A", "G"], 1),
+                    (300, &["T", "G"], 1),
+                    (400, &["A", "C"], 0),
+                ],
+                &[Some((1, 1)), Some((2, 1)), Some((2, 2)), Some((4, 1)), None],
+            ),
+            sights: Sights::made(fragments, 0.01),
+            is_common: vec![false, false, true, false, false],
+            structure,
+        }
+    }
+
+    fn structure(genes: usize, pseudogenes: usize, hybrids: &[bool]) -> Structure {
+        let hybrids = hybrids.iter().map(|is_gene_last| Hybrid {
+            at: 200,
+            is_gene_last: *is_gene_last,
+        });
+        Structure {
+            genes,
+            pseudogenes,
+            hybrids: hybrids.collect(),
+        }
+    }
+
+    /// Fragments as text: one letter for each column, with `-` for one that a fragment does not
+    /// show.
+    fn fragments(texts: &str) -> Vec<Vec<Option<usize>>> {
+        let own = |text: &str| {
+            let digits = text.chars().map(|letter| letter.to_digit(10));
+            digits
+                .map(|digit| digit.map(|digit| digit as usize))
+                .collect()
+        };
+        texts.split_whitespace().map(own).collect()
+    }
+
+    const SEEN: &str = "01--- 000-- 012-- 101-- 1011- 1001- -010- -1000 --201 --110 11--- ---01";
+
+    #[track_caller]
+    fn check(found: &[f64], expected: &[f64]) {
+        let is_near =
+            |(one, two): (&f64, &f64)| one.total_cmp(two).is_eq() || (one - two).abs() < 1e-6;
+        assert_eq!(found.len(), expected.len(), "{found:?} {expected:?}");
+        let all = found.iter().zip(expected).all(is_near);
+        assert!(all, "{found:?} {expected:?}");
+    }
+
+    #[test]
+    fn a_hybrid_has_the_bases_of_the_gene_on_one_side() {
+        let own = sample(&[], structure(2, 1, &[true, true, false]));
+        let model = own.model();
+        let genes: Vec<usize> = own
+            .columns
+            .all
+            .iter()
+            .map(|column| model.genes(column))
+            .collect();
+        assert_eq!(genes, [3, 3, 4, 4, 4]);
+        // The texts of the pseudogene stand where a copy does not have the bases of the gene.
+        let usual: Vec<Vec<usize>> = (0..6).map(|copy| model.usual(copy)).collect();
+        assert_eq!(usual[..2], [[0; 5], [0; 5]]);
+        assert_eq!(usual[2..4], [[1, 0, 0, 0, 0], [1, 0, 0, 0, 0]]);
+        assert_eq!(usual[4..], [[0, 0, 1, 1, 0], [1, 0, 1, 1, 0]]);
+        let is_gene = |copy: usize| -> Vec<bool> {
+            let columns = 0..5;
+            columns.map(|column| model.is_gene(copy, column)).collect()
+        };
+        assert_eq!(is_gene(0), [true; 5]);
+        assert_eq!(is_gene(2), [false, false, true, true, true]);
+        assert_eq!(is_gene(4), [true, true, false, false, false]);
+        assert_eq!(is_gene(5), [false; 5]);
+    }
+
+    #[test]
+    fn the_telling_columns_give_the_origin_of_a_fragment() {
+        let own = sample(
+            &fragments("0--0- 1--1- 0--1- 01211 -12-1"),
+            structure(2, 2, &[]),
+        );
+        check(&own.model().origins(), &[7.0, -7.0, 0.0, 0.0, 0.0]);
+        let model = own.model();
+        check(&[model.tells(0, 0), model.tells(0, 1)], &[3.5, -3.5]);
+        // A text that neither of the two genes has tells nothing.
+        check(
+            &[model.tells(2, 0), model.tells(2, 1), model.tells(2, 2)],
+            &[3.5, -3.5, 0.0],
+        );
+        check(&[model.cost(0), model.cost(2)], &[4.0, 1.5]);
+    }
+
+    /// The numbers come from a program of their own.
+    #[test]
+    fn the_fragments_score_each_number_of_copies_with_a_change() {
+        let own = sample(&fragments(SEEN), structure(2, 2, &[]));
+        let model = own.model();
+        let first = [-11.122_607_502, 0.0, -2.817_890_659];
+        let second = [-0.563_962_546, 0.0, -14.739_910_203];
+        let third = [-6.877_947_204, 0.0, -10.459_687_183];
+        let fourth = [-8.343_184_239, 0.0, -1.346_353_455];
+        let counts = model.all_counts();
+        assert_eq!(counts.len(), 5);
+        for (found, expected) in counts.iter().zip([first, second, third, fourth, [0.0; 3]]) {
+            check(found, &expected);
+        }
+        // A telling column does not tell the origin of its own sights.
+        let origins = model.origins();
+        check(
+            &model.counts(&origins, 0, 1),
+            &[0.0, -1.213_932_06, -6.502_960_863],
+        );
+        // The hybrid has the bases of the gene at 400 and those of the pseudogene at 150.
+        let own = sample(&fragments(SEEN), structure(2, 2, &[true]));
+        let model = own.model();
+        let right = [-8.648_379_822, -0.699_024_714, 0.0, -1.859_946_579];
+        check(&model.counts(&origins, 4, 1), &right);
+        let left = [-10.339_062_216, 0.0, -2.186_909_633];
+        check(&model.counts(&origins, 1, 1), &left);
+    }
+
+    #[test]
+    fn an_allele_can_have_the_changes_of_its_forms() {
+        let mut own = sample(&[], structure(2, 2, &[]));
+        own.gene.alleles.push(Allele {
+            name: "*5".to_owned(),
+            function: String::new(),
+            definition: Definition::Missing,
+        });
+        let found = own.model().alleles();
+        let found: Vec<_> = found
+            .into_iter()
+            .map(|own| (own.allele, own.has, own.may, own.forms))
+            .collect();
+        let expected = [
+            (0, vec![], vec![], vec![]),
+            (1, vec![0], vec![1, 2, 3], vec![vec![0, 1], vec![0, 3, 2]]),
+            (4, vec![1], vec![], vec![]),
+        ];
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_change_that_alters_the_protein_costs_more_than_a_silent_one() {
+        let own = sample(&[], structure(2, 2, &[]));
+        let model = own.model();
+        // The sixth change is not one of the gene, so it costs the same for all alleles.
+        check(
+            &[0, 3, 4, 5, 6].map(|change| model.extra(change)),
+            &[16.0, 0.3, 16.0, 0.0, 0.0],
+        );
+    }
+
+    #[test]
+    fn the_texts_of_a_copy_have_prices() {
+        let own = sample(&[], structure(1, 1, &[true]));
+        let model = own.model();
+        let alleles = model.alleles();
+        let expect = |found: Prices, expected: [&[f64]; 5]| {
+            assert_eq!(found.len(), 5);
+            for (found, expected) in found.iter().zip(expected) {
+                check(found, expected);
+            }
+        };
+        // `*2` has the first change, and it can have the next three.
+        expect(
+            model.prices(0, Some(&alleles[1])),
+            [
+                &[0.0, 4.0],
+                &[NEVER, 0.0],
+                &[0.0, 0.1, 0.1],
+                &[0.0, 4.0],
+                &[0.0, 0.1],
+            ],
+        );
+        // `*1` has none of them.
+        expect(
+            model.prices(0, Some(&alleles[0])),
+            [
+                &[0.0, 4.0],
+                &[0.0, 16.0],
+                &[0.0, 16.0, 16.0],
+                &[0.0, 4.0],
+                &[0.0, 0.3],
+            ],
+        );
+        // A hybrid has no allele, so the changes on the side of the gene cost little.
+        expect(
+            model.prices(1, None),
+            [
+                &[4.0, 0.0],
+                &[0.0, 4.0],
+                &[0.0, 0.1, 0.1],
+                &[0.0, 4.0],
+                &[0.0, 0.1],
+            ],
+        );
+        expect(
+            model.prices(2, None),
+            [
+                &[4.0, 0.0],
+                &[0.0, 4.0],
+                &[1.5, 0.0, 1.5],
+                &[4.0, 0.0],
+                &[0.0, 4.0],
+            ],
+        );
+        let prices = vec![vec![0.5, 4.0], vec![1.0, 0.25], vec![2.0]];
+        check(
+            &[cost(&prices, &[1, 1, 0]), cost(&prices, &[0, 0, 0])],
+            &[6.25, 3.5],
+        );
+    }
+
+    #[test]
+    fn a_fragment_has_the_chance_of_all_its_sights() {
+        let own = sample(&fragments("01--- 0-2-- ----1"), structure(2, 2, &[]));
+        let model = own.model();
+        let (good, bad) = (0.99, 0.01 / 3.0);
+        check(
+            &model.chances(&[0, 1, 2, 0, 0]),
+            &[good * good, good * good, bad],
+        );
+        check(
+            &model.chances(&[0, 0, 0, 0, 1]),
+            &[good * bad, good * bad, good],
+        );
+        check(
+            &[model.score(0.8), model.score(0.0)],
+            &[0.2_f64.ln(), 1e-12_f64.ln()],
+        );
+    }
+
+    #[test]
+    fn the_copies_start_with_the_changes_of_their_alleles() {
+        let own = sample(&fragments(SEEN), structure(2, 2, &[true]));
+        let model = own.model();
+        let alleles = model.alleles();
+        let owns = [Some(&alleles[1]), Some(&alleles[2]), None, None, None];
+        let state = model.state(&owns, None);
+        let texts = |state: &State| -> Vec<Vec<usize>> {
+            state.copies.iter().map(|copy| copy.texts.clone()).collect()
+        };
+        let expected = [
+            [0, 1, 0, 0, 0],
+            [0, 0, 1, 0, 0],
+            [1, 0, 0, 0, 0],
+            [1, 0, 1, 1, 0],
+            [1, 0, 1, 1, 0],
+        ];
+        assert_eq!(texts(&state), expected);
+        agrees(&model, &state);
+        // Known pseudogenes stand in for the usual ones, but the hybrid does not change.
+        let mut others = state.copies[3..].to_vec();
+        others[1].texts[4] = 1;
+        others[1].chances = model.chances(&others[1].texts);
+        let state = model.state(&owns, Some(&others));
+        assert_eq!(texts(&state)[..4], expected[..4]);
+        assert_eq!(texts(&state)[4], [1, 0, 1, 1, 1]);
+        agrees(&model, &state);
+    }
+
+    #[test]
+    fn some_alleles_go_to_some_copies_in_many_ways() {
+        assert_eq!(
+            [ways(5, 1), ways(5, 2), ways(4, 3), ways(80, 3)],
+            [5, 15, 20, 88_560]
+        );
+        assert_eq!([ways(0, 2), ways(3, 0)], [0, 1]);
+    }
+
+    /// The best ways, from the score of each one on its own.
+    fn best_ways(model: &Model<'_>, counts: &[Vec<f64>], alleles: &[Own]) -> Vec<Vec<usize>> {
+        let copies = model.structure.genes;
+        let mut all = vec![Vec::new()];
+        for _ in 0..copies {
+            let longer = all.iter().flat_map(|way: &Vec<usize>| {
+                let least = way.last().copied().unwrap_or(0);
+                (least..alleles.len()).map(|own| [&way[..], &[own]].concat())
+            });
+            all = longer.collect();
+        }
+        let score = |way: &Vec<usize>| -> f64 {
+            let changes = counts.iter().enumerate();
+            let changes = changes.map(|(change, scores)| {
+                let count = |has: &dyn Fn(&Own) -> bool| {
+                    way.iter().filter(|own| has(&alleles[**own])).count()
+                };
+                let least = count(&|own| own.has.contains(&change));
+                let most = count(&|own| own.has.contains(&change) || own.may.contains(&change));
+                // The hybrids have changes that cost nothing here.
+                let free = scores.len() - 1 - copies;
+                let scores = scores.iter().enumerate().skip(least).map(|(count, score)| {
+                    let more = count.saturating_sub(most + free);
+                    score - model.extra(change) * more as f64
+                });
+                scores.fold(f64::NEG_INFINITY, f64::max)
+            });
+            changes.sum()
+        };
+        let mut all: Vec<(f64, Vec<usize>)> =
+            all.into_iter().map(|way| (score(&way), way)).collect();
+        all.sort_by(|one, two| two.0.total_cmp(&one.0));
+        let best = all[0].0;
+        let all = all.into_iter().filter(|(score, _)| score + 12.0 > best);
+        all.take(40).map(|(_, way)| way).collect()
+    }
+
+    #[test]
+    fn the_best_ways_have_the_changes_that_the_copies_need() {
+        let mut dice = Dice(3);
+        let mut lengths = Vec::new();
+        for round in 0..60 {
+            let copies = 1 + round % 3;
+            let hybrids = vec![true; round % 2];
+            let own = sample(&[], structure(copies, 2, &hybrids));
+            let model = own.model();
+            let mut alleles = model.alleles();
+            for has in [vec![0, 1], vec![2, 3], vec![4]] {
+                let may = (round % 2 == 1 && !has.contains(&2)).then_some(2);
+                alleles.push(Own {
+                    allele: 0,
+                    has,
+                    may: may.into_iter().collect(),
+                    forms: Vec::new(),
+                });
+            }
+            // The best number of copies with a change has the score 0.
+            let counts: Vec<Vec<f64>> = (0..5)
+                .map(|_| {
+                    let best = dice.below(copies + hybrids.len() + 1);
+                    (0..=copies + hybrids.len())
+                        .map(|count| match count {
+                            _ if count == best => 0.0,
+                            _ => -(1.0 + dice.below(9_000) as f64 / 700.0),
+                        })
+                        .collect()
+                })
+                .collect();
+            let found = model.ways(&counts, &alleles);
+            assert_eq!(found, best_ways(&model, &counts, &alleles), "{counts:?}");
+            lengths.push(found.len());
+        }
+        assert!(lengths.contains(&1) && lengths.iter().any(|length| *length > 9));
+        // Alleles that are just as good give 40 ways at most.
+        let own = sample(&[], structure(3, 2, &[]));
+        let model = own.model();
+        let plain = || Own {
+            allele: 0,
+            has: Vec::new(),
+            may: Vec::new(),
+            forms: Vec::new(),
+        };
+        let alleles: Vec<Own> = std::iter::repeat_with(plain).take(9).collect();
+        assert_eq!(model.ways(&vec![vec![0.0; 4]; 5], &alleles).len(), 40);
+    }
+
+    /// The score of some copies, from their texts alone.
+    fn total(model: &Model<'_>, state: &State, prices: &[Prices]) -> f64 {
+        let copies: Vec<Vec<f64>> = state
+            .copies
+            .iter()
+            .map(|copy| model.chances(&copy.texts))
+            .collect();
+        let sum = |fragment: usize| copies.iter().map(|chances| chances[fragment]).sum();
+        let scores: f64 = (0..model.sights.fragments)
+            .map(|one| model.score(sum(one)))
+            .sum();
+        let costs = state.copies.iter().zip(prices);
+        scores
+            - costs
+                .map(|(copy, prices)| cost(prices, &copy.texts))
+                .sum::<f64>()
+    }
+
+    /// Checks that the chances of the fragments are those of the texts.
+    #[track_caller]
+    fn agrees(model: &Model<'_>, state: &State) {
+        let mut sums = vec![0.0; model.sights.fragments];
+        for copy in &state.copies {
+            let chances = model.chances(&copy.texts);
+            check(&copy.chances, &chances);
+            for (sum, chance) in sums.iter_mut().zip(chances) {
+                *sum += chance;
+            }
+        }
+        check(&state.sums, &sums);
+    }
+
+    /// A gain that is worth a change.
+    fn worth(gain: f64) -> f64 {
+        if gain > 1e-6 { gain } else { 0.0 }
+    }
+
+    /// The gain of a text on one or two more copies, or on fewer, after a try of all of them.
+    fn best_place(
+        model: &Model<'_>,
+        state: &State,
+        prices: &[Prices],
+        (column, text): (usize, usize),
+    ) -> f64 {
+        let before = total(model, state, prices);
+        let to = |copy: usize| {
+            let now = state.copies[copy].texts[column];
+            let usual = model.usual(copy)[column];
+            let to = if now == text { usual } else { text };
+            (to != now && prices[copy][column][to] < NEVER).then_some(to)
+        };
+        let mut best = 0.0;
+        for one in 0..state.copies.len() {
+            for two in one..state.copies.len() {
+                if let (Some(first), Some(second)) = (to(one), to(two)) {
+                    let mut other = state.clone();
+                    other.copies[one].texts[column] = first;
+                    other.copies[two].texts[column] = second;
+                    best = f64::max(best, total(model, &other, prices) - before);
+                }
+            }
+        }
+        worth(best)
+    }
+
+    /// The gain of the texts of other copies in some neighboring columns, after a try of all.
+    fn best_cross(model: &Model<'_>, state: &State, prices: &[Prices]) -> f64 {
+        let before = total(model, state, prices);
+        let is_bad = |column: &usize| {
+            let sights = model.sights.rows[*column].iter();
+            let bad = sights.filter(|sight| {
+                state.sums[sight.fragment] < 0.02 * model.sights.best[sight.fragment]
+            });
+            bad.count() > 1
+        };
+        let mut all = Vec::new();
+        for one in 0..state.copies.len() {
+            all.push(vec![(one, model.usual(one))]);
+            for two in 0..one {
+                let here = (one, state.copies[two].texts.clone());
+                let there = (two, state.copies[one].texts.clone());
+                all.extend([vec![here.clone()], vec![there.clone()], vec![here, there]]);
+            }
+        }
+        let mut best = 0.0;
+        for moves in all {
+            let is_free = |column: &usize| {
+                moves.iter().all(|(copy, texts)| {
+                    let to = texts[*column];
+                    let is_new = state.copies[*copy].texts[*column] != to;
+                    is_new && prices[*copy][*column][to] < NEVER
+                })
+            };
+            let free: Vec<usize> = (0..5).filter(is_free).collect();
+            for first in 0..free.len() {
+                let is_gene = moves
+                    .iter()
+                    .all(|(copy, _)| model.is_gene(*copy, free[first]));
+                for last in first + 2..=free.len() {
+                    if !is_gene && !is_bad(&free[first]) {
+                        continue;
+                    }
+                    let mut other = state.clone();
+                    for &column in &free[first..last] {
+                        for (copy, texts) in &moves {
+                            other.copies[*copy].texts[column] = texts[column];
+                        }
+                    }
+                    best = f64::max(best, total(model, &other, prices) - before);
+                }
+            }
+        }
+        worth(best)
+    }
+
+    /// The gain of another form of the allele of a copy, after a try of all.
+    fn best_form(
+        model: &Model<'_>,
+        state: &State,
+        prices: &[Prices],
+        (copy, own): (usize, &Own),
+        is_possible: &[bool],
+    ) -> f64 {
+        let before = total(model, state, prices);
+        let mut best = 0.0;
+        for form in &own.forms {
+            if form.iter().any(|change| !is_possible[*change]) {
+                continue;
+            }
+            let mut other = state.clone();
+            let texts = &mut other.copies[copy].texts;
+            for change in &own.may {
+                if let Some((column, text)) = model.columns.changes[*change] {
+                    if form.contains(change) {
+                        texts[column] = text;
+                    } else if texts[column] == text {
+                        texts[column] = 0;
+                    }
+                }
+            }
+            best = f64::max(best, total(model, &other, prices) - before);
+        }
+        worth(best)
+    }
+
+    /// A sample whose copies have texts from the dice, with an allele for each copy of the gene.
+    /// Each fragment shows two or three columns of a copy, and one text in 20 is wrong.
+    fn thrown(dice: &mut Dice, round: usize) -> (Sample, Vec<usize>) {
+        let own = sample(
+            &[],
+            structure(2, 1 + round % 2, &vec![round % 4 < 2; round % 3 % 2]),
+        );
+        let model = own.model();
+        let sizes: Vec<usize> = own.columns.all.iter().map(|own| own.texts.len()).collect();
+        let copies: Vec<Vec<usize>> = (0..own.structure.copies())
+            .map(|copy| {
+                let texts = model.usual(copy).into_iter().zip(&sizes);
+                let texts = texts.map(|(usual, size)| match dice.below(3) {
+                    0 => dice.below(*size),
+                    _ => usual,
+                });
+                texts.collect()
+            })
+            .collect();
+        let mut fragments = Vec::new();
+        for _ in 0..40 {
+            let copy = &copies[dice.below(copies.len())];
+            let first = dice.below(4);
+            let last = first + 2 + dice.below(2);
+            let mut texts = vec![None; 5];
+            for column in first..last.min(5) {
+                texts[column] = Some(match dice.below(20) {
+                    0 => dice.below(sizes[column]),
+                    _ => copy[column],
+                });
+            }
+            fragments.push(texts);
+        }
+        let alleles = vec![dice.below(3), dice.below(3)];
+        (sample(&fragments, own.structure.clone()), alleles)
+    }
+
+    /// The alleles of the copies, with none for hybrids and pseudogenes.
+    fn owns<'a>(model: &Model<'_>, alleles: &'a [Own], way: &[usize]) -> Vec<Option<&'a Own>> {
+        (0..model.structure.copies())
+            .map(|copy| way.get(copy).map(|own| &alleles[*own]))
+            .collect()
+    }
+
+    #[test]
+    fn each_step_makes_the_best_change_and_gives_its_gain() {
+        let mut dice = Dice(5);
+        let mut gains = [0; 3];
+        for round in 0..80 {
+            let (own, way) = thrown(&mut dice, round);
+            let model = own.model();
+            let alleles = model.alleles();
+            let owns = owns(&model, &alleles, &way);
+            let prices: Vec<Prices> = (0..owns.len())
+                .map(|copy| model.prices(copy, owns[copy]))
+                .collect();
+            let mut state = model.state(&owns, None);
+            let is_possible: Vec<bool> = (0..5).map(|_| dice.below(5) > 0).collect();
+            let mut step = |kind: usize, best: f64, state: &State, before: f64, gain: f64| {
+                check(
+                    &[gain, total(&model, state, &prices) - before],
+                    &[best, best],
+                );
+                agrees(&model, state);
+                gains[kind] += usize::from(gain > 0.0);
+            };
+            for turn in 0..3 {
+                for (copy, one) in owns.iter().enumerate() {
+                    let Some(one) = one else { continue };
+                    let before = total(&model, &state, &prices);
+                    let best = best_form(&model, &state, &prices, (copy, one), &is_possible);
+                    let gain = model.reform(&mut state, copy, one, &prices[copy], &is_possible);
+                    step(0, best, &state, before, gain);
+                }
+                let before = total(&model, &state, &prices);
+                let best = best_cross(&model, &state, &prices);
+                let gain = model.cross(&mut state, &prices);
+                step(1, best, &state, before, gain);
+                // Some columns only, so that the next turn has more to do.
+                for column in (turn..5).step_by(3) {
+                    for text in 0..own.columns.all[column].texts.len() {
+                        let before = total(&model, &state, &prices);
+                        let best = best_place(&model, &state, &prices, (column, text));
+                        let gain = model.place(&mut state, &prices, column, text);
+                        step(2, best, &state, before, gain);
+                    }
+                }
+            }
+        }
+        assert!(gains.iter().all(|gains| *gains > 10), "{gains:?}");
+    }
+
+    #[test]
+    fn nothing_moves_after_the_best_result() {
+        let mut dice = Dice(9);
+        for round in 0..60 {
+            let (own, way) = thrown(&mut dice, round);
+            let model = own.model();
+            let alleles = model.alleles();
+            let owns = owns(&model, &alleles, &way);
+            let prices: Vec<Prices> = (0..owns.len())
+                .map(|copy| model.prices(copy, owns[copy]))
+                .collect();
+            let mut state = model.state(&owns, None);
+            let score = model.improve(&mut state, &owns, &[true; 5]);
+            check(&[score], &[total(&model, &state, &prices)]);
+            agrees(&model, &state);
+            for (column, own) in own.columns.all.iter().enumerate() {
+                for text in 0..own.texts.len() {
+                    check(
+                        &[best_place(&model, &state, &prices, (column, text))],
+                        &[0.0],
+                    );
+                }
+            }
+            check(&[best_cross(&model, &state, &prices)], &[0.0]);
+            for (copy, own) in owns.iter().enumerate() {
+                if let Some(own) = own {
+                    let best = best_form(&model, &state, &prices, (copy, own), &[true; 5]);
+                    check(&[best], &[0.0]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_best_alleles_come_first_with_the_changes_of_their_copies() {
+        let mut dice = Dice(13);
+        let mut again = 0;
+        for round in 0..60 {
+            let (own, _) = thrown(&mut dice, round);
+            let model = own.model();
+            let alleles = model.alleles();
+            let counts = model.all_counts();
+            let is_possible: Vec<bool> = counts
+                .iter()
+                .map(|scores| scores[1..].iter().any(|score| *score > -12.0))
+                .collect();
+            let genes = own.structure.genes + own.structure.hybrids.len();
+            // Each way starts with the pseudogenes of the way before it, and then once more with
+            // those of the best one.
+            let found = model.ways(&counts, &alleles);
+            let mut states: Vec<(State, f64)> = Vec::new();
+            for way in &found {
+                let owns = owns(&model, &alleles, way);
+                let before = states
+                    .last()
+                    .map(|(state, _)| state.copies[genes..].to_vec());
+                let mut state = model.state(&owns, before.as_deref());
+                let score = model.improve(&mut state, &owns, &is_possible);
+                states.push((state, score));
+            }
+            let most = states
+                .iter()
+                .map(|(_, score)| *score)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let best = states
+                .iter()
+                .rfind(|(_, score)| score.total_cmp(&most).is_eq());
+            let best = best.expect("a way").0.copies[genes..].to_vec();
+            let mut expected = Vec::new();
+            for (way, (state, score)) in found.iter().zip(states) {
+                let owns = owns(&model, &alleles, way);
+                let mut other = state.clone();
+                other.copies.truncate(genes);
+                other.copies.extend(best.iter().cloned());
+                other.sum();
+                let more = model.improve(&mut other, &owns, &is_possible);
+                again += usize::from(more > score + 1e-6);
+                let (state, score) = if more > score {
+                    (other, more)
+                } else {
+                    (state, score)
+                };
+                let changes: Vec<Vec<usize>> = (0..genes)
+                    .map(|copy| {
+                        let has = |change: &usize| {
+                            let place = model.columns.changes[*change];
+                            place.is_some_and(|(column, text)| {
+                                let is_own = model.is_gene(copy, column);
+                                is_own && state.copies[copy].texts[column] == text
+                            })
+                        };
+                        (0..5).filter(has).collect()
+                    })
+                    .collect();
+                let names: Vec<usize> = way.iter().map(|own| alleles[*own].allele).collect();
+                expected.push((names, changes, score));
+            }
+            expected.sort_by(|one, two| two.2.total_cmp(&one.2));
+            let found = model.fits();
+            check(
+                &found.iter().map(|way| way.score).collect::<Vec<f64>>(),
+                &expected
+                    .iter()
+                    .map(|(_, _, score)| *score)
+                    .collect::<Vec<f64>>(),
+            );
+            for (way, (names, changes, _)) in found.iter().zip(expected) {
+                assert_eq!((&way.alleles, &way.changes), (&names, &changes));
+            }
+        }
+        assert!(again > 0);
+    }
+}

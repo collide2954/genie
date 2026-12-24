@@ -110,3 +110,110 @@ pub(super) fn rows(
     found.sort_by(|one, two| two.1.total_cmp(&one.1));
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Own, Part, rows};
+
+    const USUAL: Part = Part::Usual;
+    const CONVERTED: Part = Part::Converted;
+    const STARTS_AS_GENE: Part = Part::Hybrid { is_gene_last: true };
+    const ENDS_AS_GENE: Part = Part::Hybrid {
+        is_gene_last: false,
+    };
+
+    /// Checks all rows of some copies, each with its weight. `like` has the pairs of copies with the
+    /// same changes.
+    fn check(parts: &[Own], like: &[(usize, usize)], expected: &[(&[usize], &[usize], f64)]) {
+        let is_like = |one: usize, two: usize| like.contains(&(one, two));
+        let found = rows(parts, &is_like);
+        assert_eq!(found.len(), expected.len(), "{found:?}");
+        for (([one, two], weight), (left, right, known)) in found.iter().zip(expected) {
+            assert_eq!((&one[..], &two[..]), (*left, *right), "{found:?}");
+            assert!((weight / known - 1.0).abs() < 1e-9, "{weight} {known}");
+        }
+    }
+
+    #[test]
+    fn two_alleles_stand_on_two_chromosomes_most_often() {
+        let expected: [(&[usize], &[usize], f64); 2] = [
+            (&[1], &[0], 2.0 * 0.1 * 0.1),
+            (&[0, 1], &[], 2.0 * (0.1 * 0.001) * 0.045),
+        ];
+        check(&[(USUAL, 0), (USUAL, 1)], &[], &expected);
+    }
+
+    #[test]
+    fn the_same_allele_stands_twice_on_a_chromosome_more_often_than_another_one() {
+        // Two equal chromosomes count once.
+        let expected: [(&[usize], &[usize], f64); 2] = [
+            (&[1], &[0], 0.1 * 0.1),
+            (&[0, 1], &[], 2.0 * (0.1 * 0.03) * 0.045),
+        ];
+        check(&[(USUAL, 0), (USUAL, 0)], &[], &expected);
+        let expected: [(&[usize], &[usize], f64); 3] = [
+            (&[2], &[0, 1], 2.0 * 0.1 * (0.1 * 0.03)),
+            (&[1, 2], &[0], 2.0 * (0.1 * 0.001) * 0.1),
+            (&[0, 1, 2], &[], 2.0 * (0.1 * 0.03 * 0.001) * 0.045),
+        ];
+        check(&[(USUAL, 0), (USUAL, 0), (USUAL, 1)], &[], &expected);
+    }
+
+    #[test]
+    fn a_converted_copy_stands_beside_the_allele_with_its_changes() {
+        let expected: [(&[usize], &[usize], f64); 4] = [
+            (&[2], &[0, 1], 2.0 * 0.1 * (0.1 * 0.5)),
+            (&[0, 2], &[1], 2.0 * (0.1 * 0.5 * 0.01) * 0.1),
+            (&[0, 1, 2], &[], 2.0 * (0.1 * 0.001 * 0.5) * 0.045),
+            (&[1, 2], &[0], 2.0 * (0.1 * 0.001) * (0.1 * 0.1)),
+        ];
+        check(
+            &[(CONVERTED, 0), (USUAL, 1), (USUAL, 2)],
+            &[(0, 1)],
+            &expected,
+        );
+    }
+
+    #[test]
+    fn a_second_converted_copy_stands_beside_the_first_one() {
+        let expected: [(&[usize], &[usize], f64); 3] = [
+            (&[1, 2], &[0], 2.0 * (0.1 * 0.5) * (0.1 * 0.1)),
+            (&[0, 1, 2], &[], 2.0 * (0.1 * 0.5 * 0.15) * 0.045),
+            (&[2], &[0, 1], 2.0 * 0.1 * (0.1 * 0.1 * 0.15)),
+        ];
+        check(
+            &[(CONVERTED, 0), (CONVERTED, 0), (USUAL, 1)],
+            &[(0, 2), (1, 2)],
+            &expected,
+        );
+    }
+
+    #[test]
+    fn a_hybrid_that_starts_as_the_gene_stands_beside_the_allele_with_its_changes() {
+        let expected: [(&[usize], &[usize], f64); 2] = [
+            (&[1], &[0], 2.0 * 0.1 * 0.1),
+            (&[0, 1], &[], 2.0 * (0.1 * 0.1) * 0.045),
+        ];
+        check(&[(STARTS_AS_GENE, 0), (USUAL, 1)], &[(0, 1)], &expected);
+        let expected: [(&[usize], &[usize], f64); 2] = [
+            (&[1], &[0], 2.0 * 0.1 * 0.1),
+            (&[0, 1], &[], 2.0 * (0.1 * 0.1 * 0.01) * 0.045),
+        ];
+        check(&[(STARTS_AS_GENE, 0), (USUAL, 1)], &[], &expected);
+    }
+
+    #[test]
+    fn a_hybrid_that_ends_as_the_gene_is_rare_beside_each_allele() {
+        let expected: [(&[usize], &[usize], f64); 2] = [
+            (&[1], &[0], 2.0 * 0.1 * 0.002),
+            (&[0, 1], &[], 2.0 * (0.1 * 0.002) * 0.045),
+        ];
+        check(&[(ENDS_AS_GENE, 0), (USUAL, 1)], &[], &expected);
+        check(&[(ENDS_AS_GENE, 0), (USUAL, 1)], &[(0, 1)], &expected);
+    }
+
+    #[test]
+    fn no_copies_have_one_row_with_two_empty_chromosomes() {
+        check(&[], &[], &[(&[], &[], 0.045 * 0.045)]);
+    }
+}

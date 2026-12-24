@@ -284,3 +284,237 @@ impl Sights {
         }
     }
 }
+
+#[cfg(test)]
+impl Columns {
+    /// Columns with a first base, the texts and the place of the text of the pseudogene.
+    pub(super) fn made(
+        columns: &[(u64, &[&str], usize)],
+        changes: &[Option<(usize, usize)>],
+    ) -> Self {
+        let column = |(start, texts, other): &(u64, &[&str], usize)| Column {
+            region: Region::between(*start, start + texts[0].len() as u64),
+            twin: None,
+            texts: texts.iter().map(|text| (*text).to_owned()).collect(),
+            other: *other,
+        };
+        Self {
+            all: columns.iter().map(column).collect(),
+            changes: changes.to_vec(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Sights {
+    /// Fragments with the text that each one shows at each column. All sights have the same chance
+    /// to be wrong.
+    pub(super) fn made(fragments: &[Vec<Option<usize>>], error: f64) -> Self {
+        let columns = fragments.first().map_or(0, Vec::len);
+        let row = |column: usize| {
+            let fragments = fragments.iter().enumerate();
+            let sights = fragments.filter_map(|(fragment, texts)| {
+                texts[column].map(|text| Sight {
+                    fragment,
+                    text,
+                    error,
+                })
+            });
+            sights.collect()
+        };
+        let best = fragments.iter().map(|texts| {
+            let seen = texts.iter().flatten();
+            seen.map(|_| 1.0 - error).product()
+        });
+        Self {
+            fragments: fragments.len(),
+            rows: (0..columns).map(row).collect(),
+            best: best.collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Columns, Sight, Sights, indices, is_useful, window};
+    use crate::Region;
+    use crate::alignment::{Alignment, DUPLICATE, Op, QC_FAIL, REVERSE, SECONDARY, SUPPLEMENTARY};
+    use crate::calling::Reference;
+    use crate::star::Change;
+    use crate::tandem::made::{self, Made};
+
+    #[test]
+    fn a_read_counts_unless_a_flag_tells_against_it() {
+        let read = |flags: u16| Alignment {
+            flags,
+            ..made::read_of("r", Vec::new(), false)
+        };
+        assert!(is_useful(&read(0)));
+        assert!(is_useful(&read(REVERSE)));
+        for flag in [DUPLICATE, QC_FAIL, SECONDARY, SUPPLEMENTARY] {
+            assert!(!is_useful(&read(flag)), "{flag}");
+            assert!(!is_useful(&read(flag | REVERSE)), "{flag}");
+        }
+    }
+
+    #[test]
+    fn another_text_has_a_third_of_the_chance_of_an_error() {
+        let sight = Sight {
+            fragment: 0,
+            text: 2,
+            error: 0.03,
+        };
+        assert!((sight.chance(2) - 0.97).abs() < 1e-12);
+        assert!((sight.chance(0) - 0.01).abs() < 1e-12);
+    }
+
+    #[test]
+    fn each_place_of_a_read_has_its_bases() {
+        let mut read = made::read_of("r", b"ACGTACG".to_vec(), false);
+        read.cigar = vec![
+            (Op::SoftClip, 2),
+            (Op::Match, 2),
+            (Op::Insertion, 1),
+            (Op::Match, 1),
+            (Op::Deletion, 2),
+            (Op::Match, 1),
+        ];
+        let expected = [(2, 3), (3, 4), (5, 6), (6, 6), (6, 6), (6, 7)];
+        assert_eq!(indices(&read), expected);
+    }
+
+    /// The window of a change in a genome with a repeat of `CA` from 104 to 110.
+    fn shown(position: u64, reference: &str, alternate: &str) -> Option<(u64, u64, String)> {
+        let genome = Reference {
+            bases: b"GGTTCACACATTGGAC",
+            start: 100,
+        };
+        let change = Change {
+            position,
+            reference: reference.to_owned(),
+            alternate: alternate.to_owned(),
+        };
+        let found = window(&change, &genome);
+        found.map(|(region, text)| (region.start(), region.end(), text))
+    }
+
+    #[test]
+    fn a_read_must_show_the_bases_around_a_gap() {
+        let expected = |from, to, text: &str| Some((from, to, text.to_owned()));
+        // Another base needs only its own place, also when the change has more bases.
+        assert_eq!(shown(103, "TCA", "TGA"), expected(104, 105, "G"));
+        // A gap in a repeat needs the whole repeat, and two bases on each side.
+        assert_eq!(shown(105, "ACA", "A"), expected(102, 112, "TTCACATT"));
+        assert_eq!(shown(109, "A", "ACA"), expected(102, 112, "TTCACACACATT"));
+        // Bases that take the place of others cannot move.
+        assert_eq!(shown(111, "TGG", "TA"), expected(110, 116, "TTAAC"));
+        // The two bases after the last one of the genome are not known.
+        assert_eq!(shown(114, "AC", "A"), None);
+    }
+
+    #[test]
+    fn a_wrong_base_beside_a_gap_keeps_the_text() {
+        let columns = Columns::made(
+            &[
+                (10, &["ACCT", "ACT"], 0),
+                (20, &["ACCT", "ACT", "AGT"], 0),
+                (30, &["A", "C"], 0),
+            ],
+            &[],
+        );
+        let text = |column: usize, bases: &[u8]| columns.all[column].text(bases);
+        assert_eq!(text(0, b"acct"), Some(0));
+        assert_eq!(text(0, b"ACT"), Some(1));
+        // The number of bases tells the text when only one has that many.
+        assert_eq!(text(0, b"GCCT"), Some(0));
+        assert_eq!(text(0, b"ACG"), Some(1));
+        assert_eq!(text(0, b"AC"), None);
+        assert_eq!(text(1, b"ACG"), None);
+        assert_eq!(text(1, b"ACCG"), Some(0));
+        // Without a gap, another base is no text of the column.
+        assert_eq!(text(2, b"G"), None);
+    }
+
+    /// What two reads of one fragment show at a change of the gene. Each read has the base of the
+    /// gene or of the change, with a quality.
+    fn overlap(reads: [(bool, u8); 2]) -> Vec<(usize, f64)> {
+        const PLACE: usize = 1_350;
+        let made = Made::new();
+        let (bases, start) = made.genome();
+        let genome = Reference { bases, start };
+        let position = made.places.gene + PLACE as u64;
+        let change = Change {
+            position,
+            reference: (made.gene[PLACE] as char).to_string(),
+            alternate: (made::turned(made.gene[PLACE]) as char).to_string(),
+        };
+        let columns = Columns::new(&[change], &genome, &made.places).expect("the columns");
+        let reads = reads.map(|(is_changed, quality)| {
+            let gene = if is_changed {
+                made.gene_with(&[PLACE])
+            } else {
+                made.gene.clone()
+            };
+            let mut read = made::read_of("f", gene[PLACE - 50..PLACE + 50].to_vec(), false);
+            read.start = position - 50;
+            read.cigar = vec![(Op::Match, 100)];
+            read.qualities[50] = quality;
+            read
+        });
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let sights = Sights::new(&reads, &columns, &made.places);
+        assert_eq!(sights.fragments, 1);
+        let (column, _) = columns.changes[0].expect("the column of the change");
+        let row = sights.rows[column].iter();
+        row.map(|sight| (sight.text, sight.error)).collect()
+    }
+
+    #[test]
+    fn the_two_reads_of_a_fragment_count_once() {
+        let check = |reads: [(bool, u8); 2], text: usize, error: f64| {
+            let found = overlap(reads);
+            assert_eq!(found.len(), 1, "{reads:?} {found:?}");
+            assert_eq!(found[0].0, text, "{reads:?}");
+            assert!((found[0].1 - error).abs() < 1e-9, "{reads:?} {found:?}");
+        };
+        // Reads that agree have the smaller chance of an error.
+        check([(false, 20), (false, 15)], 0, 0.01);
+        check([(false, 15), (false, 20)], 0, 0.01);
+        // Of two reads that do not agree, the better one counts, or the first one.
+        check([(false, 15), (true, 20)], 1, 0.01);
+        check([(true, 20), (false, 15)], 1, 0.01);
+        check([(false, 20), (true, 20)], 0, 0.01);
+        // A base of low quality does not count, and no base is surer than one error in 200.
+        check([(false, 11), (true, 12)], 1, 10_f64.powf(-1.2));
+        check([(false, 40), (true, 11)], 0, 0.005);
+    }
+
+    #[test]
+    fn a_fragment_that_fits_a_copy_has_the_chance_of_all_its_sights() {
+        let sights = Sights::made(&[vec![Some(0), None], vec![Some(1), Some(0)]], 0.1);
+        assert_eq!(sights.rows[0].len(), 2);
+        assert_eq!(sights.rows[1].len(), 1);
+        assert!((sights.best[0] - 0.9).abs() < 1e-12);
+        assert!((sights.best[1] - 0.81).abs() < 1e-12);
+        // The same from reads: one fragment with two places, each with one error in 200.
+        let made = Made::new();
+        let (bases, start) = made.genome();
+        let genome = Reference { bases, start };
+        let columns = Columns::new(&[], &genome, &made.places).expect("the columns");
+        let mut read = made::read_of("f", made.gene[15..55].to_vec(), false);
+        read.start = made.places.gene + 15;
+        read.cigar = vec![(Op::Match, 40)];
+        let sights = Sights::new(&[&read], &columns, &made.places);
+        assert_eq!(sights.rows.iter().flatten().count(), 2);
+        assert!((sights.best[0] - 0.995 * 0.995).abs() < 1e-12);
+        let places: Vec<Region> = columns.all[..2]
+            .iter()
+            .map(|column| column.region)
+            .collect();
+        let at = |place: u64| {
+            let start = made.places.gene + place;
+            Region::between(start, start + 1)
+        };
+        assert_eq!(places, [at(20), at(50)]);
+    }
+}
