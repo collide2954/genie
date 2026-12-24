@@ -206,7 +206,8 @@ mod tests {
         assert_eq!(parse(&bad), Err(Reason::BadNumber));
         let modified = |count: u32| TABS.replace("\t75.00\t15", &format!("\t75.00\t{count}"));
         assert!(parse(&modified(20)).is_ok());
-        let more = parse(&modified(21));
+        let more = modified(21);
+        let more = parse(&more);
         assert_eq!(more, Err(Reason::BadNumber), "more than the valid reads");
     }
 
