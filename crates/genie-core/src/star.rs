@@ -824,6 +824,35 @@ mod tests {
     }
 
     #[test]
+    fn the_function_of_an_allele_comes_from_its_name() {
+        let mut gene = gene(&[("*1", ""), ("*2", "a"), ("*3", "b")]);
+        assert_eq!(gene.function("*2"), Some("function of *2"));
+        assert_eq!(gene.function("*9"), None);
+        // A source without the function of an allele leaves it empty, and empty is no function.
+        gene.alleles[1].function = String::new();
+        assert_eq!(gene.function("*2"), None);
+    }
+
+    #[test]
+    fn an_allele_can_have_the_changes_of_its_subvariants() {
+        let gene = gene(&[("*1", ""), ("*2", "a"), ("*2.002", "ab"), ("*4", "c?d")]);
+        let allele = |name: &str| {
+            gene.alleles
+                .iter()
+                .position(|one| one.name == name)
+                .unwrap()
+        };
+        let (two, four) = (allele("*2"), allele("*4"));
+        assert!(gene.can_have(two, 0), "*2 has its own change");
+        assert!(gene.can_have(two, 1), "*2.002 has one change more");
+        assert!(!gene.can_have(two, 2), "the change of another allele");
+        assert!(
+            gene.can_have(four, 2) && gene.can_have(four, 3),
+            "a change that *4 may have"
+        );
+    }
+
+    #[test]
     fn a_copy_has_its_own_changes() {
         let gene = gene(&[("*1", ""), ("*2", "a"), ("*3", "b")]);
         let stray = |name: &str, seen: Seen| Stray {

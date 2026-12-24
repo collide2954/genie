@@ -453,8 +453,10 @@ impl Diplotype {
 
 #[cfg(test)]
 mod tests {
+    use super::sights::Columns;
     use super::{Diplotype, Named};
     use crate::alignment::{Alignment, DUPLICATE, Op};
+    use crate::calling::Reference;
     use crate::star::{Allele, Change, Definition, Gene};
     use crate::tandem::Places;
     use crate::tandem::made::{self, APART, FIRST, GENE, Made, START};
@@ -1057,6 +1059,256 @@ mod tests {
             {
                 *quality = 2;
             }
+        }
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        assert_eq!(found.expect("names").names[0].text, "*1/*2");
+    }
+
+    /// The changes that `unknown` finds in reads that carry one change of the gene, at a place.
+    /// Each read has the bases of the gene, with the base at `place` turned.
+    fn strays(made: &Made, place: usize, count: usize, quality: u8) -> Vec<(u64, String)> {
+        let bases = made.gene_with(&[place]);
+        let mut reads = Vec::new();
+        for number in 0..count {
+            let from = place.saturating_sub(READ / 2).min(bases.len() - READ);
+            let mut read = read(
+                &format!("s.{number}"),
+                &bases[from..from + READ],
+                made.places.gene + from as u64,
+                number % 2 == 0,
+            );
+            let at = made.places.gene + place as u64 - read.start;
+            read.qualities[at as usize] = quality;
+            reads.push(read);
+        }
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let (bases, start) = made.genome();
+        let genome = Reference { bases, start };
+        let found = super::unknown(
+            &usual(made),
+            &reads,
+            DEPTH as f64,
+            &transcript(&made.places),
+            &genome,
+            &made.places,
+        );
+        let places = found.iter();
+        places
+            .map(|change| (change.position, change.alternate.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_change_of_a_read_counts_only_where_it_can_matter() {
+        let made = Made::wide();
+        let good = 2 * DEPTH;
+        let turned = |place: usize| {
+            (
+                made.places.gene + place as u64,
+                (made::turned(made.gene[place]) as char).to_string(),
+            )
+        };
+        // Inside an exon, in enough reads of good quality.
+        assert_eq!(strays(&made, 1_360, good, 30), vec![turned(1_360)]);
+        // The same change in reads whose base is unsure.
+        assert_eq!(strays(&made, 1_360, good, 2), vec![]);
+        // The same change in too few reads for the depth.
+        assert_eq!(strays(&made, 1_360, 3, 30), vec![]);
+        // A base of the worst quality that still counts.
+        assert_eq!(strays(&made, 1_360, good, 20), vec![turned(1_360)]);
+        // Two bases before the exon and two after it, where the splicing reads the bases.
+        assert_eq!(
+            strays(&made, EXONS[7].0 as usize - 2, good, 30),
+            vec![turned(EXONS[7].0 as usize - 2)]
+        );
+        assert_eq!(
+            strays(&made, EXONS[7].1 as usize + 1, good, 30),
+            vec![turned(EXONS[7].1 as usize + 1)]
+        );
+        // One base further on each side, where it does not.
+        assert_eq!(strays(&made, EXONS[7].0 as usize - 3, good, 30), vec![]);
+        assert_eq!(strays(&made, EXONS[7].1 as usize + 2, good, 30), vec![]);
+        // In the middle of an intron.
+        assert_eq!(strays(&made, 1_270, good, 30), vec![]);
+    }
+
+    /// The changes that `unknown` finds in reads with a gap, or with bases that the aligner did not
+    /// use, at a place of the gene.
+    fn gaps(made: &Made, place: usize, op: Op, count: usize) -> Vec<(u64, String, String)> {
+        let gone = 3;
+        let from = place - READ / 2;
+        let left = (place - from) as u32;
+        let (bases, cigar) = match op {
+            Op::Deletion => {
+                let kept = [
+                    &made.gene[from..place],
+                    &made.gene[place + gone..from + READ + gone],
+                ];
+                (
+                    kept.concat(),
+                    vec![
+                        (Op::Match, left),
+                        (Op::Deletion, gone as u32),
+                        (Op::Match, READ as u32 - left),
+                    ],
+                )
+            }
+            Op::Insertion => {
+                let more = made.gene[place..place + gone].to_vec();
+                let kept = [
+                    &made.gene[from..place],
+                    &more[..],
+                    &made.gene[place..from + READ - gone],
+                ];
+                (
+                    kept.concat(),
+                    vec![
+                        (Op::Match, left),
+                        (Op::Insertion, gone as u32),
+                        (Op::Match, READ as u32 - left - gone as u32),
+                    ],
+                )
+            }
+            _ => (
+                made.gene[from..from + READ].to_vec(),
+                vec![(Op::Match, left), (Op::SoftClip, READ as u32 - left)],
+            ),
+        };
+        let mut reads = Vec::new();
+        for number in 0..count {
+            let name = format!("g.{number}");
+            let mut one = read(
+                &name,
+                &bases,
+                made.places.gene + from as u64,
+                number % 2 == 0,
+            );
+            one.cigar = cigar.clone();
+            reads.push(one);
+        }
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let (bases, start) = made.genome();
+        let genome = Reference { bases, start };
+        let found = super::unknown(
+            &usual(made),
+            &reads,
+            DEPTH as f64,
+            &transcript(&made.places),
+            &genome,
+            &made.places,
+        );
+        let found = found.iter();
+        found
+            .map(|change| {
+                (
+                    change.position,
+                    change.reference.clone(),
+                    change.alternate.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_gap_of_a_read_counts_only_inside_the_exons() {
+        let made = Made::wide();
+        let good = 2 * DEPTH;
+        // A gap inside an exon changes the protein, and the name of the change holds the bases that
+        // stand before it.
+        let found = gaps(&made, 1_360, Op::Deletion, good);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1.len(), 4);
+        assert_eq!(found[0].2.len(), 1);
+        let more = gaps(&made, 1_360, Op::Insertion, good);
+        assert_eq!(more.len(), 1, "{more:?}");
+        assert_eq!(more[0].2.len(), 4);
+        // The same gap between the exons says nothing about the protein.
+        assert_eq!(gaps(&made, 1_270, Op::Deletion, good), vec![]);
+        // Bases that the aligner did not use are no gap at all.
+        assert_eq!(gaps(&made, 1_360, Op::SoftClip, good), vec![]);
+    }
+
+    #[test]
+    fn a_place_of_either_gene_is_a_common_place() {
+        let made = Made::wide();
+        // Two places that many people have with the base of the other gene, one of each list, and
+        // one place that no list holds. The lists count from the start of the transcript.
+        let own = (EXONS[0].0 + 112) as usize;
+        let other = (EXONS[0].0 + 99) as usize;
+        let plain = (EXONS[0].0 + 100) as usize;
+        let gene = gene(&made, &[("*1", &[]), ("*2", &[own, other, plain])]);
+        let (bases, start) = made.genome();
+        let genome = Reference { bases, start };
+        let columns = Columns::new(&gene.changes, &genome, &made.places).expect("the columns");
+        let blocks: &[Region; 9] = &transcript(&made.places)
+            .blocks()
+            .try_into()
+            .expect("nine exons");
+        let (_, is_common) = super::telling(&columns, blocks);
+        let at = |place: usize| {
+            let position = made.places.gene + place as u64;
+            let change = gene.changes.iter().position(|one| one.position == position);
+            let (column, _) = columns.changes[change.expect("the change")].expect("the column");
+            is_common[column]
+        };
+        assert!(at(own), "a place of the gene");
+        assert!(at(other), "a place of the pseudogene");
+        assert!(!at(plain), "a place of neither");
+    }
+
+    #[test]
+    fn a_change_that_the_allele_cannot_have_stands_beside_its_name() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // The copy has the change of `*2` and one change of `*4`, so no allele explains it alone.
+        // The change keeps the protein as it is, so its name is the place and the bases.
+        let two = [made.gene.clone(), made.gene_with(&[1_180, 1_350])];
+        let found = names(&made, &gene, &copies(&two, &made));
+        assert!(found[0].starts_with("*1/[*2 + g."), "{}", found[0]);
+    }
+
+    #[test]
+    fn a_change_beside_an_exon_counts_as_a_change_of_the_splicing() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // The first two bases after the eighth exon hold the signal that splices it.
+        let beside = EXONS[7].1 as usize;
+        let two = [made.gene.clone(), made.gene_with(&[1_350, beside])];
+        let found = names(&made, &gene, &copies(&two, &made));
+        assert!(found[0].starts_with("*1/[*2 + c."), "{}", found[0]);
+        // Two bases further, the change says nothing about the protein.
+        let far = [made.gene.clone(), made.gene_with(&[1_350, beside + 2])];
+        assert_eq!(names(&made, &gene, &copies(&far, &made))[0], "*1/*2 1.00");
+    }
+
+    #[test]
+    fn leaves_out_the_bases_that_a_read_does_not_align() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        let mut reads = sample(&made, &copies(&two, &made));
+        // Reads that end in bases which the aligner did not use, over the last exon.
+        let at = made.places.gene + 1_300;
+        let bases = &made.gene[1_300 - READ / 2..1_300 + READ / 2];
+        for number in 0..3 * DEPTH {
+            let mut read = read(
+                &format!("clipped.{number}"),
+                bases,
+                at - READ as u64 / 2,
+                number % 2 == 0,
+            );
+            read.cigar = vec![
+                (Op::Match, READ as u32 / 2),
+                (Op::SoftClip, READ as u32 / 2),
+            ];
+            reads.push(read);
         }
         let reads: Vec<&Alignment> = reads.iter().collect();
         let found = Diplotype::new(
