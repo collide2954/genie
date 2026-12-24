@@ -132,7 +132,8 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../../Cargo.toml | head -n 1)
           filter=".version = \"$version\""
-          license="del(.licenseFile) | .resources = [{src: \"../../LICENSE\", target: \"LICENSE.txt\"}]"
+          # The packages have the licenses of genie and of its fonts as files.
+          license="del(.licenseFile) | .resources += [{src: \"../../LICENSE\", target: \"LICENSE.txt\"}]"
           case "$RUNNER_OS" in
             Windows)
               formats=nsis
@@ -142,7 +143,10 @@ jobs:
               formats=app,dmg
               filter="$filter | del(.fileAssociations) | $license"
               ;;
-            Linux) formats=deb,appimage ;;
+            Linux)
+              formats=deb,appimage
+              filter="$filter | $license"
+              ;;
           esac
           jq "$filter" packager.json > packager.run.json
           package() { cargo packager --release --config packager.run.json --formats "$formats"; }
@@ -169,10 +173,13 @@ jobs:
               dpkg-deb -I "$deb"
               dpkg-deb -c "$deb"
               dpkg-deb --fsys-tarfile "$deb" | tar -xO --wildcards '*.desktop'
+              texts() { grep -cE '/(LICENSE|Inter-OFL|JetBrainsMono-OFL)\.txt$'; }
+              test "$(dpkg-deb -c "$deb" | texts)" = 3
               image=$(realpath target/packages/*.AppImage)
               cd "$(mktemp -d)"
               "$image" --appimage-extract > /dev/null
               cat squashfs-root/*.desktop
+              test "$(find squashfs-root -type f | texts)" = 3
               ls squashfs-root
               ;;
           esac
@@ -226,7 +233,9 @@ jobs:
           '@
           $module = [Win32.Resources]::LoadLibraryEx((Join-Path $folder 'genie.exe'), [IntPtr]::Zero, 2)
           if ([Win32.Resources]::FindResource($module, [IntPtr]1, [IntPtr]14) -eq [IntPtr]::Zero) { throw 'genie.exe has no icon' }
-          if (-not (Test-Path (Join-Path $folder 'LICENSE.txt'))) { throw 'The installer has no LICENSE.txt' }
+          foreach ($name in 'LICENSE.txt', 'Inter-OFL.txt', 'JetBrainsMono-OFL.txt') {
+            if (-not (Test-Path (Join-Path $folder $name))) { throw "The installer has no $name" }
+          }
           Get-ItemProperty 'HKCU:\Software\Classes\.genie'
           & (Join-Path $folder 'genie-cli.exe') snapshot smoke\smoke.genie smoke\regions.bed smoke\out
           if ($LASTEXITCODE -ne 0) { throw "The snapshot command ended with $LASTEXITCODE" }
@@ -235,7 +244,9 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/genie dist/*.dmg < /dev/null
-          test -f /tmp/genie/genie.app/Contents/Resources/LICENSE.txt
+          for name in LICENSE Inter-OFL JetBrainsMono-OFL; do
+            test -f "/tmp/genie/genie.app/Contents/Resources/$name.txt"
+          done
           /tmp/genie/genie.app/Contents/MacOS/genie snapshot smoke/smoke.genie smoke/regions.bed smoke/out
           hdiutil detach /tmp/genie
           ls -la smoke/out

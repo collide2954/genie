@@ -10,6 +10,10 @@
   "publisher": "collide2954",
   "copyright": "Copyright 2026 the genie authors",
   "licenseFile": "../../LICENSE",
+  "resources": [
+    { "src": "assets/fonts/Inter-OFL.txt", "target": "Inter-OFL.txt" },
+    { "src": "assets/fonts/JetBrainsMono-OFL.txt", "target": "JetBrainsMono-OFL.txt" }
+  ],
   "category": "Education",
   "binariesDir": "../../target/release",
   "outDir": "../../target/packages",
