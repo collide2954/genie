@@ -426,7 +426,7 @@ mod tests {
     use crate::saved::Saved;
     use crate::scratch::Scratch;
     use crate::shortcuts::Command;
-    use crate::track::{Content, Made};
+    use crate::track::{Content, Loaded, Made};
 
     /// A genie with a reference of 1,004 bases in a scratch folder. The reference has a CpG island
     /// at 300-598, a site `GAATTC` at 700-706 and soft-masked bases at 806-814.
@@ -544,6 +544,39 @@ mod tests {
         let _ = genie.update(Message::Command(Command::Undo));
         assert_eq!(made(&genie, 0), Some(Made::Gc(100)));
         assert_eq!(names(&genie), ["GC % (100 bp)"]);
+    }
+
+    /// The data of the earlier window can come after a change of the window. It does not show.
+    #[test]
+    fn late_data_of_the_earlier_window_does_not_show() {
+        let (_scratch, mut genie) = genie("made-late");
+        let _ = genie.update(Message::Made(Making::Add(Made::Gc(100))));
+        let track = |genie: &Genie| {
+            let track = &genie.session.as_ref().unwrap().tracks[0];
+            (track.id, track.options, track.slot.wanted.unwrap())
+        };
+        let (id, options, wanted) = track(&genie);
+        let _ = genie.update(Message::Made(Making::Window(id, 500)));
+        assert_eq!(track(&genie).2, wanted);
+        let (contig, region) = wanted;
+        let late = Loaded {
+            options,
+            ..Loaded::features(region, Vec::new())
+        };
+        let _ = genie.update(Message::TrackLoaded(
+            id,
+            0,
+            contig,
+            region,
+            Ok(Arc::new(late)),
+        ));
+        let has_data = |genie: &Genie| {
+            let track = &genie.session.as_ref().unwrap().tracks[0];
+            track.data(contig).is_some()
+        };
+        assert!(!has_data(&genie));
+        genie.load_now();
+        assert!(has_data(&genie));
     }
 
     #[test]

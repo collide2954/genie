@@ -744,7 +744,7 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
 mod tests {
     use super::{
         Call, Count, Doubt, Gap, Reference, Seen, before, calls, gap_error, genotype, is_enough,
-        is_rare, is_weak, likelihood, spans, strands, variable,
+        is_rare, is_weak, likelihood, partners, piles, spans, strands, variable,
     };
     use crate::Region;
     use crate::alignment::{Alignment, FIRST, Op, PAIRED, REVERSE, SECOND, Tags};
@@ -917,6 +917,34 @@ mod tests {
         let found = called(&all);
         assert_eq!(words(&found), ["7 G>A 0/1"]);
         assert_eq!(found[0].depth, 23);
+    }
+
+    /// A closer look at each error of a deep sample would take long.
+    #[test]
+    fn places_get_a_closer_look_with_enough_reads() {
+        let looks = |reads: &[Alignment]| -> Vec<u64> {
+            let reads: Vec<&Alignment> = reads.iter().collect();
+            let (partners, region) = (partners(&reads), Region::between(1, 50));
+            let reference = Reference {
+                bases: REFERENCE,
+                start: 0,
+            };
+            let piles = piles((&reads, &partners), &reference, region);
+            piles.into_keys().collect()
+        };
+        let changed = |count: usize, others: usize| {
+            reads(count, |number| {
+                whole(|bases| {
+                    if number < others {
+                        bases[7] = b'A';
+                    }
+                })
+            })
+        };
+        assert_eq!(looks(&changed(30, 3)), [0; 0]);
+        assert_eq!(looks(&changed(30, 4)), [7]);
+        assert_eq!(looks(&paired(changed(60, 3))), [0; 0]);
+        assert_eq!(looks(&paired(changed(60, 4))), [7]);
     }
 
     /// The better base of the two reads of a pair counts.
