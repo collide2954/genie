@@ -12,7 +12,7 @@ const HEX: &[u8; 16] = b"0123456789ABCDEF";
 const HTSGET: &str = "htsget://";
 const PLAIN_HTSGET: &str = "htsget+http://";
 /// The names of query parts whose values are secret, in lower case.
-const SECRETS: [&str; 10] = [
+const SECRETS: [&str; 13] = [
     "apikey",
     "api_key",
     "key",
@@ -23,6 +23,9 @@ const SECRETS: [&str; 10] = [
     "x-amz-signature",
     "x-amz-credential",
     "x-amz-security-token",
+    "x-goog-signature",
+    "x-goog-credential",
+    "awsaccesskeyid",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -22,6 +22,9 @@ const TRIES: u32 = 3;
 /// The longest wait that genie takes when a busy server asks it to wait.
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 const WHOLE: usize = 4 << 20;
+/// The most bytes of a line in the head of an answer, and the most lines of the head.
+const LINE: u64 = 64 << 10;
+const LINES: usize = 1_000;
 const PART: u64 = 4 << 20;
 const AGENT: &str = concat!("genie/", env!("CARGO_PKG_VERSION"));
 
@@ -526,16 +529,19 @@ impl Connection {
             stream.write_all(body)?;
         }
         stream.flush()?;
-        let most = match request {
-            Request::Whole { most, .. } => Some(most),
-            Request::Part { .. } | Request::Post { .. } => None,
+        // A server that does not send parts sends the whole file. genie takes only a small one.
+        let small = WHOLE as u64;
+        let limits = match request {
+            Request::Whole { most, .. } => (most, most),
+            Request::Part { start, last } => (small, small.max(last - start + 1)),
+            Request::Post { .. } => (small, small),
         };
-        self.receive(url, most)
+        self.receive(url, limits)
     }
 
-    /// Reads an answer. A whole answer can have `most` bytes, or the bytes of a small file without
-    /// this number.
-    fn receive(&mut self, url: &Url, most: Option<u64>) -> Result<(Answer, bool), Error> {
+    /// Reads an answer of at most `most` bytes. An answer with a part of a file can have `part`
+    /// bytes. A server can send all it wants, so each answer has a limit.
+    fn receive(&mut self, url: &Url, (most, part): (u64, u64)) -> Result<(Answer, bool), Error> {
         let status_line = line(&mut self.reader)?;
         let mut parts = status_line.splitn(3, ' ');
         let version = parts.next().unwrap_or_default().to_owned();
@@ -549,6 +555,9 @@ impl Connection {
             let header = line(&mut self.reader)?;
             if header.is_empty() {
                 break;
+            }
+            if headers.len() == LINES {
+                return Err(bad_answer(url));
             }
             if let Some((name, value)) = header.split_once(':') {
                 headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
@@ -566,21 +575,20 @@ impl Connection {
         let length = answer
             .header("content-length")
             .and_then(|value| value.parse::<u64>().ok());
-        // A server that does not send parts sends the whole file. genie takes only a small one.
-        let most = most.unwrap_or(if status == 200 {
-            WHOLE as u64
-        } else {
-            u64::MAX
-        });
+        let most = if status == 206 { part } else { most };
+        let large = || match status {
+            200 | 206 => sends_whole(url),
+            _ => refused(url, status, &answer.reason),
+        };
         if length.is_some_and(|length| length > most) {
-            return Err(sends_whole(url));
+            return Err(large());
         }
         #[cfg(feature = "net-budget")]
         crate::budget::budget().room(url, length.unwrap_or(0))?;
         let body = body(&mut self.reader, url, (chunked, length), most)?;
         #[cfg(feature = "net-budget")]
         crate::budget::budget().count(url, status, body.as_ref().map_or(WHOLE, Vec::len));
-        answer.body = body.ok_or_else(|| sends_whole(url))?;
+        answer.body = body.ok_or_else(large)?;
         let closes = answer
             .header("connection")
             .is_some_and(|value| value.eq_ignore_ascii_case("close"));
@@ -620,7 +628,9 @@ fn exchange(url: &Url, request: Request<'_>) -> Result<Answer, Error> {
 
 fn line(reader: &mut impl BufRead) -> Result<String, Error> {
     let mut bytes = Vec::new();
-    if reader.read_until(b'\n', &mut bytes)? == 0 {
+    reader.take(LINE).read_until(b'\n', &mut bytes)?;
+    // The connection ended in the line, or the line is too long.
+    if bytes.last() != Some(&b'\n') {
         return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
     }
     Ok(String::from_utf8_lossy(&bytes).trim_end().to_owned())
@@ -754,9 +764,13 @@ fn remote(message: String) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::thread;
     use std::time::Duration;
 
-    use super::{Answer, Gate, Url, busy_wait, download_in, fetch, get, post, refused};
+    use super::{Answer, Gate, LINE, LINES, Url, WHOLE};
+    use super::{busy_wait, download_in, fetch, get, post, refused};
     use crate::server::serve;
 
     /// A post sends its body and gives the answer. A busy server gets the body again.
@@ -789,6 +803,87 @@ mod tests {
 
     fn data() -> Vec<u8> {
         (0..=255).cycle().take(5_000).collect()
+    }
+
+    /// A server that sends the same bytes as the answer to each connection.
+    fn says(bytes: Vec<u8>) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            while let Ok((mut stream, _)) = listener.accept() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while line != "\r\n" {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        break;
+                    }
+                }
+                let _ = stream.write_all(&bytes);
+            }
+        });
+        Url::parse(&format!("http://127.0.0.1:{port}/a.bam")).unwrap()
+    }
+
+    /// A damaged or hostile server can say or send more bytes than the memory has. Each answer
+    /// has a limit, whatever its status is.
+    #[test]
+    fn answers_of_each_status_have_a_limit() {
+        let part = "206 Partial Content\r\nContent-Range: bytes 0-9/5000";
+        let long = format!("Content-Length: {}\r\n\r\n", u64::MAX);
+        let chunk = format!("Transfer-Encoding: chunked\r\n\r\n{:x}\r\n", u64::MAX);
+        let whole = "does not send parts of files.";
+        for (status, wanted) in [
+            (part, whole),
+            ("200 OK", whole),
+            ("404 Not Found", "The server answered 404 Not Found for"),
+            ("500 Error", "The server answered 500 Error for"),
+        ] {
+            for rest in [&long, &chunk] {
+                let url = says(format!("HTTP/1.1 {status}\r\n{rest}").into_bytes());
+                let error = fetch(&url, 0, 10).unwrap_err().to_string();
+                assert!(error.contains(wanted), "{status}: {error}");
+            }
+        }
+    }
+
+    /// A part can be longer than a small file. The rest of a part that is a bit too long goes
+    /// away.
+    #[test]
+    fn parts_have_the_limit_of_their_range() {
+        let answer = |sent: usize| {
+            let size = 2 * WHOLE;
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-2/{size}\r\nContent-Length: {sent}\r\n\r\n"
+            );
+            says([head.into_bytes(), vec![7; sent]].concat())
+        };
+        let end = 1 + WHOLE as u64 + 8;
+        let found = fetch(&answer(WHOLE + 8), 1, end).unwrap();
+        assert_eq!(found.bytes.len(), WHOLE + 8);
+        let error = fetch(&answer(WHOLE + 9), 1, end).unwrap_err().to_string();
+        assert!(error.ends_with("does not send parts of files."), "{error}");
+        assert_eq!(fetch(&answer(20), 1, 11).unwrap().bytes, [7; 10]);
+    }
+
+    /// The head of an answer has a limit too, for the length of a line and for their number.
+    #[test]
+    fn heads_of_answers_have_a_limit() {
+        let answer = |lines: usize, length: usize| {
+            let line = format!("a: {}\r\n", "b".repeat(length - 5));
+            let head = line.repeat(lines - 1);
+            says(format!("HTTP/1.1 200 OK\r\n{head}Content-Length: 2\r\n\r\nok").into_bytes())
+        };
+        let reads = |url: &Url| fetch(url, 0, 2).map(|found| found.bytes).ok();
+        assert_eq!(reads(&answer(LINES, 10)), Some(b"ok".to_vec()));
+        assert_eq!(reads(&answer(LINES + 1, 10)), None);
+        let most = LINE as usize;
+        assert_eq!(reads(&answer(2, most)), Some(b"ok".to_vec()));
+        assert_eq!(reads(&answer(2, most + 1)), None);
+        assert_eq!(
+            reads(&says(b"HTTP/1.1 200 OK\r\nContent-Length: 2".to_vec())),
+            None
+        );
     }
 
     /// The whole of an answer comes with its status. A header of the caller asks for a part.
@@ -1105,6 +1200,11 @@ mod tests {
             signed.shown(),
             "https://b.s3.amazonaws.com/a.bam?X-Amz-Signature=hidden&x=1"
         );
+        for name in ["X-Goog-Signature", "X-Goog-Credential", "AWSAccessKeyId"] {
+            let address = |value| format!("https://example.org/a.bam?{name}={value}");
+            let signed = Url::parse(&address("s3cret")).unwrap();
+            assert_eq!(signed.shown(), address("hidden"));
+        }
         let server = serve(Vec::new());
         let missing = Url::parse(&server.url("/none.bam?APIKEY=s3cret")).unwrap();
         let error = fetch(&missing, 0, 10).unwrap_err().to_string();
