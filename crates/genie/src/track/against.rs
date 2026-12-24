@@ -112,15 +112,17 @@ impl Rival {
 
     /// The variants of a region in the file of the track, with what the comparison tells of each
     /// one. The same change can have another place in the other file, so genie reads both files
-    /// `REACH` bases farther on each side. `read` gives bases of the contig.
+    /// `REACH` bases farther on each side. A long INFO keeps the fields with the `names`. `read`
+    /// gives bases of the contig.
     pub fn variants(
         &self,
         source: &Source,
         (contig, region): (&str, Region),
+        names: &[&str],
         read: Read<'_>,
     ) -> Result<Vec<Variant>, String> {
         let around = wide(region);
-        let mut mine = variants_of(source, contig, around)?;
+        let mut mine = variants_of(source, contig, around, names)?;
         let theirs = self.theirs(contig, &places(&mine, around))?;
         let mut blocks = Blocks::new(read);
         compare::mark(&mut mine, &theirs, &self.samples, &mut |region| {
@@ -142,7 +144,7 @@ impl Rival {
         let mut found = Vec::new();
         let mut before: Option<Region> = None;
         for place in places {
-            let more = variants_of(&self.source, name, *place)
+            let more = variants_of(&self.source, name, *place, &[])
                 .map_err(|error| format!("{}: {error}", self.source.name))?;
             // A long variant is at each place that it reaches, but it counts only once.
             let new = |variant: &Variant| !before.is_some_and(|place| variant.span.overlaps(place));
@@ -182,10 +184,15 @@ fn places(mine: &[Variant], around: Region) -> Vec<Region> {
     joined
 }
 
-/// The variants of a region of a variant file.
-fn variants_of(source: &Source, contig: &str, region: Region) -> Result<Vec<Variant>, String> {
+/// The variants of a region of a variant file, with the fields of some names of a long INFO.
+fn variants_of(
+    source: &Source,
+    contig: &str,
+    region: Region,
+    names: &[&str],
+) -> Result<Vec<Variant>, String> {
     match &source.format {
-        Format::Variants(file) => file.variants(source.data(), contig, region),
+        Format::Variants(file) => file.variants(source.data(), contig, region, names),
         _ => Ok(Vec::new()),
     }
 }
@@ -445,7 +452,7 @@ mod tests {
             let rival = Rival::of(tracks, &tracks[0]).unwrap();
             let place = ("chr1", region(150, 250));
             let mut read = |_: Region| Err("no bases".to_owned());
-            let found = rival.variants(&tracks[0].source, place, &mut read);
+            let found = rival.variants(&tracks[0].source, place, &[], &mut read);
             found.unwrap_err()
         };
         assert_eq!(error(&tracks), "no bases");

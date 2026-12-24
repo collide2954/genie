@@ -230,7 +230,7 @@ fn record(
         } else {
             filters.join(";")
         },
-        info: vcf::cut(&kept),
+        info: kept.into_owned(),
         annotations,
         structure,
         calls,
@@ -591,17 +591,18 @@ fn records<R: Read + Seek>(
     Ok(())
 }
 
-/// The variants of a region, with the CSI index of the file.
+/// The variants of a region, with the CSI index of the file. A long INFO keeps its start and the
+/// fields of the `keys`.
 pub fn query<R: Read + Seek>(
     index: &Index,
     reader: &mut Bgzf<R>,
     header: &Header,
     place: (&str, Region),
-    layouts: &[Layout],
+    (layouts, keys): (&[Layout], &[String]),
 ) -> Result<Vec<Variant>, Error> {
     let mut found = Vec::new();
     records(index, reader, header, place, |bytes, shared| {
-        found.push(record(bytes, shared, header, layouts)?.1);
+        found.push(vcf::short(record(bytes, shared, header, layouts)?.1, keys));
         Ok(())
     })?;
     Ok(found)
@@ -1136,7 +1137,7 @@ pub(crate) mod tests {
             &mut reader,
             &found,
             ("chr1", Region::between(150, 600)),
-            &layouts,
+            (&layouts, &[]),
         )
         .unwrap();
         assert_eq!(near.len(), 2);
@@ -1175,7 +1176,7 @@ pub(crate) mod tests {
             &mut reader,
             &found,
             ("chr2", Region::between(0, 5_000)),
-            &layouts,
+            (&layouts, &[]),
         )
         .unwrap();
         assert_eq!(other.len(), 1);
@@ -1185,7 +1186,7 @@ pub(crate) mod tests {
             &mut reader,
             &found,
             ("chr1", Region::between(0, 150)),
-            &layouts,
+            (&layouts, &[]),
         )
         .unwrap();
         assert_eq!(

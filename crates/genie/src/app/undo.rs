@@ -103,7 +103,10 @@ impl Kept {
             folder: track.folder.clone(),
             hue: track.hue,
             mode: track.mode,
-            options: track.options,
+            options: Options {
+                turn: 0,
+                ..track.options
+            },
             plot: track.plot,
             height: track.height,
             filter: track.filter.clone(),
@@ -124,8 +127,9 @@ impl Kept {
         if !Arc::ptr_eq(&track.source, &self.source) {
             track.source = Arc::clone(&self.source);
             track.drop_data();
+            track.renew();
         }
-        let counter = track.options.lift;
+        let counter = track.options.turn;
         let lifted = match (&track.lift, &self.lift) {
             (Some(one), Some(two)) => !Arc::ptr_eq(one, two),
             (one, two) => one.is_some() != two.is_some(),
@@ -137,7 +141,7 @@ impl Kept {
         track.hue = self.hue;
         track.mode = self.mode;
         track.options = self.options;
-        track.options.lift = counter;
+        track.options.turn = counter;
         track.plot = self.plot;
         track.height = self.height;
         track.filter = self.filter;

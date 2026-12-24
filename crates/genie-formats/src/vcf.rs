@@ -64,6 +64,22 @@ pub fn labeled_rules(rules: &[Rule], infos: &[(String, String)]) -> Vec<Rule> {
         .collect()
 }
 
+/// The INFO keys of the fields with some names. A name is the label of a field or the key itself.
+pub fn info_keys(names: &[&str], infos: &[(String, String)]) -> Vec<String> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let labels = labels(infos);
+    let named = |name: &&str| {
+        let own = |(at, (id, _)): &(usize, &(String, String))| {
+            id == name || (labels[*at] == **name && label_at(*at, id, &labels) == **name)
+        };
+        let found = infos.iter().enumerate().find(own);
+        found.map_or_else(|| (*name).to_owned(), |(_, (id, _))| id.clone())
+    };
+    names.iter().map(named).collect()
+}
+
 /// The label of the field of an INFO key, as `fields` gives it, or nothing for a key that the
 /// header does not have.
 pub fn info_label(key: &str, infos: &[(String, String)]) -> Option<String> {
@@ -275,7 +291,7 @@ pub fn parse<'a>(line: &'a str, layouts: &[Layout]) -> Result<Option<(&'a str, V
             alternates: alternates.split(',').map(str::to_owned).collect(),
             quality,
             filter: filter.to_owned(),
-            info: cut(&kept),
+            info: kept.into_owned(),
             annotations,
             structure: sv::structure(reference, first, info, span),
             calls,
@@ -285,17 +301,19 @@ pub fn parse<'a>(line: &'a str, layouts: &[Layout]) -> Result<Option<(&'a str, V
     )))
 }
 
+/// The variants of a region, through the index of the file. A long INFO keeps its start and the
+/// fields of the `keys`, as `shortened` gives it.
 pub fn query<R: Read + Seek>(
     index: &Index,
     reader: &mut Bgzf<R>,
     contig: &str,
     region: Region,
-    layouts: &[Layout],
+    (layouts, keys): (&[Layout], &[String]),
 ) -> Result<Vec<Variant>, Error> {
     let mut variants = Vec::new();
     index.query(reader, contig, region, |line| {
         if let Some((_, variant)) = parse(line, layouts).map_err(Error::Invalid)? {
-            variants.push(variant);
+            variants.push(short(variant, keys));
         }
         Ok(())
     })?;
@@ -702,21 +720,48 @@ fn field<'a>(fields: &mut Split<'a, char>) -> Result<&'a str, Reason> {
     fields.next().ok_or(Reason::MissingField)
 }
 
-pub(crate) fn cut(info: &str) -> String {
+/// The INFO text that a view keeps of a variant. It is the start of a long text, up to 400
+/// characters, and the fields of some keys, which can be the ones of a filter. A mark at the end
+/// tells that the text had more.
+pub fn shortened(info: &str, keys: &[String]) -> String {
     if info.len() <= INFO_LIMIT {
         return info.to_owned();
     }
-    let at = info.as_bytes()[..INFO_LIMIT]
-        .iter()
-        .rposition(|byte| *byte == b';');
-    let end = at.unwrap_or_else(|| {
-        let mut end = INFO_LIMIT;
-        while !info.is_char_boundary(end) {
-            end -= 1;
-        }
-        end
-    });
-    format!("{};{MORE}", &info[..end])
+    let named = |entry: &str| {
+        let key = entry.split('=').next().unwrap_or(entry);
+        keys.iter().any(|one| one == key)
+    };
+    let start = &info.as_bytes()[..INFO_LIMIT];
+    let first = info.split(';').next().unwrap_or_default();
+    let end = match start.iter().rposition(|byte| *byte == b';') {
+        Some(at) => at,
+        None if named(first) => first.len(),
+        None => (0..=INFO_LIMIT)
+            .rfind(|at| info.is_char_boundary(*at))
+            .unwrap_or(0),
+    };
+    let mut text = info[..end].to_owned();
+    for entry in info[end..].split(';').skip(1).filter(|entry| named(entry)) {
+        text.push(';');
+        text.push_str(entry);
+    }
+    text.push(';');
+    text.push_str(MORE);
+    text
+}
+
+/// A variant with the INFO text that a view keeps, as `shortened` gives it.
+pub fn short(variant: Variant, keys: &[String]) -> Variant {
+    if variant.info.len() <= INFO_LIMIT {
+        return variant;
+    }
+    let info = shortened(&variant.info, keys);
+    Variant { info, ..variant }
+}
+
+/// True for a variant whose INFO text is not whole.
+pub fn is_short(variant: &Variant) -> bool {
+    variant.info.ends_with(MORE)
 }
 
 #[cfg(test)]
@@ -725,12 +770,12 @@ mod tests {
 
     use genie_core::Region;
     use genie_core::trio::{Sex, Trio};
-    use genie_core::variant::{Call, Sv};
+    use genie_core::variant::{Call, Sv, Variant};
 
     use super::{
-        extent, fields, fraction, fractions, header, info_fields, info_label, named_fields, names,
-        parse, phased, phased_sites, query, read_fractions, read_phased, read_table, reviewed,
-        site_fields, variant_fields,
+        extent, fields, fraction, fractions, header, info_fields, info_keys, info_label, is_short,
+        named_fields, names, parse, phased, phased_sites, query, read_fractions, read_phased,
+        read_table, reviewed, short, shortened, site_fields, variant_fields,
     };
     use crate::bgzf::Bgzf;
     use crate::bgzf::tests::{block, file};
@@ -863,7 +908,7 @@ mod tests {
         let (_, parsed) = parse(line, &layouts).unwrap().unwrap();
         assert_eq!(&parsed, variant);
         let (_, bare) = parse(line, &[]).unwrap().unwrap();
-        assert_eq!(bare.info, "DP=4;…");
+        assert_eq!(shortened(&bare.info, &[]), "DP=4;…");
         assert_eq!(bare.annotations.first, []);
     }
 
@@ -874,7 +919,18 @@ mod tests {
             .collect::<Vec<_>>()
             .join(";");
         let line = format!("chr1\t10\t.\tA\tG\t.\t.\t{info}");
-        let (_, variant) = parse(&line, &[]).unwrap().unwrap();
+        let (_, whole) = parse(&line, &[]).unwrap().unwrap();
+        assert_eq!(whole.info, info);
+        assert!(!is_short(&whole));
+        let variant = short(whole.clone(), &[]);
+        assert!(is_short(&variant));
+        assert_eq!(
+            Variant {
+                info: info.clone(),
+                ..variant.clone()
+            },
+            whole
+        );
         let kept = variant.info.strip_suffix(";…").unwrap();
         assert!(kept.len() <= 400, "{}", kept.len());
         assert!(kept.ends_with('1'), "{kept}");
@@ -884,6 +940,58 @@ mod tests {
             shown.last().unwrap(),
             &("More INFO".to_owned(), "Cut at 400 characters".to_owned())
         );
+    }
+
+    /// A filter needs the value of its field in each variant, wherever the field is in the INFO.
+    /// The fields of its keys stay after the start of a long text.
+    #[test]
+    fn a_short_info_keeps_the_fields_of_its_keys() {
+        let keys = |names: &[&str]| -> Vec<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        let long = "x".repeat(390);
+        let info = format!("DP=9;NOTE={long};AF_EUR=0.02;DB;AF=0.5");
+        assert_eq!(shortened(&info, &[]), "DP=9;…");
+        let wanted = keys(&["AF", "DP", "DB", "GONE"]);
+        assert_eq!(shortened(&info, &wanted), "DP=9;DB;AF=0.5;…");
+        let note = shortened(&info, &keys(&["NOTE"]));
+        assert_eq!(note, format!("DP=9;NOTE={long};…"));
+
+        // The first entry can be longer than the limit.
+        let info = format!("NOTE={long}é{long};AF=0.5");
+        let cut = shortened(&info, &keys(&["AF"]));
+        assert_eq!(cut, format!("NOTE={long}é{};AF=0.5;…", "x".repeat(3)));
+        let whole = shortened(&info, &keys(&["NOTE"]));
+        assert_eq!(whole, format!("NOTE={long}é{long};…"));
+        let info = format!("NOTE={long}xxxxé");
+        assert_eq!(shortened(&info, &[]), format!("NOTE={long}xxxx;…"));
+
+        // A text at the limit is whole, and one more character makes it long.
+        let info = format!("{};B", "x".repeat(398));
+        assert_eq!(info.len(), 400);
+        assert_eq!(shortened(&info, &[]), info);
+        let cut = shortened(&format!("{info}C"), &[]);
+        assert_eq!(cut, format!("{};…", "x".repeat(398)));
+    }
+
+    /// A rule of a filter names the label of a field. Two keys with the same label have their
+    /// keys as labels.
+    #[test]
+    fn fields_have_their_info_keys() {
+        let infos = owned(&[
+            ("DP", "Total depth"),
+            ("AF_EUR", "Frequency in Europe"),
+            ("AF_X", "Frequency in Europe"),
+        ]);
+        let label = info_label("DP", &infos).unwrap();
+        let names = [label.as_str(), "AF_X", "AF_EUR", "Impact", "DP"];
+        assert_eq!(
+            info_keys(&names, &infos),
+            ["DP", "AF_X", "AF_EUR", "Impact", "DP"]
+        );
+        let same = crate::fields::label("Frequency in Europe", "AF_EUR");
+        assert_eq!(info_keys(&[same.as_str()], &infos), [same.as_str()]);
+        assert_eq!(info_keys(&[], &infos), [] as [String; 0]);
     }
 
     fn owned(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -1067,7 +1175,8 @@ mod tests {
         let bins: Bins = &[(4681, &[(0, end)])];
         let index = index(VCF, &["chr1"], &[(bins, &[0])]);
         let mut reader = Bgzf::new(Cursor::new(file(&[text.as_bytes()])));
-        let found = query(&index, &mut reader, "chr1", Region::between(12, 20), &[]).unwrap();
+        let near = Region::between(12, 20);
+        let found = query(&index, &mut reader, "chr1", near, (&[], &[])).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].span, Region::between(9, 13));
     }
@@ -1269,7 +1378,9 @@ mod tests {
         );
         let region = Region::between(0, 1_000);
         let (header, table) = super::read_table(text.as_bytes()).unwrap();
-        let variants = table.query("chr1", region);
+        let mut variants = table.query("chr1", region);
+        let last = variants.pop().unwrap();
+        variants.push(short(last, &[]));
         let shown: Vec<&super::Variant> = variants.iter().collect();
         let mut bytes = Vec::new();
         let names = (&header.samples[..], &header.infos[..]);

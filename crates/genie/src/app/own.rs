@@ -264,7 +264,7 @@ impl Genie {
                 track.source = Arc::new(source);
                 track.drop_data();
                 let names = track::names(&track.source, &session.reference.assembly, None);
-                changed.push((track.id, track.options.lift, names.map(Arc::new)));
+                changed.push((track.id, track.options.turn, names.map(Arc::new)));
             }
         }
         let mut tasks = Vec::new();

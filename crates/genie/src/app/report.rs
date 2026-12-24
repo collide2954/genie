@@ -361,7 +361,7 @@ fn table(
     stop: &AtomicBool,
 ) -> Result<Table, String> {
     let assembly = &session.reference.assembly;
-    let keep = Keep::of(&session.tracks, track, &session.reference);
+    let keep = Keep::of(&session.tracks, track, &session.reference).with_names(&order.fields);
     let input = Input::of(track);
     let mut found: Vec<(Entry, Vec<Field>)> = Vec::new();
     let more = listing::each(

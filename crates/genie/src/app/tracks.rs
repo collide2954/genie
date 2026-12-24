@@ -859,6 +859,7 @@ impl Genie {
         }
         track.source = source;
         track.drop_data();
+        track.renew();
         self.forget(id);
         self.fetch_features()
     }
@@ -1111,7 +1112,7 @@ impl Genie {
             return Task::none();
         };
         let (source, lift) = (Arc::clone(&track.source), track.lift.clone());
-        let (reference, key) = (Arc::clone(&session.reference), (id, track.options.lift));
+        let (reference, key) = (Arc::clone(&session.reference), (id, track.options.turn));
         Task::perform(
             async move { track::names(&source, &reference.assembly, lift.as_deref()).map(Arc::new) },
             move |result| Message::NamesLoaded(key, result),
@@ -1770,7 +1771,7 @@ fn apply_saved(track: &mut Track, found: &SavedTrack) -> Option<Location> {
         .as_ref()
         .and_then(|name| samples.iter().position(|sample| sample == name));
     track.options = track::Options {
-        lift: track.options.lift,
+        turn: track.options.turn,
         baf,
         phase: None,
         ..found.options

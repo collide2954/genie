@@ -314,7 +314,7 @@ impl Genie {
             hue: track.hue,
             height: track.height,
             options: Options {
-                lift: 0,
+                turn: 0,
                 baf: None,
                 ld: None,
                 phase: None,

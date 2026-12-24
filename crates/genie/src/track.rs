@@ -91,6 +91,7 @@ pub use segments::SegmentFile;
 pub use signal::SignalFile;
 pub use species::{Species, SpeciesFile};
 pub use variants::VariantFile;
+use variants::rule_names;
 
 const FEATURE_SPAN: u64 = 10_000_000;
 pub const WINDOW: u64 = 50;
@@ -700,9 +701,9 @@ pub struct Options {
     pub contacts: Showing,
     /// What a table with a tabix index shows.
     pub table: Pick,
-    /// A number that changes each time the lift of the track changes, so that data of the
-    /// earlier lift does not show.
-    pub lift: u16,
+    /// A number that changes each time the lift, the file or the filter of the track changes, so
+    /// that data of an earlier load does not show.
+    pub turn: u16,
     /// Whether the two mates of a pair share a row, with a line between them.
     pub mates: bool,
     /// The sample of a variant track whose B-allele frequency shows in a lane under the sites.
@@ -770,7 +771,7 @@ impl Default for Options {
             color: None,
             contacts: Showing::default(),
             table: Pick::default(),
-            lift: 0,
+            turn: 0,
             mates: false,
             baf: None,
             ld: None,
@@ -2317,8 +2318,13 @@ impl Track {
         self.lift = lift;
         self.lifting = None;
         self.names = None;
-        self.options.lift = self.options.lift.wrapping_add(1);
+        self.renew();
         self.forget();
+    }
+
+    /// Makes the data of all earlier loads old, also of the loads that still run.
+    pub fn renew(&mut self) {
+        self.options.turn = self.options.turn.wrapping_add(1);
     }
 
     /// Shows nothing until genie reads the chain file that a session gives the track. False when
@@ -2536,26 +2542,32 @@ impl Track {
         trio::on(name.unwrap_or_default(), &self.trios)
     }
 
-    /// Reads and a zoomed-out bigBed density depend on the filter rules, so a rule change drops
-    /// them to load them again.
+    /// Reads, a zoomed-out bigBed density and the variants with a long INFO depend on the filter
+    /// rules, so a rule change drops them to load them again. A load that runs has the earlier
+    /// rules, so its data is old.
     pub fn forget_kept(&mut self) {
-        let reads = self.source.has_reads();
-        let bigbed = matches!(
-            self.source.format,
-            Format::Features(FeatureFile::BigBed { .. })
-        );
-        if !reads && !bigbed {
-            return;
-        }
+        let depends: fn(&Content) -> bool = match &self.source.format {
+            Format::Reads(_) => |_| true,
+            Format::Features(FeatureFile::BigBed { .. }) => {
+                |content| matches!(content, Content::Signal(_))
+            }
+            Format::Variants(_) => |content| match content {
+                Content::Variants(calls) => calls.variants.iter().any(vcf::is_short),
+                _ => false,
+            },
+            _ => return,
+        };
+        let mut runs = false;
         for slot in std::iter::once(&mut self.slot).chain(self.extra.iter_mut()) {
-            let kept = reads
-                || slot
-                    .loaded
-                    .as_ref()
-                    .is_some_and(|(_, data)| matches!(data.content, Content::Signal(_)));
-            if kept {
+            runs |= slot.wanted.is_some();
+            let loaded = slot.loaded.as_ref();
+            if loaded.is_none_or(|(_, data)| depends(&data.content)) {
                 (slot.loaded, slot.shown, slot.wanted) = (None, None, None);
             }
+        }
+        if runs {
+            self.renew();
+            self.forget();
         }
     }
 
@@ -3853,7 +3865,9 @@ pub fn load_kept(
         Format::Variants(file) => {
             let loaded = match scope.rival.filter(|_| scope.detail) {
                 Some(rival) => {
-                    let variants = rival.variants(source, (contig, region), &mut reference)?;
+                    let names = rule_names(scope.rules);
+                    let place = (contig, region);
+                    let variants = rival.variants(source, place, &names, &mut reference)?;
                     Loaded::variants(region, variants, file.samples().len())
                 }
                 None => file.load(location, contig, region, scope)?,
@@ -3937,6 +3951,8 @@ pub fn association_fields(source: &Source, association: &Association) -> Vec<Fie
 #[derive(Debug, Clone, Default)]
 pub struct Keep {
     rules: Vec<Rule>,
+    /// The names of fields that the variants keep, besides the ones of the rules.
+    names: Vec<String>,
     trios: Arc<[Trio]>,
     reviews: Arc<Reviews>,
     rival: Option<(Rival, Arc<Reference>)>,
@@ -3949,10 +3965,22 @@ impl Keep {
         let rival = compares.then(|| Rival::of(tracks, track)).flatten();
         Self {
             rules: rules.clone(),
+            names: Vec::new(),
             trios: Arc::clone(&track.trios),
             reviews: Arc::clone(&track.reviews),
             rival: rival.map(|rival| (rival, Arc::clone(reference))),
         }
+    }
+
+    /// The same, and the variants keep the fields with these names of a long INFO.
+    pub fn with_names(self, names: &[String]) -> Self {
+        let names = names.to_vec();
+        Self { names, ..self }
+    }
+
+    /// The rules of the filter.
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
     }
 
     /// The other file of the comparison, when the filter has a rule on its outcome.
@@ -3969,14 +3997,16 @@ impl Keep {
         contig: &str,
         region: Region,
     ) -> Result<Vec<Variant>, String> {
+        let mut names = rule_names(&self.rules);
+        names.extend(self.names.iter().map(String::as_str));
         let Some((rival, reference)) = &self.rival else {
-            return file.variants(source.data(), contig, region);
+            return file.variants(source.data(), contig, region, &names);
         };
         let assembly = &reference.assembly;
         let place = assembly.find(contig);
         let place = place.ok_or_else(|| format!("The reference has no contig {contig}."))?;
         let length = assembly.contigs()[place].length;
-        rival.variants(source, (contig, region), &mut |window| {
+        rival.variants(source, (contig, region), &names, &mut |window| {
             reference.fetch(place, window.clamp_to(length))
         })
     }
@@ -4315,7 +4345,7 @@ mod tests {
 
     use super::reads::Reads;
     use super::{
-        Change, Contacts, Content, FeatureFile, Format, Gather, Grouping, Keep, Kept, Kinds,
+        Change, Contacts, Content, FeatureFile, Format, Gather, Grouping, Job, Keep, Kept, Kinds,
         Loaded, Methyl, Options, Origin, Pick, Plot, Prepared, Scope, Showing, SignalFile, Source,
         Splices, TAG_GROUPS, Toggle, Track, Typed, VariantFile, change, contig_names,
         feature_fields, fits, hides, is_track, junctions, kept, link_fields, load, load_kept,
@@ -5512,6 +5542,61 @@ mod tests {
             })
             .collect();
         assert_eq!(kept, [true, false]);
+    }
+
+    /// A rule can read a field after the start of a long INFO. The next load then has the field,
+    /// and the data of a load that began before the rule is old.
+    #[test]
+    fn filters_read_the_fields_far_into_a_long_info() {
+        let scratch = Scratch::new("long-info");
+        let long = "x".repeat(400);
+        let text = format!(
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+             chr1\t20\t.\tC\tT\t.\tPASS\tNOTE={long};AF=0.5\n\
+             chr1\t30\t.\tC\tT\t.\tPASS\tDP=6;NOTE={long};AF=0.1\n\
+             chr1\t40\t.\tC\tT\t.\tPASS\tAF=0.4\n"
+        );
+        let reference = scratch.reference(&[("chr1", &"A".repeat(1_000))]);
+        let source = Arc::new(open(scratch.file("calls.vcf", &text)).unwrap());
+        let mut track = Track::new(1, source, &reference.assembly);
+        let whole = region(0, 1_000);
+        let load = |track: &Track| {
+            let place = (&reference.assembly, 0);
+            let job = Job::of(std::slice::from_ref(track), track, place, (1_000, 1)).unwrap();
+            job.load(&reference, whole).map(Arc::new)
+        };
+        track.slot.wanted = Some((0, whole));
+        let first = load(&track);
+        track.accept_at(0, 0, whole, first);
+        assert_eq!(track.data(0).unwrap().count(), 3);
+        track.slot.wanted = Some((0, whole));
+        let old = load(&track);
+
+        track.filter.rules.push(Rule {
+            label: "AF".to_owned(),
+            test: Test::AtLeast(0.3),
+        });
+        track.refilter();
+        track.forget_kept();
+        assert!(track.slot.loaded.is_none());
+        track.slot.wanted = Some((0, whole));
+        track.accept_at(0, 0, whole, old);
+        assert!(track.slot.loaded.is_none());
+        let new = load(&track);
+        track.accept_at(0, 0, whole, new);
+        assert_eq!(track.data(0).unwrap().count(), 2);
+        assert_eq!(track.slot.wanted, None);
+
+        // Variants with short texts need no new load.
+        let text = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr1\t20\t.\tC\tT\t.\t.\tAF=1\n";
+        track.source = Arc::new(open(scratch.file("short.vcf", text)).unwrap());
+        track.slot.wanted = Some((0, whole));
+        let short = load(&track);
+        track.accept_at(0, 0, whole, short);
+        let turn = track.options.turn;
+        track.forget_kept();
+        assert!(track.slot.loaded.is_some());
+        assert_eq!(track.options.turn, turn);
     }
 
     /// A review mark gives the fields Review and Review note first. A filter on them hides

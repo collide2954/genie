@@ -499,6 +499,7 @@ fn masked(job: &Job, region: Region) -> Vec<u64> {
             detail: true,
             length,
             rival: masker.keep.rival(),
+            rules: masker.keep.rules(),
             ..Scope::default()
         };
         let loaded = track::load_track(

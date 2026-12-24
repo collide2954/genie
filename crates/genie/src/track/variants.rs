@@ -7,12 +7,18 @@ use genie_core::variant::{Fraction, Variant};
 use genie_formats::annotations::{self, Layout};
 use genie_formats::bgzf::Bgzf;
 use genie_formats::features::Entry;
+use genie_formats::fields::Rule;
 use genie_formats::table::Table;
 use genie_formats::{bcf, gzip, htsget, tabix, vcf};
 
 use super::graphs::GraphFile;
 use super::{Loaded, Memo, PLAIN_LIMIT, Scope, density, is_bcf, is_compressed, plain, tabix_index};
 use crate::location::Location;
+
+/// The names of the fields that the rules of a filter read.
+pub(super) fn rule_names(rules: &[Rule]) -> Vec<&str> {
+    rules.iter().map(|rule| rule.label.as_str()).collect()
+}
 
 /// The most bytes of the records of a region that genie reads for the B-allele frequencies of
 /// a sample, from a file on the computer.
@@ -198,7 +204,8 @@ impl VariantFile {
                 Self::Graph(file) => density(region, scope.step, file.starts(contig, region)),
             });
         }
-        let variants = self.variants(location, contig, region)?;
+        let names = rule_names(scope.rules);
+        let variants = self.variants(location, contig, region, &names)?;
         Ok(Loaded::variants(region, variants, self.samples().len()))
     }
 
@@ -313,18 +320,22 @@ impl VariantFile {
         }
     }
 
+    /// The variants of a region. A long INFO keeps its start and the fields with the `names`,
+    /// which are labels or INFO keys.
     pub fn variants(
         &self,
         location: &Location,
         contig: &str,
         region: Region,
+        names: &[&str],
     ) -> Result<Vec<Variant>, String> {
-        match self {
+        let keys = vcf::info_keys(names, self.infos());
+        let whole = match self {
             Self::Table { table, .. } => Ok(table.query(contig, region)),
             Self::Indexed { index, layouts, .. } => {
                 let mut reader = Bgzf::new(location.open()?);
-                vcf::query(index, &mut reader, contig, region, layouts)
-                    .map_err(|error| error.to_string())
+                return vcf::query(index, &mut reader, contig, region, (layouts, &keys))
+                    .map_err(|error| error.to_string());
             }
             Self::Bcf {
                 index,
@@ -332,8 +343,9 @@ impl VariantFile {
                 layouts,
             } => {
                 let mut reader = Bgzf::new(location.open()?);
-                bcf::query(index, &mut reader, header, (contig, region), layouts)
-                    .map_err(|error| error.to_string())
+                let place = (contig, region);
+                return bcf::query(index, &mut reader, header, place, (layouts, &keys))
+                    .map_err(|error| error.to_string());
             }
             Self::Htsget { source, .. } => {
                 let text = slice(source, contig, region)?;
@@ -343,7 +355,9 @@ impl VariantFile {
                 Ok(table.query(contig, region))
             }
             Self::Graph(file) => file.variants(contig, region),
-        }
+        };
+        let short = |variant| vcf::short(variant, &keys);
+        whole.map(|variants| variants.into_iter().map(short).collect())
     }
 
     pub fn names(&self, location: &Location) -> Result<Vec<Entry>, String> {

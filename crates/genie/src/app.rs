@@ -828,7 +828,7 @@ impl Session {
         if let Some(track) = self
             .tracks
             .iter_mut()
-            .find(|track| track.id == id && track.options.lift == lift)
+            .find(|track| track.id == id && track.options.turn == lift)
         {
             track.names = Some(names);
         }
@@ -1961,7 +1961,7 @@ mod tests {
         let track = &genie.session.as_ref().unwrap().tracks[0];
         assert!(track.lift.is_some());
         assert_eq!(track.contigs, [Some("chr1".to_owned()), None]);
-        assert_eq!(track.options.lift, 1);
+        assert_eq!(track.options.turn, 1);
         assert_eq!(track.slot.wanted, Some((0, Region::between(0, 1_000))));
         assert_eq!(genie.saved().unwrap().tracks[0].lift, Some(shift_file()));
         assert_eq!(genie.saved().unwrap().tracks[0].options, Options::default());
@@ -1986,7 +1986,7 @@ mod tests {
         let track = &genie.session.as_ref().unwrap().tracks[0];
         assert!(track.lift.is_none() && track.names.is_none());
         assert_eq!(track.contigs, [None, None]);
-        assert_eq!(track.options.lift, 2);
+        assert_eq!(track.options.turn, 2);
         assert_eq!(genie.saved().unwrap().tracks[0].lift, None);
     }
 

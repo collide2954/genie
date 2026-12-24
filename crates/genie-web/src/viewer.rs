@@ -1258,7 +1258,9 @@ impl Viewer {
         if let Some(keys) = &track.fields {
             fields.extend(vcf::named_fields(&variant.info, &header.infos, keys));
         } else {
-            fields.extend(vcf::variant_fields(variant, &header.infos, &track.trios));
+            let names: Vec<&str> = track.rules.iter().map(|rule| rule.label.as_str()).collect();
+            let variant = vcf::short(variant.clone(), &vcf::info_keys(&names, &header.infos));
+            fields.extend(vcf::variant_fields(&variant, &header.infos, &track.trios));
         }
         Card {
             title,
