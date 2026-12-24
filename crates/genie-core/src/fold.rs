@@ -162,6 +162,7 @@ impl Fold {
         Feature::new(feature.name(), self.span(feature.span()), feature.strand())
             .with_blocks(blocks.filter(|block| !block.is_empty()).collect())
             .with_coding(feature.coding().map(|coding| self.span(coding)))
+            .with_frame(feature.frame())
             .with_color(feature.color())
     }
 }

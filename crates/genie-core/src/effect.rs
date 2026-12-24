@@ -5,7 +5,7 @@ use std::fmt;
 
 use vstd::prelude::*;
 
-use crate::codon::{complement, translate};
+use crate::codon::{Code, complement, translate};
 use crate::{Feature, Region, Strand};
 
 /// How far from an exon edge a variant in an intron counts as a splice site.
@@ -173,23 +173,35 @@ fn aminos(letters: &[u8]) -> String {
     letters.iter().map(|letter| amino(*letter)).collect()
 }
 
-/// The amino acids of the codons of the coding part of a transcript. The first codon is
-/// methionine when exon bases come before it, because some genes start with another codon than
-/// ATG, for example CTG in LCK. Without these bases, the start of the coding part can be unknown.
+/// The amino acids of the codons of the coding part of a transcript, by a genetic code. The first
+/// codon is methionine when exon bases come before it, because some genes start with another codon
+/// than ATG, for example CTG in LCK. Without these bases, the start of the coding part can be
+/// unknown. A first codon that lacks bases is unknown (X).
+///
 /// A stop codon before the last codon is an amino acid too, because the coding part goes on after
 /// it. TGA is then selenocysteine (U), as in TXNRD2, and the other two are unknown (X).
-pub fn protein(transcript: &Feature, coding: &[u8]) -> Vec<u8> {
+pub fn protein(transcript: &Feature, coding: &[u8], code: Code) -> Vec<u8> {
+    let coding = padded(transcript, coding);
     let codons = coding.as_chunks::<3>().0;
-    let starts = coding_position(transcript, Exonic::Before(1), 0).is_some();
+    let whole = transcript.frame() == 0;
+    let before = coding_position(transcript, Exonic::Before(1), 0).is_some();
     let inside = codons.len().saturating_sub(1);
     let letters = codons.iter().enumerate();
-    let letters = letters.map(|(at, codon)| match translate(*codon) {
-        _ if at == 0 && starts => b'M',
+    let letters = letters.map(|(at, codon)| match translate(*codon, code) {
+        _ if at == 0 && whole && (before || code.starts(*codon)) => b'M',
         b'*' if at < inside && codon.eq_ignore_ascii_case(b"TGA") => b'U',
         b'*' if at < inside => b'X',
         letter => letter,
     });
     letters.collect()
+}
+
+/// The coding bases of a transcript with N for each base that its first codon lacks. So the codons
+/// start at each third base.
+fn padded(transcript: &Feature, coding: &[u8]) -> Vec<u8> {
+    let mut bases = vec![b'N'; usize::from(transcript.frame())];
+    bases.extend(coding);
+    bases
 }
 
 /// A change of a coding sequence, in the order of the transcript. The `lost` bases from the place
@@ -219,11 +231,11 @@ impl Swap {
 
     /// The protein of the changed sequence, up to and with its first stop codon. The codons that
     /// the change leaves whole have the amino acids of the reference.
-    fn protein(self, changed: &[u8], reference: &[u8]) -> Vec<u8> {
+    fn protein(self, changed: &[u8], reference: &[u8], code: Code) -> Vec<u8> {
         let mut protein = Vec::with_capacity(changed.len() / 3);
         for (at, codon) in changed.as_chunks::<3>().0.iter().enumerate() {
             let known = self.source(at).and_then(|codon| reference.get(codon));
-            let letter = known.copied().unwrap_or_else(|| translate(*codon));
+            let letter = known.copied().unwrap_or_else(|| translate(*codon, code));
             protein.push(letter);
             if letter == b'*' {
                 break;
@@ -639,6 +651,16 @@ fn coding_parts(exons: &[Region], coding: Region) -> (parts: Vec<Region>)
     parts
 }
 
+/// The place of the first base of the amino acid `amino`, from 1, in the coding bases, from 0. The
+/// first codon lacks `frame` bases.
+pub open spec fn spec_codon(amino: int, frame: int) -> int {
+    if amino == 1 {
+        0
+    } else {
+        3 * (amino - 1) - frame
+    }
+}
+
 /// The bases of regions one after the other, as a transcript splices its exons or its coding
 /// parts. It keeps the regions in genome order, the number of their bases, and the strand.
 struct Spliced {
@@ -782,27 +804,33 @@ impl Spliced {
     }
 
     /// The parts of the coding bases of the amino acids `first` to `last` of the protein, from
-    /// 1, in genome order. Nothing when they are not all in the protein.
-    fn aminos(&self, first: u64, last: u64) -> (found: Option<Vec<Region>>)
+    /// 1, in genome order. The first codon lacks `frame` bases. Nothing when the amino acids are
+    /// not all in the protein.
+    fn aminos(&self, first: u64, last: u64, frame: u64) -> (found: Option<Vec<Region>>)
+        requires
+            frame <= 2,
         ensures
             match found {
                 Some(parts) => {
                     &&& 1 <= first <= last
-                    &&& 3 * last <= spec_total(self.blocks@)
-                    &&& spec_total(parts@) == 3 * (last - first + 1)
+                    &&& 3 * last - frame <= spec_total(self.blocks@)
+                    &&& spec_total(parts@) == 3 * last - frame - spec_codon(
+                        first as int,
+                        frame as int,
+                    )
                     &&& forall|index: int|
                         0 <= index < spec_total(parts@) ==> #[trigger] spec_base(parts@, index)
                             == spec_coding_base(
                             self.blocks@,
                             self.forward,
                             if self.forward {
-                                3 * (first - 1) + index
+                                spec_codon(first as int, frame as int) + index
                             } else {
-                                3 * last - 1 - index
+                                3 * last - frame - 1 - index
                             },
                         )
                 },
-                None => !(1 <= first <= last && 3 * last <= spec_total(self.blocks@)),
+                None => !(1 <= first <= last && 3 * last - frame <= spec_total(self.blocks@)),
             },
     {
         proof {
@@ -811,11 +839,15 @@ impl Spliced {
         if first == 0 || last < first {
             return None;
         }
-        let to = last.checked_mul(3)?;
+        let to = (last - 1).checked_mul(3)?.checked_add(3 - frame)?;
         if to > self.length {
             return None;
         }
-        let from = (first - 1) * 3;
+        let from = if first == 1 {
+            0
+        } else {
+            (first - 1) * 3 - frame
+        };
         let (from, to) = if self.forward {
             (from, to)
         } else {
@@ -1172,8 +1204,8 @@ impl fmt::Display for Name {
 }
 
 /// Whether a feature is a transcript with a coding sequence. It must have a strand, exons or a
-/// coding part that is not all of it, and whole codons. The coding part of a plain interval,
-/// for example from a BED file with 6 columns, is all of the interval.
+/// coding part that is not all of it, and whole codons after the first one. The coding part of a
+/// plain interval, for example from a BED file with 6 columns, is all of the interval.
 pub fn readable(transcript: &Feature) -> bool {
     let Some(coding) = transcript.coding() else {
         return false;
@@ -1182,14 +1214,16 @@ pub fn readable(transcript: &Feature) -> bool {
     let Some(Spliced { length, .. }) = Spliced::coding(transcript, coding) else {
         return false;
     };
-    transcript.strand() != Strand::Unknown && shaped && length >= 3 && length.is_multiple_of(3)
+    let whole = length % 3 == u64::from((3 - transcript.frame()) % 3);
+    transcript.strand() != Strand::Unknown && shaped && length >= 3 && whole
 }
 
-/// The effect of a variant on a transcript with a coding part. `bases` gives the reference
-/// bases of a region of the contig.
+/// The effect of a variant on a transcript with a coding part, by a genetic code. `bases` gives
+/// the reference bases of a region of the contig.
 pub fn effect(
     transcript: &Feature,
     (position, reference, alternate): (u64, &[u8], &[u8]),
+    code: Code,
     bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>,
 ) -> Option<Effect> {
     if !readable(transcript) {
@@ -1225,7 +1259,7 @@ pub fn effect(
     match (exon(first), exon(last)) {
         (Some(a), Some(b)) if a == b => {
             if coding.contains(first) && coding.contains(last) {
-                coded(transcript, coding, &edit, bases, places.as_ref()?)
+                coded((transcript, coding), &edit, code, bases, places.as_ref()?)
             } else if coding.contains(first) || coding.contains(last) {
                 Some(unknown("start or stop codon"))
             } else {
@@ -1295,9 +1329,9 @@ fn intronic(transcript: &Feature, (first, last): (u64, u64)) -> Option<&'static 
 
 /// A variant in the coding sequence.
 fn coded(
-    transcript: &Feature,
-    coding: Region,
+    (transcript, coding): (&Feature, Region),
     edit: &Edit,
+    code: Code,
     bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>,
     places: &Places,
 ) -> Option<Effect> {
@@ -1326,7 +1360,10 @@ fn coded(
         )
     };
     let coding = Some(places.change(edit)?);
-    if edit.inserted.iter().any(|base| !b"ACGT".contains(base)) {
+    // A first codon that lacks bases has no known amino acid, also after a change.
+    let at = at + usize::from(transcript.frame());
+    let partial = transcript.frame() > 0 && at < 3;
+    if partial || edit.inserted.iter().any(|base| !b"ACGT".contains(base)) {
         return Some(Effect {
             coding,
             protein: Some("p.?".to_owned()),
@@ -1338,14 +1375,15 @@ fn coded(
         lost: edit.deleted.len(),
         gained: edit.inserted.len(),
     };
-    let reference = protein(transcript, &reference);
-    let mut changed = swap.protein(&alternate, &reference);
+    let reference = protein(transcript, &reference, code);
+    alternate = padded(transcript, &alternate);
+    let mut changed = swap.protein(&alternate, &reference, code);
     let missing = (3 * reference.len()).saturating_sub(alternate.len());
     if (1..6).contains(&missing) && reference.starts_with(&changed) {
         // The change takes the stop codon, and bases of no more than one codon before it. The
         // bases after the stop codon give the amino acid in its place.
         alternate.extend(after_stop(transcript, missing as u64, bases));
-        changed = swap.protein(&alternate, &reference);
+        changed = swap.protein(&alternate, &reference, code);
     }
     Some(Effect {
         coding,
@@ -1442,13 +1480,14 @@ impl Places {
     }
 }
 
-/// The bases of the coding part of a transcript on its exons. Nothing for a feature that is not a
-/// transcript with a coding part.
+/// The bases of the codons of a transcript on its exons, with the ones that its first codon lacks.
+/// Nothing for a feature that is not a transcript with a coding part.
 pub fn coding_length(transcript: &Feature) -> Option<u64> {
     if !readable(transcript) {
         return None;
     }
-    Some(Spliced::coding(transcript, transcript.coding()?)?.length)
+    let coding = Spliced::coding(transcript, transcript.coding()?)?;
+    coding.length.checked_add(u64::from(transcript.frame()))
 }
 
 /// The bases on the genome of the amino acids `first` to `last`, from 1, as blocks in genome
@@ -1458,7 +1497,8 @@ pub fn protein_blocks(transcript: &Feature, (first, last): (u64, u64)) -> Option
     if !readable(transcript) {
         return None;
     }
-    Spliced::coding(transcript, transcript.coding()?)?.aminos(first, last)
+    let frame = u64::from(transcript.frame());
+    Spliced::coding(transcript, transcript.coding()?)?.aminos(first, last, frame)
 }
 
 /// The first and the last amino acid of a transcript with a base in a region of the genome, from 1.
@@ -1474,7 +1514,7 @@ pub fn amino_acids(transcript: &Feature, region: Region) -> Option<(u64, u64)> {
     let numbers = ends
         .flat_map(|part| [part.start(), part.end() - 1])
         .filter_map(|position| coding.number(position))
-        .map(|number| number.div_ceil(3));
+        .map(|number| (number + u64::from(transcript.frame())).div_ceil(3));
     numbers.fold(None, |found: Option<(u64, u64)>, number| {
         Some(found.map_or((number, number), |(first, last)| {
             (first.min(number), last.max(number))
@@ -1483,7 +1523,7 @@ pub fn amino_acids(transcript: &Feature, region: Region) -> Option<(u64, u64)> {
 }
 
 /// The number of coding bases before each splice of the coding part of a transcript, in the order
-/// of the transcript.
+/// of the transcript. The bases that its first codon lacks count too.
 pub fn splices(transcript: &Feature) -> Vec<u64> {
     let coding = transcript.coding().filter(|_| readable(transcript));
     let Some(coding) = coding.and_then(|coding| Spliced::coding(transcript, coding)) else {
@@ -1494,7 +1534,7 @@ pub fn splices(transcript: &Feature) -> Vec<u64> {
         lengths.reverse();
     }
     lengths.pop();
-    let mut before = 0;
+    let mut before = u64::from(transcript.frame());
     lengths
         .into_iter()
         .map(|length| {
@@ -1544,7 +1584,7 @@ pub fn coding_position(transcript: &Feature, base: Exonic, offset: i64) -> Optio
 #[cfg(test)]
 mod tests {
     use super::{Effect, Places, coding_length, effect, protein_blocks, readable};
-    use crate::codon::complement;
+    use crate::codon::{Code, complement};
     use crate::hgvs::Hgvs;
     use crate::{Feature, Region, Strand};
 
@@ -1717,7 +1757,7 @@ mod tests {
         let mut bases =
             |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
         let variant = (position, reference.as_bytes(), alternate.as_bytes());
-        effect(&transcript(strand), variant, &mut bases).unwrap()
+        effect(&transcript(strand), variant, Code::Standard, &mut bases).unwrap()
     }
 
     /// The genome with A at some places, so that deletions there cannot move in the C bases
@@ -1830,9 +1870,10 @@ mod tests {
         let cut = Feature::new("T", span, Strand::Forward).with_blocks(vec![span]);
         let mut bases =
             |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
-        let found = effect(&cut, (107, b"G", b"A"), &mut bases).unwrap();
+        let standard = Code::Standard;
+        let found = effect(&cut, (107, b"G", b"A"), standard, &mut bases).unwrap();
         assert_eq!(written(&found), (Some("c.3G>A"), Some("p.Leu1="), None));
-        let found = effect(&cut, (105, b"C", b"CGAC"), &mut bases).unwrap();
+        let found = effect(&cut, (105, b"C", b"CGAC"), standard, &mut bases).unwrap();
         assert_eq!(
             written(&found),
             (Some("c.1_2insGAC"), Some("p.Leu1delinsArgLeu"), None)
@@ -1991,7 +2032,8 @@ mod tests {
         let mut bases =
             |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
         let variant = (116, b"CTTT".as_slice(), b"C".as_slice());
-        let found = effect(&transcript(Strand::Forward), variant, &mut bases).unwrap();
+        let whole = transcript(Strand::Forward);
+        let found = effect(&whole, variant, Code::Standard, &mut bases).unwrap();
         assert_eq!(
             written(&found),
             (Some("c.15_15+2del"), Some("p.?"), Some("splice site"))
@@ -2118,6 +2160,115 @@ mod tests {
         let mut bases =
             |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
         let unknown = transcript(Strand::Unknown);
-        assert_eq!(effect(&unknown, (111, b"C", b"T"), &mut bases), None);
+        let variant = (111, b"C".as_slice(), b"T".as_slice());
+        assert_eq!(effect(&unknown, variant, Code::Standard, &mut bases), None);
+    }
+
+    /// The transcript without the first bases of its first codon, on the two strands. The bases
+    /// that it lacks count in the numbers of the amino acids, but not in the c. names.
+    #[test]
+    fn a_transcript_can_start_in_a_codon() {
+        let cut = |strand, lost: u8| {
+            let lost_bases = u64::from(lost);
+            let (span, coding) = if strand == Strand::Reverse {
+                ((100, 225 - lost_bases), (105, 225 - lost_bases))
+            } else {
+                ((105 + lost_bases, 230), (105 + lost_bases, 225))
+            };
+            let exons = EXONS.iter();
+            Feature::new("T", Region::between(span.0, span.1), strand)
+                .with_blocks(
+                    exons
+                        .map(|(start, end)| Region::between(*start, *end))
+                        .collect(),
+                )
+                .with_coding(Some(Region::between(coding.0, coding.1)))
+                .with_frame(lost)
+        };
+        let named = |strand, lost, variant: (u64, &str, &str)| {
+            let genome = genome(strand);
+            let mut bases = |region: Region| {
+                Some(genome[region.start() as usize..region.end() as usize].to_vec())
+            };
+            let (position, reference, alternate) = variant;
+            let variant = (position, reference.as_bytes(), alternate.as_bytes());
+            let found = effect(&cut(strand, lost), variant, Code::Standard, &mut bases).unwrap();
+            (found.coding.unwrap(), found.protein.unwrap())
+        };
+        let (forward, reverse) = (Strand::Forward, Strand::Reverse);
+        for (strand, lost, variant, coding, protein) in [
+            (forward, 1, (112, "G", "A"), "c.7G>A", "p.Arg3His"),
+            (forward, 2, (112, "G", "A"), "c.6G>A", "p.Arg3His"),
+            (forward, 1, (108, "A", "G"), "c.3A>G", "p.Lys2Glu"),
+            (forward, 1, (107, "G", "A"), "c.2G>A", "p.?"),
+            (forward, 2, (107, "G", "A"), "c.1G>A", "p.?"),
+            (forward, 1, (107, "GA", "G"), "c.5del", "p.Lys2fs"),
+            (forward, 1, (114, "GG", "G"), "c.10del", "p.Gly4fs"),
+            (forward, 1, (220, "CT", "C"), "c.57del", "p.Ter20AsnextTer?"),
+            (reverse, 1, (217, "C", "T"), "c.7G>A", "p.Arg3His"),
+            (reverse, 2, (217, "C", "T"), "c.6G>A", "p.Arg3His"),
+            (reverse, 1, (222, "C", "T"), "c.2G>A", "p.?"),
+        ] {
+            let found = named(strand, lost, variant);
+            assert_eq!(
+                found,
+                pair(coding, protein),
+                "{strand:?} {lost} {variant:?}"
+            );
+        }
+        assert!(!readable(&cut(forward, 1).with_frame(0)));
+        assert!(!readable(&cut(forward, 1).with_frame(2)));
+
+        let one = cut(forward, 1);
+        assert_eq!(coding_length(&one), Some(60));
+        let letters = super::protein(&one, &CDS[1..], Code::Standard);
+        assert_eq!(letters, b"XKRGFPDWNQRIVTYKELS*");
+        let blocks = |transcript: &Feature, first, last| protein_blocks(transcript, (first, last));
+        let region = |start, end| Some(vec![Region::between(start, end)]);
+        assert_eq!(blocks(&one, 1, 1), region(106, 108));
+        assert_eq!(blocks(&one, 1, 2), region(106, 111));
+        assert_eq!(blocks(&one, 2, 2), region(108, 111));
+        assert_eq!(blocks(&one, 20, 20), region(222, 225));
+        assert_eq!(blocks(&one, 20, 21), None);
+        assert_eq!(blocks(&one, 0, 1), None);
+        assert_eq!(blocks(&one, u64::MAX / 3, u64::MAX), None);
+        let other = cut(reverse, 2);
+        assert_eq!(blocks(&other, 1, 1), region(222, 223));
+        assert_eq!(blocks(&other, 2, 2), region(219, 222));
+        assert_eq!(blocks(&other, 20, 20), region(105, 108));
+        for transcript in [&one, &other] {
+            for amino in 1..=20 {
+                for block in blocks(transcript, amino, amino).unwrap() {
+                    let found = super::amino_acids(transcript, block);
+                    assert_eq!(found, Some((amino, amino)));
+                }
+            }
+        }
+        assert_eq!(super::splices(&one), [15, 35]);
+        assert_eq!(super::splices(&other), [25, 45]);
+    }
+
+    /// TGA is an amino acid in mitochondria, and a protein can start with ATT there.
+    #[test]
+    fn genes_of_mitochondria_use_their_own_code() {
+        let genome = genome(Strand::Forward);
+        let mut bases =
+            |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
+        let variant = (158, b"G".as_slice(), b"A".as_slice());
+        for (code, wanted) in [
+            (Code::Standard, "p.Trp8Ter"),
+            (Code::Vertebrate, "p.Trp8="),
+            (Code::Yeast, "p.Trp8="),
+        ] {
+            let whole = transcript(Strand::Forward);
+            let found = effect(&whole, variant, code, &mut bases).unwrap();
+            assert_eq!(found.protein.as_deref(), Some(wanted), "{code:?}");
+        }
+        let span = Region::between(105, 117);
+        let gene = Feature::new("T", span, Strand::Forward).with_blocks(vec![span]);
+        let letters = |bases: &[u8], code| super::protein(&gene, bases, code);
+        assert_eq!(letters(b"ATTAAATGATAA", Code::Vertebrate), b"MKW*");
+        assert_eq!(letters(b"ATTAAATGATAA", Code::Standard), b"IKU*");
+        assert_eq!(letters(b"CTGAGAATAAGA", Code::Vertebrate), b"LXM*");
     }
 }

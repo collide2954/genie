@@ -86,7 +86,7 @@ impl Genie {
                 let codons = if frames.is_empty() {
                     Vec::new()
                 } else {
-                    translation::scene(viewport, chunks(), &frames)
+                    translation::scene(viewport, chunks(), &frames, session.code(contig))
                 };
                 (bases, codons)
             })

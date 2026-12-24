@@ -6,6 +6,7 @@
 //! come to one form here, with each change as short and as far left as possible.
 
 use crate::calling::Reference;
+use crate::codon::Code;
 use crate::effect;
 use crate::star::{Change, Gene, Phase, Sample, Seen, Stray};
 use crate::{Feature, Region, same_contig};
@@ -521,6 +522,7 @@ pub(crate) fn altering(
     let effect = effect::effect(
         transcript,
         (change.position, reference, alternate),
+        Code::Standard,
         &mut bases,
     )?;
     match effect.protein?.as_str() {

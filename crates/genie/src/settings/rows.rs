@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use genie_core::Counting;
+use genie_core::codon::Code;
 use genie_render::scene::Hue;
 
 use crate::saved::{self, HUES};
@@ -253,6 +254,12 @@ words!(Density { Compact => "compact", Comfortable => "comfortable" });
 words!(Scheme { Safe => "safe", Igv => "igv", Own => "own" });
 words!(NamePlace { Lanes => "lanes", Left => "left", Hidden => "hidden" });
 words!(Counting { One => "1", Zero => "0" });
+words!(Code {
+    Vertebrate => "vertebrate",
+    Invertebrate => "invertebrate",
+    Yeast => "yeast",
+    Standard => "standard",
+});
 words!(Wheel { Scroll => "scroll", Zoom => "zoom" });
 words!(Drag { Move => "move", Select => "select" });
 words!(Start { View => "view", Session => "session", Genome => "genome" });
@@ -635,6 +642,21 @@ pub const ROWS: &[Row] = &[
         ),
         Kind::Choice(&[("1", "1"), ("0", "0")]),
         field!(show.counting),
+    ),
+    row(
+        "mitochondria",
+        Group::Show,
+        (
+            "Mitochondrial code",
+            "The genetic code of the genes on the mitochondrial chromosome, such as chrM.",
+        ),
+        Kind::Choice(&[
+            ("vertebrate", "Vertebrate"),
+            ("invertebrate", "Invertebrate"),
+            ("yeast", "Yeast"),
+            ("standard", "Standard"),
+        ]),
+        field!(show.mitochondria),
     ),
     row(
         "read-span",

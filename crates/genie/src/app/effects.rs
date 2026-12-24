@@ -4,6 +4,7 @@
 use std::cell::OnceCell;
 use std::sync::Arc;
 
+use genie_core::codon::Code;
 use genie_core::effect::{self, Effect};
 use genie_core::{Feature, Region};
 use iced::Task;
@@ -60,6 +61,8 @@ pub(super) struct Effects {
     site: Option<Site>,
     pub(super) transcripts: Vec<Feature>,
     places: Vec<Place>,
+    /// The genetic code of the contig.
+    code: Option<Code>,
     changes: Changes,
 }
 
@@ -77,7 +80,10 @@ impl Genie {
         let (contig, _) = session.view(panel);
         let (transcripts, ids) = transcripts(session, panel, contig, site.span);
         let places = places(session, panel, contig, site.span);
-        let same = self.effects.transcripts == transcripts && self.effects.places == places;
+        let code = session.code(contig);
+        let same = self.effects.transcripts == transcripts
+            && self.effects.places == places
+            && self.effects.code == Some(code);
         if self.effects.site.as_ref() == Some(&site) && same {
             let card = if pinned {
                 &mut self.pinned
@@ -95,6 +101,7 @@ impl Genie {
             site: Some(site.clone()),
             transcripts: transcripts.clone(),
             places: places.clone(),
+            code: Some(code),
             changes: Changes::default(),
         };
         if transcripts.is_empty() {
@@ -102,7 +109,15 @@ impl Genie {
         }
         let reference = Arc::clone(&session.reference);
         Task::perform(
-            async move { compute(&reference, contig, &site, (&transcripts, &ids), &places) },
+            async move {
+                compute(
+                    &reference,
+                    (contig, code),
+                    &site,
+                    (&transcripts, &ids),
+                    &places,
+                )
+            },
             move |changes| Message::Effects(generation, changes),
         )
     }
@@ -218,11 +233,11 @@ fn plain(allele: &str) -> bool {
     !allele.is_empty() && allele.bytes().all(|base| b"ACGTNacgtn".contains(&base))
 }
 
-/// The changes of a variant on transcripts with their IDs, with the bases of the reference, and
-/// the domain of each change of a codon.
+/// The changes of a variant on transcripts with their IDs, with the bases of the reference and
+/// the genetic code of its contig. A change of a codon has its domain.
 fn compute(
     reference: &Reference,
-    contig: usize,
+    (contig, code): (usize, Code),
     site: &Site,
     (transcripts, ids): (&[Feature], &[String]),
     places: &[Place],
@@ -249,7 +264,7 @@ fn compute(
         );
         for (transcript, id) in transcripts.iter().zip(ids) {
             let mut get = |region| bases.get(region);
-            if let Some(effect) = effect::effect(transcript, variant, &mut get) {
+            if let Some(effect) = effect::effect(transcript, variant, code, &mut get) {
                 let domain = effect.place.is_none().then(|| best(places, id)).flatten();
                 found.push((transcript.name().to_owned(), effect, domain));
             }
@@ -345,6 +360,7 @@ mod tests {
     use std::path::PathBuf;
     use std::slice;
 
+    use genie_core::codon::Code;
     use genie_core::effect::{self, Effect};
     use genie_core::{Feature, Region, Strand};
 
@@ -498,6 +514,7 @@ mod tests {
         let wanted = effect::effect(
             &transcript,
             (variant.0, variant.1.as_bytes(), variant.2.as_bytes()),
+            Code::Standard,
             &mut fetch,
         )
         .unwrap();
@@ -508,18 +525,19 @@ mod tests {
         let protein = wanted.protein.unwrap();
         let ids = ["T1".to_owned()];
         let found = (slice::from_ref(&transcript), &ids[..]);
-        let changes = compute(&reference, 0, &site(&[other, "<DEL>"]), found, &[]);
+        let on = (0, Code::Standard);
+        let changes = compute(&reference, on, &site(&[other, "<DEL>"]), found, &[]);
         assert_eq!(changes.lines, [format!("T1 {protein} · c.5{base}>{other}")]);
         assert_eq!(changes.others, 0);
         let places = [place(&["T1"], "in Kinase (PF00001, aa 1-20)", (0, 60))];
-        let changes = compute(&reference, 0, &site(&[other]), found, &places);
+        let changes = compute(&reference, on, &site(&[other]), found, &places);
         assert_eq!(
             changes.lines,
             [format!(
                 "T1 {protein} · c.5{base}>{other} · in Kinase (PF00001, aa 1-20)"
             )]
         );
-        let changes = compute(&reference, 0, &site(&["*"]), found, &[]);
+        let changes = compute(&reference, on, &site(&["*"]), found, &[]);
         assert_eq!(changes, Changes::default());
     }
 }

@@ -19,6 +19,7 @@ pub struct Feature {
     color: Option<[u8; 3]>,
     extra: String,
     id: Option<String>,
+    frame: u8,
 }
 
 impl Feature {
@@ -32,6 +33,7 @@ impl Feature {
             color: None,
             extra: String::new(),
             id: None,
+            frame: 0,
         }
     }
 
@@ -90,6 +92,19 @@ impl Feature {
     pub fn with_coding(mut self, coding: Option<Region>) -> Self {
         self.coding = coding.and_then(|coding| coding.intersection(self.span));
         self
+    }
+
+    /// Sets how many bases of its first codon a transcript lacks. A transcript without its start
+    /// can begin in a codon.
+    #[must_use]
+    pub fn with_frame(mut self, frame: u8) -> Self {
+        self.frame = frame % 3;
+        self
+    }
+
+    /// The bases of the first codon that the transcript lacks, from 0 to 2.
+    pub fn frame(&self) -> u8 {
+        self.frame
     }
 
     pub fn name(&self) -> &str {
@@ -179,6 +194,14 @@ mod tests {
         let feature = Feature::new("a", region(10, 50), Strand::Unknown);
         assert_eq!(feature.extra(), "");
         assert_eq!(feature.with_extra("pELS\t2.5").extra(), "pELS\t2.5");
+    }
+
+    #[test]
+    fn a_transcript_can_lack_one_or_two_bases_of_its_first_codon() {
+        let feature = Feature::new("a", region(10, 50), Strand::Forward);
+        assert_eq!(feature.frame(), 0);
+        let frames = [1, 2, 3].map(|frame| feature.clone().with_frame(frame).frame());
+        assert_eq!(frames, [1, 2, 0]);
     }
 
     #[test]

@@ -317,6 +317,7 @@ fn lifted_feature(
     Feature::new(feature.name(), span, strand)
         .with_blocks(blocks)
         .with_coding(coding)
+        .with_frame(feature.frame())
         .with_color(feature.color())
         .with_extra(feature.extra())
 }

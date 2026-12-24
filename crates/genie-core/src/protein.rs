@@ -110,6 +110,7 @@ pub fn short(change: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Kind, place, short};
+    use crate::codon::Code;
     use crate::effect::{Effect, effect};
     use crate::{Feature, Region, Strand};
 
@@ -188,7 +189,7 @@ mod tests {
                 reference.as_bytes()
             );
             let change = (position as u64, reference.as_bytes(), alternate.as_bytes());
-            Kind::of(&effect(&transcript, change, &mut bases).unwrap())
+            Kind::of(&effect(&transcript, change, Code::Standard, &mut bases).unwrap())
         };
         assert_eq!(kind(8, "G", "A"), Some(Kind::Splice));
         assert_eq!(kind(14, "A", "C"), None, "an intron");

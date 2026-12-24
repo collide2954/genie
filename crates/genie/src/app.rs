@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use genie_core::codon::Code;
 use genie_core::{
     Counting, History, Locus, Mark, Marks, Named, Names, Region, Span, Target, Viewport, Visit,
 };
@@ -836,6 +837,12 @@ impl Session {
     /// The number of the first base in the positions on the screen.
     fn counting(&self) -> Counting {
         self.drawing.show.counting
+    }
+
+    /// The genetic code of the genes on a contig.
+    fn code(&self, contig: usize) -> Code {
+        let name = &self.reference.assembly.contigs()[contig].name;
+        Code::of(name, self.drawing.show.mitochondria)
     }
 
     fn locus_in(&self, contig: usize, span: Region) -> Locus {

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use genie_core::Counting;
+use genie_core::codon::Code;
 use genie_formats::http::AT_ONCE;
 use genie_formats::ini::{self, Document, Section};
 use genie_render::card::HOVER_FIELDS;
@@ -192,6 +193,8 @@ pub struct ShowSettings {
     /// The number of fields in a card under the pointer.
     pub fields: u16,
     pub counting: Counting,
+    /// The genetic code of the mitochondrial chromosome.
+    pub mitochondria: Code,
 }
 
 impl Default for ShowSettings {
@@ -206,6 +209,7 @@ impl Default for ShowSettings {
             delay: 0,
             fields: HOVER_FIELDS as u16,
             counting: Counting::One,
+            mitochondria: Code::Vertebrate,
         }
     }
 }
@@ -589,6 +593,7 @@ mod tests {
     use std::path::PathBuf;
 
     use genie_core::Counting;
+    use genie_core::codon::Code;
     use genie_formats::ini;
 
     use super::rows::Group;
@@ -632,6 +637,7 @@ mod tests {
                 delay: 400,
                 fields: 12,
                 counting: Counting::Zero,
+                mitochondria: Code::Yeast,
             },
             mouse: MouseSettings {
                 wheel: Wheel::Zoom,

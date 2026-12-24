@@ -726,7 +726,7 @@ impl Genie {
             let mut strands = column![scene::view(bases, BASE_HEIGHT)];
             if !frames.is_empty() {
                 let chunks = self.tiles.chunks(contig, visible);
-                let codons = translation::scene(viewport, chunks, &frames);
+                let codons = translation::scene(viewport, chunks, &frames, session.code(contig));
                 strands = strands.push(scene::view(codons, codon_height));
             }
             strands.into()

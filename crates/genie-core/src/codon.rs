@@ -4,7 +4,41 @@ verus! {
 
 /// The amino acids of the standard genetic code, in the order of the codons with T, C, A and G
 /// at each base. The order is TTT, TTC, TTA, TTG, TCT and on to GGG. A stop codon is `*`.
-pub const CODE: [u8; 64] = *b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+pub const STANDARD: [u8; 64] = *b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+
+/// The amino acids in the mitochondria of vertebrates, which is table 2 of NCBI.
+pub const VERTEBRATE: [u8; 64] =
+    *b"FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG";
+
+/// The amino acids in the mitochondria of invertebrates, which is table 5 of NCBI.
+pub const INVERTEBRATE: [u8; 64] =
+    *b"FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSSSVVVVAAAADDEEGGGG";
+
+/// The amino acids in the mitochondria of yeast, which is table 3 of NCBI.
+pub const YEAST: [u8; 64] = *b"FFLLSSSSYY**CCWWTTTTPPPPHHQQRRRRIIMMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+
+/// A genetic code. The genes of the nucleus use the standard one, and the genes of the
+/// mitochondria use another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    Standard,
+    /// The mitochondria of vertebrates.
+    Vertebrate,
+    /// The mitochondria of invertebrates, such as flies and worms.
+    Invertebrate,
+    /// The mitochondria of yeast.
+    Yeast,
+}
+
+/// The amino acids of a genetic code, in the order of the codons.
+pub open spec fn spec_code(code: Code) -> [u8; 64] {
+    match code {
+        Code::Standard => STANDARD,
+        Code::Vertebrate => VERTEBRATE,
+        Code::Invertebrate => INVERTEBRATE,
+        Code::Yeast => YEAST,
+    }
+}
 
 /// The value of a base in the order T, C, A, G of the code, in upper or lower case.
 pub open spec fn spec_value(base: u8) -> Option<int> {
@@ -78,13 +112,12 @@ fn value(base: u8) -> (value: Option<usize>)
     }
 }
 
-/// The amino acid of a codon by the standard genetic code, or X when a base is not A, C, G or
-/// T.
-pub fn translate(codon: [u8; 3]) -> (amino: u8)
+/// The amino acid of a codon by a genetic code, or X when a base is not A, C, G or T.
+pub fn translate(codon: [u8; 3], code: Code) -> (amino: u8)
     ensures
         match (spec_value(codon[0]), spec_value(codon[1]), spec_value(codon[2])) {
-            (Some(first), Some(second), Some(third)) => amino == CODE[16 * first + 4 * second
-                + third],
+            (Some(first), Some(second), Some(third)) => amino == spec_code(code)[16 * first + 4
+                * second + third],
             _ => amino == b'X',
         },
 {
@@ -95,14 +128,59 @@ pub fn translate(codon: [u8; 3]) -> (amino: u8)
     ) else {
         return b'X';
     };
-    CODE[16 * first + 4 * second + third]
+    let place = 16 * first + 4 * second + third;
+    match code {
+        Code::Standard => STANDARD[place],
+        Code::Vertebrate => VERTEBRATE[place],
+        Code::Invertebrate => INVERTEBRATE[place],
+        Code::Yeast => YEAST[place],
+    }
 }
 
 } // verus!
 
+/// The names that files use for the mitochondrial chromosome, in lower case and without `chr`.
+const MITOCHONDRIA: [&str; 6] = [
+    "m",
+    "mt",
+    "mito",
+    "mtdna",
+    "mitochondrion",
+    "mitochondrion_genome",
+];
+
+impl Code {
+    /// The code of the genes on a contig. The mitochondrial chromosome has the code
+    /// `mitochondria`, and each other contig the standard one.
+    #[must_use]
+    pub fn of(contig: &str, mitochondria: Self) -> Self {
+        let name = contig.to_ascii_lowercase();
+        let name = name.strip_prefix("chr").unwrap_or(&name);
+        if MITOCHONDRIA.contains(&name) {
+            mitochondria
+        } else {
+            Self::Standard
+        }
+    }
+
+    /// Whether a protein can start at a codon. In mitochondria it can start at ATA, ATC, ATT and
+    /// GTG too, and the first amino acid is methionine there.
+    #[must_use]
+    pub fn starts(self, codon: [u8; 3]) -> bool {
+        let [first, second, third] = codon.map(|base| base.to_ascii_uppercase());
+        match self {
+            Self::Standard => [first, second, third] == *b"ATG",
+            _ => {
+                [first, second] == *b"AT" && b"ACGT".contains(&third)
+                    || [first, second, third] == *b"GTG"
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{complement, translate};
+    use super::{Code, complement, translate};
 
     #[test]
     fn complements_bases_and_keeps_case() {
@@ -119,14 +197,55 @@ mod tests {
             b"ATG", b"TTT", b"TGG", b"GGC", b"TAA", b"TAG", b"TGA", b"CGA", b"AAG", b"GAT",
         ]
         .iter()
-        .map(|codon| translate(**codon))
+        .map(|codon| translate(**codon, Code::Standard))
         .collect();
         assert_eq!(protein, b"MFWG***RKD");
     }
 
+    /// The codons that the codes of the mitochondria read in another way than the standard code,
+    /// and two that all codes read in the same way.
+    #[test]
+    fn mitochondria_have_their_own_codes() {
+        let codons = [
+            b"TGA", b"ATA", b"AGA", b"AGG", b"CTT", b"CTC", b"CTA", b"CTG", b"TAA", b"CGA",
+        ];
+        for (code, wanted) in [
+            (Code::Standard, b"*IRRLLLL*R"),
+            (Code::Vertebrate, b"WM**LLLL*R"),
+            (Code::Invertebrate, b"WMSSLLLL*R"),
+            (Code::Yeast, b"WMRRTTTT*R"),
+        ] {
+            let read = codons.map(|codon| translate(*codon, code));
+            assert_eq!(read, *wanted, "{code:?}");
+        }
+        for contig in [
+            "chrM",
+            "MT",
+            "chrMT",
+            "M",
+            "Mito",
+            "MtDNA",
+            "mitochondrion_genome",
+        ] {
+            assert_eq!(Code::of(contig, Code::Yeast), Code::Yeast, "{contig}");
+        }
+        assert_eq!(Code::of("chr1", Code::Yeast), Code::Standard);
+        assert_eq!(Code::of("chrMu", Code::Yeast), Code::Standard);
+        let starts = |code: Code| {
+            let codons = [
+                b"ATG", b"ATA", b"ATC", b"att", b"GTG", b"ATN", b"GTA", b"CTG",
+            ];
+            codons.map(|codon| code.starts(*codon))
+        };
+        let standard = [true, false, false, false, false, false, false, false];
+        assert_eq!(starts(Code::Standard), standard);
+        let more = [true, true, true, true, true, false, false, false];
+        assert_eq!(starts(Code::Vertebrate), more);
+    }
+
     #[test]
     fn translation_ignores_case_and_marks_unknown_codons() {
-        assert_eq!(translate(*b"atg"), b'M');
-        assert_eq!(translate(*b"ANG"), b'X');
+        assert_eq!(translate(*b"atg", Code::Standard), b'M');
+        assert_eq!(translate(*b"ANG", Code::Standard), b'X');
     }
 }

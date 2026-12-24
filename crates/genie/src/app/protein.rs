@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use genie_core::codon::Code;
 use genie_core::protein::Kind;
 use genie_core::structure::{self, Model};
 use genie_core::{Feature, Region, Span, Target, effect, grouped};
@@ -85,8 +86,8 @@ pub enum Proteining {
 }
 
 /// What the variants and the domains come from. It has the place of the transcript, the filter of
-/// each variant track and the IDs of the domain tracks.
-type Inputs = (usize, Vec<(u64, Vec<Rule>)>, Vec<u64>);
+/// each variant track, the IDs of the domain tracks and the genetic code.
+type Inputs = (usize, Vec<(u64, Vec<Rule>)>, Vec<u64>, Code);
 
 /// A transcript of the gene, with the fields of its file and its ID.
 #[derive(Debug)]
@@ -181,7 +182,8 @@ impl ProteinPanel {
         let variants = variant_tracks(session);
         let variants = variants.map(|track| (track.id, track.filter.rules.clone()));
         let domains = domain_tracks(session).map(|track| track.id);
-        (self.at, variants.collect(), domains.collect())
+        let code = session.code(self.contig);
+        (self.at, variants.collect(), domains.collect(), code)
     }
 
     fn found(&self) -> Option<&Found> {
@@ -438,6 +440,7 @@ impl Genie {
         let job = Job {
             transcript: panel.transcript().feature.clone(),
             contig: panel.contig,
+            code: session.code(panel.contig),
             variants: files(session),
             domains: on_genome.filter_map(load).collect(),
             reference: Arc::clone(&session.reference),
@@ -902,6 +905,7 @@ mod tests {
         let job = Job {
             transcript: panel.transcript().feature.clone(),
             contig: panel.contig,
+            code: session.code(panel.contig),
             variants: super::files(session),
             domains: Vec::new(),
             reference: Arc::clone(&session.reference),

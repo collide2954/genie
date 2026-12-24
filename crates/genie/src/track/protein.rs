@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use genie_core::codon::complement;
+use genie_core::codon::{Code, complement};
 use genie_core::effect::{self, Effect};
 use genie_core::protein::{self, Kind};
 use genie_core::variant::Variant;
@@ -69,6 +69,8 @@ impl Site {
 pub struct Job {
     pub transcript: Feature,
     pub contig: usize,
+    /// The genetic code of the contig.
+    pub code: Code,
     /// The name of each variant track, with its file and its filter.
     pub variants: Vec<(String, Input, Keep)>,
     /// The loads of the tracks whose features are domains on the genome.
@@ -162,8 +164,13 @@ fn domains(job: &Job, regions: &[Region], stop: &AtomicBool) -> Result<Vec<Domai
     Ok(found)
 }
 
-/// The letters of all codons of a transcript. The last one can be a stop codon, which is `*`.
-fn letters(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>) -> Vec<u8> {
+/// The letters of all codons of a transcript by a genetic code. The last one can be a stop codon,
+/// which is `*`.
+fn letters(
+    transcript: &Feature,
+    code: Code,
+    bases: &mut dyn FnMut(Region) -> Option<Vec<u8>>,
+) -> Vec<u8> {
     let aminos = effect::coding_length(transcript).map_or(0, |length| length / 3);
     let blocks = effect::protein_blocks(transcript, (1, aminos)).unwrap_or_default();
     let read: Option<Vec<Vec<u8>>> = blocks.into_iter().map(bases).collect();
@@ -172,7 +179,7 @@ fn letters(transcript: &Feature, bases: &mut dyn FnMut(Region) -> Option<Vec<u8>
         coding.reverse();
         coding = coding.into_iter().map(complement).collect();
     }
-    effect::protein(transcript, &coding)
+    effect::protein(transcript, &coding, code)
 }
 
 /// Reads the variants and the domains of a protein.
@@ -202,7 +209,7 @@ pub fn read(job: &Job, stop: &AtomicBool) -> Result<Found, String> {
             None => job.reference.fetch(job.contig, wanted).ok(),
         }
     };
-    found.sequence = letters(transcript, &mut bases);
+    found.sequence = letters(transcript, job.code, &mut bases);
     found.stop = found.sequence.pop_if(|last| *last == b'*').is_some();
     for (track, file, keep) in &job.variants {
         let mut seen = HashSet::new();
@@ -218,7 +225,7 @@ pub fn read(job: &Job, stop: &AtomicBool) -> Result<Found, String> {
                         continue;
                     }
                     let change = (start, variant.reference.as_bytes(), alternate.as_bytes());
-                    let effect = effect::effect(transcript, change, &mut bases);
+                    let effect = effect::effect(transcript, change, job.code, &mut bases);
                     let site = effect.and_then(|effect| site(transcript, track, variant, effect));
                     let Some(site) = site else {
                         continue;
@@ -282,6 +289,7 @@ mod tests {
         let job = Job {
             transcript: transcript(),
             contig: 0,
+            code: Code::Standard,
             variants: vec![(
                 "calls.vcf".to_owned(),
                 Input::of(&calls),
@@ -387,6 +395,7 @@ mod tests {
         let job = Job {
             transcript: transcript(),
             contig: 0,
+            code: Code::Standard,
             variants: Vec::new(),
             domains: vec![load],
             reference,

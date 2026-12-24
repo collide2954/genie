@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, Write};
 
-use genie_core::{Feature, Region};
+use genie_core::{Feature, Region, Strand};
 
 use crate::bed::{self, number, strand};
 use crate::fields::Field;
@@ -9,7 +9,9 @@ use crate::{Error, Reason};
 
 const FIELDS: usize = 10;
 const NAME2: usize = 11;
+const FRAMES: usize = 14;
 const BIG_NAME2: usize = 12;
+const BIG_FRAMES: usize = 15;
 /// The states of the ends of the coding part of a transcript.
 const STATES: [&str; 4] = ["none", "unk", "incmpl", "cmpl"];
 /// The names of the columns of a big gene prediction after the name of the gene.
@@ -48,8 +50,50 @@ pub fn parse(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
         .collect::<Result<Vec<_>, _>>()?;
     let feature = Feature::new(fields[0], span, strand)
         .with_blocks(exons)
-        .with_coding((!coding.is_empty()).then_some(coding));
+        .with_coding((!coding.is_empty()).then_some(coding))
+        .with_frame(frame(strand, fields.get(FRAMES)));
     Ok(Some((fields[1], labeled(feature, fields.get(NAME2)))))
+}
+
+/// The bases of its first codon that a transcript lacks, from the frames of its exons in the order
+/// of the genome. The frame of an exon without coding bases is -1.
+fn frame(strand: Strand, frames: Option<&&str>) -> u8 {
+    let frames = frames.into_iter().flat_map(|text| text.split(','));
+    let mut known = frames.filter_map(|frame| frame.trim().parse::<u8>().ok());
+    let first = if strand == Strand::Reverse {
+        known.next_back()
+    } else {
+        known.next()
+    };
+    first.unwrap_or(0)
+}
+
+/// The frames of the exons of a transcript in the order of the genome. Nothing for a transcript
+/// that starts with a whole codon, as readers take that without a frame.
+fn frames(feature: &Feature) -> String {
+    let coding = feature.coding().filter(|_| feature.frame() > 0);
+    let Some(coding) = coding else {
+        return String::new();
+    };
+    let blocks = feature.blocks();
+    let mut frames = vec![None; blocks.len()];
+    let mut before = u64::from(feature.frame());
+    for step in 0..blocks.len() {
+        let at = match feature.strand() {
+            Strand::Reverse => blocks.len() - 1 - step,
+            Strand::Forward | Strand::Unknown => step,
+        };
+        let shared = blocks[at].intersection(coding);
+        if let Some(part) = shared.filter(|part| !part.is_empty()) {
+            frames[at] = Some(before % 3);
+            before += part.len();
+        }
+    }
+    let texts = frames.into_iter().map(|frame| match frame {
+        Some(frame) => format!("{frame},"),
+        None => "-1,".to_owned(),
+    });
+    texts.collect::<Vec<_>>().concat()
 }
 
 /// The feature of a transcript with the name of its gene. The ID of the transcript stays.
@@ -63,7 +107,9 @@ fn labeled(feature: Feature, gene: Option<&&str>) -> Feature {
 pub fn big(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
     Ok(bed::parse(line)?.map(|(contig, feature)| {
         let gene = line.split('\t').nth(BIG_NAME2);
-        (contig, labeled(feature, gene.as_ref()))
+        let frames = line.split('\t').nth(BIG_FRAMES);
+        let frame = frame(feature.strand(), frames.as_ref());
+        (contig, labeled(feature, gene.as_ref()).with_frame(frame))
     }))
 }
 
@@ -80,16 +126,18 @@ pub fn bed(line: &str) -> Result<Option<(&str, Feature)>, Reason> {
 }
 
 /// Writes a feature as a BED line, with the ID of a transcript as the name. The name of its gene
-/// then goes in the columns of a big gene prediction.
+/// and the frames of its exons then go in the columns of a big gene prediction.
 pub fn write(mut writer: impl Write, contig: &str, feature: &Feature) -> io::Result<()> {
-    let Some(id) = feature.id() else {
-        return bed::write_features(writer, [(contig, feature)]);
+    let (id, gene) = match feature.id() {
+        Some(id) => (id, feature.name()),
+        None if feature.frame() > 0 => (feature.name(), ""),
+        None => return bed::write_features(writer, [(contig, feature)]),
     };
     let mut line = Vec::new();
     bed::write_features(&mut line, [(contig, &feature.clone().with_name(id))])?;
     writer.write_all(line.trim_ascii_end())?;
-    let gene = feature.name().replace(['\t', '\r', '\n'], " ");
-    writeln!(writer, "\t{gene}\tnone\tnone\t\t\t\t\t")
+    let gene = gene.replace(['\t', '\r', '\n'], " ");
+    writeln!(writer, "\t{gene}\tnone\tnone\t{}\t\t\t\t", frames(feature))
 }
 
 /// The fields of a transcript of a big gene prediction. They are its ID and the columns after the
@@ -249,6 +297,48 @@ mod tests {
         assert_eq!(String::from_utf8(bytes).unwrap(), format!("{bare}\n"));
         assert_eq!(bed("# note"), Ok(None));
         assert_eq!(bed("chr1\t10"), Err(Reason::MissingField));
+    }
+
+    /// A transcript without its start can begin in a codon. The frame of its first coding exon
+    /// has the number of the bases that the codon lacks.
+    #[test]
+    fn the_frame_of_the_first_coding_exon_stays() {
+        let line = |strand: &str, frames: &str| {
+            format!(
+                "NM_1\tchr1\t{strand}\t10\t90\t35\t85\t3\t10,30,70,\t20,50,90,\t0\tGENE1\tincmpl\tcmpl\t{frames}"
+            )
+        };
+        for (strand, frames, wanted) in [
+            ("+", "-1,2,2,", 2),
+            ("-", "-1,1,1,", 1),
+            ("+", "-1,0,0,", 0),
+            ("+", "", 0),
+            ("-", "-1,-1,-1,", 0),
+        ] {
+            let line = line(strand, frames);
+            let (contig, feature) = parse(&line).unwrap().unwrap();
+            assert_eq!(feature.frame(), wanted, "{strand} {frames}");
+            for feature in [feature.clone(), feature.clone().with_name("NM_1")] {
+                let mut bytes = Vec::new();
+                write(&mut bytes, contig, &feature).unwrap();
+                let text = String::from_utf8(bytes).unwrap();
+                if wanted > 0 {
+                    assert!(text.contains(&format!("\t{frames}\t")), "{text}");
+                }
+                let (_, back) = bed(text.trim_end_matches('\n')).unwrap().unwrap();
+                assert_eq!(back.with_extra(""), feature);
+            }
+        }
+        let bare = parse(&line("+", "-1,2,2,")).unwrap().unwrap().1;
+        let bare = Feature::new("NM_1", bare.span(), bare.strand())
+            .with_blocks(bare.blocks().to_vec())
+            .with_coding(bare.coding())
+            .with_frame(2);
+        let mut bytes = Vec::new();
+        write(&mut bytes, "chr1", &bare).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let (_, back) = bed(text.trim_end_matches('\n')).unwrap().unwrap();
+        assert_eq!(back.with_extra(""), bare);
     }
 
     /// The columns after the twelfth can mean anything. The two states show a gene prediction.

@@ -55,6 +55,7 @@ pub(crate) struct Columns<'a> {
     pub kind: &'a str,
     pub span: Region,
     pub strand: Strand,
+    pub phase: Option<u8>,
     pub attributes: &'a str,
 }
 
@@ -78,6 +79,7 @@ pub(crate) fn columns(line: &str) -> Result<Option<Columns<'_>>, Reason> {
         kind: fields[2],
         span,
         strand: strand(fields[6])?,
+        phase: fields[7].trim().parse().ok().filter(|phase| *phase < 3),
         attributes: fields[8],
     }))
 }
@@ -88,6 +90,8 @@ pub struct Record {
     pub kind: String,
     pub span: Region,
     pub strand: Strand,
+    /// The number of bases at the start of a CDS line that belong to the codon before it.
+    pub phase: Option<u8>,
     pub parents: Vec<String>,
     pub attributes: Vec<(String, String)>,
     pub text: String,
@@ -126,6 +130,7 @@ pub fn parse(line: &str) -> Result<Option<Record>, Reason> {
         kind: columns.kind.to_owned(),
         span: columns.span,
         strand: columns.strand,
+        phase: columns.phase,
         parents,
         text: text(&attributes),
         attributes,
@@ -183,7 +188,7 @@ pub fn write<'a>(
         let pieces: Vec<Region> = pieces
             .filter_map(|part| part.intersection(coding?))
             .collect();
-        for (piece, phase) in pieces.iter().zip(phases(&pieces, feature.strand())) {
+        for (piece, phase) in pieces.iter().zip(phases(&pieces, feature)) {
             line("CDS", *piece, &phase.to_string(), &parent)?;
         }
     }
@@ -205,11 +210,11 @@ fn attributes(row: Row, id: usize) -> String {
 
 /// The phase of each coding piece of a transcript. This is the number of bases at its start, in
 /// the direction of the strand, that belong to a codon of the piece before it.
-fn phases(pieces: &[Region], strand: Strand) -> Vec<u64> {
+fn phases(pieces: &[Region], transcript: &Feature) -> Vec<u64> {
     let mut phases = vec![0; pieces.len()];
-    let mut before = 0;
+    let mut before = u64::from(transcript.frame());
     for step in 0..pieces.len() {
-        let at = match strand {
+        let at = match transcript.strand() {
             Strand::Reverse => pieces.len() - 1 - step,
             Strand::Forward | Strand::Unknown => step,
         };
@@ -304,9 +309,23 @@ pub fn assemble(records: &[Record]) -> Vec<Feature> {
             }
             let coding = spans(&CODING).into_iter().reduce(Region::hull);
             let coding = coding.map(|coding| stop.into_iter().fold(coding, Region::hull));
-            vec![feature.with_blocks(blocks).with_coding(coding)]
+            let frame = frame(record.strand, &children);
+            let feature = feature.with_blocks(blocks).with_coding(coding);
+            vec![feature.with_frame(frame)]
         })
         .collect()
+}
+
+/// The bases of its first codon that a transcript lacks, from the phase of its first CDS line.
+fn frame(strand: Strand, children: &[&Record]) -> u8 {
+    let pieces = children.iter().filter(|child| child.kind == "CDS");
+    let first = if strand == Strand::Reverse {
+        pieces.max_by_key(|piece| piece.span.end())
+    } else {
+        pieces.min_by_key(|piece| piece.span.start())
+    };
+    let phase = first.and_then(|piece| piece.phase).unwrap_or(0);
+    (3 - phase) % 3
 }
 
 /// Adds a part to the block that it touches. A part that touches no block is a block.
@@ -355,7 +374,8 @@ fn proteins(gene: &Record, children: &[&Record]) -> Option<Vec<Feature>> {
         let feature = Feature::new(own, hull, gene.strand)
             .with_label(label(gene, None))
             .with_extra(pieces[0].text.clone())
-            .with_blocks(blocks);
+            .with_blocks(blocks)
+            .with_frame(frame(gene.strand, &pieces));
         Some(feature.with_coding(Some(hull)))
     });
     Some(features.collect())
@@ -518,6 +538,36 @@ mod tests {
         assert_eq!(record.get("Name"), Some("A;b"));
         assert_eq!(record.get("Note"), Some("x"));
         assert_eq!(record.get("Dbxref"), None);
+    }
+
+    /// The first CDS line of a transcript without its start can begin in a codon. Its phase is the
+    /// number of the bases before the next codon.
+    #[test]
+    fn the_phase_of_the_first_cds_line_stays() {
+        let frame = |strand: &str, phases: [&str; 2]| {
+            let lines = [MRNA, EXONS[0], EXONS[1], CDS[0], CDS[1]].map(|line| {
+                let line = line.replace("\t+\t", &format!("\t{strand}\t"));
+                let phase = if line.contains("\t1101\t") {
+                    phases[0]
+                } else {
+                    phases[1]
+                };
+                let mut fields: Vec<&str> = line.split('\t').collect();
+                if fields[2] == "CDS" {
+                    fields[7] = phase;
+                }
+                fields.join("\t")
+            });
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            features(&lines)[0].frame()
+        };
+        assert_eq!(frame("+", ["0", "1"]), 0);
+        assert_eq!(frame("+", ["1", "0"]), 2);
+        assert_eq!(frame("+", ["2", "0"]), 1);
+        assert_eq!(frame("-", ["1", "0"]), 0);
+        assert_eq!(frame("-", ["0", "1"]), 2);
+        assert_eq!(frame("+", [".", "1"]), 0);
+        assert_eq!(frame("+", ["3", "1"]), 0);
     }
 
     #[test]
@@ -839,7 +889,10 @@ mod tests {
     #[test]
     fn phases_follow_the_strand() {
         let pieces = [Region::between(0, 10), Region::between(20, 25)];
-        assert_eq!(super::phases(&pieces, Strand::Forward), [0, 2]);
-        assert_eq!(super::phases(&pieces, Strand::Reverse), [1, 0]);
+        let transcript = |strand| Feature::new("T", region(0, 1_000), strand);
+        assert_eq!(super::phases(&pieces, &transcript(Strand::Forward)), [0, 2]);
+        assert_eq!(super::phases(&pieces, &transcript(Strand::Reverse)), [1, 0]);
+        let cut = transcript(Strand::Forward).with_frame(2);
+        assert_eq!(super::phases(&pieces, &cut), [1, 0]);
     }
 }

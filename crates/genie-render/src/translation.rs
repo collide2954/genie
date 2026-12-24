@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use genie_core::Viewport;
-use genie_core::codon::{complement, translate};
+use genie_core::codon::{Code, complement, translate};
 
 use crate::scene::{Align, Base, Font, Paint, Primitive};
 
@@ -17,10 +17,12 @@ pub struct Frame {
     pub reverse: bool,
 }
 
+/// The amino acids of the reading frames of the bases in view, by a genetic code.
 pub fn scene<'a>(
     viewport: Viewport,
     chunks: impl IntoIterator<Item = (u64, &'a [u8])>,
     frames: &[Frame],
+    code: Code,
 ) -> Vec<Primitive> {
     let pixels = 1.0 / viewport.scale();
     if pixels < 1.0 {
@@ -61,7 +63,7 @@ pub fn scene<'a>(
                 } else {
                     [first, second, third]
                 };
-                let amino = translate(codon);
+                let amino = translate(codon, code);
                 let (paint, ink) = match amino {
                     b'M' => (Paint::Base(Base::A), Paint::OnBase(Base::A)),
                     b'*' => (Paint::Base(Base::T), Paint::OnBase(Base::T)),
@@ -96,6 +98,7 @@ pub fn scene<'a>(
 
 #[cfg(test)]
 mod tests {
+    use genie_core::codon::Code;
     use genie_core::{Region, Viewport};
 
     use super::{Frame, scene};
@@ -142,6 +145,7 @@ mod tests {
             viewport(0, 10, 100.0),
             [(0, &b"ATGAAATAGC"[..])],
             &[FORWARD],
+            Code::Standard,
         );
         assert_eq!(
             rects(&primitives),
@@ -160,8 +164,12 @@ mod tests {
             offset: 0,
             reverse: true,
         };
-        let primitives = scene(viewport(0, 9, 90.0), [(0, &b"CATTTTCTA"[..])], &[frame]);
-        assert_eq!(texts(&primitives), "MK*");
+        let read = |bases: &'static [u8], code| {
+            texts(&scene(viewport(0, 9, 90.0), [(0, bases)], &[frame], code))
+        };
+        assert_eq!(read(b"CATTTTCTA", Code::Standard), "MK*");
+        assert_eq!(read(b"TCATATTCT", Code::Standard), "*IR");
+        assert_eq!(read(b"TCATATTCT", Code::Vertebrate), "WM*");
     }
 
     #[test]
@@ -174,6 +182,7 @@ mod tests {
             viewport(0, 7, 70.0),
             [(0, &b"AATGAAA"[..])],
             &[FORWARD, shifted],
+            Code::Standard,
         );
         let second: Vec<f32> = rects(&primitives)
             .iter()
@@ -187,17 +196,21 @@ mod tests {
     #[test]
     fn codons_cross_chunks_and_skip_missing_bases() {
         let chunks = [(0, &b"AT"[..]), (2, &b"GAA"[..])];
-        let primitives = scene(viewport(0, 10, 100.0), chunks, &[FORWARD]);
+        let primitives = scene(viewport(0, 10, 100.0), chunks, &[FORWARD], Code::Standard);
         assert_eq!(texts(&primitives), "M");
     }
 
     #[test]
     fn letters_need_three_pixels_and_codons_one() {
         let bases = [b'A'; 300];
-        let narrow = scene(viewport(0, 300, 600.0), [(0, &bases[..])], &[FORWARD]);
+        let drawn = |width| {
+            let bases = [(0, &bases[..])];
+            scene(viewport(0, 300, width), bases, &[FORWARD], Code::Standard)
+        };
+        let narrow = drawn(600.0);
         assert_eq!(texts(&narrow), "");
         assert_eq!(rects(&narrow).len(), 100);
-        let tiny = scene(viewport(0, 300, 200.0), [(0, &bases[..])], &[FORWARD]);
+        let tiny = drawn(200.0);
         assert_eq!(rects(&tiny).len(), 0);
     }
 }

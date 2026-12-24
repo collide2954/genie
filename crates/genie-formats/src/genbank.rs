@@ -492,7 +492,21 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
         let name = name(&kept, model);
         let extra = extra(key, &kept);
         let color = color(&item.raw, item.strand);
-        for parts in pieces(&item.parts, circular) {
+        let lacks = match (key, coding[at]) {
+            ("CDS", _) => lacking(&item.raw),
+            (_, Some((_, cds))) => lacking(&shaped[cds].raw),
+            _ => 0,
+        };
+        let pieces = pieces(&item.parts, circular);
+        for (place, parts) in pieces.iter().enumerate() {
+            // The piece of a CDS after the origin goes on in the codon of the piece before it.
+            let ahead = match item.strand {
+                Strand::Reverse => &pieces[place + 1..],
+                Strand::Forward | Strand::Unknown => &pieces[..place],
+            };
+            let ahead: u64 = ahead.iter().flatten().map(|part| part.len()).sum();
+            let ahead = if key == "CDS" { ahead } else { 0 };
+            let frame = ((lacks + ahead) % 3) as u8;
             let span = parts
                 .iter()
                 .copied()
@@ -503,16 +517,26 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
                 None => Feature::new(name.clone(), span, item.strand),
             };
             if parts.len() > 1 {
-                feature = feature.with_blocks(parts);
+                feature = feature.with_blocks(parts.clone());
             }
             if let Some(coding) = coded {
-                feature = feature.with_coding(coding);
+                feature = feature.with_coding(coding).with_frame(frame);
             }
             features.push(feature.with_color(color).with_extra(extra.clone()));
         }
     }
     features.sort_by_key(|feature| feature.span().start());
     features
+}
+
+/// The bases of its first codon that a CDS lacks. Its first whole codon starts at the base
+/// `codon_start` of the CDS, from 1.
+fn lacking(cds: &Raw) -> u64 {
+    match cds.get("codon_start") {
+        Some("2") => 2,
+        Some("3") => 1,
+        _ => 0,
+    }
 }
 
 /// The parts of a feature, in two pieces when it crosses the origin of a circular record. A part
@@ -941,6 +965,36 @@ SQ   Sequence 30 BP; 8 A; 7 C; 7 G; 8 T; 0 other;
         let coding: Vec<Option<Region>> = record.features.iter().map(Feature::coding).collect();
         assert_eq!(coding, [Some(span(20, 230)), Some(span(30, 240)), None]);
         assert!(pairs(&record.features[0]).contains(&pair("protein_id", "NP_1.1")));
+    }
+
+    /// The base where the first whole codon starts is in `codon_start`. A CDS over the origin is
+    /// two features, and the second one goes on in the codon of the first one.
+    #[test]
+    fn coding_parts_can_start_in_a_codon() {
+        let frames = |text: &str| -> Vec<(u64, u8)> {
+            let records = read(text.as_bytes()).unwrap();
+            let features = records[0].features.iter();
+            let coding = features.filter(|feature| feature.coding().is_some());
+            let coding = coding.filter(|feature| !feature.extra().starts_with("type=promoter"));
+            coding
+                .map(|feature| (feature.span().start(), feature.frame()))
+                .filter(|(_, frame)| *frame > 0)
+                .collect()
+        };
+        let started = |text: &str, protein: &str, start: &str| {
+            let id = format!("/protein_id=\"{protein}\"");
+            let both = format!("/codon_start={start}\n                     {id}");
+            assert!(text.contains(&id));
+            text.replace(&id, &both)
+        };
+        assert_eq!(frames(&started(VIRUS, "YP_1.1", "1")), []);
+        assert_eq!(frames(&started(VIRUS, "YP_1.1", "2")), [(9, 2)]);
+        assert_eq!(frames(&started(VIRUS, "YP_1.1", "3")), [(9, 1)]);
+        assert_eq!(frames(&started(GENE, "NP_1.1", "3")), [(0, 1)]);
+        let circle = |location: &str| frames(&PLASMID.replace("20..40", location));
+        assert_eq!(circle("20..40"), []);
+        assert_eq!(circle("join(90..100,1..10)"), [(0, 2)]);
+        assert_eq!(circle("complement(join(90..100,1..10))"), [(89, 1)]);
     }
 
     #[test]
