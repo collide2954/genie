@@ -1761,6 +1761,13 @@ impl Gather {
     }
 }
 
+/// A load that did not succeed, with the options of its request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed {
+    pub options: Options,
+    pub error: String,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Loaded {
     pub region: Region,

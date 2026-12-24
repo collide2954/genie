@@ -35,7 +35,9 @@ use crate::saved::{self, Saved, SavedTrack};
 use crate::scene::Pointer;
 use crate::settings::starts::Starts;
 use crate::tiles::{Key, TILING};
-use crate::track::{self, Calls, Change, Content, Grouping, Job, Loaded, Pile, Source, Track};
+use crate::track::{
+    self, Calls, Change, Content, Failed, Grouping, Job, Loaded, Pile, Source, Track,
+};
 
 use super::orders::Answer;
 use super::view::{
@@ -656,10 +658,18 @@ impl Genie {
         (id, panel): (u64, usize),
         contig: usize,
         region: Region,
-        result: Result<Arc<Loaded>, String>,
+        result: Result<Arc<Loaded>, Box<Failed>>,
     ) -> Task<Message> {
         let landed = result.is_ok();
-        self.on_session(|session| session.accept((id, panel), contig, region, result));
+        self.on_session(|session| {
+            let track = session.tracks.iter().find(|track| track.id == id);
+            let result = match result {
+                // The track changed after this request, and the data of a newer one is to come.
+                Err(old) if track.is_some_and(|track| track.options != old.options) => return,
+                result => result.map_err(|failed| failed.error),
+            };
+            session.accept((id, panel), contig, region, result);
+        });
         if landed {
             self.fetch_tracks(Some(id))
         } else {
@@ -721,9 +731,12 @@ impl Genie {
                 track.accept_at(panel, contig, wanted, loaded);
                 continue;
             }
-            let (id, reference) = (track.id, Arc::clone(reference));
+            let (id, options, reference) = (track.id, track.options, Arc::clone(reference));
             tasks.push(Task::perform(
-                async move { job.load(&reference, wanted).map(Arc::new) },
+                async move {
+                    let loaded = job.load(&reference, wanted).map(Arc::new);
+                    loaded.map_err(|error| Box::new(Failed { options, error }))
+                },
                 move |result| Message::TrackLoaded(id, panel, contig, wanted, result),
             ));
         }

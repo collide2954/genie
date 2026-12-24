@@ -426,7 +426,7 @@ mod tests {
     use crate::saved::Saved;
     use crate::scratch::Scratch;
     use crate::shortcuts::Command;
-    use crate::track::{Content, Loaded, Made};
+    use crate::track::{Content, Failed, Loaded, Made};
 
     /// A genie with a reference of 1,004 bases in a scratch folder. The reference has a CpG island
     /// at 300-598, a site `GAATTC` at 700-706 and soft-masked bases at 806-814.
@@ -546,9 +546,10 @@ mod tests {
         assert_eq!(names(&genie), ["GC % (100 bp)"]);
     }
 
-    /// The data of the earlier window can come after a change of the window. It does not show.
+    /// The data of the earlier window can come after a change of the window, or its error. Neither
+    /// one shows, and the data of the new window can still come.
     #[test]
-    fn late_data_of_the_earlier_window_does_not_show() {
+    fn a_late_answer_for_the_earlier_window_does_not_show() {
         let (_scratch, mut genie) = genie("made-late");
         let _ = genie.update(Message::Made(Making::Add(Made::Gc(100))));
         let track = |genie: &Genie| {
@@ -563,18 +564,20 @@ mod tests {
             options,
             ..Loaded::features(region, Vec::new())
         };
-        let _ = genie.update(Message::TrackLoaded(
-            id,
-            0,
-            contig,
-            region,
-            Ok(Arc::new(late)),
-        ));
+        let failed = Failed {
+            options,
+            error: "The file is gone.".to_owned(),
+        };
         let has_data = |genie: &Genie| {
             let track = &genie.session.as_ref().unwrap().tracks[0];
             track.data(contig).is_some()
         };
-        assert!(!has_data(&genie));
+        for answer in [Ok(Arc::new(late)), Err(Box::new(failed))] {
+            let _ = genie.update(Message::TrackLoaded(id, 0, contig, region, answer));
+            assert!(!has_data(&genie));
+            assert!(!shows(&genie, "The file is gone."));
+            assert_eq!(track(&genie).2, wanted);
+        }
         genie.load_now();
         assert!(has_data(&genie));
     }

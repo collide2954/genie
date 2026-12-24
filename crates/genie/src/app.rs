@@ -40,7 +40,7 @@ use crate::settings::{self, Settings};
 use crate::shortcuts::{Command, Press};
 use crate::theme;
 use crate::tiles::{Key, Tiles};
-use crate::track::{self, Change, Loaded, Prepared, Source, Track};
+use crate::track::{self, Change, Failed, Loaded, Prepared, Source, Track};
 use crate::{font, paths, profile, timer, update};
 
 mod address;
@@ -938,7 +938,7 @@ pub enum Message {
     Preparing(u64, Preparation),
     /// A track of the restored session that did not open, by its place in the session.
     Missing(usize, Missed),
-    TrackLoaded(u64, usize, usize, Region, Result<Arc<Loaded>, String>),
+    TrackLoaded(u64, usize, usize, Region, Result<Arc<Loaded>, Box<Failed>>),
     NoticeDismissed,
     TrackMenu(u64, Point),
     TrackChanged(u64, Change),
@@ -2440,7 +2440,12 @@ ORIGIN
         let _ = genie.update(Message::Zoom(0, 2.0, 0.0));
         let error = "The strand is not +, - or ..".to_owned();
         let region = Region::between(0, 1_000);
-        let _ = genie.update(Message::TrackLoaded(0, 0, 0, region, Err(error.clone())));
+        let failed = crate::track::Failed {
+            options: genie.session.as_ref().unwrap().tracks[0].options,
+            error: error.clone(),
+        };
+        let failed = Err(Box::new(failed));
+        let _ = genie.update(Message::TrackLoaded(0, 0, 0, region, failed));
         assert!(shows(&genie, &error));
     }
 
