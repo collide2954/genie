@@ -480,15 +480,7 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
             _ if RNA.contains(&key) => Some(coding[at].map(|(span, _)| span)),
             _ => None,
         };
-        let id = match key {
-            "CDS" => item.raw.get("protein_id"),
-            "gene" => item
-                .raw
-                .get("locus_tag")
-                .filter(|_| item.raw.get("gene").is_some()),
-            _ if RNA.contains(&key) => item.raw.get("transcript_id"),
-            _ => None,
-        };
+        let id = identity(&item.raw);
         let name = name(&kept, model);
         let extra = extra(key, &kept);
         let color = color(&item.raw, item.strand);
@@ -499,13 +491,11 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
         };
         let pieces = pieces(&item.parts, circular);
         for (place, parts) in pieces.iter().enumerate() {
-            // The piece of a CDS after the origin goes on in the codon of the piece before it.
-            let ahead = match item.strand {
-                Strand::Reverse => &pieces[place + 1..],
-                Strand::Forward | Strand::Unknown => &pieces[..place],
+            let ahead = if key == "CDS" {
+                ahead(&pieces, place, item.strand)
+            } else {
+                0
             };
-            let ahead: u64 = ahead.iter().flatten().map(|part| part.len()).sum();
-            let ahead = if key == "CDS" { ahead } else { 0 };
             let frame = ((lacks + ahead) % 3) as u8;
             let span = parts
                 .iter()
@@ -527,6 +517,26 @@ fn models(raws: Vec<Raw>, circular: bool) -> Vec<Feature> {
     }
     features.sort_by_key(|feature| feature.span().start());
     features
+}
+
+/// The ID of a feature under its label.
+fn identity(raw: &Raw) -> Option<&str> {
+    match raw.key.as_str() {
+        "CDS" => raw.get("protein_id"),
+        "gene" => raw.get("locus_tag").filter(|_| raw.get("gene").is_some()),
+        key if RNA.contains(&key) => raw.get("transcript_id"),
+        _ => None,
+    }
+}
+
+/// The bases of the pieces of a CDS before a piece, in the direction of its strand. The piece after
+/// the origin goes on in the codon of the piece before it.
+fn ahead(pieces: &[Vec<Region>], place: usize, strand: Strand) -> u64 {
+    let before = match strand {
+        Strand::Reverse => &pieces[place + 1..],
+        Strand::Forward | Strand::Unknown => &pieces[..place],
+    };
+    before.iter().flatten().map(|part| part.len()).sum()
 }
 
 /// The bases of its first codon that a CDS lacks. Its first whole codon starts at the base

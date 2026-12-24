@@ -72,14 +72,14 @@ pub fn info_keys(names: &[&str], infos: &[(String, String)]) -> Vec<String> {
         return Vec::new();
     }
     let labels = labels(infos);
-    let named = |name: &&str| {
+    let key = |name: &&str| {
         let own = |(at, (id, _)): &(usize, &(String, String))| {
             id == name || (labels[*at] == **name && label_at(*at, id, &labels) == **name)
         };
         let found = infos.iter().enumerate().find(own);
         found.map_or_else(|| (*name).to_owned(), |(_, (id, _))| id.clone())
     };
-    names.iter().map(named).collect()
+    names.iter().map(key).collect()
 }
 
 /// The label of the field of an INFO key, as `fields` gives it, or nothing for a key that the

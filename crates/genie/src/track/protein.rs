@@ -248,6 +248,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
+    use genie_core::codon::Code;
     use genie_core::protein::Kind;
     use genie_core::{Feature, Region, Strand};
 
@@ -367,7 +368,7 @@ mod tests {
             let transcript = Feature::new("T", span, strand)
                 .with_blocks(exons)
                 .with_coding(Some(Region::between(0, genome.len() as u64)));
-            let letters = super::letters(&transcript, &mut |region: Region| {
+            let letters = super::letters(&transcript, Code::Standard, &mut |region: Region| {
                 Some(genome[region.start() as usize..region.end() as usize].to_vec())
             });
             String::from_utf8(letters).unwrap()
