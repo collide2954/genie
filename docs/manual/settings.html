@@ -70,6 +70,30 @@
 <li><b>Export…</b> saves all settings in one text file. <b>Import…</b> takes the settings of such a file, for example on another computer. The settings that the file does not have stay as they are. The file has no recent files, no hubs, no cache folder and no UCSC API key.</li>
 </ul>
 <p>genie keeps the settings in the file <code>settings.ini</code> of its configuration folder. The folder is <code>%APPDATA%\genie</code> on Windows, <code>~/Library/Application Support/genie</code> on macOS, and <code>~/.config/genie</code> on Linux.</p>
+<h3 id="profiles">Profiles</h3>
+<p>A profile is a setup of genie for one kind of work. It changes settings and adds tracks to start with. All menus and tools stay the same with each profile.</p>
+<div class="table"><table>
+<thead><tr><th>Profile</th><th>Settings</th><th>Tracks for hg38</th></tr></thead>
+<tbody>
+<tr><td>Clinical genetics</td><td>Center line, 16 fields in a card, a row for each genotype</td><td>MANE Select, ClinVar, dbSNP</td></tr>
+<tr><td>Cancer genomics</td><td>Center line, bases from 5 % in the coverage, soft clips</td><td>MANE Select, ClinVar</td></tr>
+<tr><td>Pharmacogenomics</td><td>Reads in groups by phase, 16 fields in a card, a row for each genotype</td><td>MANE Select, ClinVar, dbSNP</td></tr>
+<tr><td>Epigenetics</td><td>Modified bases, reads in groups by phase</td><td>GENCODE, ENCODE cCREs, CpG islands</td></tr>
+<tr><td>RNA and splicing</td><td>Sashimi arcs from 2 reads, high coverage, a row for each transcript</td><td>GENCODE, MANE Select</td></tr>
+<tr><td>Population and GWAS</td><td>Low rows for the genotypes</td><td>MANE Select, dbSNP, phyloP</td></tr>
+<tr><td>Long reads and SVs</td><td>Reads in low rows and in groups by phase, no indels under 10 bp</td><td>MANE Select, tandem repeats</td></tr>
+<tr><td>Microbial genomics</td><td>A row for each gene, reads in views of 100 kb</td><td>GC content</td></tr>
+</tbody></table></div>
+<ul>
+<li>Click <b>Profiles</b> in the settings window, then click a profile. The window shows each setting that changes, with its value now and its value in the profile.</li>
+<li><b>Use with 3 tracks</b> changes the settings and adds the tracks. <b>Use without tracks</b> changes the settings alone. <b>Undo</b> at the bottom brings the old settings back and removes these tracks.</li>
+<li>The start view also has the profiles, until you use one or click <b>Skip</b>. Ctrl+K finds them by their names.</li>
+<li>After you open another genome, a line shows how many tracks the profile in use has for it. Click <b>Add</b> to open them. genie reads no track of a profile from the web before a click.</li>
+<li>Pharmacogenomics has 20 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name.</li>
+</ul>
+<p>genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11.</p>
+<p>To keep a setup of your own, type a name under <b>Your own</b> and click <b>Save the settings and web tracks</b>. <b>Export…</b> next to <b>Use</b> saves a profile as a small text file, for example for all people of a laboratory. <b>Import…</b> at the top of the window adds the profile of such a file. Your settings change when you use it.</p>
+<p>A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out.</p>
 <h3 id="new-tracks">New tracks</h3>
 <p>To make new tracks start with the look of an open track, click <b>Use for new tracks</b> in the menu of that track. New tracks of the same kind then start with its rows, color, height, groups, filter and the other choices of its menu. The kinds are read tracks, tracks of genes or other features, signal tracks, variant tracks and Hi-C tracks.</p>
 <p>What belongs to one file stays with its track. That is the name, the typed range, the viewpoint, a group by repeat or by cell type, and the links to other tracks and files. Open tracks do not change. The tracks of a session keep the look of the session.</p>

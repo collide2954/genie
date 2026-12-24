@@ -33,6 +33,7 @@ mod paths;
 mod picture;
 mod port;
 mod prepare;
+mod profile;
 mod reading;
 mod recent;
 mod reference;

@@ -243,6 +243,7 @@ fn records(message: &Message) -> bool {
         | Message::Review(..)
         | Message::Depth(..)
         | Message::RepeatGroup
+        | Message::Profile(..)
         | Message::Lead => true,
         _ => false,
     }

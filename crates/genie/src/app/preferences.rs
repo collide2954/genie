@@ -10,6 +10,7 @@ use iced::{Element, Task};
 
 use crate::focus;
 use crate::paths::{self, file_name};
+use crate::profile;
 use crate::settings::drawing::Drawing;
 use crate::settings::rows::{FOLDER, GNOMAD, GTEX, Group, find};
 use crate::settings::starts::TrackKind;
@@ -65,6 +66,11 @@ fn named(labels: &[String]) -> String {
     }
 }
 
+/// The message that brings settings back.
+fn back(before: Settings) -> Message {
+    Message::Preferences(Preferring::Restore(Box::new(before)))
+}
+
 /// The text of a file of settings.
 fn read(path: &Path) -> Result<String, String> {
     let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
@@ -89,6 +95,7 @@ impl Genie {
             View {
                 settings: &self.settings,
                 state: &self.preferences,
+                profiles: self.setups_page(),
                 store: self.store(),
                 version: self.version_line(),
                 newer: matches!(self.release, crate::update::State::Available(_)),
@@ -106,7 +113,7 @@ impl Genie {
                 (state.draft, state.waiting) = (None, place);
                 state.note = place.map(|_| Note {
                     text: "Push the new keys, or Escape to stop.".to_owned(),
-                    before: None,
+                    undo: None,
                 });
                 Task::none()
             }
@@ -119,7 +126,7 @@ impl Genie {
                 Task::none()
             }
             Preferring::Show(group) => {
-                state.group = group;
+                (state.group, state.profiles) = (group, false);
                 state.query.clear();
                 (state.draft, state.note) = (None, None);
                 Task::none()
@@ -147,10 +154,10 @@ impl Genie {
             }
             Preferring::ResetGroup(group) => {
                 state.draft = None;
-                let before = Box::new(self.settings.clone());
+                let before = self.settings.clone();
                 self.preferences.note = Some(Note {
                     text: format!("The section {} has its first values again.", group.label()),
-                    before: Some(before),
+                    undo: Some(back(before)),
                 });
                 self.change_settings(|settings| settings.reset_group(group))
             }
@@ -196,7 +203,7 @@ impl Genie {
             .collect();
         self.preferences.note = (!lost.is_empty()).then(|| Note {
             text: format!("These keys were for {} before.", named(&lost)),
-            before: Some(Box::new(before)),
+            undo: Some(back(before)),
         });
         save
     }
@@ -229,7 +236,7 @@ impl Genie {
         };
         self.preferences.note = Some(Note {
             text: format!("{refusal} Push other keys, or Escape to stop."),
-            before: None,
+            undo: None,
         });
         Task::none()
     }
@@ -264,11 +271,11 @@ impl Genie {
     /// Uses a folder for the cache from now on. The old folder keeps its files.
     fn move_cache(&mut self, folder: &Path) -> Task<Message> {
         let cache = in_folder(folder);
-        let before = Box::new(self.settings.clone());
+        let before = self.settings.clone();
         if let Err(error) = fs::create_dir_all(&cache) {
             self.preferences.note = Some(Note {
                 text: format!("genie cannot use {}. {error}", folder.display()),
-                before: None,
+                undo: None,
             });
             return Task::none();
         }
@@ -276,10 +283,10 @@ impl Genie {
         let task = self.change_settings(|settings| {
             settings.set(FOLDER, &path);
         });
-        if self.settings != *before {
+        if self.settings != before {
             self.preferences.note = Some(Note {
                 text: "genie uses this folder now. The old folder keeps its files.".to_owned(),
-                before: Some(before),
+                undo: Some(back(before)),
             });
         }
         task
@@ -291,14 +298,21 @@ impl Genie {
             Ok(()) => format!("Saved the settings in {name}."),
             Err(error) => format!("genie cannot save {name}. {error}"),
         };
-        self.preferences.note = Some(Note { text, before: None });
+        self.preferences.note = Some(Note { text, undo: None });
     }
 
     fn import_settings(&mut self, path: &Path) -> Task<Message> {
         self.preferences.draft = None;
         let name = file_name(path);
         let mut settings = self.settings.clone();
-        let (text, before) = match read(path).and_then(|text| settings.import(&text)) {
+        let file = read(path);
+        if let Ok(text) = &file
+            && profile::is_profile(text)
+        {
+            self.import_profile(&name, text);
+            return Task::none();
+        }
+        let (text, undo) = match file.and_then(|text| settings.import(&text)) {
             Err(error) => (format!("genie cannot use {name}. {error}"), None),
             Ok(labels) if labels.is_empty() => {
                 let text = format!("{name} has the settings that you use now.");
@@ -318,10 +332,10 @@ impl Genie {
                 for (_, service) in services.iter().filter(|(new, _)| *new) {
                     text = format!("{text} {service} is on now.");
                 }
-                (text, Some(Box::new(self.settings.clone())))
+                (text, Some(back(self.settings.clone())))
             }
         };
-        self.preferences.note = Some(Note { text, before });
+        self.preferences.note = Some(Note { text, undo });
         self.change_settings(|current| *current = settings)
     }
 
@@ -392,7 +406,7 @@ async fn pick_folder() -> Option<PathBuf> {
 
 async fn open() -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()
-        .set_title("Import settings")
+        .set_title("Import settings or a profile")
         .add_filter("Settings", &["ini"])
         .pick_file()
         .await
@@ -508,7 +522,7 @@ mod tests {
         ask(&mut genie, Preferring::FolderPicked(Some(file.clone())));
         assert_eq!(genie.cache, Some(cache), "a file is not a folder");
         let before = genie.preferences.note.take().unwrap();
-        assert!(before.before.is_none() && before.text.contains("notes.txt"));
+        assert!(before.undo.is_none() && before.text.contains("notes.txt"));
         ask(&mut genie, Preferring::Reset("cache-folder"));
         assert_eq!(genie.cache, first);
     }
@@ -597,7 +611,7 @@ mod tests {
         assert_eq!(genie.settings.scale, 90);
         let note = genie.preferences.note.clone().unwrap();
         assert!(note.text.starts_with("genie cannot use genes.ini."));
-        assert_eq!(note.before, None);
+        assert_eq!(note.undo, None);
         let light = file("light.ini", "[settings]\ntheme = light\n");
         ask(&mut genie, import(light));
         click(&mut genie, "Undo");
@@ -677,8 +691,8 @@ mod tests {
             &genie,
             "These keys were for \"Next feature\" before."
         ));
-        let before = genie.preferences.note.clone().and_then(|note| note.before);
-        ask(&mut genie, Preferring::Restore(before.unwrap()));
+        let undo = genie.preferences.note.clone().and_then(|note| note.undo);
+        let _ = genie.update(undo.unwrap());
         assert_eq!(keys_of(&genie, "key-left"), "Left");
         assert_eq!(keys_of(&genie, "key-next"), "Ctrl+F");
         // A reset can take keys back too.

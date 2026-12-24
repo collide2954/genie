@@ -13,7 +13,7 @@ use crate::track::Source;
 use crate::{menu, style};
 
 use super::hubs::Hubbing;
-use super::{Genie, Message, Popup};
+use super::{Genie, Message, Popup, Profiling};
 
 const WIDTH: f32 = 340.0;
 const HEADING: f32 = 23.0;
@@ -38,6 +38,15 @@ impl Genie {
         let entries = self.catalog();
         let mut content = Column::new();
         let mut height = 8.0;
+        let used = self.setups.in_use().map(|profile| profile.name.as_str());
+        if let Some(name) = used.filter(|name| !self.missing(name).is_empty()) {
+            let words = format!("Add the tracks of {name}");
+            let add = Message::Profile(Profiling::Add(name.to_owned()));
+            content = content
+                .push(menu::item(words, add, false, true))
+                .push(menu::separator());
+            height += ITEM + SEPARATOR;
+        }
         for group in Group::ALL {
             let members: Vec<(usize, &Entry)> = entries
                 .iter()

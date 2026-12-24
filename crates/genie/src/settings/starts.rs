@@ -110,7 +110,7 @@ impl TrackKind {
 
     /// Whether new tracks can take an entry. A place on the genome, a table of cell types and
     /// another track belong to the one track that has them.
-    fn takes(self, key: &str, value: &str) -> bool {
+    pub fn takes(self, key: &str, value: &str) -> bool {
         let filters = matches!(self, Self::Genes | Self::Variants);
         let known = ["color", "height"].contains(&key)
             || self.keys().contains(&key)

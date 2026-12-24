@@ -1196,6 +1196,22 @@ impl Row {
         self.value(settings) != self.value(&FIRST)
     }
 
+    /// The value in the words of the settings window.
+    pub fn words(&self, settings: &Settings) -> String {
+        let value = self.value(settings);
+        match self.kind {
+            Kind::Switch if value == "on" => "On".to_owned(),
+            Kind::Switch => "Off".to_owned(),
+            Kind::Choice(choices) => {
+                let choice = choices.iter().find(|(word, _)| *word == value.as_str());
+                choice.map_or(value, |(_, label)| (*label).to_owned())
+            }
+            Kind::Number(range) => format!("{value} {}", range.unit).trim().to_owned(),
+            Kind::Rest if value.is_empty() => "Nothing".to_owned(),
+            _ => value,
+        }
+    }
+
     /// The label, with the name of the section when the label needs it.
     pub fn name(&self) -> String {
         if self.group.is_named() {

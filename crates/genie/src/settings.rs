@@ -16,6 +16,7 @@ use crate::shortcuts::Keys;
 use crate::theme::{Appearance, Bases, Colors};
 
 pub mod drawing;
+pub mod profiles;
 pub mod rows;
 pub mod starts;
 pub mod window;
@@ -24,7 +25,7 @@ use rows::{Group, Kind, ROWS, Row};
 use starts::Starts;
 
 pub const FILE: &str = "settings.ini";
-const SECTION: &str = "settings";
+pub const SECTION: &str = "settings";
 /// The first line of a file of exported settings.
 const HEADING: &str = "# The settings of genie. To use them, open the settings and click Import.";
 const NO_SETTINGS: &str = "The file has no settings of genie.";

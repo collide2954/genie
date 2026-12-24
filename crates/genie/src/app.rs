@@ -86,6 +86,7 @@ mod own;
 mod palette;
 mod preferences;
 mod primers;
+mod profiles;
 mod protein;
 mod quality;
 #[cfg(test)]
@@ -140,6 +141,7 @@ use orders::Answer;
 pub(crate) use own::Owning;
 pub(crate) use preferences::Preferring;
 pub(crate) use primers::Priming;
+pub(crate) use profiles::Profiling;
 pub(crate) use protein::Proteining;
 pub(crate) use quality::Judging;
 pub(crate) use repeats::Repeating;
@@ -165,6 +167,8 @@ pub struct Genie {
     saves: Arc<settings::Saves>,
     /// What the settings window shows.
     preferences: settings::window::State,
+    /// The profiles, which are setups of genie for kinds of work.
+    setups: crate::profile::Profiles,
     popup: Option<Popup>,
     /// What the export dialog writes.
     output: Output,
@@ -324,11 +328,13 @@ struct Sidebar {
 }
 
 impl Default for Genie {
+    #[allow(clippy::too_many_lines)]
     fn default() -> Self {
         Self {
             settings: Settings::default(),
             saves: Arc::default(),
             preferences: settings::window::State::default(),
+            setups: crate::profile::Profiles::default(),
             popup: None,
             output: Output::Image,
             system: Mode::default(),
@@ -956,6 +962,8 @@ pub enum Message {
     ToggleSettings,
     /// Changes, resets, exports or imports settings.
     Preferences(Preferring),
+    /// Shows, uses, saves or exports a profile.
+    Profile(Profiling),
     Lane(u64, Lane),
     RestoreLast,
     Strip(Option<Pointer>),
@@ -1259,6 +1267,10 @@ impl Genie {
         http::allow_at_once(settings.files.requests.into());
         let mut genie = Self {
             recent: folder.as_deref().map(Recent::load).unwrap_or_default(),
+            setups: folder
+                .as_deref()
+                .map(crate::profile::Profiles::load)
+                .unwrap_or_default(),
             known_hubs: folder.as_deref().map(Hubs::load).unwrap_or_default(),
             checks: folder
                 .as_deref()
@@ -1348,6 +1360,8 @@ impl Genie {
         self.labels = labels::Bar::default();
         (self.repeats, self.profiles) = (None, None);
         self.forget_matches();
+        self.setups.opening.clear();
+        self.setups.offers = true;
         self.session = Some(Session {
             drawing: Drawing::of(&self.settings),
             ..Session::new(reference, self.width)
@@ -1392,10 +1406,11 @@ impl Genie {
         let protein = self.refresh_protein();
         let alleles = self.refresh_alleles();
         let circle = self.refresh_circle();
+        let offer = self.offer_tracks();
         self.answer();
         self.stats.update = started.elapsed();
         Task::batch([
-            task, own, plot, around, exons, support, folded, protein, alleles, circle,
+            task, own, plot, around, exons, support, folded, protein, alleles, circle, offer,
         ])
     }
 
@@ -1523,6 +1538,7 @@ impl Genie {
             Message::Range(id, ranging) => self.range(id, ranging),
             Message::Panel(panel, paneling) => return self.panel(panel, paneling),
             Message::Preferences(preferring) => return self.preferring(preferring),
+            Message::Profile(profiling) => return self.profiling(profiling),
             Message::WindowResized(size) => self.window = size,
             Message::Pan(panel, dx) => return self.pan(panel, dx),
             Message::Zoom(panel, factor, anchor) => return self.zoom(panel, factor, anchor),

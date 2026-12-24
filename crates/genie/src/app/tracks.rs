@@ -28,6 +28,7 @@ use crate::kept;
 use crate::location::Location;
 use crate::port::Reply;
 use crate::prepare::{self, Check, Step, Work};
+use crate::profile::Wanted;
 use crate::reading;
 use crate::reference::{self, Reference};
 use crate::saved::{self, Saved, SavedTrack};
@@ -1026,6 +1027,15 @@ impl Genie {
     }
 
     pub(super) fn add_track(&mut self, source: &Arc<Source>) -> Task<Message> {
+        self.add_looking(source, None)
+    }
+
+    /// Adds a track. A track of a profile gets the name and the look of the profile.
+    pub(super) fn add_looking(
+        &mut self,
+        source: &Arc<Source>,
+        wanted: Option<&Wanted>,
+    ) -> Task<Message> {
         let name = self.track_name(source);
         let Some(session) = &mut self.session else {
             self.status = Status::Failed(NO_REFERENCE.to_owned());
@@ -1059,7 +1069,13 @@ impl Genie {
                 .insert(next.unwrap_or(session.tracks.len()), track);
             relink(&mut session.tracks, saved);
         } else {
-            start(&mut track, &self.settings.starts);
+            match wanted.and_then(Wanted::look) {
+                Some(look) => lift = apply_saved(&mut track, &look),
+                None => start(&mut track, &self.settings.starts),
+            }
+            if let Some(wanted) = wanted {
+                track.name = wanted.name();
+            }
             track.arrange(session.samples.as_ref().map(|samples| &*samples.table));
             session.tracks.push(track);
         }

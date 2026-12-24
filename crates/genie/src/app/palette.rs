@@ -15,8 +15,8 @@ use genie_core::grouped;
 use super::hubs::Hubbing;
 use super::{
     Agreeing, Arranging, Assembling, Blatting, Celling, Genie, Lifting, Making, Message, Motifing,
-    Paletting, Picking, Popup, Ranging, Renaming, Sampling, Session, Splicing, Tabling, Updating,
-    arranging_words,
+    Paletting, Picking, Popup, Profiling, Ranging, Renaming, Sampling, Session, Splicing, Tabling,
+    Updating, arranging_words,
 };
 
 /// An action that runs a command, with the keys of the command.
@@ -757,7 +757,26 @@ impl Genie {
                 }
             }
         }
+        actions.extend(self.profile_actions());
         actions
+    }
+
+    /// The actions that go to the genes of the profile in use, and the ones that show each
+    /// profile.
+    pub(super) fn profile_actions(&self) -> Vec<Action> {
+        let used = self.setups.in_use().filter(|_| self.session.is_some());
+        let genes = used.into_iter().flat_map(|profile| {
+            profile.genes.iter().map(|gene| {
+                let go = Message::Profile(Profiling::Gene(gene.clone()));
+                Action::new(format!("Go to {gene}"), profile.name.as_str(), go)
+            })
+        });
+        let profiles = self.setups.all().map(|profile| {
+            let show = Profiling::Open(Some(profile.name.clone()));
+            let words = format!("Profile {}…", profile.name);
+            Action::new(words, "", Message::Profile(show))
+        });
+        genes.chain(profiles).collect()
     }
 
     pub(super) fn palette_view(&self) -> Option<Element<'_, Message>> {

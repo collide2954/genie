@@ -1257,6 +1257,33 @@ The gear button or Ctrl+, (Cmd+, on macOS) opens the settings window. The sectio
 
 genie keeps the settings in the file `settings.ini` of its configuration folder. The folder is `%APPDATA%\genie` on Windows, `~/Library/Application Support/genie` on macOS, and `~/.config/genie` on Linux.
 
+### Profiles
+
+A profile is a setup of genie for one kind of work. It changes settings and adds tracks to start with. All menus and tools stay the same with each profile.
+
+| Profile | Settings | Tracks for hg38 |
+| --- | --- | --- |
+| Clinical genetics | Center line, 16 fields in a card, a row for each genotype | MANE Select, ClinVar, dbSNP |
+| Cancer genomics | Center line, bases from 5 % in the coverage, soft clips | MANE Select, ClinVar |
+| Pharmacogenomics | Reads in groups by phase, 16 fields in a card, a row for each genotype | MANE Select, ClinVar, dbSNP |
+| Epigenetics | Modified bases, reads in groups by phase | GENCODE, ENCODE cCREs, CpG islands |
+| RNA and splicing | Sashimi arcs from 2 reads, high coverage, a row for each transcript | GENCODE, MANE Select |
+| Population and GWAS | Low rows for the genotypes | MANE Select, dbSNP, phyloP |
+| Long reads and SVs | Reads in low rows and in groups by phase, no indels under 10 bp | MANE Select, tandem repeats |
+| Microbial genomics | A row for each gene, reads in views of 100 kb | GC content |
+
+- Click **Profiles** in the settings window, then click a profile. The window shows each setting that changes, with its value now and its value in the profile.
+- **Use with 3 tracks** changes the settings and adds the tracks. **Use without tracks** changes the settings alone. **Undo** at the bottom brings the old settings back and removes these tracks.
+- The start view also has the profiles, until you use one or click **Skip**. Ctrl+K finds them by their names.
+- After you open another genome, a line shows how many tracks the profile in use has for it. Click **Add** to open them. genie reads no track of a profile from the web before a click.
+- Pharmacogenomics has 20 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name.
+
+genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11.
+
+To keep a setup of your own, type a name under **Your own** and click **Save the settings and web tracks**. **Export…** next to **Use** saves a profile as a small text file, for example for all people of a laboratory. **Import…** at the top of the window adds the profile of such a file. Your settings change when you use it.
+
+A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out.
+
 ### New tracks
 
 To make new tracks start with the look of an open track, click **Use for new tracks** in the menu of that track. New tracks of the same kind then start with its rows, color, height, groups, filter and the other choices of its menu. The kinds are read tracks, tracks of genes or other features, signal tracks, variant tracks and Hi-C tracks.

@@ -77,6 +77,29 @@ const SPECIES_WIDTH: f32 = 72.0;
 const MENU_ROW: f32 = 24.0;
 const GENOME_WIDTH: f32 = 64.0;
 
+/// The profiles that come with genie. A click shows what a profile changes.
+fn profiles<'a>() -> Element<'a, Message> {
+    let choice = |words: Text<'a>, profiling| -> Element<'a, Message> {
+        button(words.size(12))
+            .padding([3, 8])
+            .style(style::ghost)
+            .on_press(Message::Profile(profiling))
+            .into()
+    };
+    let names = crate::profile::built_in().iter().map(|profile| {
+        let open = super::Profiling::Open(Some(profile.name.clone()));
+        choice(text(profile.name.as_str()), open)
+    });
+    column![text("Profile").size(11).style(style::muted)]
+        .extend(names)
+        .push(choice(
+            text("Skip").style(style::muted),
+            super::Profiling::Skip,
+        ))
+        .spacing(2)
+        .into()
+}
+
 fn genomes<'a>() -> Element<'a, Message> {
     let rows = genome::all().into_iter().map(|genome| {
         button(
@@ -610,6 +633,9 @@ impl Genie {
                     .extend(files)
                     .spacing(2),
             );
+        }
+        if !self.setups.answered {
+            lists = lists.push(profiles());
         }
         center(welcome.push(lists)).into()
     }

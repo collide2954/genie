@@ -9,7 +9,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Length, Padding, Size};
 
-use crate::app::{Caching, Message, Preferring, Updating};
+use crate::app::{Caching, Message, Preferring, Profiling, Updating};
 use crate::button::button;
 use crate::escape::Escape;
 use crate::icon::{self, Icon};
@@ -17,6 +17,7 @@ use crate::saved::HUES;
 use crate::theme::tokens;
 use crate::{chrome, font, style};
 
+use super::profiles::Page;
 use super::rows::{GRAY, Group, Kind, Range, Row, found};
 use super::{Rgb, Settings, Store, size_text};
 
@@ -46,14 +47,16 @@ const PART: f32 = 8.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Note {
     pub text: String,
-    /// The settings before the change, for the Undo button.
-    pub before: Option<Box<Settings>>,
+    /// What the Undo button sends.
+    pub undo: Option<Message>,
 }
 
 /// What the settings window shows. genie keeps the section when the window closes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
     pub group: Group,
+    /// True while the window shows the profiles in place of a section.
+    pub profiles: bool,
     pub query: String,
     /// The text of the number field that somebody types in, with the key of its setting.
     pub draft: Option<(&'static str, String)>,
@@ -67,14 +70,22 @@ impl State {
     pub fn open(&mut self) {
         *self = Self {
             group: self.group,
+            profiles: self.profiles,
             ..Self::default()
         };
+    }
+
+    /// Goes to the profiles.
+    pub fn show_profiles(&mut self) {
+        self.profiles = true;
+        self.open();
     }
 }
 
 pub struct View<'a> {
     pub settings: &'a Settings,
     pub state: &'a State,
+    pub profiles: Page<'a>,
     pub store: Store,
     /// The version of genie and what genie knows about a newer release.
     pub version: String,
@@ -93,7 +104,10 @@ fn set(key: &'static str, value: impl Into<String>) -> Message {
     Message::Preferences(Preferring::Set(key, value.into()))
 }
 
-fn action(words: &str, message: Option<Message>) -> Element<'_, Message> {
+pub(super) fn action<'a>(
+    words: impl text::IntoFragment<'a>,
+    message: Option<Message>,
+) -> Element<'a, Message> {
     button(text(words).size(12).wrapping(text::Wrapping::None))
         .padding([3, 8])
         .style(style::ghost)
@@ -113,7 +127,10 @@ fn option<'a>(
         .into()
 }
 
-fn line<'a>(width: impl Into<Length>, height: impl Into<Length>) -> Element<'a, Message> {
+pub(super) fn line<'a>(
+    width: impl Into<Length>,
+    height: impl Into<Length>,
+) -> Element<'a, Message> {
     container(space())
         .width(width)
         .height(height)
@@ -416,6 +433,9 @@ impl<'a> View<'a> {
             }
             return rows;
         }
+        if self.state.profiles {
+            return self.profiles.view();
+        }
         if self.state.group == Group::Keys {
             return self.commands();
         }
@@ -448,9 +468,19 @@ impl<'a> View<'a> {
     fn sections(&self) -> Column<'a, Message> {
         let found = self.found();
         let search = self.is_search();
+        let is_chosen = !search && self.state.profiles;
+        let profiles = button(text("Profiles").size(12))
+            .width(Length::Fill)
+            .padding([4, 8])
+            .style(if is_chosen {
+                style::chosen
+            } else {
+                style::ghost
+            })
+            .on_press(Message::Profile(Profiling::Open(None)));
         let sections = Group::ALL.map(|group| {
             let has = found.iter().any(|setting| setting.group == group);
-            let chosen = !search && group == self.state.group;
+            let chosen = !search && !self.state.profiles && group == self.state.group;
             button(text(group.label()).size(12))
                 .width(Length::Fill)
                 .padding([4, 8])
@@ -458,7 +488,12 @@ impl<'a> View<'a> {
                 .on_press_maybe(has.then_some(Message::Preferences(Preferring::Show(group))))
                 .into()
         });
-        Column::new().spacing(1).extend(sections).width(SECTIONS)
+        Column::new()
+            .push(profiles)
+            .push(container(line(Length::Fill, 1)).padding([3, 0]))
+            .extend(sections)
+            .spacing(1)
+            .width(SECTIONS)
     }
 
     fn header(&self) -> Element<'a, Message> {
@@ -492,15 +527,13 @@ impl<'a> View<'a> {
     fn footer(&self) -> Element<'a, Message> {
         let group = self.state.group;
         let changed = !self.is_search()
+            && !self.state.profiles
             && group
                 .rows()
                 .any(|setting| setting.has_value() && setting.is_changed(self.settings));
         let reset = Message::Preferences(Preferring::ResetGroup(group));
         let note = self.state.note.as_ref().map(|note| {
-            let undo = note.before.clone().map(|before| {
-                let undo = Message::Preferences(Preferring::Restore(before));
-                action("Undo", Some(undo))
-            });
+            let undo = note.undo.clone().map(|undo| action("Undo", Some(undo)));
             row![text(note.text.as_str()).size(11).style(style::muted)]
                 .push(undo)
                 .spacing(4)
