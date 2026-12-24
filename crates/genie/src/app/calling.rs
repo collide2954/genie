@@ -55,12 +55,15 @@ fn wanted(session: &Session, track: &Track, folder: &std::path::Path) -> Option<
         (assembly, contig),
         (region.len(), 1),
     )?;
+    // Two files in two folders can have the same name, so the place of the file counts too.
+    let place = track.source.location.to_string().into_bytes();
     let name = format!(
-        "{} {}_{}-{}.vcf",
+        "{} {}_{}-{} {}.vcf",
         export::safe(&track.name),
         export::safe(&own.name),
         region.start() + 1,
-        region.end()
+        region.end(),
+        crate::prepare::hash(&[place])
     );
     Some(Wanted {
         load: load.with_all_reads(),
@@ -265,6 +268,24 @@ mod tests {
         show(&mut genie, 1_060, 1_200);
         call_now(&mut genie);
         assert_eq!(tracks(&genie), 3);
+    }
+
+    /// The calls of a file do not replace the calls of a file with the same name in another
+    /// folder.
+    #[test]
+    fn calls_of_two_files_with_one_name_stay_apart() {
+        let scratch = Scratch::new("calling-names");
+        let mut genie = genie(&scratch);
+        std::fs::create_dir(scratch.file("marker", "").with_file_name("other")).unwrap();
+        let other = scratch.bam("other/rna.bam", ("chr1", 300_000), &reads());
+        let source = crate::track::open(other).unwrap();
+        let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+        show(&mut genie, 900, 1_300);
+        let session = genie.session.as_ref().unwrap();
+        assert_eq!(session.tracks[0].name, session.tracks[1].name);
+        let folder = genie.cache.as_deref().unwrap();
+        let paths = [0, 1].map(|at| wanted(session, &session.tracks[at], folder).unwrap().path);
+        assert_ne!(paths[0], paths[1]);
     }
 
     #[test]
