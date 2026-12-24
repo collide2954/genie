@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use genie_core::Marks;
+use genie_core::cells::CellMap;
 use genie_core::review::Reviews;
 use genie_render::scene::Hue;
 use iced::Task;
@@ -15,9 +16,9 @@ use genie_core::samples::Choice;
 use genie_render::features::Mode;
 
 use crate::board::Touch;
-use crate::track::{Declared, Filter, Lift, Options, Plot, Source, Track};
+use crate::track::{Cells, Declared, Filter, Lift, Options, Plot, Source, Track};
 
-use super::{Genie, Message, Session};
+use super::{Celling, Genie, Message, Session};
 
 /// The most steps that genie keeps.
 const STEPS: usize = 100;
@@ -46,15 +47,26 @@ struct Kept {
     ld_group: Option<String>,
     lead: Option<u64>,
     species: Option<Vec<String>>,
+    cells: Option<Cells>,
+}
+
+/// True for two parts that are the same one in memory, or for no parts.
+fn shared<T>(one: Option<&Arc<T>>, two: Option<&Arc<T>>) -> bool {
+    match (one, two) {
+        (Some(one), Some(two)) => Arc::ptr_eq(one, two),
+        (one, two) => one.is_none() && two.is_none(),
+    }
+}
+
+/// The cell types of the barcodes of a track.
+fn types(cells: Option<&Cells>) -> Option<&Arc<CellMap>> {
+    cells.map(|cells| &cells.map)
 }
 
 impl PartialEq for Kept {
     fn eq(&self, other: &Self) -> bool {
-        let lifts = match (&self.lift, &other.lift) {
-            (Some(one), Some(two)) => Arc::ptr_eq(one, two),
-            (one, two) => one.is_none() && two.is_none(),
-        };
-        lifts
+        shared(self.lift.as_ref(), other.lift.as_ref())
+            && shared(types(self.cells.as_ref()), types(other.cells.as_ref()))
             && Arc::ptr_eq(&self.source, &other.source)
             && (Arc::ptr_eq(&self.reviews, &other.reviews) || self.reviews == other.reviews)
             && (&self.ld_group, self.lead, &self.species)
@@ -119,6 +131,7 @@ impl Kept {
             ld_group: track.ld_group.clone(),
             lead: track.lead,
             species: track.species.picked().map(<[String]>::to_vec),
+            cells: track.cells.clone(),
         }
     }
 
@@ -129,11 +142,12 @@ impl Kept {
             track.drop_data();
             track.renew();
         }
+        if !shared(types(track.cells.as_ref()), types(self.cells.as_ref())) {
+            track.cells = self.cells;
+            track.renew();
+        }
         let counter = track.options.turn;
-        let lifted = match (&track.lift, &self.lift) {
-            (Some(one), Some(two)) => !Arc::ptr_eq(one, two),
-            (one, two) => one.is_some() != two.is_some(),
-        };
+        let lifted = !shared(track.lift.as_ref(), self.lift.as_ref());
         track.name = self.name;
         track.over = self.over;
         track.hidden = self.hidden;
@@ -221,6 +235,12 @@ fn records(message: &Message) -> bool {
         Message::Command(command) => !matches!(command, Command::Undo | Command::Redo),
         Message::TrackOpened(result) | Message::CatalogOpened(_, result) => result.is_ok(),
         Message::Lift(lifting) => !matches!(lifting, super::Lifting::Read(..)),
+        // The table of a session comes with the name of its column.
+        Message::Cells(celling) => match celling {
+            Celling::Opened(_, _, table, column) => table.is_ok() && column.is_none(),
+            Celling::Column(..) | Celling::Remove(_) => true,
+            Celling::Pick(_) | Celling::Picked(..) => false,
+        },
         // The note shows only after the text comes, which is the step.
         Message::Regions(super::Regions::Write) => false,
         Message::TrackChanged(..)

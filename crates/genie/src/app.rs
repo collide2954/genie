@@ -8237,6 +8237,50 @@ ORIGIN
         }
     }
 
+    /// A track that comes back has its cell table, and a step back also takes back a change of
+    /// the table.
+    #[test]
+    fn undo_brings_back_the_cell_table_of_a_track() {
+        let mut genie = with_cell_reads();
+        let _ = genie.update(Message::TrackChanged(0, Change::Group(Grouping::Cell)));
+        let state = |genie: &Genie| {
+            let tracks = &genie.session.as_ref().unwrap().tracks;
+            tracks.first().map(|track| {
+                let column = track.cells.as_ref().map(|cells| cells.column);
+                (column, track.options.group)
+            })
+        };
+        let whole = Some((Some(2), Grouping::Cell));
+        assert_eq!(state(&genie), whole);
+        let steps = [
+            (Message::TrackChanged(0, Change::Remove), None),
+            (
+                Message::Cells(Celling::Remove(0)),
+                Some((None, Grouping::None)),
+            ),
+            (
+                Message::Cells(Celling::Column(0, 1)),
+                Some((Some(1), Grouping::Cell)),
+            ),
+        ];
+        for (message, wanted) in steps {
+            let turn = |genie: &Genie| {
+                let tracks = &genie.session.as_ref().unwrap().tracks;
+                tracks.first().map(|track| track.options.turn)
+            };
+            let _ = genie.update(message);
+            assert_eq!(state(&genie), wanted);
+            let before = turn(&genie);
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(state(&genie), whole);
+            assert_ne!(turn(&genie), before, "earlier loads are old");
+            let _ = genie.update(Message::Command(Command::Redo));
+            assert_eq!(state(&genie), wanted);
+            let _ = genie.update(Message::Command(Command::Undo));
+            assert_eq!(state(&genie), whole);
+        }
+    }
+
     #[test]
     fn read_menus_open_a_cell_table_and_group_the_reads_by_cell_type() {
         let mut genie = opened();
