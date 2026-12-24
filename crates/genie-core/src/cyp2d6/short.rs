@@ -454,7 +454,7 @@ impl Diplotype {
 #[cfg(test)]
 mod tests {
     use super::Diplotype;
-    use crate::alignment::{Alignment, Op};
+    use crate::alignment::{Alignment, DUPLICATE, Op};
     use crate::star::{Allele, Change, Definition, Gene};
     use crate::tandem::Places;
     use crate::tandem::made::{self, APART, FIRST, GENE, Made, START};
@@ -487,7 +487,7 @@ mod tests {
         let whole = blocks[0].hull(blocks[8]);
         Feature::new("tx", whole, Strand::Forward)
             .with_blocks(blocks.to_vec())
-            .with_coding(Some(Region::between(at(80), at(1_400))))
+            .with_coding(Some(Region::between(at(80), at(1_398))))
     }
 
     /// The places in the gene where the pseudogene has another base, inside a region.
@@ -543,18 +543,40 @@ mod tests {
 
     /// Fragments of two reads each from the bases of a copy, at the depth of one chromosome.
     fn fragments(name: &str, bases: &[u8], at: u64, depth: usize) -> Vec<Alignment> {
+        gapped(name, bases, at, depth, None)
+    }
+
+    /// The same, for a copy that lost some bases at a place of the gene. The reads over that place
+    /// have the gap in their alignment, as the reads of an aligner do.
+    fn gapped(
+        name: &str,
+        bases: &[u8],
+        at: u64,
+        depth: usize,
+        gap: Option<(usize, usize)>,
+    ) -> Vec<Alignment> {
         let count = bases.len() * depth / (2 * READ);
         let mut found = Vec::new();
         for fragment in 0..count {
             let start = fragment * (bases.len() - FRAGMENT) / count;
             for (place, is_reverse) in [(start, false), (start + FRAGMENT - READ, true)] {
                 let own = &bases[place..place + READ];
-                found.push(read(
-                    &format!("{name}.{fragment}"),
-                    own,
-                    at + place as u64,
-                    is_reverse,
-                ));
+                let name = format!("{name}.{fragment}");
+                let mut read = read(&name, own, at + place as u64, is_reverse);
+                match gap {
+                    Some((hole, gone)) if place > hole => read.start += gone as u64,
+                    Some((hole, gone)) if place + READ > hole => {
+                        let left = (hole - place) as u32;
+                        let right = READ as u32 - left;
+                        read.cigar = vec![
+                            (Op::Match, left),
+                            (Op::Deletion, gone as u32),
+                            (Op::Match, right),
+                        ];
+                    }
+                    _ => {}
+                }
+                found.push(read);
             }
         }
         found
@@ -723,6 +745,203 @@ mod tests {
         // explain the reads too, but then the depth has one copy too many.
         assert_eq!(found[0], "*2/*68+*4 0.86");
         assert_eq!(found[1], "*2/*4 0.12");
+    }
+
+    /// A place in the last exon where a change alters the protein and no allele has one.
+    const STRAY: usize = 1_302;
+
+    #[test]
+    fn names_a_change_that_no_allele_has() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350, STRAY])];
+        let found = names(&made, &gene, &copies(&two, &made));
+        assert_eq!(found[0], "*1/[*2 + p.Asn205His] 1.00");
+    }
+
+    #[test]
+    fn leaves_out_a_change_of_too_few_reads() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        let mut reads = sample(&made, &copies(&two, &made));
+        // Three reads of one place are too few for the depth of this sample.
+        let changed: Vec<usize> = reads
+            .iter()
+            .enumerate()
+            .filter(|(_, read)| read.span().contains(made.places.gene + STRAY as u64))
+            .map(|(place, _)| place)
+            .take(3)
+            .collect();
+        for place in changed {
+            let read = &mut reads[place];
+            let at = (made.places.gene + STRAY as u64 - read.start) as usize;
+            read.bases[at] = made::turned(read.bases[at]);
+        }
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        let found = found.expect("the reads give names");
+        assert_eq!(found.names[0].text, "*1/*2");
+    }
+
+    #[test]
+    fn leaves_out_the_reads_that_do_not_count() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        let mut reads = sample(&made, &copies(&two, &made));
+        // Copies of one fragment with another allele say nothing.
+        let own: Vec<Alignment> =
+            fragments("d", &made.gene_with(&[865, 1_180]), made.places.gene, 40);
+        reads.extend(own.into_iter().map(|mut read| {
+            read.flags |= DUPLICATE;
+            read
+        }));
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        assert_eq!(found.expect("names").names[0].text, "*1/*2");
+    }
+
+    #[test]
+    fn names_an_allele_that_a_deletion_defines() {
+        let made = Made::wide();
+        let mut gene = usual(&made);
+        // `*3` has three bases less, as `CYP2D6*3` does.
+        let at = made.places.gene + 1_000;
+        let text = |region: Region| {
+            String::from_utf8(
+                made.genome[(region.start() - START) as usize..(region.end() - START) as usize]
+                    .to_vec(),
+            )
+            .unwrap()
+        };
+        gene.changes.push(Change {
+            position: 1_000 - 1 + made.places.gene,
+            reference: text(Region::between(at - 1, at + 3)),
+            alternate: text(Region::between(at - 1, at)),
+        });
+        gene.alleles.push(Allele {
+            name: "*3".to_owned(),
+            function: "function of *3".to_owned(),
+            definition: Definition::Changes {
+                has: vec![gene.changes.len() - 1],
+                may: Vec::new(),
+            },
+        });
+        let mut short = made.gene.clone();
+        short.drain(1_000..1_003);
+        // The reads of the shorter copy take the place of the reads of a whole one.
+        let two = [made.gene_with(&[1_350]), made.gene.clone()];
+        let mut reads = sample(&made, &copies(&two, &made));
+        reads.retain(|read| !read.name.starts_with("c1."));
+        let depth = (DEPTH as f64 * super::counts::GENE_DEPTH).round() as usize;
+        reads.extend(gapped(
+            "c1",
+            &short,
+            made.places.gene,
+            depth,
+            Some((1_000, 3)),
+        ));
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        assert_eq!(found.expect("names").names[0].text, "*2/*3");
+    }
+
+    #[test]
+    fn counts_the_copies_that_have_a_change() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // The change of `*2` stands on two of the three copies, so the single copy is the `*1`.
+        let two = made.gene_with(&[1_350]);
+        let three = [two.clone(), two, made.gene.clone()];
+        assert_eq!(
+            names(&made, &gene, &copies(&three, &made))[0],
+            "*1/*2x2 0.91"
+        );
+    }
+
+    #[test]
+    fn gives_a_pseudogene_its_own_change() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // One pseudogene has the base of the gene where `*2` differs.
+        let mut other = made.pseudogene.clone();
+        let place = Made::other(1_350);
+        other[place] = made.gene[1_350];
+        let two = [made.gene.clone(), made.gene.clone()];
+        let own = two.iter().map(|bases| (bases.clone(), false));
+        let others = [(other, true), (made.pseudogene.clone(), true)];
+        let copies: Vec<(Vec<u8>, bool)> = own.chain(others).collect();
+        assert_eq!(names(&made, &gene, &copies)[0], "*1/*1 0.97");
+    }
+
+    #[test]
+    fn a_name_is_settled_only_without_another_one() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        assert!(
+            diplotype(&made, &gene, &copies(&two, &made))
+                .expect("names")
+                .is_settled()
+        );
+        let both = [made.gene_with(&[1_350]), made.gene_with(&[1_350])];
+        // Two equal copies can stand on one chromosome beside a deletion.
+        assert!(
+            !diplotype(&made, &gene, &copies(&both, &made))
+                .expect("names")
+                .is_settled()
+        );
+    }
+
+    #[test]
+    fn the_depth_gives_the_number_of_copies() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        let found = diplotype(&made, &gene, &copies(&two, &made)).expect("names");
+        assert_eq!(found.copies, (2, 1.0));
+        // One copy more at the place of the gene, and the bases after it, give three.
+        let three = [
+            made.gene.clone(),
+            made.gene.clone(),
+            made.gene_with(&[1_350]),
+        ];
+        let found = diplotype(&made, &gene, &copies(&three, &made)).expect("names");
+        assert_eq!(found.copies, (3, 1.0));
+        // Without the bases after the gene, the depth of the genes and the depth after them say
+        // another number each, and no number is sure.
+        let mut reads = sample(&made, &copies(&three, &made));
+        reads.retain(|read| !read.name.starts_with("a."));
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        let (copies, chance) = found.expect("names").copies;
+        assert_eq!(copies, 2);
+        assert!((0.5..0.9).contains(&chance), "{chance}");
     }
 
     #[test]

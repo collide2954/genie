@@ -140,7 +140,7 @@ impl Made {
     }
 
     /// A place of the gene in the pseudogene.
-    fn other(place: usize) -> usize {
+    pub(crate) fn other(place: usize) -> usize {
         match place {
             0..=LESS => place,
             _ if place <= MORE => place - 3,
