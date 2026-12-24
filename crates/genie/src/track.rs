@@ -5590,10 +5590,14 @@ mod tests {
             let job = Job::of(std::slice::from_ref(track), track, place, (1_000, 1)).unwrap();
             job.load(&reference, whole).map(Arc::new)
         };
+        let count = |track: &Track| match &track.data(0).unwrap().content {
+            Content::Variants(calls) => calls.variants.len(),
+            _ => panic!("expected variants"),
+        };
         track.slot.wanted = Some((0, whole));
         let first = load(&track);
         track.accept_at(0, 0, whole, first);
-        assert_eq!(track.data(0).unwrap().count(), 3);
+        assert_eq!(count(&track), 3);
         track.slot.wanted = Some((0, whole));
         let old = load(&track);
 
@@ -5609,7 +5613,7 @@ mod tests {
         assert!(track.slot.loaded.is_none());
         let new = load(&track);
         track.accept_at(0, 0, whole, new);
-        assert_eq!(track.data(0).unwrap().count(), 2);
+        assert_eq!(count(&track), 2);
         assert_eq!(track.slot.wanted, None);
 
         // Variants with short texts need no new load.
