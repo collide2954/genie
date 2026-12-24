@@ -156,6 +156,11 @@ impl Starts {
             .map(|(_, value)| value.as_str())
     }
 
+    /// Whether the new tracks of a kind start in the same way in two setups.
+    pub fn is_same(&self, other: &Self, kind: TrackKind) -> bool {
+        self.entries(kind) == other.entries(kind)
+    }
+
     /// Gives an entry a value, or takes the entry out.
     pub fn set(&mut self, kind: TrackKind, key: &str, value: Option<&str>) {
         let entries = &mut self.0[kind as usize];

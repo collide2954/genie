@@ -13,6 +13,13 @@ genie calls the small variants of your reads, compares variant files and opens p
 - A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.
 - **Signal around features** lines up the signal tracks around the features of a track, as `deepTools` does. Each signal has a profile of the means and a heatmap with a row for each feature.
 
+### Profiles
+
+- A profile sets genie up for a field, such as clinical genetics, epigenetics or microbial genomics. It changes the settings of this field and offers its first tracks. The settings window shows each change before you use one of the eight profiles.
+- **Undo** takes a profile back, and **Stop using** brings the settings from before it back later.
+- You can save your settings and web tracks as a profile, and share it as a small text file. Local files and keys stay out of the file.
+- The track catalog of hg38 and hg19 has the long variants of ClinVar.
+
 ### Reads
 
 - **Call variants** in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual tells how many variants of the HG002 benchmark of Genome in a Bottle it finds.
@@ -52,6 +59,22 @@ genie calls the small variants of your reads, compares variant files and opens p
 
 ### Fixes
 
+- A damaged line in the settings file costs one setting, and a copy of the file stays. Before, genie lost all settings and keys of such a file.
+- A session keeps the tracks that did not open, for example because a drive was away. **Try again** in their lanes opens them. Before, the next save lost these tracks and their notes.
+- genie warns about a track whose contigs have other lengths than the genome in view, such as an hg19 file on hg38. The track shows the two lengths.
+- The genes on chrM use the genetic code of mitochondria, which you can change in the settings. Before, TGA was a stop codon there.
+- A transcript that lacks its start keeps its reading frame from the file. Before, its protein changes could be wrong.
+- The genotype `./1` has one allele with the variant. Before, genie showed it as homozygous. Web pages keep the numbers of the alleles, such as `1/2`.
+- Filters read the whole INFO column of a variant. Before, they saw its first 400 characters.
+- In GWAS files, chromosome 23 is X, 24 is Y and 25 is MT. Files of the GWAS Catalog show the variants at the places on hg38 that the catalog adds.
+- The weights KR, VC and VC_SQRT of a cooler file divide the counts. Before, genie multiplied by them.
+- The card of a lifted feature has the number of its exons that did not move. The card of a variant tells if the genome in view has other bases than its file.
+- Reads without data about modifications keep their colors in the view of modifications.
+- The p-value of a methylation difference is right for all counts. A bedMethyl line with more modified reads than reads is an error.
+- `genie snapshot` ends with the exit code 1 if a track is missing.
+- Undo brings back the cell table of a track.
+- An answer of a server has a limit for its size, so a damaged server cannot fill the memory. Error messages hide more kinds of keys in web addresses.
+- The packages have the licenses of the fonts.
 - The first region of a view follows its drag. Before, it stayed one base wide.
 - A load error shows only at the place that failed. Before, it stayed on the track in each view.
 - On a computer without a graphics card, cards stay readable and new labels leave nothing of the old ones. Before, the shadow of a card got darker until the card was black.

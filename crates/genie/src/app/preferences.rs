@@ -380,7 +380,7 @@ impl Genie {
         let (settings, saves) = (self.settings.clone(), Arc::clone(&self.saves));
         let turn = saves.turn();
         Task::future(async move {
-            let _ = saves.save(&settings, &folder, turn);
+            let _ = saves.save(turn, || settings.save(&folder));
         })
         .discard()
     }

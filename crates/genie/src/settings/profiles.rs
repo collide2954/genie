@@ -6,7 +6,7 @@ use iced::{Alignment, Element, Length, Padding};
 
 use crate::app::{Message, Profiling};
 use crate::button::button;
-use crate::profile::{Change, Profile, Profiles, built_in, tracks_text};
+use crate::profile::{Change, Profile, Profiles, built_in, changes, tracks_text};
 use crate::style;
 
 use super::Settings;
@@ -29,6 +29,8 @@ pub struct Page<'a> {
     pub genome: Option<String>,
     /// The tracks of the shown profile for the open genome. True for the ones that are open.
     pub tracks: Vec<(String, bool)>,
+    /// The servers that the tracks come from.
+    pub places: Option<String>,
 }
 
 fn heading<'a>(words: impl text::IntoFragment<'a>) -> Element<'a, Message> {
@@ -73,8 +75,7 @@ impl<'a> Page<'a> {
     }
 
     fn is_used(&self, profile: &Profile) -> bool {
-        let used = self.setups.used.as_deref();
-        used.is_some_and(|used| profile.is_named(used))
+        self.setups.is_used(&profile.name)
     }
 
     fn profile(&self, profile: &'a Profile) -> Element<'a, Message> {
@@ -103,7 +104,8 @@ impl<'a> Page<'a> {
     }
 
     fn details(&self, profile: &'a Profile) -> Element<'a, Message> {
-        let changes = profile.changes(self.settings);
+        let (after, _) = self.setups.with(profile, self.settings);
+        let changes = changes(self.settings, &after);
         let has_changes = !changes.is_empty();
         let table = has_changes.then(|| {
             let value = |words| container(heading(words)).width(VALUE);
@@ -127,15 +129,18 @@ impl<'a> Page<'a> {
         container(content).padding(sides.top(6).bottom(6)).into()
     }
 
-    /// The tracks for the open genome. Without a genome, the genomes that have tracks.
+    /// The tracks for the open genome. Without a genome, the genomes that have tracks. The heading
+    /// names the servers, because genie reads from them after a click.
     fn track_list(&self, profile: &'a Profile) -> Option<Element<'a, Message>> {
+        let from = self.places.as_ref();
+        let from = from.map_or_else(String::new, |places| format!(" from {places}"));
         let Some(genome) = &self.genome else {
             let genomes = profile.genomes();
-            let words = format!("Tracks for {}", genomes.join(", "));
+            let words = format!("Tracks for {}{from}", genomes.join(", "));
             return (!genomes.is_empty()).then(|| heading(words));
         };
         if self.tracks.is_empty() {
-            return None;
+            return Some(heading(format!("No tracks for {genome}")));
         }
         let tracks = self.tracks.iter().map(|(name, is_there)| {
             let there = is_there.then(|| heading("Added"));
@@ -144,7 +149,7 @@ impl<'a> Page<'a> {
                 .align_y(Alignment::Center)
                 .into()
         });
-        let list = column![heading(format!("Tracks for {genome}"))]
+        let list = column![heading(format!("Tracks for {genome}{from}"))]
             .extend(tracks)
             .spacing(3);
         Some(list.into())
@@ -166,7 +171,8 @@ impl<'a> Page<'a> {
         let name = || profile.name.clone();
         let missing = self.tracks.iter().filter(|(_, is_there)| !is_there).count();
         let tracks = tracks_text(missing);
-        let is_new = has_changes || !self.is_used(profile);
+        let is_used = self.is_used(profile);
+        let is_new = has_changes || !is_used;
         let (first, second) = match (is_new, missing) {
             (true, 0) => (
                 Some(main_action("Use".to_owned(), Profiling::Use(name(), false))),
@@ -190,13 +196,16 @@ impl<'a> Page<'a> {
         };
         let own = self.setups.own();
         let is_own = own.iter().any(|own| own.is_named(&profile.name));
+        let stop = Message::Profile(Profiling::Stop);
+        let stop = is_used.then(|| action("Stop using", Some(stop)));
         let delete = Message::Profile(Profiling::Delete(name()));
-        let delete = is_own.then(|| action("Delete", Some(delete)));
+        let delete = (is_own && !is_used).then(|| action("Delete", Some(delete)));
         let export = Message::Profile(Profiling::Export(name()));
         let left = if first.is_some() { INDENT } else { 0.0 };
         row![]
             .push(first)
             .push(second)
+            .push(stop)
             .push(action("Export…", Some(export)))
             .push(delete)
             .spacing(4)

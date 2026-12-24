@@ -2174,7 +2174,10 @@ fn read_lane(
     let view = (viewport.visible(), repack);
     let (rows, groups) = read_rows((track, panel), pile, view);
     let top = above + pile.arc_height();
-    let look = (track.plot.look, pile.hues.as_slice(), pile.mates);
+    // Reads without any data about modifications keep their other colors.
+    let mut look = track.plot.look;
+    look.mods &= !pile.methylation.names().is_empty();
+    let look = (look, pile.hues.as_slice(), pile.mates);
     let mode = (mode, drawing.reads);
     let reads = alignments::painted(viewport, &pile.reads, &rows, &groups, mode, look);
     lane.extend(reads.into_iter().map(|primitive| primitive.lowered(top)));

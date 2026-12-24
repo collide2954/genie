@@ -77,8 +77,8 @@ Click the tracks button (the layers icon) in the title bar to add a public track
 
 | Genome | Genes | Variation | Conservation | Regulation |
 | --- | --- | --- | --- | --- |
-| hg38 | MANE Select, GENCODE V48 | ClinVar, dbSNP 155 common | phyloP 100-way, phastCons 100-way, GC percent | ENCODE cCREs |
-| hg19 | GENCODE V48lift37 | ClinVar, dbSNP 155 common | phyloP 100-way, phastCons 100-way | |
+| hg38 | MANE Select, GENCODE V48 | ClinVar, ClinVar long variants, dbSNP 155 common | phyloP 100-way, phastCons 100-way, GC percent | ENCODE cCREs |
+| hg19 | GENCODE V48lift37 | ClinVar, ClinVar long variants, dbSNP 155 common | phyloP 100-way, phastCons 100-way | |
 | mm39 | GENCODE VM37 | EVA SNP 6 | phyloP 35-way, phastCons 35-way, GC percent | |
 | mm10 | UCSC Genes | EVA SNP 6 | phyloP 60-way, phastCons 60-way, GC percent | ENCODE cCREs |
 | T2T, rn7, danRer11 | | | GC percent | |
@@ -1271,26 +1271,27 @@ A profile is a setup of genie for one kind of work. It changes settings and adds
 
 | Profile | Settings | Tracks for hg38 |
 | --- | --- | --- |
-| Clinical genetics | Center line, 16 fields in a card, a row for each genotype | MANE Select, ClinVar, dbSNP |
+| Clinical genetics | Center line, 16 fields in a card, a row for each genotype | MANE Select, GENCODE, ClinVar, ClinVar long variants, dbSNP |
 | Cancer genomics | Center line, bases from 5 % in the coverage, soft clips | MANE Select, ClinVar |
-| Pharmacogenomics | Reads in groups by phase, 16 fields in a card, a row for each genotype | MANE Select, ClinVar, dbSNP |
+| Pharmacogenomics | Reads in groups by phase and in views of 200 kb, 16 fields in a card, a row for each genotype | MANE Select, ClinVar, dbSNP |
 | Epigenetics | Modified bases, reads in groups by phase | GENCODE, ENCODE cCREs, CpG islands |
-| RNA and splicing | Sashimi arcs from 2 reads, high coverage, a row for each transcript | GENCODE, MANE Select |
+| RNA and splicing | Duplicates, high coverage, reads in views of 200 kb, a row for each transcript | GENCODE, MANE Select |
 | Population and GWAS | Low rows for the genotypes | MANE Select, dbSNP, phyloP |
-| Long reads and SVs | Reads in low rows and in groups by phase, no indels under 10 bp | MANE Select, tandem repeats |
-| Microbial genomics | A row for each gene, reads in views of 100 kb | GC content |
+| Long reads and SVs | Reads in low rows, in groups by phase and in views of 200 kb | MANE Select, tandem repeats |
+| Microbial genomics | Overlapping genes in rows of their own, reads in views of 100 kb | GC content |
 
 - Click **Profiles** in the settings window, then click a profile. The window shows each setting that changes, with its value now and its value in the profile.
-- **Use with 3 tracks** changes the settings and adds the tracks. **Use without tracks** changes the settings alone. **Undo** at the bottom brings the old settings back and removes these tracks.
+- **Use with 3 tracks** changes the settings and adds the tracks. **Use without tracks** changes the settings alone. **Undo** at the bottom brings the old settings back and removes these tracks. Tracks that were open before keep their look.
+- **Stop using** brings the settings from before the profile back, also after genie starts again. The tracks stay open. When you use another profile, the settings of the old one go away first.
 - The start view also has the profiles, until you use one or click **Skip**. Ctrl+K finds them by their names.
-- After you open another genome, a line shows how many tracks the profile in use has for it. Click **Add** to open them. genie reads no track of a profile from the web before a click.
-- Pharmacogenomics has 20 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name.
+- After you open another genome, a line shows how many tracks the profile in use has for it. Click **Add** to open them. genie reads no track of a profile from the web before a click. The window shows which servers the tracks come from.
+- Pharmacogenomics has 22 genes of drug response. Click a gene in the settings window to go to it, or push Ctrl+K and type its name. DPYD is longer than 200 kb, so zoom in to see its reads.
 
-genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11.
+genie makes the tracks of CpG islands, tandem repeats and GC content from the reference, so they work for each genome. The other tracks come from UCSC, for hg38, hg19, mm39 and mm10. Population and GWAS also has tracks for dm6 and ce11. No profile brings the results of a GWAS, so open your own file of summary statistics.
 
-To keep a setup of your own, type a name under **Your own** and click **Save the settings and web tracks**. **Export…** next to **Use** saves a profile as a small text file, for example for all people of a laboratory. **Import…** at the top of the window adds the profile of such a file. Your settings change when you use it.
+To keep a setup of your own, type a name under **Your own** and click **Save the settings and web tracks**. **Export…** next to **Use** saves a profile as a small text file, for example for all people of a laboratory. **Import…** at the top of the window adds the profile of such a file. Your settings change when you use it. To replace a profile of your own, save it with the same name. It then keeps its tracks for other genomes. **Delete** shows after you stop using a profile.
 
-A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out.
+A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out. The names, the folders and the addresses of the other tracks go into the file, so look at them before you share it.
 
 ### New tracks
 

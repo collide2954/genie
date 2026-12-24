@@ -57,6 +57,7 @@ const fn entry(group: Group, name: &'static str, about: &'static str, path: &'st
 }
 
 const CLINVAR: &str = "Variants in ClinVar, colored by clinical significance.";
+const LONG_CLINVAR: &str = "Long variants in ClinVar, such as deletions and duplications of genes.";
 const DBSNP: &str = "dbSNP variants with a frequency of 1 % or more in a large population.";
 const EVA: &str = "Variants from the European Variation Archive, release 6.";
 const GC: &str = "Percent of G and C bases in 5-base windows.";
@@ -80,6 +81,12 @@ const HG38: &[Entry] = &[
         "ClinVar",
         CLINVAR,
         "gbdb/hg38/bbi/clinvar/clinvarMain.bb",
+    ),
+    entry(
+        Group::Variation,
+        "ClinVar long variants",
+        LONG_CLINVAR,
+        "gbdb/hg38/bbi/clinvar/clinvarCnv.bb",
     ),
     entry(
         Group::Variation,
@@ -125,6 +132,12 @@ const HG19: &[Entry] = &[
         "ClinVar",
         CLINVAR,
         "gbdb/hg19/bbi/clinvar/clinvarMain.bb",
+    ),
+    entry(
+        Group::Variation,
+        "ClinVar long variants",
+        LONG_CLINVAR,
+        "gbdb/hg19/bbi/clinvar/clinvarCnv.bb",
     ),
     entry(
         Group::Variation,

@@ -1,5 +1,6 @@
 //! What the profiles do in genie. The settings window shows the changes of a profile before
 //! somebody uses it. One Undo takes its settings back and closes the tracks that came with it.
+//! Later, Stop using brings the settings from before the profile back.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,21 +11,30 @@ use iced::Task;
 
 use crate::location::Location;
 use crate::paths::{self, file_name};
-use crate::profile::{Profile, Profiles, Wanted, tracks_text};
+use crate::prepare::{self, Check, Work};
+use crate::profile::{Profile, Profiles, TRACKS, Wanted, places_text, tracks_text};
+use crate::settings::Settings;
 use crate::settings::profiles::Page;
+use crate::settings::starts::TrackKind;
 use crate::settings::window::Note;
-use crate::settings::{self, Settings};
 use crate::track::{self, Change, Source};
 use crate::{kept, timer};
 
-use super::{Genie, Message, Popup};
+use super::{Genie, Message, Popup, Preparation};
 
 /// The most tracks of a profile that open at one time.
 const AT_ONCE: usize = 8;
 /// How long the line with the tracks of the profile in use shows after a genome opens.
 const OFFER: Duration = Duration::from_secs(15);
 
-type Opened = (Wanted, Result<Arc<Source>, String>);
+/// A track of a profile that opened, or the work that its file needs before.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Opening {
+    Ready(Arc<Source>),
+    Needs(Work),
+}
+
+type Opened = (Wanted, Result<Opening, String>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Profiling {
@@ -36,6 +46,8 @@ pub enum Profiling {
     Skip,
     /// Uses the settings of a profile, and with `true` its tracks for the open genome too.
     Use(String, bool),
+    /// Brings the settings from before the profile in use back.
+    Stop,
     /// Adds the tracks of a profile for the open genome.
     Add(String),
     Opened(Vec<Opened>),
@@ -53,31 +65,39 @@ pub enum Profiling {
     Keep(Box<Profile>),
 }
 
-/// What Undo brings back after somebody used a profile.
+/// What Undo brings back after somebody used a profile, or stopped using it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Before {
     settings: Settings,
     used: Option<String>,
+    earlier: Option<Box<Profile>>,
     /// The places of the tracks that came with the profile.
     tracks: Vec<Location>,
 }
 
+/// Opens a track of a profile. Its file can need an index or another preparation first.
+fn open_one(track: &Wanted, cache: Option<&Path>) -> Result<Opening, String> {
+    let location = track.location.clone();
+    let source = match track.typed() {
+        Some((typed, index)) => kept::open_typed(location, typed, index.as_ref(), cache),
+        None if kept::find(cache, &location).is_some() => kept::open(location, cache),
+        None => match prepare::check(&location, cache)? {
+            Check::Ready => track::open(location),
+            Check::Prepared(prepared) => track::open_with(location, Some(prepared)),
+            Check::Needs(work) => return Ok(Opening::Needs(work)),
+        },
+    };
+    source.map(|source| Opening::Ready(Arc::new(source)))
+}
+
 /// Opens tracks at the same time, a part of them after another. They keep their order.
 fn open(tracks: &[Wanted], cache: Option<&Path>) -> Vec<Opened> {
-    let open = |track: &Wanted| {
-        let location = track.location.clone();
-        let source = match track.typed() {
-            Some((typed, index)) => kept::open_typed(location, typed, index.as_ref(), cache),
-            None => kept::open(location, cache),
-        };
-        source.map(Arc::new)
-    };
     let mut opened = Vec::with_capacity(tracks.len());
     for part in tracks.chunks(AT_ONCE) {
         thread::scope(|scope| {
             let work: Vec<_> = part
                 .iter()
-                .map(|track| (track, scope.spawn(move || open(track))))
+                .map(|track| (track, scope.spawn(move || open_one(track, cache))))
                 .collect();
             for (track, work) in work {
                 let source = work
@@ -104,6 +124,7 @@ impl Genie {
                 return self.store_setups();
             }
             Profiling::Use(name, tracks) => return self.use_profile(&name, tracks),
+            Profiling::Stop => return self.stop_profile(),
             Profiling::Add(name) => {
                 self.close_menus();
                 self.notice = None;
@@ -147,9 +168,13 @@ impl Genie {
     pub(super) fn setups_page(&self) -> Page<'_> {
         let shown = self.setups.shown.as_deref();
         let shown = shown.and_then(|name| self.setups.find(name));
-        let tracks = shown.filter(|_| self.session.is_some());
-        let tracks = tracks.map(|profile| profile.tracks(self.genome_id()));
-        let tracks = tracks.unwrap_or_default().into_iter().map(|track| {
+        let tracks = shown.map(|profile| match self.genome_id() {
+            Some(id) => profile.tracks(Some(id)),
+            None => profile.all_tracks(),
+        });
+        let tracks = tracks.unwrap_or_default();
+        let list = tracks.iter().filter(|_| self.session.is_some());
+        let list = list.map(|track| {
             let is_there = self.has_track(&track.location);
             (track.name(), is_there)
         });
@@ -161,7 +186,8 @@ impl Genie {
                 let genome = self.current_genome();
                 genome.map_or_else(|| session.reference.name.clone(), |genome| genome.label)
             }),
-            tracks: tracks.collect(),
+            tracks: list.collect(),
+            places: places_text(&tracks),
         }
     }
 
@@ -179,15 +205,46 @@ impl Genie {
     }
 
     fn genome_id(&self) -> Option<&str> {
-        let session = self.session.as_ref()?;
-        session.reference.genome.as_deref()
+        self.session.as_ref().map(|session| session.id.as_str())
     }
 
     /// Whether a track is open, or opens now.
     fn has_track(&self, location: &Location) -> bool {
+        let is_there = self.session.as_ref().is_some_and(|session| {
+            let open = session.tracks.iter().map(|track| &track.source.location);
+            let later = session.preparing.iter().map(|item| &item.location);
+            open.chain(later).any(|place| place == location)
+        });
+        is_there || self.setups.opening.contains(location)
+    }
+
+    /// Stops the tracks of profiles that did not open yet. Returns false without such tracks.
+    pub(super) fn stop_opening(&mut self) -> bool {
+        let opening = std::mem::take(&mut self.setups.opening);
+        let places = self.session.iter().flat_map(|session| &session.preparing);
+        let places = places.filter(|item| item.wanted.is_some());
+        let places: Vec<Location> = places.map(|item| item.location.clone()).collect();
+        self.stop_preparing(&places);
+        !opening.is_empty() || !places.is_empty()
+    }
+
+    /// Stops the work on files of profiles, such as an index that genie makes.
+    fn stop_preparing(&mut self, places: &[Location]) {
+        let items = self.session.iter().flat_map(|session| &session.preparing);
+        let items = items.filter(|item| item.wanted.is_some() && places.contains(&item.location));
+        let ids: Vec<u64> = items.map(|item| item.id).collect();
+        for id in ids {
+            // The end of the work does not start other work.
+            let _ = self.preparing(id, Preparation::Stop);
+        }
+    }
+
+    /// The number of open tracks whose look a profile sets for new tracks. They keep their look.
+    fn keeping(&self, after: &Settings) -> usize {
+        let is_new = |kind| !self.settings.starts.is_same(&after.starts, kind);
         let tracks = self.session.iter().flat_map(|session| &session.tracks);
-        let mut places = tracks.map(|track| &track.source.location);
-        self.setups.opening.contains(location) || places.any(|place| place == location)
+        let kinds = tracks.filter_map(|track| TrackKind::of(&track.source));
+        kinds.filter(|kind| is_new(*kind)).count()
     }
 
     /// The tracks of a profile for the open genome that are not open.
@@ -208,23 +265,56 @@ impl Genie {
         } else {
             Vec::new()
         };
+        let (after, earlier) = self.setups.with(&profile, &self.settings);
         let before = Before {
             settings: self.settings.clone(),
             used: self.setups.used.replace(profile.name.clone()),
+            earlier: self.setups.earlier.replace(Box::new(earlier)),
             tracks: tracks.iter().map(|track| track.location.clone()).collect(),
         };
         self.setups.answered = true;
-        let change = self.change_settings(|settings| profile.apply(settings));
+        let keeping = match self.keeping(&after) {
+            0 => String::new(),
+            1 => " 1 open track keeps its look.".to_owned(),
+            count => format!(" {count} open tracks keep their look."),
+        };
+        let change = self.change_settings(|settings| *settings = after);
         self.preferences.note = Some(Note {
-            text: format!("The profile {} is in use now.", profile.name),
+            text: format!("The profile {} is in use now.{keeping}", profile.name),
             undo: Some(Message::Profile(Profiling::Undo(Box::new(before)))),
         });
         Task::batch([change, self.store_setups(), self.open_tracks(tracks)])
     }
 
+    /// Brings the settings from before the profile in use back. Its tracks stay open.
+    fn stop_profile(&mut self) -> Task<Message> {
+        let Some(name) = self.setups.used.take() else {
+            return Task::none();
+        };
+        let earlier = self.setups.earlier.take();
+        let before = Before {
+            settings: self.settings.clone(),
+            used: Some(name.clone()),
+            earlier: earlier.clone(),
+            tracks: Vec::new(),
+        };
+        let change = self.change_settings(|settings| {
+            if let Some(earlier) = earlier {
+                earlier.apply(settings);
+            }
+        });
+        self.preferences.note = Some(Note {
+            text: format!("The profile {name} is not in use now."),
+            undo: Some(Message::Profile(Profiling::Undo(Box::new(before)))),
+        });
+        Task::batch([change, self.store_setups()])
+    }
+
     fn undo_profile(&mut self, before: Before) -> Task<Message> {
         self.preferences.note = None;
         self.setups.used = before.used;
+        self.setups.earlier = before.earlier;
+        self.stop_preparing(&before.tracks);
         let is_new = |location: &Location| before.tracks.contains(location);
         self.setups.opening.retain(|location| !is_new(location));
         let tracks = self.session.iter().flat_map(|session| &session.tracks);
@@ -280,7 +370,10 @@ impl Genie {
             };
             opening.remove(at);
             match source {
-                Ok(source) => tasks.push(self.add_looking(&source, Some(&track))),
+                Ok(Opening::Ready(source)) => {
+                    tasks.push(self.add_looking(&source, Some(&track)));
+                }
+                Ok(Opening::Needs(work)) => tasks.push(self.prepare_wanted(work, track)),
                 Err(error) => errors.push(error),
             }
         }
@@ -295,8 +388,22 @@ impl Genie {
         Task::batch(tasks)
     }
 
+    /// Prepares the file of a track of a profile. The track gets its name and its look when it is
+    /// ready.
+    fn prepare_wanted(&mut self, work: Work, wanted: Wanted) -> Task<Message> {
+        // The end of the check of a file, which `prepare` counts.
+        self.busy += 1;
+        let task = self.prepare(work, None);
+        let items = self.session.iter_mut();
+        let mut items = items.flat_map(|session| &mut session.preparing);
+        if let Some(item) = items.find(|item| item.location == wanted.location) {
+            item.wanted = Some(wanted);
+        }
+        task
+    }
+
     /// Shows a line with the tracks that the profile in use has for a new genome. Nothing comes
-    /// from the web before a click.
+    /// from the web before a click. The line of an own profile names the servers.
     pub(super) fn offer_tracks(&mut self) -> Task<Message> {
         if !self.setups.offers || self.busy > 0 || self.restoring.is_some() {
             return Task::none();
@@ -306,11 +413,15 @@ impl Genie {
         let Some(name) = name.filter(|_| self.notice.is_none()) else {
             return Task::none();
         };
-        let count = self.missing(&name).len();
-        if count == 0 {
+        let tracks = self.missing(&name);
+        if tracks.is_empty() {
             return Task::none();
         }
-        let text = format!("{name} has {} for this genome.", tracks_text(count));
+        let is_own = Profiles::takes(&name);
+        let from = places_text(&tracks).filter(|_| is_own);
+        let from = from.map_or_else(String::new, |places| format!(" from {places}"));
+        let count = tracks_text(tracks.len());
+        let text = format!("{name} has {count} for this genome{from}.");
         let add = Message::Profile(Profiling::Add(name));
         let id = self.show_with(text, true, Some(("Add".to_owned(), add)));
         Task::perform(timer::sleep(OFFER), move |()| Message::NoticeExpired(id))
@@ -322,6 +433,7 @@ impl Genie {
         let Some(session) = &self.session else {
             return (Vec::new(), 0);
         };
+        let id = session.id.as_str();
         let genes = self
             .current_genome()
             .zip(self.cache.as_deref())
@@ -333,7 +445,7 @@ impl Genie {
             }
             let mut saved = self.saved_track(&session.tracks, track);
             saved.name = Some(track.name.clone());
-            match Wanted::of(self.genome_id(), &saved) {
+            match Wanted::of(id, &saved) {
                 Some(track) => tracks.push(track),
                 None => others += 1,
             }
@@ -349,8 +461,7 @@ impl Genie {
         let mut profile = Profile::of(&self.setups.name, &self.settings, tracks);
         let old = self.setups.find(&profile.name).cloned();
         if let Some(old) = &old {
-            profile.about.clone_from(&old.about);
-            profile.genes.clone_from(&old.genes);
+            profile.follow(old, self.genome_id());
         }
         let name = profile.name.clone();
         if !self.keep_profile(profile) {
@@ -383,7 +494,11 @@ impl Genie {
         kept.is_ok()
     }
 
+    /// Deletes an own profile. The profile in use stays until somebody stops using it.
     fn delete_profile(&mut self, name: &str) {
+        if self.setups.is_used(name) {
+            return;
+        }
         match self.setups.remove(name) {
             Err(error) => self.tell(format!("genie cannot delete the profile {name}. {error}")),
             Ok(None) => {}
@@ -401,8 +516,14 @@ impl Genie {
             return;
         };
         let (name, file) = (profile.name.clone(), file_name(path));
+        // Others can read the names and the addresses of the tracks, so the line tells of them.
+        let with = match profile.count() {
+            0 => String::new(),
+            1 => " with the name and the address of 1 track".to_owned(),
+            count => format!(" with the names and the addresses of {count} tracks"),
+        };
         let text = match paths::replace(path, &profile.text()) {
-            Ok(()) => format!("Saved the profile {name} in {file}."),
+            Ok(()) => format!("Saved the profile {name} in {file}{with}."),
             Err(error) => format!("genie cannot save {file}. {error}"),
         };
         self.tell(text);
@@ -414,6 +535,10 @@ impl Genie {
             Ok(profile) => profile,
             Err(error) => return self.tell(format!("genie cannot use {file}. {error}")),
         };
+        if profile.count() > TRACKS {
+            let text = format!("genie cannot use {file}. It has more than {TRACKS} tracks.");
+            return self.tell(text);
+        }
         profile.name = self.setups.free_name(&profile.name);
         let name = profile.name.clone();
         self.preferences.show_profiles();
@@ -428,14 +553,15 @@ impl Genie {
         self.preferences.note = Some(Note { text, undo: None });
     }
 
-    /// Saves the name of the profile in use in the settings file.
+    /// Saves which profile is in use, and the settings from before it.
     fn store_setups(&self) -> Task<Message> {
         let Some(folder) = paths::config_dir() else {
             return Task::none();
         };
-        let section = self.setups.section();
+        let (setups, saves) = (self.setups.clone(), Arc::clone(&self.setup_saves));
+        let turn = saves.turn();
         Task::future(async move {
-            if let Err(error) = settings::store(&folder, section) {
+            if let Err(error) = saves.save(turn, || setups.save(&folder)) {
                 log::warn!("genie cannot save the profile in use. {error}");
             }
         })
@@ -464,10 +590,11 @@ mod tests {
     use genie_formats::tabix::Index;
     use iced_test::simulator;
 
-    use super::{Opened, Profiling};
+    use super::{Opened, Opening, Profiling};
     use crate::app::{Genie, Message, Popup, Preferring};
     use crate::location::Location;
-    use crate::profile::is_profile;
+    use crate::prepare::{self, Check};
+    use crate::profile::{Profile, Wanted, is_profile};
     use crate::reference::Reference;
     use crate::scratch::Scratch;
     use crate::settings::starts::TrackKind;
@@ -535,7 +662,7 @@ mod tests {
         let web = tracks.into_iter().filter(|track| track.made().is_none());
         web.map(|track| {
             let source = source(track.location.clone());
-            (track, Ok(source))
+            (track, Ok(Opening::Ready(source)))
         })
         .collect()
     }
@@ -687,7 +814,7 @@ mod tests {
     #[test]
     fn the_setup_in_use_becomes_a_profile() {
         let mut genie = human();
-        let web = arrived(&genie, NAME).remove(0).1.unwrap();
+        let web = source(arrived(&genie, NAME).remove(0).0.location);
         let own = source(PathBuf::from("/data/own.bed").into());
         for source in [web, own] {
             let _ = genie.update(Message::TrackOpened(Ok(source)));
@@ -718,10 +845,195 @@ mod tests {
         assert_eq!(genie.setups.own()[0].text(), profile.text());
 
         ask(&mut genie, Profiling::Delete(profile.name.clone()));
+        assert_eq!(genie.setups.own().len(), 1, "it is in use");
+        ask(&mut genie, Profiling::Stop);
+        ask(&mut genie, Profiling::Delete(profile.name.clone()));
         assert_eq!(genie.setups.own().len(), 0);
         undo(&mut genie);
         assert_eq!(genie.setups.own()[0].text(), profile.text());
         ask(&mut genie, Profiling::Delete(profile.name));
+    }
+
+    /// Stop using brings the settings from before the first profile back. The tracks stay.
+    #[test]
+    fn somebody_can_stop_using_a_profile() {
+        let mut genie = human();
+        assert!(genie.settings.set("Reads group", "strand"));
+        let before = genie.settings.clone();
+        ask(
+            &mut genie,
+            Profiling::Use("Clinical genetics".to_owned(), false),
+        );
+        assert!(genie.settings.show.center);
+        ask(&mut genie, Profiling::Use(NAME.to_owned(), true));
+        assert!(!genie.settings.show.center, "two profiles do not mix");
+        let used = genie.settings.clone();
+        ask(&mut genie, Profiling::Open(Some(NAME.to_owned())));
+        click(&mut genie, "Stop using");
+        assert_eq!(genie.settings, before);
+        assert!(genie.setups.used.is_none() && genie.setups.earlier.is_none());
+        assert_eq!(names(&genie), ["CpG islands"]);
+        assert!(!shows(&genie, "Stop using"));
+        undo(&mut genie);
+        assert_eq!(genie.settings, used);
+        assert_eq!(genie.setups.used.as_deref(), Some(NAME));
+        ask(&mut genie, Profiling::Stop);
+        assert_eq!(genie.settings, before);
+    }
+
+    /// Ctrl+Z goes one step back. The tracks that still open came after this step.
+    #[test]
+    fn a_step_back_stops_the_tracks_that_open() {
+        let mut genie = human();
+        ask(
+            &mut genie,
+            Profiling::Use("Cancer genomics".to_owned(), true),
+        );
+        assert_eq!(genie.setups.opening.len(), 2);
+        let _ = genie.undo(false);
+        assert!(shows(&genie, "The tracks of the profile stay away."));
+        let web = arrived(&genie, "Cancer genomics");
+        ask(&mut genie, Profiling::Opened(web));
+        assert!(names(&genie).is_empty());
+    }
+
+    /// The new values of a profile are for new tracks, and the line says so.
+    #[test]
+    fn open_tracks_keep_their_look() {
+        let mut genie = human();
+        let genes = source(PathBuf::from("/data/own.bed").into());
+        let _ = genie.update(Message::TrackOpened(Ok(genes)));
+        let text = |genie: &Genie| genie.preferences.note.clone().unwrap().text;
+        ask(&mut genie, Profiling::Use(NAME.to_owned(), false));
+        assert_eq!(text(&genie), "The profile Epigenetics is in use now.");
+        ask(
+            &mut genie,
+            Profiling::Use("Microbial genomics".to_owned(), false),
+        );
+        let words = "The profile Microbial genomics is in use now. 1 open track keeps its look.";
+        assert_eq!(text(&genie), words);
+    }
+
+    /// A profile of a laboratory with a track on the server of the laboratory.
+    const LAB: &str = "[profile]\nname = Our lab\n[track]\n\
+        file = https://example.org/reads.bam\ngenome = hg38\nname = Tumor\nmode = squished\n";
+
+    /// The file of a track can need an index first. The track then keeps its name and its look,
+    /// also in a session that genie saves before the index is ready.
+    #[test]
+    fn a_track_that_needs_an_index_keeps_its_look() {
+        let scratch = Scratch::new("profile-prepare");
+        let cache = scratch.file("marker", "").with_file_name("cache");
+        let data =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../genie-formats/tests/data/reads.bam");
+        let reads = scratch.file("reads.bam", fs::read(data).unwrap());
+        let mut genie = human();
+        genie.cache = Some(cache.clone());
+        genie.import_profile("lab.ini", LAB);
+        let needs = |genie: &mut Genie| {
+            let wanted = genie.missing("Our lab").remove(0);
+            let place = wanted.location.clone();
+            let work = prepare::check(&reads.clone().into(), Some(&cache));
+            let Ok(Check::Needs(mut work)) = work else {
+                panic!("the file has no index");
+            };
+            work.location = place;
+            ask(genie, Profiling::Use("Our lab".to_owned(), true));
+            assert_eq!(genie.setups.opening.len(), 1);
+            let opened = vec![(wanted, Ok(Opening::Needs(work)))];
+            ask(genie, Profiling::Opened(opened));
+        };
+        needs(&mut genie);
+        let count = |genie: &Genie| genie.session.as_ref().unwrap().preparing.len();
+        assert!(count(&genie) == 1 && genie.missing("Our lab").is_empty());
+        let saved = genie.saved().unwrap();
+        assert_eq!(saved.tracks[0].name.as_deref(), Some("Tumor"));
+        undo(&mut genie);
+        assert_eq!(count(&genie), 0, "Undo stops the work too");
+
+        needs(&mut genie);
+        let item = &genie.session.as_ref().unwrap().preparing[0];
+        let (id, place) = (item.id, item.location.clone());
+        let ready = crate::app::Preparation::Opened(Ok(source(place)));
+        let _ = genie.update(Message::Preparing(id, ready));
+        let track = &genie.session.as_ref().unwrap().tracks[0];
+        assert_eq!(track.name, "Tumor");
+        assert_eq!(track.mode, Some(genie_render::features::Mode::Squished));
+        ask(&mut genie, Profiling::Stop);
+        ask(&mut genie, Profiling::Delete("Our lab".to_owned()));
+    }
+
+    /// The servers of the tracks show before genie reads from them.
+    #[test]
+    fn the_servers_of_an_own_profile_show_before_a_click() {
+        let mut genie = Genie::default();
+        genie.import_profile("servers.ini", &LAB.replace("Our lab", "Servers"));
+        let _ = genie.update(Message::ToggleSettings);
+        ask(&mut genie, Profiling::Open(Some("Servers".to_owned())));
+        assert!(shows(&genie, "Tracks for hg38 from example.org"));
+        let _ = genie.update(Message::MenuDismissed);
+        genie.setups.used = Some("Servers".to_owned());
+        open(&mut genie, "hg38");
+        assert!(shows(
+            &genie,
+            "Servers has 1 track for this genome from example.org."
+        ));
+        open(&mut genie, "mm39");
+        ask(&mut genie, Profiling::Open(Some("Servers".to_owned())));
+        assert!(shows(&genie, "No tracks for mm39"));
+        ask(&mut genie, Profiling::Stop);
+        ask(&mut genie, Profiling::Delete("Servers".to_owned()));
+    }
+
+    #[test]
+    fn a_profile_with_too_many_tracks_stays_out() {
+        let track = "[track]\nfile = https://example.org/a.bw\ngenome = hg38\n";
+        let text = format!("[profile]\nname = Large\n{}", track.repeat(501));
+        let mut genie = Genie::default();
+        genie.import_profile("large.ini", &text);
+        assert!(genie.setups.find("Large").is_none());
+        let note = genie.preferences.note.clone().unwrap().text;
+        assert_eq!(
+            note,
+            "genie cannot use large.ini. It has more than 500 tracks."
+        );
+    }
+
+    /// Two references that genie does not know do not share their tracks.
+    #[test]
+    fn tracks_belong_to_one_reference_that_genie_does_not_know() {
+        let unknown = |genie: &mut Genie, length: u64| {
+            let record = FaiRecord {
+                name: "chr1".to_owned(),
+                length,
+                offset: 6,
+                line_bases: 60,
+                line_width: 61,
+            };
+            let reference = Reference::fasta(PathBuf::from("ref.fa"), vec![record]).unwrap();
+            let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
+        };
+        let mut genie = Genie::default();
+        unknown(&mut genie, 1_000);
+        let web = Location::parse("https://example.org/a.bed").unwrap();
+        let _ = genie.update(Message::TrackOpened(Ok(source(web))));
+        ask(&mut genie, Profiling::Name("Yeasts".to_owned()));
+        ask(&mut genie, Profiling::Save);
+        let count = |genie: &Genie| -> usize {
+            let profile: &Profile = genie.setups.find("Yeasts").unwrap();
+            let tracks: Vec<Wanted> = profile.tracks(genie.genome_id());
+            tracks.len()
+        };
+        assert_eq!(count(&genie), 1);
+        unknown(&mut genie, 2_000);
+        assert_eq!(count(&genie), 0);
+        // A new version of the profile from this reference keeps the track of the other one.
+        ask(&mut genie, Profiling::Name("Yeasts".to_owned()));
+        ask(&mut genie, Profiling::Save);
+        unknown(&mut genie, 1_000);
+        assert_eq!(count(&genie), 1);
+        ask(&mut genie, Profiling::Stop);
+        ask(&mut genie, Profiling::Delete("Yeasts".to_owned()));
     }
 
     #[test]

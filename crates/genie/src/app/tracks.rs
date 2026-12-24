@@ -114,6 +114,7 @@ impl Genie {
             share: 0.0,
             stop: Arc::clone(&stop),
             saved,
+            wanted: None,
             reply,
         });
         let events = iced::stream::channel(16, async move |mut output| {
@@ -156,7 +157,7 @@ impl Genie {
             Preparation::Opened(Ok(source)) => {
                 let mut item = session.preparing.remove(at);
                 let restoring = std::mem::replace(&mut self.restoring, item.saved.take());
-                let task = self.add_track(&source);
+                let task = self.add_looking(&source, item.wanted.as_ref());
                 self.restoring = restoring;
                 let track = self.session.as_mut().and_then(|session| {
                     session

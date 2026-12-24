@@ -41,7 +41,7 @@ use crate::shortcuts::{Command, Press};
 use crate::theme;
 use crate::tiles::{Key, Tiles};
 use crate::track::{self, Change, Loaded, Prepared, Source, Track};
-use crate::{font, paths, timer, update};
+use crate::{font, paths, profile, timer, update};
 
 mod address;
 mod allelic;
@@ -167,6 +167,8 @@ pub struct Genie {
     settings: Settings,
     /// The order of the saves of the settings.
     saves: Arc<settings::Saves>,
+    /// The order of the saves of the profile in use.
+    setup_saves: Arc<settings::Saves>,
     /// What the settings window shows.
     preferences: settings::window::State,
     /// The profiles, which are setups of genie for kinds of work.
@@ -335,6 +337,7 @@ impl Default for Genie {
         Self {
             settings: Settings::default(),
             saves: Arc::default(),
+            setup_saves: Arc::default(),
             preferences: settings::window::State::default(),
             setups: crate::profile::Profiles::default(),
             popup: None,
@@ -480,6 +483,9 @@ impl Panel {
 
 #[derive(Debug)]
 struct Session {
+    /// The ID of the genome, or an ID from the chromosomes of a reference that genie does not
+    /// know.
+    id: String,
     reference: Arc<Reference>,
     contig: usize,
     viewport: Viewport,
@@ -521,6 +527,8 @@ struct Preparing {
     share: f32,
     stop: Arc<AtomicBool>,
     saved: Option<Saved>,
+    /// The track of a profile, with its name and its look.
+    wanted: Option<profile::Wanted>,
     reply: Option<(Reply, Option<String>)>,
 }
 
@@ -546,7 +554,9 @@ fn cannot_open(name: &str, reason: &str) -> String {
 impl Session {
     fn new(reference: Arc<Reference>, width: f32) -> Self {
         let length = reference.assembly.contigs()[0].length;
+        let known = reference.genome.clone();
         Self {
+            id: known.unwrap_or_else(|| profile::reference_id(&reference.assembly)),
             reference,
             contig: 0,
             viewport: Viewport::new(length, f64::from(width)),
@@ -8417,6 +8427,42 @@ ORIGIN
         read
     }
 
+    /// The profile for epigenetics colors the modified bases of new tracks. Reads without such
+    /// data, as from a short-read sequencer, stay in the colors of their strands.
+    #[test]
+    fn reads_without_modification_data_keep_their_colors() {
+        use genie_render::scene::{Paint, Primitive};
+        let strands = |reads: Vec<genie_core::alignment::Alignment>| {
+            let mut genie = opened();
+            add_reads(&mut genie, reads);
+            let _ = genie.update(Message::TrackChanged(0, Change::Mods));
+            let session = genie.session.as_ref().unwrap();
+            let track = &session.tracks[0];
+            assert!(track.plot.look.mods);
+            let (shapes, _) = super::view::shapes(session, track, false);
+            let super::view::Body::Reads {
+                reads: Some((primitives, _)),
+                ..
+            } = super::view::body(session, track, 0, shapes[0], false)
+            else {
+                panic!("expected reads");
+            };
+            let is_strand = |primitive: &Primitive| {
+                matches!(
+                    primitive,
+                    Primitive::Rect {
+                        paint: Paint::Strand(_),
+                        ..
+                    }
+                )
+            };
+            primitives.iter().any(is_strand)
+        };
+        assert!(strands(vec![read("plain", 10)]));
+        let one_of_two = vec![methylated("meth1"), read("plain", 10)];
+        assert!(!strands(one_of_two), "gray shows the reads without data");
+    }
+
     #[test]
     fn reads_show_modification_counts_and_colors() {
         use genie_render::scene::{Paint, Primitive};
@@ -8651,6 +8697,8 @@ ORIGIN
         let mut genie = Genie::default();
         let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
         add_consensus(&mut genie);
+        // The chr1 of the read file is shorter, and genie tells so.
+        genie.notice = None;
         go(&mut genie, "chr1:1-30,000");
         let _ = genie.update(Message::Consensus(Agreeing::Save(0)));
         assert!(genie.notice.is_none());

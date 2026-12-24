@@ -309,8 +309,10 @@ impl Genie {
         steps.undone.clear();
     }
 
-    /// Goes back one step, or forward one step again.
+    /// Goes back one step, or forward one step again. The tracks of a profile that still open
+    /// come after the last step, so a step back stops them too.
     pub(super) fn undo(&mut self, again: bool) -> Task<Message> {
+        let stops = !again && self.stop_opening();
         let popped = self.session.as_mut().map(|session| {
             let now = session.step();
             let steps = &mut session.steps;
@@ -326,6 +328,7 @@ impl Genie {
         match popped {
             Some(Some(step)) => self.apply_step(step),
             Some(None) if again => self.inform("Nothing to redo.".to_owned()),
+            Some(None) if stops => self.inform("The tracks of the profile stay away.".to_owned()),
             Some(None) => self.inform("Nothing to undo.".to_owned()),
             None => Task::none(),
         }

@@ -8,17 +8,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use genie_core::Assembly;
 use genie_formats::http::Url;
 use genie_formats::ini::{self, Document, Section};
 use genie_render::figure::MIN_HEIGHT;
 
 use crate::location::Location;
 use crate::saved::{self, SavedTrack};
-use crate::settings::rows::{self, Group, ROWS};
+use crate::settings::rows::{self, Group, ROWS, Row};
 use crate::settings::starts::{Starts, TrackKind};
 use crate::settings::{self, Settings};
 use crate::track::{Made, Typed};
-use crate::{catalog, paths};
+use crate::{catalog, paths, prepare};
 
 type Entry = (String, String);
 
@@ -31,6 +32,8 @@ const TRACK: &str = "track";
 const HEADING: &str = "# A profile of genie. To add it, open the settings and click Import.";
 /// The folder of the own profiles in the configuration folder.
 const FOLDER: &str = "profiles";
+/// The file with the settings from before the profile in use.
+const EARLIER: &str = "before-profile.ini";
 /// The largest file that can be a profile, in bytes.
 const MOST: u64 = 1 << 20;
 /// The most letters of a name, and of the words about a profile.
@@ -38,6 +41,12 @@ const NAME: usize = 60;
 const ABOUT: usize = 160;
 /// The most genes of a profile.
 const GENES: usize = 60;
+/// The most tracks of a profile that comes from a file.
+pub const TRACKS: usize = 500;
+/// The most letters of the name of a track and of its folder.
+const LABEL: usize = 200;
+/// The start of the ID of a reference that genie does not know.
+const UNKNOWN: &str = "reference ";
 /// The highest track of a profile, in pixels.
 const HIGHEST: f32 = 2_000.0;
 
@@ -69,6 +78,24 @@ const DATA: [Group; 5] = [
     Group::Contacts,
 ];
 
+/// The settings of the view that each profile sets too.
+const VIEW: [&str; 2] = ["center", "card-fields"];
+
+/// Whether each profile sets a setting.
+fn is_data(row: &Row) -> bool {
+    DATA.contains(&row.group) || VIEW.contains(&row.key)
+}
+
+/// The ID of a reference that genie does not know. References with the same chromosomes, by their
+/// names and lengths, have the same ID.
+pub fn reference_id(assembly: &Assembly) -> String {
+    let contigs = assembly.contigs().iter();
+    let words = contigs.map(|contig| format!("{} {}", contig.name, contig.length).into_bytes());
+    let mut words: Vec<Vec<u8>> = words.collect();
+    words.sort();
+    format!("{UNKNOWN}{}", prepare::hash(&words))
+}
+
 /// Whether a profile can have a setting.
 fn is_shared(key: &str) -> bool {
     rows::find(key).is_some_and(|row| {
@@ -99,6 +126,22 @@ pub fn tracks_text(count: usize) -> String {
     }
 }
 
+/// The servers and the buckets that the files of tracks come from, as words of a sentence.
+pub fn places_text(tracks: &[Wanted]) -> Option<String> {
+    let mut places: Vec<String> = Vec::new();
+    for place in tracks.iter().flat_map(Wanted::places) {
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    match places.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        [first, second] => Some(format!("{first} and {second}")),
+        [first, others @ ..] => Some(format!("{first} and {} other servers", others.len())),
+    }
+}
+
 /// The words of a text in one line, with a limit for the letters.
 fn line(text: &str, most: usize) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -109,8 +152,8 @@ fn line(text: &str, most: usize) -> String {
 /// A track that a profile opens. It comes from the web, or genie makes it from the reference.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
-    /// The ID of its genome. It is empty for a reference that genie does not know, and for a track
-    /// that genie makes, which every genome can have.
+    /// The ID of its genome. It is empty for a track that genie makes, which every genome can
+    /// have.
     genome: String,
     pub location: Location,
     /// The name and the look, as a session has them.
@@ -120,18 +163,35 @@ pub struct Wanted {
 impl Wanted {
     fn new(genome: &str, location: Location, entries: &[Entry]) -> Self {
         let keeps = |(key, value): &&Entry| match key.as_str() {
-            "name" | "folder" | "type" => true,
-            "index" => address(value).is_some(),
+            "name" | "folder" | "type" | "range" => true,
+            "index" | "lift" => address(value).is_some(),
             "height" => value
                 .parse::<f32>()
                 .is_ok_and(|height| (MIN_HEIGHT..=HIGHEST).contains(&height)),
             _ => TrackKind::ALL.iter().any(|kind| kind.takes(key, value)),
         };
+        let short = |(key, value): &Entry| {
+            let is_label = ["name", "folder"].contains(&key.as_str());
+            let value = if is_label {
+                line(value, LABEL)
+            } else {
+                value.clone()
+            };
+            (key.clone(), value)
+        };
         Self {
             genome: genome.to_owned(),
             location,
-            entries: entries.iter().filter(keeps).cloned().collect(),
+            entries: entries.iter().filter(keeps).map(short).collect(),
         }
+    }
+
+    /// A track from the web with its genome. Without the chain file that moves its data, the data
+    /// would show at wrong places, so such a track stays out.
+    fn on(genome: &str, location: Location, entries: &[Entry]) -> Option<Self> {
+        let is_private = |(key, value): &Entry| key == "lift" && address(value).is_none();
+        let fits = !genome.is_empty() && !entries.iter().any(is_private);
+        fits.then(|| Self::new(genome, location, entries))
     }
 
     fn read(section: &Section) -> Option<Self> {
@@ -139,12 +199,11 @@ impl Wanted {
             return Some(Self::new("", made(key)?, &section.entries));
         }
         let location = address(section.value("file")?)?;
-        let genome = section.value("genome").unwrap_or_default();
-        Some(Self::new(genome, location, &section.entries))
+        Self::on(section.value("genome")?, location, &section.entries)
     }
 
     /// An open track, when others can open it too.
-    pub fn of(genome: Option<&str>, track: &SavedTrack) -> Option<Self> {
+    pub fn of(genome: &str, track: &SavedTrack) -> Option<Self> {
         let entries = saved::entries(track);
         if let Location::Made(key) = &track.location {
             return Some(Self::new("", made(key)?, &entries));
@@ -154,7 +213,19 @@ impl Wanted {
         if index.is_some_and(|index| address(&index.to_string()).is_none()) {
             return None;
         }
-        Some(Self::new(genome.unwrap_or_default(), location, &entries))
+        Self::on(genome, location, &entries)
+    }
+
+    /// The servers and the buckets that the files of the track come from.
+    fn places(&self) -> Vec<String> {
+        let is_file = |(key, _): &&Entry| ["index", "lift"].contains(&key.as_str());
+        let others = self.entries.iter().filter(is_file);
+        let others = others.filter_map(|(_, value)| address(value));
+        let own = self.made().is_none().then(|| self.location.clone());
+        own.into_iter()
+            .chain(others)
+            .map(|file| file.place())
+            .collect()
     }
 
     /// A track of the UCSC catalog. It has a name and no look, so it starts as new tracks do.
@@ -182,10 +253,15 @@ impl Wanted {
         named.map_or_else(plain, |(_, name)| name.clone())
     }
 
+    /// The track as a session keeps it.
+    pub fn saved(&self) -> SavedTrack {
+        saved::track(&self.entries, self.location.clone())
+    }
+
     /// The look of the track, or nothing when it starts as other new tracks do.
     pub fn look(&self) -> Option<SavedTrack> {
         let has_look = self.entries.iter().any(|(key, _)| key != "name");
-        has_look.then(|| saved::track(&self.entries, self.location.clone()))
+        has_look.then(|| self.saved())
     }
 
     /// The type and the index that a track hub gave the track.
@@ -232,12 +308,16 @@ pub struct Profile {
     file: Option<PathBuf>,
 }
 
-/// Whether a text is the file of a profile. A settings file has a section with the same name and
-/// no name in it.
+/// Whether a text is the file of a profile. A settings file has a section with the same name for
+/// the profile in use.
 pub fn is_profile(text: &str) -> bool {
     ini::parse(text).is_ok_and(|document| {
+        let is_other = |(key, _): &Entry| !["answered", "used"].contains(&key.as_str());
+        let has_tracks = [CATALOG, TRACK]
+            .iter()
+            .any(|name| document.section(name).is_some());
         let head = document.section(HEAD);
-        head.is_some_and(|head| head.value("name").is_some())
+        head.is_some_and(|head| has_tracks || head.entries.iter().any(is_other))
     })
 }
 
@@ -272,7 +352,9 @@ impl Profile {
         })
     }
 
-    /// The settings that differ from the first values, as a profile with some tracks.
+    /// The settings that differ from the first values, as a profile with some tracks. The settings
+    /// of the look of genie with their first values stay out, so they do not change the look of
+    /// others.
     pub fn of(name: &str, settings: &Settings, tracks: Vec<Wanted>) -> Self {
         let changed = ROWS
             .iter()
@@ -320,10 +402,31 @@ impl Profile {
         self.name.to_lowercase() == line(name, NAME).to_lowercase()
     }
 
+    /// Takes from the profile that this one replaces what the open genome does not show. This is
+    /// the words about it, its genes and the tracks of other genomes. Without a genome, all tracks
+    /// stay.
+    pub fn follow(&mut self, old: &Self, genome: Option<&str>) {
+        self.about.clone_from(&old.about);
+        self.genes.clone_from(&old.genes);
+        let is_away = |id: &str| genome != Some(id);
+        let listed = old.listed.iter().filter(|(id, _)| is_away(id));
+        self.listed = listed.cloned().collect();
+        let tracks = old.tracks.iter().filter(|track| match track.made() {
+            Some(_) => genome.is_none(),
+            None => is_away(&track.genome),
+        });
+        self.tracks.extend(tracks.cloned());
+    }
+
+    /// The number of its own tracks, without the ones of the catalog.
+    pub fn count(&self) -> usize {
+        self.tracks.len()
+    }
+
     /// Changes settings to the values of the profile.
     pub fn apply(&self, settings: &mut Settings) {
-        for group in DATA {
-            settings.reset_group(group);
+        for row in ROWS.iter().filter(|row| is_data(row)) {
+            settings.reset(row.key);
         }
         for (key, value) in &self.settings {
             settings.set(key, value);
@@ -331,22 +434,23 @@ impl Profile {
         settings.starts = self.starts.clone();
     }
 
-    /// The settings that the profile changes.
-    pub fn changes(&self, settings: &Settings) -> Vec<Change> {
-        let mut after = settings.clone();
-        self.apply(&mut after);
-        ROWS.iter()
-            .filter(|row| row.value(settings) != row.value(&after))
-            .map(|row| Change {
-                name: row.name(),
-                before: row.words(settings),
-                after: row.words(&after),
-            })
-            .collect()
+    /// The values that the settings of the profile have before somebody uses it.
+    fn earlier(&self, settings: &Settings) -> Self {
+        let sets = |row: &Row| self.settings.iter().any(|(key, _)| key == row.key);
+        let rows = ROWS.iter().filter(|row| is_shared(row.key));
+        let rows = rows.filter(|row| is_data(row) || sets(row));
+        Self {
+            name: "The settings before the profile".to_owned(),
+            settings: rows
+                .map(|row| (row.key.to_owned(), row.value(settings)))
+                .collect(),
+            starts: settings.starts.clone(),
+            ..Self::default()
+        }
     }
 
-    /// The tracks for the genome with an ID, first the ones of the catalog. An unknown reference
-    /// is without an ID.
+    /// The tracks for the genome with an ID, first the ones of the catalog. Without a genome,
+    /// there are only the tracks that genie makes.
     pub fn tracks(&self, genome: Option<&str>) -> Vec<Wanted> {
         let genome = genome.unwrap_or_default();
         let listed = self.listed.iter().filter(|(id, _)| id == genome);
@@ -358,12 +462,25 @@ impl Profile {
             .collect()
     }
 
-    /// The IDs of the genomes that the profile has tracks from the web for.
+    /// The tracks for all genomes.
+    pub fn all_tracks(&self) -> Vec<Wanted> {
+        let listed = self.listed.iter();
+        let listed = listed.filter_map(|(id, name)| Wanted::listed(id, name));
+        listed.chain(self.tracks.iter().cloned()).collect()
+    }
+
+    /// The genomes that the profile has tracks from the web for, as the settings window shows them.
     pub fn genomes(&self) -> Vec<&str> {
         let listed = self.listed.iter().map(|(id, _)| id.as_str());
         let own = self.tracks.iter().map(|track| track.genome.as_str());
         let mut genomes: Vec<&str> = Vec::new();
         for genome in listed.chain(own) {
+            let is_unknown = genome.starts_with(UNKNOWN);
+            let genome = if is_unknown {
+                "other references"
+            } else {
+                genome
+            };
             if !genome.is_empty() && !genomes.contains(&genome) {
                 genomes.push(genome);
             }
@@ -406,12 +523,26 @@ pub fn built_in() -> &'static [Profile] {
     &BUILT_IN
 }
 
+/// The settings that differ between two setups.
+pub fn changes(before: &Settings, after: &Settings) -> Vec<Change> {
+    ROWS.iter()
+        .filter(|row| row.value(before) != row.value(after))
+        .map(|row| Change {
+            name: row.name(),
+            before: row.words(before),
+            after: row.words(after),
+        })
+        .collect()
+}
+
 /// The own profiles and the profile in use.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Profiles {
     own: Vec<Profile>,
     /// The name of the profile in use.
     pub used: Option<String>,
+    /// The settings from before the profile in use.
+    pub earlier: Option<Box<Profile>>,
     /// True after somebody picked a profile or went on without one.
     pub answered: bool,
     /// The name of the profile whose details the settings window shows.
@@ -434,16 +565,51 @@ impl Profiles {
         let document = ini::read(&settings::text(folder)).0;
         let head = document.section(HEAD);
         let value = |key| head.and_then(|section| section.value(key));
-        Self {
+        let mut profiles = Self {
             own,
             used: value("used").map(str::to_owned),
             answered: value("answered") == Some("on"),
             ..Self::default()
+        };
+        // Somebody can take the file of a profile away.
+        if profiles.in_use().is_none() {
+            profiles.used = None;
+        } else {
+            let earlier = fs::read_to_string(folder.join(EARLIER));
+            let earlier = earlier.ok().and_then(|text| Profile::parse(&text).ok());
+            profiles.earlier = earlier.map(Box::new);
         }
+        profiles
+    }
+
+    /// Saves which profile is in use and the settings from before it.
+    pub fn save(&self, folder: &Path) -> io::Result<()> {
+        let path = folder.join(EARLIER);
+        match &self.earlier {
+            Some(earlier) => {
+                fs::create_dir_all(folder)?;
+                paths::replace(&path, &earlier.text())?;
+            }
+            None if path.exists() => fs::remove_file(&path)?,
+            None => {}
+        }
+        settings::store(folder, self.section())
+    }
+
+    /// The settings after somebody uses a profile, and the ones to bring back when somebody stops
+    /// using it. The changes of the profile in use go away first, so two profiles do not mix.
+    pub fn with(&self, profile: &Profile, settings: &Settings) -> (Settings, Profile) {
+        let mut after = settings.clone();
+        if let Some(earlier) = &self.earlier {
+            earlier.apply(&mut after);
+        }
+        let earlier = profile.earlier(&after);
+        profile.apply(&mut after);
+        (after, earlier)
     }
 
     /// The section of the settings file with the profile in use.
-    pub fn section(&self) -> Section {
+    fn section(&self) -> Section {
         let entry = |key: &str, value: &str| (key.to_owned(), value.to_owned());
         let answered = self.answered.then(|| entry("answered", "on"));
         let used = self.used.as_deref().map(|name| entry("used", name));
@@ -469,6 +635,10 @@ impl Profiles {
     /// The profile in use, when it still exists.
     pub fn in_use(&self) -> Option<&Profile> {
         self.find(self.used.as_deref()?)
+    }
+
+    pub fn is_used(&self, name: &str) -> bool {
+        self.in_use().is_some_and(|profile| profile.is_named(name))
     }
 
     /// Whether a new profile can have a name. The profiles that come with genie keep theirs.
@@ -529,11 +699,16 @@ impl Profiles {
 mod tests {
     use std::fs;
 
+    use genie_core::{Assembly, Contig};
     use genie_formats::ini;
     use genie_render::features::Mode;
     use genie_render::scene::Hue;
+    use genie_render::signal::Scale;
 
-    use super::{FOLDER, Profile, Profiles, TEXTS, Wanted, built_in, is_profile, is_shared};
+    use super::{
+        Change, FOLDER, LABEL, Profile, Profiles, TEXTS, Wanted, built_in, changes, is_profile,
+        is_shared, places_text, reference_id,
+    };
     use crate::location::Location;
     use crate::saved::SavedTrack;
     use crate::scratch::Scratch;
@@ -541,17 +716,22 @@ mod tests {
     use crate::settings::starts::TrackKind;
     use crate::settings::{self, Settings};
     use crate::theme::Appearance;
-    use crate::track::{Declared, Made};
+    use crate::track::{Declared, Made, Plot};
 
     const LAB: &str = "[profile]\nname = Our lab\nabout = Reads of  the clinic\ngenes = TTN MYH7\n\n\
         [settings]\ncenter = on\nread-span = 100\ngnomad = on\nport = off\nupdates = off\n\
         cache-folder = /data\nkey-left = Ctrl+H\nstart = session\nzebra = on\n\n\
         [new reads]\ngroup = phase\nzebra = on\n\n[catalog]\nhg38 = ClinVar\nhg38 = Zebra\n\n\
         [track]\nfile = https://example.org/a.bw\ngenome = hg38\nname = Signal\ncolor = green\n\
-        height = 1e9\noverlay = 1\nlift = /data/x.chain\n";
+        height = 1e9\noverlay = 1\n";
 
     fn lab() -> Profile {
         Profile::parse(LAB).unwrap()
+    }
+
+    /// The settings that a profile changes when no other profile is in use.
+    fn changed(profile: &Profile, settings: &Settings) -> Vec<Change> {
+        changes(settings, &Profiles::default().with(profile, settings).0)
     }
 
     fn web(address: &str) -> SavedTrack {
@@ -590,7 +770,7 @@ mod tests {
                 let is_new = section.name.starts_with("new ");
                 assert!(is_known || is_new, "{name}: {section:?}");
             }
-            assert!(!profile.changes(&Settings::default()).is_empty(), "{name}");
+            assert!(!changed(profile, &Settings::default()).is_empty(), "{name}");
             assert!(profile.about.ends_with('.'), "{name}");
             assert_eq!(Profile::parse(&profile.text()).unwrap(), *profile);
         }
@@ -622,7 +802,7 @@ mod tests {
             assert!(settings.set(key, value));
         }
         settings.starts.set(TrackKind::Reads, "sashimi", Some("on"));
-        let changes = lab().changes(&settings);
+        let changes = changed(&lab(), &settings);
         let words = |name: &str| {
             let change = changes.iter().find(|change| change.name == name);
             change.map(|change| (change.before.as_str(), change.after.as_str()))
@@ -635,7 +815,7 @@ mod tests {
         assert_eq!(rest, Some(("sashimi", "Nothing")));
         assert_eq!(changes.len(), 6, "{changes:?}");
         lab().apply(&mut settings);
-        assert_eq!(lab().changes(&settings).len(), 0);
+        assert_eq!(changed(&lab(), &settings).len(), 0);
         assert_eq!(settings.appearance, Appearance::Dark);
     }
 
@@ -651,7 +831,7 @@ mod tests {
         assert!(tracks[0].look().is_none(), "it starts as new tracks do");
         let look = tracks[1].look().unwrap();
         assert_eq!(look.hue, Hue::Green);
-        assert!(look.height.is_none() && look.over.is_none() && look.lift.is_none());
+        assert!(look.height.is_none() && look.over.is_none());
         assert!(lab.tracks(None).is_empty() && lab.tracks(Some("hg19")).is_empty());
     }
 
@@ -670,13 +850,13 @@ mod tests {
         assert_eq!(profile.genomes().len(), 0);
         assert_eq!(Profile::parse(&profile.text()).unwrap(), profile);
         let open = SavedTrack::plain(Location::Made("cpg islands".to_owned()));
-        let track = Wanted::of(Some("hg38"), &open).unwrap();
+        let track = Wanted::of("hg38", &open).unwrap();
         assert_eq!(
             (track.genome.as_str(), track.made()),
             ("", Some(Made::Islands))
         );
         let ratio = SavedTrack::plain(Location::Made("depth ratio 7".to_owned()));
-        assert!(Wanted::of(None, &ratio).is_none());
+        assert!(Wanted::of("hg38", &ratio).is_none());
     }
 
     /// A profile goes to other people. It leaves out the paths of this computer and each address
@@ -692,10 +872,17 @@ mod tests {
         for address in private {
             if let Ok(location) = Location::parse(address) {
                 let track = SavedTrack::plain(location);
-                assert!(Wanted::of(Some("hg38"), &track).is_none(), "{address}");
+                assert!(Wanted::of("hg38", &track).is_none(), "{address}");
             }
-            let text = format!("[profile]\nname = a\n[track]\nfile = {address}\n");
-            assert_eq!(Profile::parse(&text).unwrap().tracks(None).len(), 0);
+            let entries = [
+                format!("file = {address}"),
+                format!("file = https://example.org/a.bw\nlift = {address}"),
+            ];
+            for entry in entries {
+                let text = format!("[profile]\nname = a\n[track]\ngenome = hg38\n{entry}\n");
+                let profile = Profile::parse(&text).unwrap();
+                assert_eq!(profile.tracks(Some("hg38")).len(), 0, "{entry}");
+            }
         }
         let hub = |index: &str| SavedTrack {
             declared: Some(Declared {
@@ -704,9 +891,163 @@ mod tests {
             }),
             ..web("https://example.org/a.bam")
         };
-        assert!(Wanted::of(None, &hub("/data/a.bam.bai")).is_none());
-        let track = Wanted::of(None, &hub("https://example.org/a.bai")).unwrap();
+        assert!(Wanted::of("hg38", &hub("/data/a.bam.bai")).is_none());
+        let track = Wanted::of("hg38", &hub("https://example.com/a.bai")).unwrap();
         assert!(track.typed().is_some_and(|(_, index)| index.is_some()));
+        let words = places_text(&[track]);
+        assert_eq!(words.as_deref(), Some("example.org and example.com"));
+    }
+
+    /// A chain file moves the data of a track to the genome, and a typed range is its scale. The
+    /// track would show something else without them.
+    #[test]
+    fn a_track_keeps_its_chain_file_and_its_range() {
+        let track = |lift: &str| SavedTrack {
+            lift: Some(Location::parse(lift).unwrap()),
+            plot: Plot {
+                range: Some(Scale { min: 0.0, max: 8.0 }),
+                ..Plot::default()
+            },
+            ..web("https://example.org/a.bw")
+        };
+        assert!(Wanted::of("hg38", &track("/data/x.chain")).is_none());
+        let wanted = Wanted::of("hg38", &track("https://example.com/x.chain")).unwrap();
+        let mut profile = lab();
+        profile.tracks = vec![wanted];
+        let read = Profile::parse(&profile.text()).unwrap();
+        let look = read.tracks(Some("hg38"))[1].look().unwrap();
+        let open = track("https://example.com/x.chain");
+        assert_eq!((look.lift, look.plot.range), (open.lift, open.plot.range));
+    }
+
+    #[test]
+    fn servers_of_tracks_read_as_words() {
+        let track = |address: &str| Wanted::of("hg38", &web(address)).unwrap();
+        let mut tracks = vec![track("https://a.org/1.bw"), track("https://a.org/2.bw")];
+        assert_eq!(places_text(&[]), None);
+        assert_eq!(places_text(&tracks).as_deref(), Some("a.org"));
+        tracks.push(track("s3://data/3.bw"));
+        assert_eq!(places_text(&tracks).as_deref(), Some("a.org and s3://data"));
+        tracks.push(track("https://b.org/4.bw"));
+        let words = places_text(&tracks);
+        assert_eq!(words.as_deref(), Some("a.org and 2 other servers"));
+        let made = SavedTrack::plain(Location::Made("gc 100".to_owned()));
+        assert_eq!(places_text(&[Wanted::of("hg38", &made).unwrap()]), None);
+    }
+
+    /// Two references that genie does not know are the same only with the same chromosomes.
+    #[test]
+    fn a_reference_that_genie_does_not_know_has_an_id() {
+        let assembly = |contigs: &[(&str, u64)]| {
+            let contigs = contigs.iter().map(|(name, length)| Contig {
+                name: (*name).to_owned(),
+                length: *length,
+            });
+            Assembly::new(contigs.collect())
+        };
+        let id = reference_id(&assembly(&[("1", 900), ("2", 800)]));
+        assert_eq!(id, reference_id(&assembly(&[("2", 800), ("1", 900)])));
+        assert_ne!(id, reference_id(&assembly(&[("1", 900), ("2", 801)])));
+        assert_ne!(id, reference_id(&assembly(&[("1", 900), ("3", 800)])));
+        assert_ne!(id, reference_id(&assembly(&[("1", 900)])));
+        let mut profile = lab();
+        profile.tracks = vec![Wanted::of(&id, &web("https://example.org/a.bw")).unwrap()];
+        let read = Profile::parse(&profile.text()).unwrap();
+        assert_eq!(read.tracks(Some(&id)).len(), 1);
+        assert_eq!(read.tracks(Some("reference 0")).len(), 0);
+        assert_eq!(read.genomes(), ["hg38", "other references"]);
+    }
+
+    #[test]
+    fn names_of_tracks_have_a_limit() {
+        let long = "a ".repeat(LABEL);
+        let track = SavedTrack {
+            name: Some(long.clone()),
+            folder: Some(long),
+            ..web("https://example.org/a.bw")
+        };
+        let look = Wanted::of("hg38", &track).unwrap().look().unwrap();
+        for text in [look.name, look.folder] {
+            assert_eq!(text.unwrap().len(), LABEL - 1, "without the last space");
+        }
+    }
+
+    /// A profile that replaces an older one keeps the tracks of the genomes that are not open.
+    #[test]
+    fn a_new_version_of_a_profile_keeps_the_other_genomes() {
+        let text = "[profile]\nname = a\nabout = Old.\ngenes = TTN\n\
+            [catalog]\nhg38 = ClinVar\nhg19 = ClinVar\n\
+            [track]\nfile = https://example.org/38.bw\ngenome = hg38\n\
+            [track]\nfile = https://example.org/19.bw\ngenome = hg19\n\
+            [track]\nmade = gc 100\n";
+        let old = Profile::parse(text).unwrap();
+        let count = |genome: Option<&str>| {
+            let track = Wanted::of("hg38", &web("https://example.org/new.bw")).unwrap();
+            let mut new = Profile::of("a", &Settings::default(), vec![track]);
+            new.follow(&old, genome);
+            assert_eq!((new.about.as_str(), new.genes.len()), ("Old.", 1));
+            ["hg38", "hg19"].map(|id| new.tracks(Some(id)).len())
+        };
+        assert_eq!(count(Some("hg38")), [1, 2]);
+        assert_eq!(count(Some("mm39")), [3, 2]);
+        assert_eq!(count(None), [4, 3], "the made track counts for each genome");
+    }
+
+    /// Two profiles do not mix, also when one of them sets the look of genie. The settings from
+    /// before the first one come back, also after genie starts again.
+    #[test]
+    fn the_settings_from_before_a_profile_come_back() {
+        let scratch = Scratch::new("before-profile");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        let mut settings = Settings::default();
+        for (key, value) in [("indel-length", "20"), ("theme", "light")] {
+            assert!(settings.set(key, value));
+        }
+        settings
+            .starts
+            .set(TrackKind::Reads, "group", Some("strand"));
+        let first = settings.clone();
+        let mut dark = lab();
+        dark.settings.push(("theme".to_owned(), "dark".to_owned()));
+        let mut profiles = Profiles::default();
+        let (after, earlier) = profiles.with(&dark, &settings);
+        assert!(after.appearance == Appearance::Dark && after.show.center);
+        profiles.keep(dark, Some(&folder)).unwrap();
+        profiles.used = Some("Our lab".to_owned());
+        profiles.earlier = Some(Box::new(earlier));
+        profiles.save(&folder).unwrap();
+
+        let mut profiles = Profiles::load(&folder);
+        let clinic = profiles.find("Epigenetics").unwrap();
+        let (mut after, earlier) = profiles.with(clinic, &after);
+        assert!(!after.show.center && after.appearance == Appearance::Light);
+        assert_eq!(after.reads.span, Settings::default().reads.span);
+        earlier.apply(&mut after);
+        assert_eq!(after, first);
+
+        profiles.used = None;
+        profiles.earlier = None;
+        profiles.save(&folder).unwrap();
+        assert_eq!(Profiles::load(&folder).earlier, None);
+        assert_eq!(
+            fs::read_dir(&folder).unwrap().count(),
+            2,
+            "its file is gone"
+        );
+    }
+
+    #[test]
+    fn a_profile_in_use_without_its_file_is_not_in_use() {
+        let scratch = Scratch::new("lost-profile");
+        let folder = scratch.file("unused", "").with_file_name("config");
+        let profiles = Profiles {
+            used: Some("Our lab".to_owned()),
+            earlier: Some(Box::new(lab())),
+            ..Profiles::default()
+        };
+        profiles.save(&folder).unwrap();
+        let read = Profiles::load(&folder);
+        assert!(read.used.is_none() && read.earlier.is_none());
     }
 
     #[test]
@@ -725,7 +1066,7 @@ mod tests {
             mode: Some(Mode::Squished),
             ..web("https://example.org/peaks.bb")
         };
-        let tracks = vec![Wanted::of(Some("mm39"), &track).unwrap()];
+        let tracks = vec![Wanted::of("mm39", &track).unwrap()];
         let profile = Profile::of(" Mouse  peaks ", &settings, tracks);
         let read = Profile::parse(&profile.text()).unwrap();
         assert_eq!(read, profile);
@@ -742,7 +1083,15 @@ mod tests {
     fn a_settings_file_is_no_profile() {
         assert!(is_profile(LAB));
         let settings = "[settings]\nscale = 90\n[profile]\nused = Our lab\n";
-        assert!(!is_profile(settings) && !is_profile("chr1 1 2\n"));
+        let new = "[settings]\nscale = 90\n[profile]\n";
+        for text in [settings, new, "chr1 1 2\n", "[track]\nfile = a.bed\n"] {
+            assert!(!is_profile(text), "{text}");
+        }
+        // The file of a profile without its name does not change the settings.
+        for text in ["about = Reads.\n", "[catalog]\nhg38 = ClinVar\n"] {
+            let text = format!("[profile]\n{text}[settings]\nscale = 90\n");
+            assert!(is_profile(&text) && Profile::parse(&text).is_err());
+        }
         assert!(Profile::parse("[profile]\nname = \n").is_err());
         let long = format!("[profile]\nname = {}\n", "a".repeat(500));
         let long = Profile::parse(&long).unwrap();
@@ -791,7 +1140,7 @@ mod tests {
         profiles.keep(new, Some(folder)).unwrap();
         profiles.used = Some("OUR LAB".to_owned());
         profiles.answered = true;
-        settings::store(folder, profiles.section()).unwrap();
+        profiles.save(folder).unwrap();
         let mut read = Profiles::load(folder);
         assert_eq!(names(&read), ["CON", "OUR LAB", "our-lab"]);
         let about = read.in_use().map(|profile| profile.about.as_str());

@@ -522,14 +522,14 @@ impl Saves {
         self.next.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Saves the settings, when no save with a later number is done.
-    pub fn save(&self, settings: &Settings, folder: &Path, turn: u64) -> io::Result<()> {
+    /// Runs a save, when no save with a later number is done.
+    pub fn save(&self, turn: u64, save: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
         let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         if turn < *newest {
             return Ok(());
         }
         *newest = turn;
-        settings.save(folder)
+        save()
     }
 }
 
@@ -919,11 +919,12 @@ mod tests {
         let folder = scratch.file("unused", "").with_file_name("config");
         let saves = Saves::default();
         let (first, second) = (saves.turn(), saves.turn());
-        saves.save(&changed(), &folder, second).unwrap();
-        saves.save(&Settings::default(), &folder, first).unwrap();
+        let first_ones = Settings::default();
+        saves.save(second, || changed().save(&folder)).unwrap();
+        saves.save(first, || first_ones.save(&folder)).unwrap();
         assert_eq!(Settings::load(&folder), changed());
         let third = saves.turn();
-        saves.save(&Settings::default(), &folder, third).unwrap();
+        saves.save(third, || first_ones.save(&folder)).unwrap();
         assert_eq!(Settings::load(&folder), Settings::default());
     }
 

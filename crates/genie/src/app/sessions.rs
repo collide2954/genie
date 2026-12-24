@@ -409,7 +409,9 @@ impl Genie {
                 let track = saved.tracks.get(saved.at(&item.location)?)?;
                 Some(moved(saved, track.clone()))
             });
-            known.unwrap_or_else(|| SavedTrack::plain(item.location.clone()))
+            let wanted = || item.wanted.as_ref().map(crate::profile::Wanted::saved);
+            let plain = || SavedTrack::plain(item.location.clone());
+            known.or_else(wanted).unwrap_or_else(plain)
         });
         let away = session
             .not_open()
