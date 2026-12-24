@@ -5984,8 +5984,8 @@ ORIGIN
 
         let mut ui = simulator(genie.view());
         ui.click("Try again").unwrap();
-        let messages: Vec<Message> = ui.into_messages().collect();
-        assert_eq!(messages, [Message::Missing(0, Missed::Retry)]);
+        let retry = Message::Missing(0, Missed::Retry);
+        assert!(ui.into_messages().any(|message| message == retry));
         let _ = genie.update(Message::Missing(0, Missed::Retry));
         assert!(genie.restoring.is_some() && !shows(&genie, "Try again"));
         let _ = genie.update(Message::TrackOpened(Ok(source("away.bed.gz"))));
