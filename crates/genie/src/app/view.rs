@@ -47,8 +47,8 @@ use crate::{font, scene, style, svg};
 use super::labels::{Pane, Pen};
 use super::tracks::TRACK_NAME;
 use super::{
-    Celling, Filtering, Genie, Lane, Message, Notice, PANEL_GAP, Paneling, Popup, Preparation,
-    Preparing, Renaming, Session, Status, Suggestion, Sweep, whole,
+    Celling, Filtering, Genie, Lane, Message, Missed, Notice, PANEL_GAP, Paneling, Popup,
+    Preparation, Preparing, Renaming, Session, Status, Suggestion, Sweep, whole,
 };
 
 pub(super) use genie_render::figure::{BASE_HEIGHT, EMPTY_HEIGHT, HEADER_HEIGHT};
@@ -686,6 +686,16 @@ impl Genie {
             for item in &session.preparing {
                 data = data
                     .push(preparing_lane(item, session.drawing.labels, self.width))
+                    .push(hairline());
+            }
+        }
+        // While a session opens, its other tracks can still come.
+        if !repack && self.restoring.is_none() {
+            for (at, track) in session.not_open() {
+                let name = track.name.clone();
+                let name = name.unwrap_or_else(|| track.location.name());
+                data = data
+                    .push(missing_lane(at, name, session.drawing.labels, self.width))
                     .push(hairline());
             }
         }
@@ -3188,14 +3198,43 @@ fn indexing(name: &str, percent: u8) -> String {
 fn preparing_lane(item: &Preparing, labels: Labels, width: f32) -> Element<'_, Message> {
     let percent = (item.share * 100.0) as u8;
     let words = format!("{} {}… {percent} %", item.step.verb(), item.name);
-    let stop = button(icon::view(Icon::Close, 10.0))
+    let stop = Message::Preparing(item.id, Preparation::Stop);
+    let stop = lane_close(stop, "Stop and remove the track");
+    waiting_lane((item.name.clone(), words), stop, labels, width)
+}
+
+/// A lane of a width for a track of the session that did not open.
+fn missing_lane<'a>(at: usize, name: String, labels: Labels, width: f32) -> Element<'a, Message> {
+    let words = format!("genie cannot open {name}.");
+    let again = button(text("Try again").size(HINT_SIZE))
+        .padding([1, 6])
+        .style(style::ghost)
+        .on_press(Message::Missing(at, Missed::Retry));
+    let close = Message::Missing(at, Missed::Remove);
+    let close = lane_close(close, "Remove the track");
+    let buttons = row![again, close].spacing(4).align_y(Alignment::Center);
+    waiting_lane((name, words), buttons.into(), labels, width)
+}
+
+/// The button at the end of a lane that takes the lane away.
+fn lane_close(message: Message, words: &str) -> Element<'_, Message> {
+    let close = button(icon::view(Icon::Close, 10.0))
         .width(16)
         .height(16)
         .padding(0)
         .style(style::ghost)
-        .on_press(Message::Preparing(item.id, Preparation::Stop));
-    let stop = chrome::tip(stop, "Stop and remove the track", tooltip::Position::Left);
-    let stop = row![space().width(Length::Fill), stop].padding(Padding {
+        .on_press(message);
+    chrome::tip(close, words, tooltip::Position::Left)
+}
+
+/// A lane for a file that is not a track yet, with its name, some words and buttons at the end.
+fn waiting_lane(
+    (name, words): (String, String),
+    buttons: Element<'_, Message>,
+    labels: Labels,
+    width: f32,
+) -> Element<'_, Message> {
+    let buttons = row![space().width(Length::Fill), buttons].padding(Padding {
         right: scene::CHIP_EDGE,
         ..Padding::ZERO
     });
@@ -3204,9 +3243,9 @@ fn preparing_lane(item: &Preparing, labels: Labels, width: f32) -> Element<'_, M
         height: EMPTY_HEIGHT - 2.0 * PREPARING_PADDING,
         padding: PREPARING_PADDING,
     };
-    let taken = labels.taken(0, [item.name.as_str()], svg::width);
-    let name = spot.names([text(item.name.as_str()).style(style::muted)]);
-    spot.lane(name, stack![hint(words, width, taken), stop])
+    let taken = labels.taken(0, [name.as_str()], svg::width);
+    let name = spot.names([text(name).style(style::muted)]);
+    spot.lane(name, stack![hint(words, width, taken), buttons])
 }
 
 fn toasts<'a>(progress: Option<String>, notice: Option<&'a Notice>) -> Element<'a, Message> {

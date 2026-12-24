@@ -148,6 +148,7 @@ pub(crate) use repeats::Repeating;
 pub(crate) use report::Reporting;
 pub(crate) use review::Reviewing;
 pub(crate) use samples::Sampling;
+pub(crate) use sessions::Missed;
 pub(crate) use species::Picking;
 pub(crate) use splices::Splicing;
 pub(crate) use support::Supporting;
@@ -492,6 +493,8 @@ struct Session {
     unplaced: Vec<(Location, Mark)>,
     panels: Vec<Panel>,
     preparing: Vec<Preparing>,
+    /// The tracks of the restored session that are not open.
+    missing: Option<sessions::Missing>,
     /// The whole-genome view. Its panels show the main chromosomes, each by its length.
     genome: bool,
     /// The sample table that groups, sorts and colors the samples of the tracks.
@@ -555,6 +558,7 @@ impl Session {
             unplaced: Vec::new(),
             panels: Vec::new(),
             preparing: Vec::new(),
+            missing: None,
             genome: false,
             samples: None,
             figure: Figure::default(),
@@ -915,6 +919,8 @@ pub enum Message {
     TrackOpened(Result<Arc<Source>, String>),
     Prepare(Work),
     Preparing(u64, Preparation),
+    /// A track of the restored session that did not open, by its place in the session.
+    Missing(usize, Missed),
     TrackLoaded(u64, usize, usize, Region, Result<Arc<Loaded>, String>),
     NoticeDismissed,
     TrackMenu(u64, Point),
@@ -1285,6 +1291,9 @@ impl Genie {
             ..Self::default()
         };
         genie.check_folder();
+        if let Some(words) = folder.as_deref().and_then(settings::damage) {
+            genie.warn(words);
+        }
         let files: Vec<Location> = std::env::args_os()
             .skip(1)
             .map(|argument| match argument.to_str() {
@@ -1341,6 +1350,7 @@ impl Genie {
             Err(error) => {
                 self.pending.clear();
                 self.hubs_next.clear();
+                self.restoring = None;
                 self.fail(error);
                 return Task::none();
             }
@@ -1442,6 +1452,7 @@ impl Genie {
             Message::TrackOpened(result) => return self.track_opened(result),
             Message::Prepare(work) => return self.prepare(work, None),
             Message::Preparing(id, event) => return self.preparing(id, event),
+            Message::Missing(at, missed) => return self.missed(at, missed),
             Message::TrackLoaded(id, panel, contig, region, result) => {
                 return self.track_loaded((id, panel), contig, region, result);
             }
@@ -1842,9 +1853,9 @@ mod tests {
     use super::view::{DROP_HINT, SIGNAL_HINT, VARIANT_HINT, ZOOM_HINT};
     use super::{
         Address, Agreeing, Arranging, Caching, Celling, Copying, Drafting, Figuring, Filtering,
-        Genie, Isoforming, Lane, Lifting, Message, Offline, Output, Paletting, Paneling, Port,
-        Preparation, Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing, Status,
-        Surrounding, Sweep, Tabling, mouse_button, shortcut, window_event,
+        Genie, Isoforming, Lane, Lifting, Message, Missed, Offline, Output, Paletting, Paneling,
+        Port, Preparation, Ranging, Regions, Renaming, Repeating, Reviewing, Sampling, Splicing,
+        Status, Surrounding, Sweep, Tabling, mouse_button, shortcut, window_event,
     };
     use crate::card::Changes;
     use crate::export;
@@ -5915,6 +5926,107 @@ ORIGIN
         let _ = genie.update(Message::TrackChanged(b, Change::Up));
         let _ = genie.update(Message::TrackOpened(Ok(source("c.bed.gz"))));
         assert_eq!(names(&genie), ["b.bed.gz", "a.bed.gz", "c.bed.gz"]);
+        assert!(genie.restoring.is_none());
+    }
+
+    /// A track whose drive is away stays in the session with its name, its links and its labels.
+    /// Its lane opens it again or removes it.
+    #[test]
+    fn sessions_keep_the_tracks_that_do_not_open() {
+        let file = |name: &str| source(name).location.clone();
+        let mut saved = opened().saved().unwrap();
+        saved.tracks = ["away.bed.gz", "a.bed.gz", "gone.bed.gz"]
+            .map(|name| SavedTrack::plain(file(name)))
+            .to_vec();
+        saved.tracks[0].name = Some("Tumor".to_owned());
+        saved.tracks[1].over = Some(0);
+        saved.tracks[2].over = Some(1);
+        saved.labels = vec![crate::saved::SavedLabel {
+            track: 2,
+            locus: "chr1:11-20".to_owned(),
+            text: "a peak".to_owned(),
+            hue: None,
+            top: 0.0,
+            form: genie_core::Form::Bracket,
+        }];
+        let mut genie = Genie::default();
+        let _ = genie.restore(saved);
+        let _ = genie.update(Message::Opened(Ok(reference())));
+        let places = |genie: &Genie| -> Vec<usize> {
+            let session = genie.session.as_ref().unwrap();
+            session.not_open().map(|(at, _)| at).collect()
+        };
+        assert_eq!(places(&genie), [0, 1, 2]);
+        assert!(
+            !shows(&genie, "genie cannot open Tumor."),
+            "it can still open"
+        );
+        let _ = genie.update(Message::TrackOpened(Err("The drive is away.".to_owned())));
+        let _ = genie.update(Message::TrackOpened(Ok(source("a.bed.gz"))));
+        let _ = genie.update(Message::TrackOpened(Err("The drive is away.".to_owned())));
+        assert!(genie.restoring.is_none());
+        assert_eq!(places(&genie), [0, 2]);
+        assert!(shows(&genie, "genie cannot open Tumor."));
+        assert!(shows(&genie, "genie cannot open gone.bed.gz."));
+
+        let kept = genie.saved().unwrap();
+        let tracks: Vec<_> = (kept.tracks.iter())
+            .map(|track| (track.location.clone(), track.over))
+            .collect();
+        let wanted = [
+            (file("a.bed.gz"), Some(1)),
+            (file("away.bed.gz"), None),
+            (file("gone.bed.gz"), Some(0)),
+        ];
+        assert_eq!(tracks, wanted);
+        assert_eq!(kept.tracks[1].name.as_deref(), Some("Tumor"));
+        assert_eq!((kept.labels.len(), kept.labels[0].track), (1, 2));
+
+        let mut ui = simulator(genie.view());
+        ui.click("Try again").unwrap();
+        let messages: Vec<Message> = ui.into_messages().collect();
+        assert_eq!(messages, [Message::Missing(0, Missed::Retry)]);
+        let _ = genie.update(Message::Missing(0, Missed::Retry));
+        assert!(genie.restoring.is_some() && !shows(&genie, "Try again"));
+        let _ = genie.update(Message::TrackOpened(Ok(source("away.bed.gz"))));
+        let names: Vec<_> = (genie.session.as_ref().unwrap().tracks.iter())
+            .map(|track| track.name.clone())
+            .collect();
+        assert_eq!(names, ["Tumor", "a.bed.gz"]);
+        assert_eq!(places(&genie), [2]);
+        let _ = genie.update(Message::Missing(2, Missed::Remove));
+        assert_eq!(places(&genie), [] as [usize; 0]);
+        assert!(!shows(&genie, "Try again"));
+        let kept = genie.saved().unwrap();
+        assert_eq!((kept.tracks.len(), kept.labels.len()), (2, 0));
+    }
+
+    /// A file that somebody opens by hand gets the settings that the session has for it.
+    #[test]
+    fn a_track_that_did_not_open_keeps_its_settings_for_later() {
+        let mut saved = opened().saved().unwrap();
+        saved.tracks = vec![SavedTrack {
+            hue: Hue::Orange,
+            ..SavedTrack::plain(source("a.bed.gz").location.clone())
+        }];
+        let mut genie = Genie::default();
+        let _ = genie.restore(saved);
+        let _ = genie.update(Message::Opened(Ok(reference())));
+        let _ = genie.update(Message::TrackOpened(Err("The drive is away.".to_owned())));
+        let _ = genie.update(Message::TrackOpened(Ok(source("a.bed.gz"))));
+        let session = genie.session.as_ref().unwrap();
+        assert_eq!(session.tracks[0].hue, Hue::Orange);
+        assert_eq!(session.not_open().count(), 0);
+    }
+
+    /// The settings of a session whose reference did not open do not go to the next files.
+    #[test]
+    fn a_reference_that_does_not_open_ends_the_session() {
+        let saved = opened().saved().unwrap();
+        let mut genie = Genie::default();
+        let _ = genie.restore(saved);
+        assert!(genie.restoring.is_some());
+        let _ = genie.update(Message::Opened(Err("The file is gone.".to_owned())));
         assert!(genie.restoring.is_none());
     }
 

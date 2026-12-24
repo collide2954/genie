@@ -13,6 +13,55 @@ use crate::track::{ALL_SAMPLES, Options, Plot, Splice, Track};
 
 use super::{Genie, LAST, Message, Session};
 
+/// What somebody does with a track of a session that did not open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missed {
+    Retry,
+    Remove,
+}
+
+/// The tracks of the restored session that are not open, for example while their drive is away.
+/// They stay in the session, so a save does not lose them.
+#[derive(Debug)]
+pub(super) struct Missing {
+    saved: Saved,
+    /// The places of these tracks in the restored session.
+    places: Vec<usize>,
+}
+
+impl Missing {
+    /// No track is open when the reference of a session opens.
+    fn of(saved: &Saved) -> Self {
+        Self {
+            saved: saved.clone(),
+            places: (0..saved.tracks.len()).collect(),
+        }
+    }
+
+    /// The restored session, when it has a file that is not open.
+    pub(super) fn session_of(&self, location: &Location) -> Option<&Saved> {
+        let mut places = self.places.iter();
+        let has = places.any(|&at| self.saved.tracks[at].location == *location);
+        has.then_some(&self.saved)
+    }
+
+    /// Takes a track out, because it is open or because somebody removed it.
+    pub(super) fn forget(&mut self, location: &Location) {
+        let tracks = &self.saved.tracks;
+        self.places.retain(|&at| tracks[at].location != *location);
+    }
+
+    /// An open track with its links to the tracks that are not open.
+    fn links_of(&self, location: &Location) -> Option<SavedTrack> {
+        let missing = |at: usize| self.places.contains(&at);
+        let track = self.saved.tracks[self.saved.at(location)?].clone();
+        let depths = track.depths;
+        let mut track = track.linked(|at| missing(at).then_some(at));
+        track.depths = depths.filter(|&(one, other)| missing(one) || missing(other));
+        Some(track)
+    }
+}
+
 pub(super) fn local(
     location: &Location,
     genome: Option<&Genome>,
@@ -50,14 +99,32 @@ impl Session {
         locus.to_string()
     }
 
-    /// The labels and the notes with the places of their tracks. The places count the open tracks
-    /// first and then the tracks that genie prepares.
+    /// The tracks of the restored session that did not open, with their places in it. A track that
+    /// genie prepares is not one of them.
+    pub(super) fn not_open(&self) -> impl Iterator<Item = (usize, &SavedTrack)> {
+        let missing = self.missing.iter().flat_map(|missing| {
+            let tracks = &missing.saved.tracks;
+            missing.places.iter().map(move |&at| (at, &tracks[at]))
+        });
+        missing.filter(|(_, track)| {
+            let mut preparing = self.preparing.iter();
+            preparing.all(|item| item.location != track.location)
+        })
+    }
+
+    /// The files of the tracks that a save keeps. First are the open tracks, then the tracks that
+    /// genie prepares and then the tracks that did not open.
+    fn kept_files(&self) -> Vec<&Location> {
+        let open = self.tracks.iter().map(|track| &track.source.location);
+        let later = self.preparing.iter().map(|item| &item.location);
+        let missing = self.not_open().map(|(_, track)| &track.location);
+        open.chain(later).chain(missing).collect()
+    }
+
+    /// The labels and the notes with the places of their tracks in a save.
     fn on_tracks(&self) -> impl Iterator<Item = (usize, &Mark)> {
-        let at = |location: &Location| {
-            let open = self.tracks.iter().map(|track| &track.source.location);
-            let others = self.preparing.iter().map(|item| &item.location);
-            open.chain(others).position(|known| known == location)
-        };
+        let files = self.kept_files();
+        let at = move |location: &Location| files.iter().position(|known| *known == location);
         let placed = self.marks.all().iter().filter_map(|mark| {
             let track = mark.place.track()?;
             let at = self.tracks.iter().position(|other| other.id == track)?;
@@ -170,6 +237,7 @@ impl Genie {
             self.restoring = None;
             return;
         }
+        session.missing = Some(Missing::of(saved));
         session.reading = saved.reading;
         session.figure.clone_from(&saved.figure);
         let genome = saved.locus.as_deref().is_some_and(|locus| {
@@ -315,6 +383,64 @@ impl Genie {
         }
     }
 
+    /// The tracks of a session as a save keeps them, in the order of `kept_files`.
+    fn saved_tracks(&self, session: &Session) -> Vec<SavedTrack> {
+        let files = session.kept_files();
+        let moved = |saved: &Saved, track: SavedTrack| {
+            track.linked(|other| {
+                let location = &saved.tracks.get(other)?.location;
+                files.iter().position(|known| *known == location)
+            })
+        };
+        let missing = session.missing.as_ref();
+        let open = session.tracks.iter().map(|track| {
+            let mut kept = self.saved_track(&session.tracks, track);
+            let links = missing.and_then(|missing| {
+                let links = missing.links_of(&track.source.location)?;
+                Some(moved(&missing.saved, links))
+            });
+            if let Some(links) = links {
+                kept.take_links(links);
+            }
+            kept
+        });
+        let later = session.preparing.iter().map(|item| {
+            let known = item.saved.as_ref().and_then(|saved| {
+                let track = saved.tracks.get(saved.at(&item.location)?)?;
+                Some(moved(saved, track.clone()))
+            });
+            known.unwrap_or_else(|| SavedTrack::plain(item.location.clone()))
+        });
+        let away = session
+            .not_open()
+            .filter_map(|(_, track)| Some(moved(&missing?.saved, track.clone())));
+        open.chain(later).chain(away).collect()
+    }
+
+    /// Opens a track of the restored session again, or takes it out of the session.
+    pub(super) fn missed(&mut self, at: usize, missed: Missed) -> Task<Message> {
+        let session = self.session.as_mut();
+        let Some(missing) = session.and_then(|session| session.missing.as_mut()) else {
+            return Task::none();
+        };
+        let Some(track) = missing.saved.tracks.get(at) else {
+            return Task::none();
+        };
+        let location = track.location.clone();
+        match missed {
+            Missed::Remove => {
+                missing.forget(&location);
+                Task::none()
+            }
+            Missed::Retry if self.restoring.is_some() => Task::none(),
+            Missed::Retry => {
+                self.restoring = Some(missing.saved.clone());
+                self.waiting = 1;
+                self.open(location)
+            }
+        }
+    }
+
     pub(super) fn saved(&self) -> Option<Saved> {
         let session = self.session.as_ref()?;
         Some(Saved {
@@ -323,17 +449,7 @@ impl Genie {
             genome: session.reference.genome.clone(),
             locus: Some(session.loci(Counting::One)),
             reading: session.reading,
-            tracks: session
-                .tracks
-                .iter()
-                .map(|track| self.saved_track(&session.tracks, track))
-                .chain(session.preparing.iter().map(|item| {
-                    let saved = item.saved.as_ref();
-                    saved
-                        .and_then(|saved| saved.tracks.get(saved.at(&item.location)?).cloned())
-                        .unwrap_or_else(|| SavedTrack::plain(item.location.clone()))
-                }))
-                .collect(),
+            tracks: self.saved_tracks(session),
             regions: session
                 .marks
                 .ranges()

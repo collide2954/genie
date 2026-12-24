@@ -936,6 +936,8 @@ A session keeps the reference, tracks, view, regions, track hubs and sample tabl
 
 If a file is in the folder of the session file, the session file has its path relative to that folder.
 
+If a track of the session does not open, for example because its drive is away, its lane says so. The session keeps the track with its settings and its notes. Click **Try again** to open it, or click the cross to remove it from the session.
+
 ## Export
 
 To save the view, push Ctrl+E (Cmd+E on macOS) or click the camera button. The export dialog opens. It has these settings:
@@ -990,7 +992,7 @@ genie report calls.vcf.gz report.html reads.bam genes.gtf.gz --genome genome.fa
 genie report calls.vcf.gz report.html --session work.genie --fields DP,AF
 ```
 
-- The first file is a VCF or BCF file, and the second one is the page. The other files are tracks. A BAM or CRAM file needs its index next to it.
+- The first file is a VCF or BCF file. The second one is the page, whose name ends in `.html`. The other files are tracks. A BAM or CRAM file needs its index next to it.
 - `--genome` takes a FASTA or 2bit file, or the name of a genome in the start view, such as `hg38`. With `--session`, the report has the tracks of the session with their settings. When the session has the variant file, the filter of its track counts.
 - `--fields` adds a column for each INFO key in the list. `--around BASES` sets the bases on each side of a variant, from 20 to 10,000. `--most ROWS` sets the most rows. `--title TEXT` sets the title.
 - The web viewer takes about 2.4 MB of the page. The reads take most of the rest. A report with deep reads and a large number of rows can be too large for a browser.
@@ -1016,7 +1018,7 @@ The command to use depends on how you got genie:
 - The title of an image is the name of its region. For a region without a name, the title is that of the session. The scale bar and the annotations follow the session too. To set them, use the export dialog and save the session.
 - `--width POINTS` sets the width of the view, from 200 to 4,096 (default 1,280). A PNG image has two pixels for each point. `--theme dark` uses the dark theme. The default is light. `--format svg` saves SVG images. The default is PNG.
 - genie writes one line for each region. If genie cannot make an image for a region, it writes the reason and continues with the next region.
-- The exit code is 0 if genie saved all images, and 1 if one or more images are missing. It is 2 if the command is not correct.
+- The exit code is 0 if genie saved all images with all tracks. It is 1 if an image, a track or another file of the session is missing. It is 2 if the command is not correct.
 
 ## Web viewer
 

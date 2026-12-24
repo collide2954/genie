@@ -184,6 +184,9 @@ impl Genie {
             }
             Preparation::Stop => {
                 let item = session.preparing.remove(at);
+                if let Some(missing) = &mut session.missing {
+                    missing.forget(&item.location);
+                }
                 if let Some((reply, _)) = &item.reply {
                     reply.send(prepare::STOPPED);
                 }
@@ -1050,7 +1053,11 @@ impl Genie {
         let mut track = Track::new(id, Arc::clone(source), &session.reference.assembly);
         track.name = name;
         let (mut lift, mut cells) = (None, None);
-        if let Some(saved) = &self.restoring {
+        // A file that did not open with its session can still open later, by hand.
+        let later = session.missing.as_ref();
+        let later = later.and_then(|missing| missing.session_of(&source.location));
+        let later = later.filter(|_| self.restoring.is_none()).cloned();
+        if let Some(saved) = self.restoring.as_ref().or(later.as_ref()) {
             let place = saved.at(&source.location);
             if let Some(found) = place.map(|at| &saved.tracks[at]) {
                 lift = apply_saved(&mut track, found);
@@ -1080,6 +1087,9 @@ impl Genie {
             session.tracks.push(track);
         }
         session.place_marks(id, &source.location);
+        if let Some(missing) = &mut session.missing {
+            missing.forget(&source.location);
+        }
         let mut tasks = vec![self.fetch_features()];
         if let Some((location, column)) = cells {
             tasks.push(self.open_cells(id, location, Some(column)));

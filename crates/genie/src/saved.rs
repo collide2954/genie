@@ -252,6 +252,30 @@ impl SavedTrack {
             species: None,
         }
     }
+
+    /// The track with its links at the new places of the other tracks. A link to a track without
+    /// a new place goes.
+    pub fn linked(mut self, place: impl Fn(usize) -> Option<usize>) -> Self {
+        self.over = self.over.and_then(&place);
+        self.compare = (self.compare).and_then(|(at, operation)| Some((place(at)?, operation)));
+        self.phase = (self.phase).and_then(|(at, sample)| Some((place(at)?, sample)));
+        self.depths = (self.depths).and_then(|(one, other)| Some((place(one)?, place(other)?)));
+        self.splice_with = self.splice_with.and_then(&place);
+        self.against = self.against.and_then(&place);
+        self
+    }
+
+    /// Takes the links of another state of the track where this state has none.
+    pub fn take_links(&mut self, other: Self) {
+        self.over = self.over.or(other.over);
+        self.compare = self.compare.or(other.compare);
+        self.phase = self.phase.take().or(other.phase);
+        self.depths = self.depths.or(other.depths);
+        self.against = self.against.or(other.against);
+        if self.plot.splicing.is_none() {
+            self.splice_with = self.splice_with.or(other.splice_with);
+        }
+    }
 }
 
 /// The keys of the parts of exported images that somebody can turn off.
@@ -1133,7 +1157,7 @@ mod tests {
     use genie_render::alignments::Look;
     use genie_render::features::Mode;
     use genie_render::scene::Hue;
-    use genie_render::signal::{Scale, Style};
+    use genie_render::signal::{Operation, Scale, Style};
 
     use genie_formats::fields::{Rule, Test};
 
@@ -1395,6 +1419,48 @@ mod tests {
             samples: Some(Location::File(base().join("groups.tsv"))),
             figure: Figure::default(),
         }
+    }
+
+    #[test]
+    fn links_follow_the_tracks_to_their_new_places() {
+        let track = || SavedTrack {
+            over: Some(0),
+            compare: Some((1, Operation::Difference)),
+            phase: Some((2, "NA1".to_owned())),
+            depths: Some((0, 3)),
+            splice_with: Some(3),
+            against: Some(1),
+            ..SavedTrack::plain(Location::File(PathBuf::from("a.bw")))
+        };
+        let moved = track().linked(|at| (at != 1).then_some(at + 10));
+        let wanted = SavedTrack {
+            over: Some(10),
+            compare: None,
+            phase: Some((12, "NA1".to_owned())),
+            depths: Some((10, 13)),
+            splice_with: Some(13),
+            against: None,
+            ..track()
+        };
+        assert_eq!(moved, wanted);
+        assert_eq!(track().linked(|at| (at != 3).then_some(at)).depths, None);
+        assert_eq!(track().linked(|at| (at != 0).then_some(at)).depths, None);
+
+        let mut kept = moved;
+        kept.take_links(track());
+        let both = SavedTrack {
+            compare: Some((1, Operation::Difference)),
+            against: Some(1),
+            ..wanted
+        };
+        assert_eq!(kept, both);
+        let mut plain = SavedTrack::plain(track().location);
+        plain.take_links(track());
+        assert_eq!(plain, track());
+        let mut groups = SavedTrack::plain(track().location);
+        groups.plot.splicing = Some(crate::track::Splice::Groups);
+        groups.take_links(track());
+        assert_eq!(groups.splice_with, None);
     }
 
     #[test]

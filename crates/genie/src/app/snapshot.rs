@@ -136,7 +136,8 @@ pub(super) fn image_names(entries: &[Entry], extension: &str) -> Vec<String> {
         .collect()
 }
 
-/// Saves the images of a request, with the indexes and copies in a cache folder.
+/// Saves the images of a request, with the indexes and copies in a cache folder. The result is the
+/// number of the images and the files that are missing.
 pub(super) fn run(
     request: &Request,
     cache: Option<PathBuf>,
@@ -156,7 +157,7 @@ pub(super) fn run(
     } else {
         Appearance::Light
     };
-    genie.open_now(saved, report)?;
+    let mut failed = genie.open_now(saved, report)?;
     let _ = genie.update(Message::Resized(request.width));
     fs::create_dir_all(&request.folder).map_err(|error| {
         format!(
@@ -165,7 +166,6 @@ pub(super) fn run(
         )
     })?;
     let count = regions.len();
-    let mut failed = 0;
     let extension = if request.svg { "svg" } else { "png" };
     let names = image_names(&regions, extension);
     let title = genie
@@ -209,21 +209,24 @@ fn read_regions(path: &Path) -> Result<Vec<Entry>, String> {
 }
 
 impl Genie {
+    /// Opens a session with all of its files, before anything else goes on. The result is the
+    /// number of its files that did not open. The report has a line about each of them.
     pub(super) fn open_now(
         &mut self,
-        saved: Saved,
+        mut saved: Saved,
         report: &mut dyn FnMut(String),
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
+        let mut failed = 0;
         let genome = saved.genome.as_deref().and_then(genome::find);
         let folder = genome
             .as_ref()
             .zip(self.cache.as_ref())
             .map(|(genome, cache)| genome.folder(cache));
-        let tracks: Vec<Location> = saved
-            .tracks
-            .iter()
-            .map(|track| local(&track.location, genome.as_ref(), folder.as_deref()))
-            .collect();
+        for track in &mut saved.tracks {
+            track.location = local(&track.location, genome.as_ref(), folder.as_deref());
+        }
+        let tracks = saved.tracks.iter().map(|track| track.location.clone());
+        let tracks: Vec<Location> = tracks.collect();
         let cache = self.cache.clone();
         let reference = match (&genome, &folder, &saved.sizes) {
             (Some(genome), Some(folder), _) => genome::open(genome, folder, SystemTime::now())?,
@@ -253,6 +256,7 @@ impl Genie {
             if track::is_motifs(&location) {
                 let set = super::motifs::read(&location).map(Arc::new);
                 if let Err(error) = &set {
+                    failed += 1;
                     report(super::cannot_open(
                         &format!("the motifs {}", location.name()),
                         error,
@@ -264,6 +268,7 @@ impl Genie {
             let name = location.name();
             let result = self.open_track_now(location, report).map(Arc::new);
             if let Err(error) = &result {
+                failed += 1;
                 report(super::cannot_open(&format!("the track {name}"), error));
             }
             let _ = self.update(Message::TrackOpened(result));
@@ -271,6 +276,7 @@ impl Genie {
         if let Some(location) = samples {
             let result = super::samples::read(&location).map(Arc::new);
             if let Err(error) = &result {
+                failed += 1;
                 report(error.clone());
             }
             let opened = Sampling::Opened(location, result);
@@ -289,12 +295,13 @@ impl Genie {
             };
             let result = super::cells::read(&table).map(Arc::new);
             if let Err(error) = &result {
+                failed += 1;
                 report(error.clone());
             }
             let opened = Celling::Opened(id, table, result, Some(column));
             let _ = self.update(Message::Cells(opened));
         }
-        Ok(())
+        Ok(failed)
     }
 
     fn open_track_now(
@@ -538,6 +545,34 @@ mod tests {
             svg.starts_with("<svg") && svg.contains(">geneA</text>"),
             "{svg}"
         );
+    }
+
+    /// The images without a track are saved, but the exit code tells that something is missing.
+    #[test]
+    fn snapshots_without_a_track_count_it() {
+        let scratch = Scratch::new("snapshot-missing");
+        scratch.file("ref.fa", format!(">chr1\n{}\n", "ACGT".repeat(250)));
+        scratch.file("ref.fa.fai", FAI);
+        let session = scratch.file(
+            "work.genie",
+            "[session]\nreference = ref.fa\n[track]\nfile = none.bed\n",
+        );
+        let regions = scratch.file("regions.bed", "chr1\t0\t50\n");
+        let folder = session.with_file_name("pictures");
+        let request = Request {
+            session,
+            regions,
+            folder: folder.clone(),
+            width: 400.0,
+            dark: false,
+            svg: true,
+        };
+        let mut lines = Vec::new();
+        assert_eq!(run(&request, &mut |line| lines.push(line)), Ok(1));
+        assert!(lines[0].starts_with("genie cannot open"), "{lines:?}");
+        assert!(lines[0].contains("none.bed"), "{lines:?}");
+        assert_eq!(lines[1..], ["Saved chr1_1-50.svg (1 of 1)."]);
+        assert!(folder.join("chr1_1-50.svg").is_file());
     }
 
     #[test]
