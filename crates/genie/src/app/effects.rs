@@ -18,6 +18,10 @@ use crate::track::{self, Content, Source, domains};
 const SHOWN: usize = 3;
 /// The longest part of a contig that genie reads at once for the coding parts.
 const WHOLE: u64 = 4_000_000;
+/// The longest reference allele that genie compares with the genome in view, and the longest one
+/// that a card shows with it.
+const COMPARED: usize = 1_000;
+const WRITTEN: usize = 10;
 /// How far a transcript can be from a variant and still have a splice site at it.
 const NEAR: u64 = 2;
 
@@ -104,9 +108,6 @@ impl Genie {
             code: Some(code),
             changes: Changes::default(),
         };
-        if transcripts.is_empty() {
-            return Task::none();
-        }
         let reference = Arc::clone(&session.reference);
         Task::perform(
             async move {
@@ -233,8 +234,34 @@ fn plain(allele: &str) -> bool {
     !allele.is_empty() && allele.bytes().all(|base| b"ACGTNacgtn".contains(&base))
 }
 
+/// The line of a variant whose reference allele is not what the genome in view has at its place.
+/// Its file is for another genome, or a lift moved it to a place with other bases.
+fn unlike(reference: &Reference, contig: usize, site: &Site) -> Option<String> {
+    let own = site.reference.as_bytes();
+    if own.len() > COMPARED {
+        return None;
+    }
+    let start = site.span.start();
+    let place = Region::between(start, start + own.len() as u64);
+    let here = reference.fetch(contig, place).ok()?;
+    let is_base = |base: u8| b"ACGT".contains(&base.to_ascii_uppercase());
+    let differs = |(one, other): (&u8, &u8)| {
+        is_base(*one) && is_base(*other) && !one.eq_ignore_ascii_case(other)
+    };
+    if !own.iter().zip(&here).any(differs) {
+        return None;
+    }
+    let here = String::from_utf8_lossy(&here).to_ascii_uppercase();
+    Some(if own.len() <= WRITTEN {
+        format!("The genome has {here} here, not {}", site.reference)
+    } else {
+        "The genome has other bases here than the reference allele".to_owned()
+    })
+}
+
 /// The changes of a variant on transcripts with their IDs, with the bases of the reference and
-/// the genetic code of its contig. A change of a codon has its domain.
+/// the genetic code of its contig. A change of a codon has its domain. A variant with another
+/// reference allele than the genome has no changes, and a line tells why.
 fn compute(
     reference: &Reference,
     (contig, code): (usize, Code),
@@ -244,6 +271,12 @@ fn compute(
 ) -> Changes {
     if !plain(&site.reference) {
         return Changes::default();
+    }
+    if let Some(line) = unlike(reference, contig, site) {
+        return Changes {
+            lines: vec![line],
+            others: 0,
+        };
     }
     let bases = Bases {
         reference,
@@ -539,5 +572,61 @@ mod tests {
         );
         let changes = compute(&reference, on, &site(&["*"]), found, &[]);
         assert_eq!(changes, Changes::default());
+    }
+
+    /// A variant of a file for another genome can have a reference allele that the genome does not
+    /// have. Its changes would be wrong, so its card has the two alleles in place of them.
+    #[test]
+    fn a_reference_allele_that_the_genome_does_not_have_shows_in_the_card() {
+        let reference = reference();
+        let span = Region::between(95_000, 95_060);
+        let transcript = Feature::new("T1", span, Strand::Forward).with_blocks(vec![span]);
+        let ids = ["T1".to_owned()];
+        let found = (slice::from_ref(&transcript), &ids[..]);
+        let site = |bases: &str| Site {
+            contig: "chr1".to_owned(),
+            span: Region::between(95_004, 95_005),
+            reference: bases.to_owned(),
+            alternates: vec!["A".to_owned(), "C".to_owned()],
+        };
+        let lines = |site: &Site| compute(&reference, (0, Code::Standard), site, found, &[]).lines;
+        let here = reference.fetch(0, Region::between(95_004, 95_024)).unwrap();
+        let here = String::from_utf8(here).unwrap().to_ascii_uppercase();
+        let other = |base: u8| if base == b'A' { 'C' } else { 'A' };
+        let wrong = |count: usize| -> String { here.bytes().take(count).map(other).collect() };
+        assert_eq!(
+            lines(&site(&wrong(1))),
+            [format!(
+                "The genome has {} here, not {}",
+                &here[..1],
+                wrong(1)
+            )]
+        );
+        assert_eq!(
+            lines(&site(&wrong(10))),
+            [format!(
+                "The genome has {} here, not {}",
+                &here[..10],
+                wrong(10)
+            )]
+        );
+        assert_eq!(
+            lines(&site(&wrong(11))),
+            ["The genome has other bases here than the reference allele"]
+        );
+        for same in [
+            here[..1].to_lowercase(),
+            "N".to_owned(),
+            here[..11].to_owned(),
+        ] {
+            let found = lines(&site(&same));
+            assert!(
+                found.iter().all(|line| !line.starts_with("The genome")),
+                "{same}: {found:?}"
+            );
+        }
+        let long = "A".repeat(1_001);
+        let found = lines(&site(&long));
+        assert!(found.iter().all(|line| !line.starts_with("The genome")));
     }
 }

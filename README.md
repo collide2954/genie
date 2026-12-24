@@ -563,6 +563,7 @@ A table under the tracks counts the reads that have each variant of a file, in e
 
 - Open the variant file and the read files. Right-click the variant track and click **Variant reads**. The palette also has **Show the reads with each variant**. The table has the variants that pass the filter of the track, up to 5,000.
 - Each read track has a column, for example "38.3 % · 23 of 60". So 23 of the 60 reads there have an alternate allele. genie compares the bases of a read with the alleles of the variant, also for insertions and deletions. An aligner can put an insertion or a deletion in a repeat at another place. Such a read does not count for the variant.
+- The two reads of a pair show one molecule. They count as one read where both have the variant, and they do not count when they have different alleles.
 - Click the name of the normal sample after **Normal**. genie picks a track with `normal`, `germline`, `control` or `blood` in its name. The column **Found** then compares it with the other tracks:
   - **Only in others** is a variant with 3 reads or more, and 5 % or more of the reads, in another track. The normal sample has 8 reads or more there, and 2 % of them or less have the variant.
   - **In normal** is a variant with 3 reads or more, and 5 % or more of the reads, in the normal sample.
@@ -577,7 +578,7 @@ A table under the tracks counts the reads that have each variant of a file, in e
 genie can call the small variants of the reads in view. This is for a look at a gene or an amplicon. For a whole genome, use a caller such as DeepVariant, Clair3 or GATK.
 
 - Go to a region of up to 100,000 bases. Right-click a read track and click **Call variants**. The palette also has **Call the variants of the reads in view**. The substitutions, insertions and deletions open as a variant track with the genotype of the sample. When more than one locus is in view, genie calls the first one.
-- The calls use the reads that the track shows, with its MAPQ floor and its filters, and without down-sampling. Secondary alignments and bases with a quality under 10 do not count.
+- The calls use the reads that the track shows, with its MAPQ floor and its filters, and without down-sampling. Secondary alignments and bases with a quality under 10 do not count. The two reads of a pair count as one where they overlap.
 - The genotype is the one that explains the reads best, for a genome with two copies. A place needs 3 reads and 12 % of the reads with another allele. An insertion or a deletion in a repeat stands at its leftmost place, and the reads must go over the whole repeat. In a long repeat, sequencers make more errors and people differ more often, and genie counts both.
 - When the reads have haplotypes, for example from HP tags, and the reads of each haplotype agree, the genotype is phased. The first allele is the one of haplotype 1.
 - A card shows the reads with each allele on the two strands and of the two haplotypes. The column **Filter** has PASS or a reason for care. `LowQual` is a quality under 20, and `LowDepth` is fewer than 8 reads. `StrandBias` means that all reads with the allele are on one strand and the others are not. `Repeat` is a gap in a repeat of 9 copies or more, with a genotype quality under 20.
@@ -734,6 +735,7 @@ The consensus of some reads is the sequence that most of them have. With the rea
 - An insertion needs 3 reads, and more than half of the reads over its place. An aligner can put a long insertion at another place of a repeat in each read. So genie counts insertions of 10 bases or more as one when each is 50 bases or less from the next. The consensus has the bases that most of the insertions have.
 - Put the pointer on a lane to see what the reads of the group have at a place, as "A > T · 13 of 14 reads".
 - **Save the consensus…** in the track menu saves the part in view. A file with the extension `.fa` gets the bases of each lane. A file with the extension `.tsv` gets a row for each change of the reference, with the alleles as in a VCF file.
+- The two reads of a pair count as one where they overlap.
 - genie uses the reads that the track loads. So the filter of the track, **MAPQ ≥** and **Down-sample** can change the consensus. The qualities of the bases do not count.
 - Sessions, images and undo keep the lanes.
 
@@ -890,7 +892,8 @@ Click **Synteny view** in the bar of the dot plot to see the same alignments in 
 A chain file moves data from the places of one assembly to the places of a different assembly, for example from hg19 to hg38. UCSC has chain files in the `liftOver` folder of each genome, for example `hg19ToHg38.over.chain.gz`.
 
 - Right-click a track and click **Lift over…**. Then open a chain file from the assembly of the track to the assembly in view, plain or compressed with gzip. The chain file and the data file can name the chromosomes differently, for example `chr1` and `1`.
-- genie reads only the parts of the data file that align with the view. Each feature, variant, value, link, segment and dot goes to its place in view. The place is the span from its first to its last aligned base, on the chain that aligns the most of its bases. If that chain aligns less than half of its bases, genie does not show it. Exons and coding parts move with their feature. The chain can align the two assemblies on opposite strands. Then a feature changes its strand, and a variant shows the reverse complement of its alleles.
+- genie reads only the parts of the data file that align with the view. Each feature, variant, value, link, segment and dot goes to its place in view. The place is the span from its first to its last aligned base, on the chain that aligns the most of its bases. If that chain aligns less than half of its bases, genie does not show it. Exons and coding parts move with their feature. If an exon does not move, the card of the feature has the number of the exons that did, and genie finds no protein changes on it. The chain can align the two assemblies on opposite strands. Then a feature changes its strand, and a variant shows the reverse complement of its alleles.
+- The genome in view can have other bases at a variant than its file, for example after a lift. The card of the variant then shows the bases of the genome in place of the protein changes.
 - The locus box finds the feature names and the variant IDs of a lifted track at their new places.
 - genie cannot lift read tracks, Hi-C tracks and species tracks. A lifted track does not have **Next feature** and **Previous feature**.
 - Click **Remove lift** in the track menu to show the data at its own places again.

@@ -76,6 +76,13 @@ pub fn coding(feature: &Feature, counting: Counting) -> Option<String> {
     Some(format!("Coding {}", counting.range(coding)))
 }
 
+/// The line of a feature that a lift did not move as a whole.
+fn lost(feature: &Feature) -> Option<String> {
+    let blocks = feature.blocks().len();
+    let all = blocks + feature.lost();
+    (feature.lost() > 0).then(|| format!("The lift moved {blocks} of {all} exons"))
+}
+
 /// The title and the lines of the card of a feature.
 pub fn feature_words(feature: &Feature, counting: Counting) -> (String, Vec<String>) {
     let title = if feature.name().is_empty() {
@@ -85,6 +92,7 @@ pub fn feature_words(feature: &Feature, counting: Counting) -> (String, Vec<Stri
     };
     let mut lines = vec![facts(feature)];
     lines.extend(coding(feature, counting));
+    lines.extend(lost(feature));
     (title, lines)
 }
 

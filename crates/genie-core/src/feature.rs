@@ -20,6 +20,7 @@ pub struct Feature {
     extra: String,
     id: Option<String>,
     frame: u8,
+    lost: usize,
 }
 
 impl Feature {
@@ -34,6 +35,7 @@ impl Feature {
             extra: String::new(),
             id: None,
             frame: 0,
+            lost: 0,
         }
     }
 
@@ -102,6 +104,28 @@ impl Feature {
         self
     }
 
+    /// Moves a feature to another place, without its blocks and its coding part. It keeps all
+    /// that does not depend on the place.
+    #[must_use]
+    pub fn moved(mut self, span: Region, strand: Strand) -> Self {
+        self.span = span;
+        self.strand = strand;
+        self.blocks = Vec::new();
+        self.coding = Some(span);
+        self
+    }
+
+    /// Sets the number of blocks that a lift to another assembly found no place for.
+    #[must_use]
+    pub fn with_lost(mut self, lost: usize) -> Self {
+        self.lost = lost;
+        self
+    }
+
+    pub fn lost(&self) -> usize {
+        self.lost
+    }
+
     /// The bases of the first codon that the transcript lacks, from 0 to 2.
     pub fn frame(&self) -> u8 {
         self.frame
@@ -144,6 +168,27 @@ mod tests {
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
+    }
+
+    #[test]
+    fn a_moved_feature_keeps_what_does_not_depend_on_its_place() {
+        let gene = Feature::new("T1", region(10, 50), Strand::Forward)
+            .with_label("GENE1")
+            .with_blocks(vec![region(10, 20), region(40, 50)])
+            .with_coding(Some(region(15, 45)))
+            .with_frame(2)
+            .with_color(Some([1, 2, 3]))
+            .with_extra("x\ty");
+        let moved = gene.moved(region(100, 140), Strand::Reverse).with_lost(1);
+        assert_eq!((moved.name(), moved.id()), ("GENE1", Some("T1")));
+        assert_eq!(
+            (moved.span(), moved.strand()),
+            (region(100, 140), Strand::Reverse)
+        );
+        assert_eq!(moved.blocks(), [region(100, 140)]);
+        assert_eq!(moved.coding(), Some(region(100, 140)));
+        assert_eq!((moved.frame(), moved.color()), (2, Some([1, 2, 3])));
+        assert_eq!((moved.extra(), moved.lost()), ("x\ty", 1));
     }
 
     #[test]

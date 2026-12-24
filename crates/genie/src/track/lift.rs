@@ -298,7 +298,8 @@ impl Lifted {
 }
 
 /// A feature with its span, exons and coding part on the assembly in view. On the
-/// reverse strand of the chain, the feature changes strand.
+/// reverse strand of the chain, the feature changes strand. An exon that the chains do not move
+/// leaves the feature, which then has the number of such exons.
 fn lifted_feature(
     feature: &Feature,
     (span, reverse): (Region, bool),
@@ -311,15 +312,12 @@ fn lifted_feature(
         .filter_map(|block| place(*block).map(|(block, _)| block))
         .collect();
     blocks.sort_by_key(|block| block.start());
+    let lost = feature.blocks().len() - blocks.len();
     let coding = feature
         .coding()
         .and_then(|coding| place(coding).map(|(coding, _)| coding));
-    Feature::new(feature.name(), span, strand)
-        .with_blocks(blocks)
-        .with_coding(coding)
-        .with_frame(feature.frame())
-        .with_color(feature.color())
-        .with_extra(feature.extra())
+    let moved = feature.clone().moved(span, strand).with_blocks(blocks);
+    moved.with_coding(coding).with_lost(lost)
 }
 
 /// A variant at its span on the assembly in view. On the reverse strand of the chain, its
@@ -507,8 +505,19 @@ mod tests {
             moved.blocks(),
             [Region::between(1_600, 1_620), Region::between(1_680, 1_700)]
         );
+        assert_eq!(moved.lost(), 0);
         let flipped = lifted_feature(&gene, (Region::between(10, 20), true), &place);
         assert_eq!(flipped.strand(), Strand::Reverse);
+        // The chains end at 3,000, so the last exon has no place. The transcript keeps its ID.
+        let long = Feature::new("T1", Region::between(1_500, 3_200), Strand::Forward)
+            .with_label("geneB")
+            .with_blocks(vec![
+                Region::between(1_500, 1_520),
+                Region::between(3_100, 3_200),
+            ]);
+        let moved = lifted_feature(&long, (Region::between(1_600, 3_100), false), &place);
+        assert_eq!(moved.blocks(), [Region::between(1_600, 1_620)]);
+        assert_eq!((moved.lost(), moved.id()), (1, Some("T1")));
         let variant = Variant {
             id: "rs1".to_owned(),
             span: Region::between(100, 102),

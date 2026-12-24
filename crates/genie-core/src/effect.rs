@@ -1205,9 +1205,10 @@ impl fmt::Display for Name {
 
 /// Whether a feature is a transcript with a coding sequence. It must have a strand, exons or a
 /// coding part that is not all of it, and whole codons after the first one. The coding part of a
-/// plain interval, for example from a BED file with 6 columns, is all of the interval.
+/// plain interval, for example from a BED file with 6 columns, is all of the interval. A transcript
+/// that lost an exon in a lift has another protein.
 pub fn readable(transcript: &Feature) -> bool {
-    let Some(coding) = transcript.coding() else {
+    let Some(coding) = transcript.coding().filter(|_| transcript.lost() == 0) else {
         return false;
     };
     let shaped = transcript.has_blocks() || coding != transcript.span();
@@ -2150,6 +2151,7 @@ mod tests {
         assert!(readable(&transcript(Strand::Reverse)));
         assert!(!readable(&transcript(Strand::Unknown)));
         assert!(!readable(&transcript(Strand::Forward).with_coding(None)));
+        assert!(!readable(&transcript(Strand::Forward).with_lost(1)));
         let partial = transcript(Strand::Forward).with_coding(Some(Region::between(106, 225)));
         assert!(!readable(&partial));
         let interval = Feature::new("ENHANCER", Region::between(100, 160), Strand::Forward);
