@@ -557,7 +557,15 @@ mod tests {
             found(&reads),
             [Some(4), Some(3), None, Some(1), Some(0), None]
         );
-        for flags in [two | SECONDARY, two | SUPPLEMENTARY, SECOND, one, PAIRED] {
+        let others = [
+            two | SECONDARY,
+            two | SUPPLEMENTARY,
+            SECOND,
+            one,
+            one | REVERSE,
+            PAIRED,
+        ];
+        for flags in others {
             let reads = [read("a", one), read("a", flags), read("a", two)];
             let wanted = if flags == PAIRED {
                 [Some(1), Some(0), None]

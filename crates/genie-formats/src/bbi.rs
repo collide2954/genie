@@ -1187,6 +1187,14 @@ mod tests {
         assert_eq!(size("chr9", 0, 100), 0);
     }
 
+    #[test]
+    fn contigs_have_their_lengths() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/genes.bb");
+        let index = Index::read(&mut std::fs::File::open(path).unwrap()).unwrap();
+        assert_eq!(index.length("chr2"), Some(3_000_000));
+        assert_eq!(index.length("chr9"), None);
+    }
+
     /// A page of the web viewer asks a server for these parts before it reads them. The tree of
     /// their places comes first.
     #[test]

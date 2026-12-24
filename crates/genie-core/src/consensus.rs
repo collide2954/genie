@@ -825,6 +825,14 @@ mod tests {
         reads.truncate(3);
         reads.extend(beside);
         assert_eq!(found(&reads), [(4, 3, 4)]);
+        // A read that starts at the insertion does not go over it. In the last pair, the first
+        // read starts there and the second one goes over it.
+        for (first, second, count) in [(6, 4, 3), (0, 4, 3), (4, 2, 4)] {
+            let short = |start: u64| read(start, &[(Op::Match, 3)], b"CGT");
+            reads.truncate(3);
+            reads.extend(pair([short(first), short(second)]));
+            assert_eq!(found(&reads), [(4, 3, count)], "{first} {second}");
+        }
     }
 
     /// The part of a read before an intron and the part after it count, but the intron does not.

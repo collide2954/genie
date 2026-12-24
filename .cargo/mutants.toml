@@ -6,6 +6,12 @@ minimum_test_timeout = 100
 # No test needs to see these faults. They change no result, or they take more time for a result
 # that is at least as good.
 exclude_re = [
+    # The flags have no bits in common.
+    'src/alignment\.rs.* replace \| with \^ in partners',
+    # A read is not its own partner, and each of the two reads can stand for the pair.
+    'src/calling\.rs.* replace < with <= in earlier',
+    'src/calling\.rs.* replace > with (<|>=) in gap$',
+    'src/support\.rs.* replace < with (<=|>) in Support::of',
     # The numbers have no bits in common, so ^ joins them as | does.
     'src/bam\.rs.* replace \| with \^ in encode',
     'src/leb128\.rs.* replace \| with \^ in push',

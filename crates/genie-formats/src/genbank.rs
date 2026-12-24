@@ -880,6 +880,44 @@ SQ   Sequence 30 BP; 8 A; 7 C; 7 G; 8 T; 0 other;
         }
     }
 
+    /// A gene without a CDS shows its locus tag under its name. The ID of a transcript is for RNA
+    /// features.
+    #[test]
+    fn features_have_the_ids_of_their_kind() {
+        let text = "\
+LOCUS       chrT                      20 bp    DNA     linear   CON 01-JAN-2020
+FEATURES             Location/Qualifiers
+     gene            1..5
+                     /gene=\"abc\"
+                     /locus_tag=\"T_001\"
+     gene            6..10
+                     /locus_tag=\"T_002\"
+     misc_feature    11..15
+                     /note=\"a site\"
+                     /transcript_id=\"NM_1.1\"
+     ncRNA           16..20
+                     /gene=\"def\"
+                     /transcript_id=\"NR_1.1\"
+ORIGIN
+        1 acgtacgtac gtacgtacgt
+//
+";
+        let records = read(text.as_bytes()).unwrap();
+        let features = records[0].features.iter();
+        let found: Vec<_> = features
+            .map(|feature| (feature.name(), feature.id()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("abc", Some("T_001")),
+                ("T_002", None),
+                ("a site", None),
+                ("def", Some("NR_1.1")),
+            ]
+        );
+    }
+
     #[test]
     fn genes_join_their_cds_and_other_features_stay_apart() {
         let records = read(VIRUS.as_bytes()).unwrap();
