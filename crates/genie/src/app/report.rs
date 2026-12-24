@@ -152,6 +152,13 @@ impl Request {
         if found.files.len() < 2 {
             return Err(wrong("Give a VCF or BCF file and the name of the page."));
         }
+        // The page would replace a file of reads whose name stands in its place.
+        if !crate::page::is_html(&found.files[1]) {
+            let name = file_name(&found.files[1]);
+            return Err(wrong(&format!(
+                "The second file is the page, but {name} does not end in .html."
+            )));
+        }
         if found.genome.is_some() == found.session.is_some() {
             return Err(wrong("Give a genome or a session."));
         }
@@ -673,14 +680,18 @@ mod tests {
         for words in [
             &["calls.vcf", "report.html"][..],
             &["calls.vcf", "--genome", "hg38"],
-            &["a", "b", "--genome", "hg38", "--session", "work.genie"],
-            &["a", "b", "--genome"],
-            &["a", "b", "--genome", "hg38", "--around", "5"],
-            &["a", "b", "--genome", "hg38", "--most", "none"],
-            &["a", "b", "--genome", "hg38", "--color", "red"],
+            &["a", "b.html", "--genome", "hg38", "--session", "work.genie"],
+            &["a", "b.html", "--genome"],
+            &["a", "b.html", "--genome", "hg38", "--around", "5"],
+            &["a", "b.html", "--genome", "hg38", "--most", "none"],
+            &["a", "b.html", "--genome", "hg38", "--color", "red"],
+            &["calls.vcf", "reads.bam", "--genome", "hg38"],
         ] {
             assert!(request(words).unwrap_err().ends_with(USAGE), "{words:?}");
         }
+        let error = request(&["calls.vcf", "reads.bam", "--genome", "hg38"]).unwrap_err();
+        let words = "The second file is the page, but reads.bam does not end in .html.";
+        assert!(error.starts_with(words), "{error}");
     }
 
     /// The report has a row for each variant that passes the filter of its track. The page of a

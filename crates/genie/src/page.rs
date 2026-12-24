@@ -53,6 +53,9 @@ pub fn command(arguments: &[OsString]) -> ExitCode {
 /// Writes the page of a file of options to a file, or to the output without a file. A file whose
 /// name ends in `.html` gets a web page with the web viewer in it.
 fn run(options: &Path, page: Option<&Path>) -> Result<(), String> {
+    if let Some(page) = page {
+        check(options, page)?;
+    }
     let text = fs::read_to_string(options)
         .map_err(|error| format!("genie cannot read {}. {error}", options.display()))?;
     let folder = options.parent().unwrap_or(Path::new(""));
@@ -97,10 +100,35 @@ fn parse(arguments: &[OsString]) -> Result<(PathBuf, Option<PathBuf>), String> {
     }
 }
 
+/// Stops a page that would replace the options or a file of data.
+fn check(options: &Path, page: &Path) -> Result<(), String> {
+    let same = match (options.canonicalize(), page.canonicalize()) {
+        (Ok(options), Ok(page)) => options == page,
+        _ => false,
+    };
+    if same {
+        return Err(format!(
+            "{} has the options. Give the page another name.",
+            page.display()
+        ));
+    }
+    if page.exists() && !is_html(page) && !ends(page, "json") {
+        return Err(format!(
+            "genie does not write over {}. The name of a page ends in .html or .json.",
+            page.display()
+        ));
+    }
+    Ok(())
+}
+
+fn ends(path: &Path, end: &str) -> bool {
+    let own = path.extension().and_then(|own| own.to_str());
+    own.is_some_and(|own| own.eq_ignore_ascii_case(end))
+}
+
 /// True for the name of a web page, which ends in `.html` or `.htm`.
-fn is_html(path: &Path) -> bool {
-    let end = path.extension().and_then(|end| end.to_str());
-    end.is_some_and(|end| end.eq_ignore_ascii_case("html") || end.eq_ignore_ascii_case("htm"))
+pub fn is_html(path: &Path) -> bool {
+    ends(path, "html") || ends(path, "htm")
 }
 
 /// The title in a text of options, if it has one.
@@ -526,8 +554,17 @@ mod tests {
         assert!(Viewer::from_page(&page, &none).is_ok());
         let file = scratch.file("page.json", OPTIONS);
         let out = file.with_file_name("out.json");
-        run(&file, Some(&out)).unwrap();
-        assert_eq!(std::fs::read_to_string(&out).unwrap(), page);
+        for _ in 0..2 {
+            run(&file, Some(&out)).unwrap();
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), page);
+        }
+        // A file in the wrong place of the command keeps its data.
+        for wrong in ["page.json", "reads.bam"] {
+            let wrong = file.with_file_name(wrong);
+            let before = std::fs::read(&wrong).unwrap();
+            assert!(run(&file, Some(&wrong)).is_err(), "{}", wrong.display());
+            assert_eq!(std::fs::read(&wrong).unwrap(), before);
+        }
     }
 
     /// A GFF3 or GTF track gets the lines of its file that the piece of the reference needs. A
