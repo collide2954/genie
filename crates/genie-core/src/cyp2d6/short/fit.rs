@@ -557,7 +557,7 @@ impl Model<'_> {
         let mut best = (LEAST_GAIN, 0, 0);
         for one in 0..free.len() {
             for two in one..free.len() {
-                let is_pair = two > one;
+                let is_pair = two != one;
                 let sums = sums.iter().enumerate().map(|(row, sum)| {
                     let more = if is_pair { adds[two][row] } else { 0.0 };
                     self.score((sum + adds[one][row] + more).max(0.0))
@@ -736,7 +736,7 @@ impl Model<'_> {
                     let prices = &prices[*copy][column];
                     gain += prices[now(*copy, column)] - prices[texts[column]];
                 }
-                if count > 1 && gain > best.gain + LEAST_GAIN {
+                if count != 1 && gain > best.gain + LEAST_GAIN {
                     let texts = columns[first..first + count].iter().flat_map(|column| {
                         let moves = moves.iter();
                         moves.map(|(copy, texts)| (*copy, *column, texts[*column]))
@@ -1205,6 +1205,97 @@ mod tests {
         assert_eq!(model.ways(&vec![vec![0.0; 4]; 5], &alleles).len(), 40);
     }
 
+    #[test]
+    fn the_worst_alleles_drop_out_of_too_many_ways() {
+        let own = sample(&[], structure(3, 2, &[]));
+        let model = own.model();
+        // One copy has the first change, and only the first allele has it.
+        let mut counts = vec![vec![0.0; 4]; 5];
+        counts[0] = vec![-100.0, -5.0, -100.0, -100.0];
+        let alleles: Vec<Own> = (0..71)
+            .map(|allele| Own {
+                allele,
+                has: if allele == 0 { vec![0] } else { Vec::new() },
+                may: Vec::new(),
+                forms: Vec::new(),
+            })
+            .collect();
+        // Three copies can have 70 alleles in 59,640 ways, and 71 alleles in 62,196.
+        let found = model.ways(&counts, &alleles[..70]);
+        assert!(found.iter().all(|way| way[0] == 0 && way[1] > 0));
+        let found = model.ways(&counts, &alleles);
+        assert!(found.iter().all(|way| way[0] > 0));
+    }
+
+    #[test]
+    fn a_column_without_fragments_keeps_its_texts() {
+        let own = sample(&fragments("0---- 1----"), structure(2, 1, &[]));
+        let model = own.model();
+        let alleles = model.alleles();
+        let owns = owns(&model, &alleles, &[1, 0]);
+        let prices: Vec<Prices> = (0..owns.len())
+            .map(|copy| model.prices(copy, owns[copy]))
+            .collect();
+        let mut state = model.state(&owns, None);
+        // The change belongs to a form of the allele, and no fragment is against it.
+        model.set(&mut state, 0, 2, 1);
+        check(&[model.place(&mut state, &prices, 2, 1)], &[0.0]);
+        assert_eq!(state.copies[0].texts, [0, 1, 1, 0, 0]);
+    }
+
+    #[test]
+    fn a_form_that_is_only_as_good_changes_nothing() {
+        // The two forms have other texts in the third column, which no fragment shows.
+        let mut own = sample(&fragments("01--- 0----"), structure(1, 2, &[]));
+        own.gene = gene(&[
+            ("*2", &[0], &[]),
+            ("*2.001", &[0, 1], &[]),
+            ("*2.002", &[0, 2], &[]),
+        ]);
+        let model = own.model();
+        let alleles = model.alleles();
+        assert_eq!(alleles[0].forms, [[0, 1], [0, 2]]);
+        let owns = owns(&model, &alleles, &[0]);
+        let prices = model.prices(0, owns[0]);
+        let mut state = model.state(&owns, None);
+        for text in [1, 2] {
+            model.set(&mut state, 0, 2, text);
+            let gain = model.reform(&mut state, 0, &alleles[0], &prices, &[true; 5]);
+            check(&[gain], &[0.0]);
+            assert_eq!(state.copies[0].texts, [0, 1, text, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn a_copy_can_take_a_form_after_another_copy_did() {
+        // The form of the first copy has the changes in the third and the fifth column. It is worse
+        // until the second copy explains the fragments with a change in the second column. A change
+        // of one column alone is worse at all times.
+        let seen = [
+            ("--1-1 ", 2),
+            ("--0-- ", 15),
+            ("----0 ", 15),
+            ("-10-- ", 1),
+            ("-1--0 ", 1),
+            ("-1--- ", 2),
+        ];
+        let seen = seen.map(|(text, count)| text.repeat(count)).concat();
+        let mut own = sample(&fragments(&seen), structure(2, 0, &[]));
+        own.gene = gene(&[
+            ("*1", &[], &[]),
+            ("*1.001", &[1, 3], &[]),
+            ("*2", &[], &[]),
+            ("*2.001", &[0], &[]),
+        ]);
+        let model = own.model();
+        let alleles = model.alleles();
+        let owns = owns(&model, &alleles, &[0, 1]);
+        let mut state = model.state(&owns, None);
+        model.improve(&mut state, &owns, &[true; 5]);
+        assert_eq!(state.copies[0].texts, [0, 0, 1, 0, 1]);
+        assert_eq!(state.copies[1].texts, [0, 1, 0, 0, 0]);
+    }
+
     /// The score of some copies, from their texts alone.
     fn total(model: &Model<'_>, state: &State, prices: &[Prices]) -> f64 {
         let copies: Vec<Vec<f64>> = state
@@ -1490,7 +1581,7 @@ mod tests {
                 .collect();
             let genes = own.structure.genes + own.structure.hybrids.len();
             // Each way starts with the pseudogenes of the way before it, and then once more with
-            // those of the best one.
+            // those of the best one when it is not far behind.
             let found = model.ways(&counts, &alleles);
             let mut states: Vec<(State, f64)> = Vec::new();
             for way in &found {
@@ -1519,7 +1610,7 @@ mod tests {
                 other.sum();
                 let more = model.improve(&mut other, &owns, &is_possible);
                 again += usize::from(more > score + 1e-6);
-                let (state, score) = if more > score {
+                let (state, score) = if score + 150.0 > most && more > score {
                     (other, more)
                 } else {
                     (state, score)

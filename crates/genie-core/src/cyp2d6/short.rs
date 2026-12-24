@@ -453,8 +453,9 @@ impl Diplotype {
 
 #[cfg(test)]
 mod tests {
+    use super::counts::{Hybrid, Structure};
     use super::sights::Columns;
-    use super::{Diplotype, Named};
+    use super::{Diplotype, Named, Naming, hybrid_names};
     use crate::alignment::{Alignment, DUPLICATE, Op};
     use crate::calling::Reference;
     use crate::star::{Allele, Change, Definition, Gene};
@@ -717,6 +718,95 @@ mod tests {
         let found = diplotype(&made, &gene, &copies(&three, &made)).expect("names");
         assert_eq!(found.copies.0, 3);
         assert_eq!(found.names[0].text, "*1x2/*2");
+    }
+
+    #[test]
+    fn three_different_copies_have_a_name_for_each_one_that_stands_alone() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let three = [
+            made.gene.clone(),
+            made.gene_with(&[1_350]),
+            made.gene_with(&[865, 1_180]),
+        ];
+        let found = diplotype(&made, &gene, &copies(&three, &made)).expect("names");
+        let names = found.names.iter().filter(|named| named.chance > 0.1);
+        let mut names: Vec<&str> = names.map(|named| &*named.text).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["*1+*2/*4", "*1/*2+*4", "*2/*1+*4"]);
+    }
+
+    /// The exons of the made-up gene without a genome.
+    fn exons() -> [Region; 9] {
+        EXONS.map(|(start, end)| Region::between(start, end))
+    }
+
+    #[test]
+    fn a_hybrid_has_its_name_from_the_bases_of_the_pseudogene() {
+        // The two genes differ at 300 and at 600. A change at 350 belongs to some alleles, and one
+        // gene lacks a base at 361.
+        let columns = Columns::made(
+            &[
+                (300, &["A", "C"], 1),
+                (350, &["A", "C"], 0),
+                (360, &["AC", "A"], 1),
+                (600, &["A", "C"], 1),
+            ],
+            &[],
+        );
+        let hybrid = Hybrid {
+            at: 600,
+            is_gene_last: true,
+        };
+        assert_eq!(hybrid_names(hybrid, &columns, &exons()), ["*61", "*63"]);
+    }
+
+    #[test]
+    fn only_the_known_changes_of_the_protein_make_two_copies_different() {
+        // The first five columns have marks of the pseudogene in the ninth exon. The sixth one has
+        // another change there, and the seventh one has a mark outside of it.
+        let texts: &[&str] = &["A", "C", "G"];
+        let mut columns: Vec<(u64, &[&str], usize)> =
+            (0..5).map(|place| (60 + 20 * place, texts, 1)).collect();
+        columns.extend([(170, texts, 2), (300, texts, 1)]);
+        let places: Vec<Option<(usize, usize)>> = (0..7).map(|column| Some((column, 1))).collect();
+        let columns = Columns::made(&columns, &[&places[..], &[Some((5, 1))]].concat());
+        let change = Change {
+            position: 60,
+            reference: "A".to_owned(),
+            alternate: "C".to_owned(),
+        };
+        let gene = Gene {
+            symbol: "GENE".to_owned(),
+            contig: "chr1".to_owned(),
+            changes: vec![change; 7],
+            silent: vec![4],
+            alleles: Vec::new(),
+        };
+        let naming = Naming {
+            gene: &gene,
+            columns: &columns,
+            exons: &exons(),
+            strays: Vec::new(),
+        };
+        let none: [usize; 0] = [];
+        assert_eq!(naming.converted(&[0, 1, 2, 3, 5, 6]), none);
+        assert_eq!(naming.converted(&[0, 1, 2, 3, 4, 5, 6]), [0, 1, 2, 3, 4]);
+
+        let structure = Structure {
+            genes: 2,
+            pseudogenes: 2,
+            hybrids: Vec::new(),
+        };
+        let is_like = |one: &[usize], two: &[usize]| {
+            naming.is_like(&structure, &[one.to_vec(), two.to_vec()], 0, 1)
+        };
+        assert!(!is_like(&[5, 6], &[6]));
+        // The fifth change is silent, and no allele has the eighth one.
+        assert!(is_like(&[4, 6], &[6]));
+        assert!(is_like(&[6, 7], &[6]));
+        // A converted copy has the marks from the pseudogene.
+        assert!(is_like(&[0, 1, 2, 3, 4, 6], &[6]));
     }
 
     #[test]

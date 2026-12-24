@@ -425,6 +425,13 @@ mod tests {
             .iter()
             .find(|(_, track)| (track[0], track[2]) == (1, 2));
         assert_eq!(track.expect("the track").1, [1, 2, 2]);
+        // The same for a number that goes down.
+        let own = BTreeMap::from([(0, [20.0, 0.0]), (100, [0.0, 0.0]), (200, [10.0, 10.0])]);
+        let found = tracks(&own, 2);
+        let track = found
+            .iter()
+            .find(|(_, track)| (track[0], track[2]) == (2, 1));
+        assert_eq!(track.expect("the track").1, [2, 1, 1]);
     }
 
     /// Columns at the first tens of some stretches. Of `all` fragments at each column, the given
