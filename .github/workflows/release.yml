@@ -95,13 +95,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # The cache removes the files in target that it does not know, so this step comes after it.
       - name: Get the web viewer
         uses: actions/download-artifact@v7
         with:
           name: web
           path: target/web
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version "$PACKAGER"
       - name: Build
