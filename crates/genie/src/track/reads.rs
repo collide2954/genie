@@ -38,6 +38,8 @@ pub enum Reads {
 pub struct ReadFile {
     pub index: Reads,
     pub contigs: Vec<String>,
+    /// The length of each contig.
+    pub lengths: Vec<u64>,
     /// The samples of the read groups of the file (SM of @RG).
     pub samples: Vec<String>,
 }
@@ -87,9 +89,10 @@ impl ReadFile {
         let bytes = source.header().map_err(|error| error.to_string())?;
         let header = bam::header(&mut Bgzf::new(Cursor::new(bytes)))
             .map_err(|error| format!("The header of the reads is not valid. {error}"))?;
-        let contigs = header.references.into_iter().map(|(contig, _)| contig);
+        let (contigs, lengths) = header.references.into_iter().unzip();
         Ok(Self {
-            contigs: contigs.collect(),
+            contigs,
+            lengths,
             samples: header.samples,
             index: Reads::Htsget(source),
         })
@@ -115,14 +118,11 @@ impl ReadFile {
             .map_err(|error| format!("The index {name}.bai is not valid. {error}"))?;
         let header =
             bam::header(&mut Bgzf::new(location.open()?)).map_err(|error| error.to_string())?;
-        let contigs = header
-            .references
-            .into_iter()
-            .map(|(contig, _)| contig)
-            .collect();
+        let (contigs, lengths) = header.references.into_iter().unzip();
         Ok(Self {
             index: Reads::Bam(index),
             contigs,
+            lengths,
             samples: header.samples,
         })
     }
@@ -146,15 +146,12 @@ impl ReadFile {
             .map_err(|error| format!("The index {name}.crai is not valid. {error}"))?;
         let cram =
             Cram::read(&mut BufReader::new(location.open()?)).map_err(|error| error.to_string())?;
-        let contigs = cram
-            .references
-            .iter()
-            .map(|(contig, _)| contig.clone())
-            .collect();
+        let (contigs, lengths) = cram.references.iter().cloned().unzip();
         let samples = cram.samples.clone();
         Ok(Self {
             index: Reads::Cram(Box::new(cram), index),
             contigs,
+            lengths,
             samples,
         })
     }

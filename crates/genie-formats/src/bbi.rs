@@ -79,6 +79,8 @@ pub struct Index {
     buffer: u32,
     names: Vec<String>,
     ids: Vec<u32>,
+    /// The length of each contig of `names`.
+    lengths: Vec<u32>,
     full: u64,
     zooms: Vec<Zoom>,
     lookup: Option<u64>,
@@ -503,11 +505,12 @@ fn node(
     Ok((leaf, count, items))
 }
 
+/// The names of the contigs of a file, each with its ID and its length.
 fn chromosomes(
     reader: &mut (impl Read + Seek),
     offset: u64,
     big: bool,
-) -> Result<Vec<(String, u32)>, Error> {
+) -> Result<Vec<(String, (u32, u32))>, Error> {
     let head = chunk(reader, offset, 32)?;
     let mut bytes = Bytes::new(&head, big);
     let bad = Error::Invalid(Reason::BadIndex);
@@ -532,8 +535,8 @@ fn chromosomes(
             if leaf {
                 let name = name.split(|byte| *byte == 0).next().unwrap_or_default();
                 let id = bytes.u32()?;
-                let _length = bytes.u32()?;
-                found.push((String::from_utf8_lossy(name).into_owned(), id));
+                let length = bytes.u32()?;
+                found.push((String::from_utf8_lossy(name).into_owned(), (id, length)));
             } else {
                 nodes.push((bytes.u64()?, depth + 1));
             }
@@ -682,7 +685,9 @@ impl Index {
             let index = bytes.u64()?;
             zooms.push(Zoom { reduction, index });
         }
-        let (names, ids) = chromosomes(reader, tree, big)?.into_iter().unzip();
+        let (names, places): (_, Vec<(u32, u32)>) =
+            chromosomes(reader, tree, big)?.into_iter().unzip();
+        let (ids, lengths) = places.into_iter().unzip();
         let lookup = if bed && extension != 0 {
             name_index(reader, extension, big)?
         } else {
@@ -699,6 +704,7 @@ impl Index {
             buffer,
             names,
             ids,
+            lengths,
             full,
             zooms,
             lookup,
@@ -1020,6 +1026,12 @@ impl Index {
 
     pub fn names(&self) -> &[String] {
         &self.names
+    }
+
+    /// The length of a contig, by its name in the file.
+    pub fn length(&self, contig: &str) -> Option<u64> {
+        let slot = self.names.iter().position(|name| name == contig)?;
+        self.lengths.get(slot).copied().map(u64::from)
     }
 
     pub fn lines(

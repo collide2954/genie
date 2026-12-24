@@ -194,6 +194,20 @@ impl Source {
         }
     }
 
+    /// The length of a contig in the header of the file, by its name in the file.
+    pub fn length(&self, contig: &str) -> Option<u64> {
+        match &self.format {
+            Format::Reads(file) => {
+                let at = file.contigs.iter().position(|name| name == contig)?;
+                file.lengths.get(at).copied()
+            }
+            Format::Variants(file) => file.length(contig),
+            Format::Features(FeatureFile::BigBed { index })
+            | Format::Signal(SignalFile::BigWig { index }) => index.length(contig),
+            _ => None,
+        }
+    }
+
     /// The name in the file of each contig of an assembly.
     pub fn names_on(&self, assembly: &Assembly) -> Vec<Option<String>> {
         match &self.format {
@@ -2297,6 +2311,17 @@ impl Track {
             });
         }
         fields
+    }
+
+    /// The length of a contig in the file of the track and in the assembly in view, when the two
+    /// are not the same. The file is then for another assembly. A lift takes the data from there.
+    pub fn odd_length(&self, contig: usize, assembly: &Assembly) -> Option<(u64, u64)> {
+        if self.lift.is_some() || self.lifting.is_some() {
+            return None;
+        }
+        let own = self.source.length(self.contigs.get(contig)?.as_deref()?)?;
+        let shown = assembly.contigs().get(contig)?.length;
+        (own > 0 && own != shown).then_some((own, shown))
     }
 
     /// The review mark of a variant of a contig in view.

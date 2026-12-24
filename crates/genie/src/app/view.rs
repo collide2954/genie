@@ -1074,7 +1074,7 @@ fn track_body<'a>(
             body.into()
         }
     };
-    match count_chip(session, track, panel).filter(|_| !repack) {
+    match chips(session, track, panel).filter(|_| !repack) {
         Some(chip) => stack![
             content,
             container(chip)
@@ -1125,6 +1125,29 @@ fn in_view(data: &Loaded, visible: Region) -> Option<usize> {
         | Content::Ratio(_)
         | Content::Species(_) => None,
     }
+}
+
+/// The chips at the right of a track. The first one shows when the file of the track is for
+/// another genome.
+fn chips<'a>(session: &Session, track: &Track, panel: usize) -> Option<Element<'a, Message>> {
+    let count = count_chip(session, track, panel);
+    let assembly = &session.reference.assembly;
+    let contig = session.view(panel).0;
+    let odd = track.odd_length(contig, assembly);
+    let Some((own, shown)) = odd.filter(|_| !session.genome) else {
+        return count;
+    };
+    let words = format!(
+        "{} has {} bases in this file and {} here",
+        assembly.contigs()[contig].name,
+        grouped(own),
+        grouped(shown)
+    );
+    let odd = label(words, session.drawing.labels.size);
+    Some(match count {
+        Some(count) => row![odd, count].spacing(4).into(),
+        None => odd,
+    })
 }
 
 /// The chip at the right of a track. It shows the comparison of a signal track, or the number of

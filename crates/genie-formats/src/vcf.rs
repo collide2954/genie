@@ -24,6 +24,8 @@ const MORE: &str = "…";
 pub struct Header {
     pub samples: Vec<String>,
     pub infos: Vec<(String, String)>,
+    /// The names and the lengths of the contigs with a `length`.
+    pub contigs: Vec<(String, u64)>,
 }
 
 /// The short label of the description of each INFO key of a header.
@@ -186,6 +188,16 @@ pub fn named_fields(info: &str, infos: &[(String, String)], keys: &[String]) -> 
         })
         .collect()
 }
+/// The name and the length of the contig of a header line, as `##contig=<ID=chr1,length=100>`.
+fn contig_line(line: &str) -> Option<(String, u64)> {
+    let body = line.strip_prefix("##contig=<")?;
+    let value = |key: &str| {
+        let mut entries = body.split([',', '>']);
+        entries.find_map(|entry| entry.strip_prefix(key)?.strip_prefix('='))
+    };
+    Some((value("ID")?.to_owned(), value("length")?.parse().ok()?))
+}
+
 fn info_line(line: &str) -> Option<(String, String)> {
     let body = line.strip_prefix("##INFO=<")?;
     let id = body
@@ -213,26 +225,23 @@ fn quoted(text: &str) -> String {
 
 pub fn header(mut reader: impl BufRead) -> Result<Header, Error> {
     let mut bytes = Vec::new();
-    let mut infos = Vec::new();
+    let mut found = Header::default();
     loop {
         bytes.clear();
         if reader.read_until(b'\n', &mut bytes)? == 0 {
-            return Ok(Header {
-                samples: Vec::new(),
-                infos,
-            });
+            return Ok(found);
         }
         let text = String::from_utf8_lossy(&bytes);
         let line = text.trim_end_matches(['\n', '\r']);
         if line.starts_with("##") {
-            infos.extend(info_line(line));
+            found.infos.extend(info_line(line));
+            found.contigs.extend(contig_line(line));
             continue;
         }
-        let samples = line
-            .strip_prefix('#')
-            .map(|columns| columns.split('\t').skip(9).map(str::to_owned).collect())
-            .unwrap_or_default();
-        return Ok(Header { samples, infos });
+        if let Some(columns) = line.strip_prefix('#') {
+            found.samples = columns.split('\t').skip(9).map(str::to_owned).collect();
+        }
+        return Ok(found);
     }
 }
 
@@ -547,20 +556,20 @@ fn encoded(text: &str) -> String {
 }
 
 pub fn read_table(reader: impl BufRead) -> Result<(Header, Table<Variant>), Error> {
-    let mut samples = Vec::new();
-    let mut infos = Vec::new();
+    let mut header = Header::default();
     let mut layouts = None;
     let mut rows = Vec::new();
     lines(reader, |number, line| {
         if line.starts_with("##") {
-            infos.extend(info_line(line));
+            header.infos.extend(info_line(line));
+            header.contigs.extend(contig_line(line));
             return Ok(());
         }
         if line.starts_with('#') {
-            samples = line.split('\t').skip(9).map(str::to_owned).collect();
+            header.samples = line.split('\t').skip(9).map(str::to_owned).collect();
             return Ok(());
         }
-        let layouts = layouts.get_or_insert_with(|| annotations::layouts(&infos));
+        let layouts = layouts.get_or_insert_with(|| annotations::layouts(&header.infos));
         let parsed = parse(line, layouts).map_err(|reason| Error::Format {
             line: number,
             reason,
@@ -570,7 +579,7 @@ pub fn read_table(reader: impl BufRead) -> Result<(Header, Table<Variant>), Erro
         }
         Ok(())
     })?;
-    Ok((Header { samples, infos }, Table::new(rows)))
+    Ok((header, Table::new(rows)))
 }
 
 pub fn names(reader: impl BufRead) -> Result<Vec<Entry>, Error> {
@@ -1347,6 +1356,25 @@ mod tests {
                 "chr1\t30\t.\tG\tA\t.\tPASS\tDP=9\tGT\t0/1",
             ]
         );
+    }
+
+    /// The lengths of the contigs tell whether a file is for the genome in view.
+    #[test]
+    fn headers_have_the_lengths_of_their_contigs() {
+        let text = "##fileformat=VCFv4.2\n\
+                    ##contig=<ID=chr1,length=249250621,assembly=hg19>\n\
+                    ##contig=<length=50,ID=chr2>\n\
+                    ##contig=<ID=chr3>\n\
+                    ##contig=<ID=chr4,length=long>\n\
+                    ##INFO=<ID=DP,Number=1,Type=Integer,Description=\"Depth\">\n\
+                    #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n\
+                    chr1\t1\t.\tA\tG\t.\t.\t.\n";
+        let wanted = [("chr1".to_owned(), 249_250_621), ("chr2".to_owned(), 50)];
+        assert_eq!(header(text.as_bytes()).unwrap().contigs, wanted);
+        let (found, table) = read_table(text.as_bytes()).unwrap();
+        assert_eq!(found.contigs, wanted);
+        assert_eq!(found.infos.len(), 1);
+        assert_eq!(table.query("chr1", Region::between(0, 10)).len(), 1);
     }
 
     #[test]

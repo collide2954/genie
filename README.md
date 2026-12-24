@@ -53,6 +53,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 - If no open track has the variant, click **Ask Ensembl** under the locus box. genie then sends the name to Ensembl, which knows the variants of hg38 and hg19. The answer can take half a minute. Each click sends one name, and genie sends no name without a click.
 - The overview strip shows the chromosome bands. Put the pointer on a band to see its name. If a genome has no band data, the strip is a plain bar.
 - genie uses the contig names of the genome. A track that uses `1`, `NC_000001.11` or `CM000663.2` shows on `chr1` of hg38.
+- A read, variant, bigWig or bigBed file has the lengths of its contigs. If a length is not the one of the genome in view, the file is for another genome, such as hg19. genie then shows a warning, and a note at the right of the track has the two lengths. Open the genome of the file, or [lift the track over](#liftover).
 - The label left of the locus box shows the open genome. Click the label to open a different genome or a reference file.
 - genie keeps the small genome files (contig names, bands and genes) in its cache folder. It gets them again after 30 days.
 - To use a genome without a network connection, click the genome label, then click **Use offline**. genie downloads the full sequence into its cache folder (human: about 835 MB). If the download stops, genie continues it the next time. Click **Remove offline copy** to delete the sequence. If the open genome reads from the offline copy, genie first changes it to the sequence on UCSC.

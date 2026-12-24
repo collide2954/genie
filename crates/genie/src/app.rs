@@ -2466,6 +2466,7 @@ ORIGIN
                 index: Index::default(),
                 samples: Vec::new(),
                 infos: Vec::new(),
+                lengths: Vec::new(),
                 layouts: Vec::new(),
             }),
         });
@@ -9364,9 +9365,44 @@ ORIGIN
             format: Format::Reads(ReadFile {
                 index: crate::track::reads::Reads::Bam(genie_formats::bai::Index::default()),
                 contigs: vec!["chr1".to_owned()],
+                lengths: vec![1_000],
                 samples: Vec::new(),
             }),
         })
+    }
+
+    /// A file for another genome has other lengths of the contigs. Its data would show at wrong
+    /// places with no sign of that.
+    #[test]
+    fn a_file_for_another_genome_shows_the_two_lengths() {
+        let reads = |length: u64| {
+            let mut source = Arc::into_inner(read_source("reads.bam")).unwrap();
+            if let Format::Reads(file) = &mut source.format {
+                file.lengths = vec![length];
+            }
+            Arc::new(source)
+        };
+        let chip = |own: &str| format!("chr1 has {own} bases in this file and 1,000 here");
+        let mut genie = opened();
+        let _ = genie.update(Message::TrackOpened(Ok(reads(1_000))));
+        assert!(genie.notice.is_none());
+        assert!(!shows(&genie, &chip("1,000")));
+
+        let mut genie = opened();
+        let _ = genie.update(Message::TrackOpened(Ok(reads(1_200))));
+        assert!(shows(&genie, &chip("1,200")));
+        let words = &genie.notice.as_ref().unwrap().text;
+        assert_eq!(
+            words,
+            "reads.bam can be for another genome, with its data at wrong places here. Its chr1 \
+             has 1,200 bases, and chr1 of the open genome has 1,000."
+        );
+        // Without a length in the file, genie cannot tell.
+        let mut genie = opened();
+        let _ = genie.update(Message::TrackOpened(Ok(reads(0))));
+        assert!(genie.notice.is_none());
+        go(&mut genie, "chr2:1-100");
+        assert!(!shows(&genie, &chip("0")));
     }
 
     #[test]

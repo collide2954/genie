@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use genie_core::association::Association;
 use genie_core::methylation::Site;
 use genie_core::variant::Variant;
-use genie_core::{Region, Span, Target, Viewport};
+use genie_core::{Region, Span, Target, Viewport, grouped};
 use genie_formats::fields::Field;
 use genie_render::features::Mode;
 use genie_render::figure::MIN_HEIGHT;
@@ -1091,7 +1091,11 @@ impl Genie {
         if let Some(missing) = &mut session.missing {
             missing.forget(&source.location);
         }
+        let odd = odd_words(session, id).filter(|_| lift.is_none());
         let mut tasks = vec![self.fetch_features()];
+        if let Some(words) = odd {
+            self.warn(words);
+        }
         if let Some((location, column)) = cells {
             tasks.push(self.open_cells(id, location, Some(column)));
         }
@@ -1753,6 +1757,27 @@ fn start(track: &mut Track, starts: &Starts) {
         apply_saved(track, &look);
         track.plot.range = range;
     }
+}
+
+/// The contigs whose lengths genie compares when a file opens.
+const COMPARED: usize = 50;
+
+/// The warning for a track whose file has another length of a contig than the genome in view. The
+/// data of a file for another genome shows at wrong places.
+fn odd_words(session: &Session, id: u64) -> Option<String> {
+    let track = session.tracks.iter().find(|track| track.id == id)?;
+    let assembly = &session.reference.assembly;
+    let contigs = assembly.contigs().iter().enumerate().take(COMPARED);
+    let mut odd = contigs.filter_map(|(at, contig)| {
+        let (own, shown) = track.odd_length(at, assembly)?;
+        Some((&contig.name, grouped(own), grouped(shown)))
+    });
+    let (contig, own, shown) = odd.next()?;
+    let name = &track.name;
+    Some(format!(
+        "{name} can be for another genome, with its data at wrong places here. Its {contig} has \
+         {own} bases, and {contig} of the open genome has {shown}."
+    ))
 }
 
 /// Gives a track the settings of a session, and the chain file to read for its lift.

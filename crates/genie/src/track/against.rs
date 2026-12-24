@@ -467,6 +467,7 @@ mod tests {
                 index: tabix::Index::default(),
                 samples: Vec::new(),
                 infos: Vec::new(),
+                lengths: Vec::new(),
                 layouts: Vec::new(),
             }),
         };

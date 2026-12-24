@@ -32,6 +32,8 @@ pub enum VariantFile {
         index: tabix::Index,
         samples: Vec<String>,
         infos: Vec<(String, String)>,
+        /// The names and the lengths of the contigs of the header.
+        lengths: Vec<(String, u64)>,
         /// The INFO fields that hold annotations, for example CSQ from VEP.
         layouts: Vec<Layout>,
     },
@@ -39,6 +41,7 @@ pub enum VariantFile {
         table: Table<Variant>,
         samples: Vec<String>,
         infos: Vec<(String, String)>,
+        lengths: Vec<(String, u64)>,
         /// The B-allele frequencies of a sample in all of the file. genie reads the file again
         /// only for another sample.
         fractions: Memo<Result<Table<Fraction>, String>>,
@@ -57,6 +60,7 @@ pub enum VariantFile {
         contigs: Vec<String>,
         samples: Vec<String>,
         infos: Vec<(String, String)>,
+        lengths: Vec<(String, u64)>,
     },
     /// The bubbles of a pangenome graph.
     Graph(Box<GraphFile>),
@@ -76,6 +80,7 @@ impl VariantFile {
                 table,
                 samples: header.samples,
                 infos: header.infos,
+                lengths: header.contigs,
                 fractions: Memo::default(),
                 phased: Memo::default(),
             });
@@ -87,6 +92,7 @@ impl VariantFile {
             samples: header.samples,
             layouts: annotations::layouts(&header.infos),
             infos: header.infos,
+            lengths: header.contigs,
         })
     }
 
@@ -100,6 +106,7 @@ impl VariantFile {
             contigs: contigs.collect(),
             samples: header.samples,
             infos: header.infos,
+            lengths: header.contigs,
             source,
         })
     }
@@ -126,6 +133,7 @@ impl VariantFile {
                 table,
                 samples: header.vcf.samples,
                 infos: header.vcf.infos,
+                lengths: header.vcf.contigs,
                 fractions: Memo::default(),
                 phased: Memo::default(),
             });
@@ -158,6 +166,19 @@ impl VariantFile {
             Self::Bcf { header, .. } => &header.vcf.samples,
             Self::Graph(file) => &file.samples,
         }
+    }
+
+    /// The length of a contig in the header, by its name in the file.
+    pub fn length(&self, contig: &str) -> Option<u64> {
+        let lengths = match self {
+            Self::Indexed { lengths, .. }
+            | Self::Table { lengths, .. }
+            | Self::Htsget { lengths, .. } => lengths,
+            Self::Bcf { header, .. } => &header.vcf.contigs,
+            Self::Graph(_) => return None,
+        };
+        let mut lengths = lengths.iter();
+        Some(lengths.find(|(name, _)| name == contig)?.1)
     }
 
     pub fn infos(&self) -> &[(String, String)] {
