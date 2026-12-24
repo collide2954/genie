@@ -453,7 +453,7 @@ impl Diplotype {
 
 #[cfg(test)]
 mod tests {
-    use super::Diplotype;
+    use super::{Diplotype, Named};
     use crate::alignment::{Alignment, DUPLICATE, Op};
     use crate::star::{Allele, Change, Definition, Gene};
     use crate::tandem::Places;
@@ -942,6 +942,169 @@ mod tests {
         let (copies, chance) = found.expect("names").copies;
         assert_eq!(copies, 2);
         assert!((0.5..0.9).contains(&chance), "{chance}");
+    }
+
+    #[test]
+    fn names_give_the_function_of_each_copy() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350])];
+        let found = diplotype(&made, &gene, &copies(&two, &made)).expect("names");
+        let functions = |named: &Named| {
+            let sides = named.sides.clone();
+            sides.map(|side| {
+                side.iter()
+                    .map(|copy| copy.function.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(
+            functions(&found.names[0]),
+            [
+                vec![Some("function of *1".to_owned())],
+                vec![Some("function of *2".to_owned())]
+            ]
+        );
+        // A change that no allele has leaves the function of that copy unknown, as D18 asks.
+        let stray = [made.gene.clone(), made.gene_with(&[1_350, STRAY])];
+        let found = diplotype(&made, &gene, &copies(&stray, &made)).expect("names");
+        assert_eq!(
+            functions(&found.names[0]),
+            [vec![Some("function of *1".to_owned())], vec![None]]
+        );
+    }
+
+    #[test]
+    fn a_subvariant_stands_in_the_copy_and_not_in_the_row() {
+        let made = Made::wide();
+        let mut gene = usual(&made);
+        // `*2.001` is `*2` with one more change. D21 keeps the row at the main allele.
+        let more = gene.changes.len();
+        gene.changes.push(Change {
+            position: made.places.gene + 1_305,
+            reference: (made.gene[1_305] as char).to_string(),
+            alternate: (made::turned(made.gene[1_305]) as char).to_string(),
+        });
+        let has = match &gene.alleles[1].definition {
+            Definition::Changes { has, .. } => has.clone(),
+            _ => unreachable!(),
+        };
+        gene.alleles.push(Allele {
+            name: "*2.001".to_owned(),
+            function: "function of *2".to_owned(),
+            definition: Definition::Changes {
+                has: [has, vec![more]].concat(),
+                may: Vec::new(),
+            },
+        });
+        let two = [made.gene.clone(), made.gene_with(&[1_305, 1_350])];
+        let found = diplotype(&made, &gene, &copies(&two, &made)).expect("names");
+        let best = &found.names[0];
+        assert_eq!(best.text, "*1/*2");
+        assert_eq!(best.sides[1][0].name, "*2");
+        assert!(
+            best.sides[1][0].changes.contains(&more),
+            "{:?}",
+            best.sides[1][0].changes
+        );
+        assert_eq!(best.sides[1][0].function, Some("function of *2".to_owned()));
+    }
+
+    #[test]
+    fn names_a_gap_that_no_allele_has() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // Three bases less inside the last exon, on the copy of `*2`.
+        let mut short = made.gene_with(&[1_350]);
+        short.drain(1_320..1_323);
+        let two = [made.gene.clone(), made.gene.clone()];
+        let mut reads = sample(&made, &copies(&two, &made));
+        reads.retain(|read| !read.name.starts_with("c1."));
+        let depth = (DEPTH as f64 * super::counts::GENE_DEPTH).round() as usize;
+        reads.extend(gapped(
+            "c1",
+            &short,
+            made.places.gene,
+            depth,
+            Some((1_320, 3)),
+        ));
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        let best = found.expect("names").names[0].text.clone();
+        assert!(
+            best.starts_with("*1/[*2 + p.") && best.contains("del"),
+            "{best}"
+        );
+    }
+
+    #[test]
+    fn leaves_out_a_stray_of_low_quality() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        let two = [made.gene.clone(), made.gene_with(&[1_350, STRAY])];
+        let mut reads = sample(&made, &copies(&two, &made));
+        // The base of the change is the worst that a read can hold.
+        for read in &mut reads {
+            let at = made.places.gene + STRAY as u64;
+            if let Some(index) = at.checked_sub(read.start)
+                && let Some(quality) = read.qualities.get_mut(index as usize)
+            {
+                *quality = 2;
+            }
+        }
+        let reads: Vec<&Alignment> = reads.iter().collect();
+        let found = Diplotype::new(
+            &gene,
+            &reads,
+            &transcript(&made.places),
+            made.genome(),
+            &made.places,
+        );
+        assert_eq!(found.expect("names").names[0].text, "*1/*2");
+    }
+
+    #[test]
+    fn leaves_out_a_change_between_the_exons() {
+        let made = Made::wide();
+        let gene = usual(&made);
+        // The place stands 30 bases before the last exon, so no protein changes.
+        let two = [made.gene.clone(), made.gene_with(&[1_350, 1_270])];
+        let found = names(&made, &gene, &copies(&two, &made));
+        assert_eq!(found[0], "*1/*2 1.00");
+    }
+
+    #[test]
+    fn four_marks_of_the_pseudogene_are_no_converted_copy() {
+        let made = Made::wide();
+        let mut gene = usual(&made);
+        // `*35` has four of the five marks of the first exon, one less than `*36`.
+        let four = &marks(EXONS[0])[..4];
+        let changes: Vec<usize> = four
+            .iter()
+            .map(|place| {
+                let at = made.places.gene + *place as u64;
+                gene.changes
+                    .iter()
+                    .position(|change| change.position == at)
+                    .expect("the mark")
+            })
+            .collect();
+        gene.alleles.push(Allele {
+            name: "*35".to_owned(),
+            function: "function of *35".to_owned(),
+            definition: Definition::Changes {
+                has: changes,
+                may: Vec::new(),
+            },
+        });
+        let two = [made.gene_with(four), made.gene_with(&[865, 1_180])];
+        assert_eq!(names(&made, &gene, &copies(&two, &made))[0], "*4/*35 1.00");
     }
 
     #[test]
