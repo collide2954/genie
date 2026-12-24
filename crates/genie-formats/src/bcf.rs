@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
         descriptor(&mut bytes, 1, 2);
         bytes.extend([2, 4, 4, 0, 4, 0x81]);
         let (calls, numbers) = genotypes(&bytes, (2, 3), &found, false).unwrap();
-        assert_eq!(calls, [Call::Het, Call::Alternate, Call::Alternate]);
+        assert_eq!(calls, [Call::Het, Call::Half, Call::Alternate]);
         assert_eq!(numbers, [[Some(0), Some(1)], [Some(1), None], [Some(1); 2]]);
         let (calls, numbers) = genotypes(&depths, (1, 3), &found, true).unwrap();
         assert_eq!((calls, numbers.len()), (vec![Call::Missing; 3], 0));

@@ -617,6 +617,7 @@ fn call_word(call: Call) -> &'static str {
     match call {
         Call::Missing => "",
         Call::Reference => "ref",
+        Call::Half => "half",
         Call::Het => "het",
         Call::Alternate => "hom",
     }

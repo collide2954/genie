@@ -89,8 +89,9 @@ fn strength(call: Call) -> u8 {
     match call {
         Call::Missing => 0,
         Call::Reference => 1,
-        Call::Het => 2,
-        Call::Alternate => 3,
+        Call::Half => 2,
+        Call::Het => 3,
+        Call::Alternate => 4,
     }
 }
 
@@ -198,7 +199,7 @@ fn sites(
             let paint = match call {
                 Call::Missing => continue,
                 Call::Reference => Paint::HomRef,
-                Call::Het => Paint::Allele(allele, Shade::Half),
+                Call::Half | Call::Het => Paint::Allele(allele, Shade::Half),
                 Call::Alternate => Paint::Allele(allele, Shade::Full),
             };
             if place(index + 1, strength(call)) {

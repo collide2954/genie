@@ -653,9 +653,17 @@ pub fn write(
             write!(writer, "\tGT")?;
         }
         for sample in 0..samples.len() {
+            if let Some(&[first, second]) = variant.genotypes.get(sample) {
+                let number = |allele: Option<u8>| {
+                    allele.map_or_else(|| ".".to_owned(), |allele| allele.to_string())
+                };
+                write!(writer, "\t{}/{}", number(first), number(second))?;
+                continue;
+            }
             let call = match variant.calls.get(sample) {
                 None | Some(Call::Missing) => "./.",
                 Some(Call::Reference) => "0/0",
+                Some(Call::Half) => "./1",
                 Some(Call::Het) => "0/1",
                 Some(Call::Alternate) => "1/1",
             };
@@ -1254,8 +1262,8 @@ mod tests {
              ##INFO=<ID=CSQ,Number=.,Type=String,Description=\"Annotations from VEP. Format: \
              Allele|Consequence|IMPACT|SYMBOL|Gene|Feature|BIOTYPE|HGVSc|HGVSp|SIFT\">\n\
              #CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tNA1\tNA2\n\
-             chr1\t150\trs1\tA\tG,T\t29.5\tPASS\tDP=9;CSQ=G{item}\tGT:DP\t0|1:4\t./.:0\n\
-             chr1\t300\t.\tN\t<DEL>\t.\tq10\tSVTYPE=DEL;SVLEN=-100\tGT\t1/1\t0/0\n\
+             chr1\t150\trs1\tA\tG,T\t29.5\tPASS\tDP=9;CSQ=G{item}\tGT:DP\t1|2:4\t./.:0\n\
+             chr1\t300\t.\tN\t<DEL>\t.\tq10\tSVTYPE=DEL;SVLEN=-100\tGT\t./1\t0/.\n\
              chr1\t500\t.\tC\tT\t.\t.\tCSQ=T{item},T{item},T{item},T{item},T{item}\tGT\t0/0\t0/1\n\
              chr1\t600\t.\tN\t<DUP>\t.\t.\tNOTE={long};END=700;CIPOS=-5,5;IMPRECISE\tGT\t0/1\t0/0\n"
         );
@@ -1271,6 +1279,8 @@ mod tests {
         assert_eq!(again.samples, header.samples);
         assert_eq!(again.infos[0], header.infos[0]);
         let read = table.query("chr1", region);
+        assert!(written.contains("\tGT\t1/2\t./.\n"), "{written}");
+        assert!(written.contains("\tGT\t./1\t0/.\n"), "{written}");
         assert_eq!(read[0], variants[0], "{written}");
         assert_eq!(read[1], variants[1]);
         let place = |variant: &super::Variant| (variant.span, variant.calls.clone());

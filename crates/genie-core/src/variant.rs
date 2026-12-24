@@ -5,8 +5,11 @@ use crate::compare::Found;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Call {
+    /// No allele is known, or the known alleles are the reference and others are missing.
     Missing,
     Reference,
+    /// An alternate allele beside a missing one, as in `./1`.
+    Half,
     Het,
     Alternate,
 }
@@ -14,18 +17,23 @@ pub enum Call {
 impl Call {
     pub fn parse(genotype: &str) -> Self {
         let genotype = genotype.split(':').next().unwrap_or_default();
-        let mut called = genotype
+        let alleles = genotype
             .split(['/', '|'])
-            .filter(|allele| !matches!(*allele, "." | ""));
+            .filter(|allele| !allele.is_empty());
+        let mut called = alleles.clone().filter(|allele| *allele != ".");
         let Some(first) = called.next() else {
             return Self::Missing;
         };
+        let part = alleles.clone().any(|allele| allele == ".");
         if called.any(|allele| allele != first) {
             Self::Het
-        } else if first == "0" {
-            Self::Reference
         } else {
-            Self::Alternate
+            match (first, part) {
+                ("0", false) => Self::Reference,
+                ("0", true) => Self::Missing,
+                (_, true) => Self::Half,
+                (_, false) => Self::Alternate,
+            }
         }
     }
 }
@@ -56,9 +64,8 @@ pub fn genotypes<T: AsRef<str>>(
     let mut calls = Vec::new();
     for text in texts.clone() {
         let text = text.as_ref();
-        let call = Call::parse(text);
-        needed |= call != Call::Missing && text.contains('.');
-        calls.push(call);
+        needed |= text.contains('.') && allele_numbers(text) != [None; 2];
+        calls.push(Call::parse(text));
     }
     if !needed {
         return (calls, Vec::new());
@@ -356,6 +363,10 @@ mod tests {
             [[Some(1), None], [Some(0), Some(1)], [None, Some(1)]]
         );
         assert_eq!(
+            numbers("0/. ./0 .", false),
+            [[Some(0), None], [None, Some(0)], [None; 2]]
+        );
+        assert_eq!(
             numbers("1|2 2 ./. 0/0/2 /1/3 1/300", true),
             [
                 [Some(1), Some(2)],
@@ -409,6 +420,10 @@ mod tests {
             "0/0:30:12",
             "2/2",
             "1/1/2",
+            "1|.",
+            "0/.",
+            "0/./1",
+            "/1/1",
         ]
         .iter()
         .map(|genotype| Call::parse(genotype))
@@ -425,10 +440,14 @@ mod tests {
                 Call::Missing,
                 Call::Alternate,
                 Call::Reference,
-                Call::Alternate,
+                Call::Half,
                 Call::Reference,
                 Call::Alternate,
                 Call::Het,
+                Call::Half,
+                Call::Missing,
+                Call::Het,
+                Call::Alternate,
             ]
         );
     }

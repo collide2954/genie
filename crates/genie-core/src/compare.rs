@@ -65,6 +65,7 @@ impl Copies {
         }
         let (least, most) = match variant.calls.get(sample) {
             Some(Call::Reference) => (0, 0),
+            Some(Call::Half) => (1, 2),
             Some(Call::Het) => (1, 1),
             Some(Call::Alternate) => (2, 2),
             Some(Call::Missing) | None => (0, 2),

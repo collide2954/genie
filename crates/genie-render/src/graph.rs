@@ -64,7 +64,7 @@ fn share(variant: &Variant, allele: usize) -> f32 {
         Some(genotype) => genotype
             .iter()
             .any(|one| *one == number && number.is_some()),
-        None => allele == 0 && matches!(call, Call::Het | Call::Alternate),
+        None => allele == 0 && matches!(call, Call::Half | Call::Het | Call::Alternate),
     };
     let known = variant
         .calls

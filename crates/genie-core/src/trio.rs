@@ -96,13 +96,16 @@ pub const MENDELIAN_ERROR: &str = "Mendelian error";
 pub const DE_NOVO: &str = "De novo";
 pub const CONSISTENT: &str = "Consistent";
 
-/// The inheritance of a variant in a trio, or `None` when a call is missing. A call is
+/// The inheritance of a variant in a trio, or `None` when an allele is missing. A call is
 /// homozygous reference, heterozygous or homozygous for an alternate allele. At a site with more
 /// than one alternate allele, a heterozygous call can have two alternate alleles. There, only the
 /// calls that no alleles explain are errors.
 pub fn check(child: Call, father: Call, mother: Call, biallelic: bool) -> Option<Inheritance> {
-    use Call::{Alternate, Het, Missing, Reference};
-    if [child, father, mother].contains(&Missing) {
+    use Call::{Alternate, Half, Het, Missing, Reference};
+    if [child, father, mother]
+        .iter()
+        .any(|call| matches!(call, Missing | Half))
+    {
         return None;
     }
     Some(match child {
@@ -180,7 +183,7 @@ pub fn words(calls: &[Call], trios: &[Trio], biallelic: bool) -> Vec<&'static st
 mod tests {
     use super::{Inheritance, Sex, Trio, check, on, trios, words};
     use crate::samples::Table;
-    use crate::variant::Call::{Alternate, Het, Missing, Reference};
+    use crate::variant::Call::{Alternate, Half, Het, Missing, Reference};
 
     #[test]
     fn inheritances_have_words() {
@@ -215,6 +218,10 @@ mod tests {
         assert_eq!(check(Het, Alternate, Alternate, true), error);
         assert_eq!(check(Het, Missing, Reference, true), None);
         assert_eq!(check(Missing, Het, Het, true), None);
+        // The missing allele can come from either parent.
+        assert_eq!(check(Half, Reference, Reference, true), None);
+        assert_eq!(check(Reference, Half, Het, true), None);
+        assert_eq!(check(Reference, Het, Half, true), None);
     }
 
     #[test]

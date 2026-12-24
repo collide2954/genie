@@ -196,6 +196,7 @@ pub fn call_words(call: Call) -> &'static str {
     match call {
         Call::Missing => "no call",
         Call::Reference => "homozygous reference",
+        Call::Half => "one alternate allele, one missing",
         Call::Het => "heterozygous",
         Call::Alternate => "homozygous alternate",
     }
@@ -227,7 +228,7 @@ pub fn row_call(names: &[String], members: &[usize], variant: &Variant) -> Optio
 /// The lines of a variant card for the groups of the samples. Each line gives the frequency of
 /// the other alleles in a group and the number of called alleles. A line reads as
 /// "EUR · AF 0.12 · 1,006 alleles".
-/// Each call counts as two alleles.
+/// A call counts as two alleles, or as one when the other allele is missing.
 pub fn group_lines(arrangement: &Arrangement, variant: &Variant) -> Vec<String> {
     let groups = &arrangement.groups;
     let mut lines: Vec<String> = groups
@@ -237,14 +238,22 @@ pub fn group_lines(arrangement: &Arrangement, variant: &Variant) -> Vec<String> 
             let end = (group.first + group.size).min(arrangement.order.len());
             let (mut other, mut alleles) = (0_u64, 0_u64);
             for &sample in &arrangement.order[group.first.min(end)..end] {
-                let count = match variant.calls.get(sample) {
-                    Some(Call::Reference) => 0,
-                    Some(Call::Het) => 1,
-                    Some(Call::Alternate) => 2,
-                    Some(Call::Missing) | None => continue,
+                let (own, known) = match variant.genotypes.get(sample) {
+                    Some(numbers) => {
+                        let known = numbers.iter().flatten();
+                        let own = known.clone().filter(|number| **number > 0);
+                        (own.count() as u64, known.count() as u64)
+                    }
+                    None => match variant.calls.get(sample) {
+                        Some(Call::Reference) => (0, 2),
+                        Some(Call::Half) => (1, 1),
+                        Some(Call::Het) => (1, 2),
+                        Some(Call::Alternate) => (2, 2),
+                        Some(Call::Missing) | None => (0, 0),
+                    },
                 };
-                other += count;
-                alleles += 2;
+                other += own;
+                alleles += known;
             }
             if alleles == 0 {
                 format!("{} · no calls", group.name)
@@ -908,6 +917,28 @@ mod tests {
                 "EUR · AF 0.25 · 4 alleles",
                 "SAS · no calls"
             ]
+        );
+        // 1/2 has two other alleles. Of ./1, 0/. and ./., only the known alleles count.
+        variant.genotypes = vec![
+            [Some(1), Some(2)],
+            [None, Some(1)],
+            [Some(0), Some(0)],
+            [Some(0), None],
+            [None; 2],
+        ];
+        assert_eq!(
+            group_lines(&arrangement, &variant),
+            [
+                "AFR · AF 0.5 · 4 alleles",
+                "EUR · AF 0.5 · 2 alleles",
+                "SAS · no calls"
+            ]
+        );
+        variant.genotypes = Vec::new();
+        variant.calls[1] = Call::Half;
+        assert_eq!(
+            group_lines(&arrangement, &variant)[1],
+            "EUR · AF 0.667 · 3 alleles"
         );
         let many = Arrangement {
             order: (0..12).collect(),

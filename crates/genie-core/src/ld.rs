@@ -28,7 +28,7 @@ impl Bits {
         };
         for (at, call) in calls.enumerate() {
             let (word, bit) = (at / 64, 1 << (at % 64));
-            if call != Call::Missing {
+            if !matches!(call, Call::Missing | Call::Half) {
                 bits.called[word] |= bit;
             }
             if matches!(call, Call::Het | Call::Alternate) {
@@ -138,7 +138,7 @@ impl Matrix {
 #[cfg(test)]
 mod tests {
     use super::Matrix;
-    use crate::variant::Call::{self, Alternate, Het, Missing, Reference};
+    use crate::variant::Call::{self, Alternate, Half, Het, Missing, Reference};
 
     /// The calls of 200 samples, without an order.
     fn row(mut state: u32) -> Vec<Call> {
@@ -169,6 +169,10 @@ mod tests {
         assert_eq!(Matrix::new(&[&a[..1], &a[..1]], None).get(0, 1), None);
         assert_eq!(Matrix::new(&[&a[..0], &a[..0]], None).get(0, 1), None);
         assert!(!matrix.is_empty() && Matrix::new(&[], None).is_empty());
+        // The copies of a call with a missing allele are unknown, so its sample does not count.
+        let part = [Reference, Het, Alternate, Half];
+        let other = [Reference, Het, Alternate, Reference];
+        assert_eq!(Matrix::new(&[&part, &other], None).get(0, 1), Some(1.0));
     }
 
     #[test]
