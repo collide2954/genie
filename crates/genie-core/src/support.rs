@@ -1,10 +1,10 @@
 //! The reads that have the alleles of a variant, and the comparison of a normal sample with the
 //! other samples at the variant.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::Region;
-use crate::alignment::{Alignment, Op};
+use crate::alignment::{Alignment, Op, partners};
 
 /// The least reads of the normal sample that can tell that an allele is not in it.
 pub const LEAST_DEPTH: u32 = 8;
@@ -102,7 +102,8 @@ pub fn allele(
     })
 }
 
-/// The reads of a sample at a variant.
+/// The reads of a sample at a variant. The two reads of a pair count as one where both have the
+/// place, and a pair whose two reads have different alleles does not count.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Support {
     /// The reads that have an alternate allele.
@@ -142,16 +143,31 @@ impl Support {
     ) -> Self {
         let span = Region::between(position, position + reference.len() as u64);
         let is_gap = has_gap(reference, alternates);
+        let reads: Vec<&Alignment> = reads.into_iter().collect();
+        let partners = partners(&reads);
+        let alleles: Vec<Option<Allele>> = reads
+            .iter()
+            .map(|read| allele(read, position, reference, alternates))
+            .collect();
         let mut found = Self::default();
         let mut counts: HashMap<(u64, u64, u32), u32> = HashMap::new();
-        for read in reads {
-            let Some(allele) = allele(read, position, reference, alternates) else {
+        for (number, read) in reads.iter().enumerate() {
+            let Some(allele) = alleles[number] else {
                 continue;
             };
+            let partner = partners[number].filter(|other| alleles[*other].is_some());
+            if partner.is_some_and(|other| other < number || alleles[other] != Some(allele)) {
+                continue;
+            }
             found.depth += 1;
             found.alternate += u32::from(allele == Allele::Alternate);
-            for gap in gaps(read, span).filter(|_| is_gap) {
-                *counts.entry(gap).or_default() += 1;
+            if is_gap {
+                let partner = partner.map(|other| reads[other]);
+                let both = std::iter::once(*read).chain(partner);
+                let own: HashSet<_> = both.flat_map(|read| gaps(read, span)).collect();
+                for gap in own {
+                    *counts.entry(gap).or_default() += 1;
+                }
             }
         }
         found.gap = counts.into_values().max().unwrap_or(0);
@@ -208,7 +224,7 @@ pub fn origin(normal: Support, others: impl IntoIterator<Item = Support>) -> Ori
 #[cfg(test)]
 mod tests {
     use super::{Allele, Origin, Support, allele, origin};
-    use crate::alignment::{Alignment, Op, Tags};
+    use crate::alignment::{Alignment, FIRST, Op, PAIRED, SECOND, Tags};
 
     fn read(start: u64, cigar: &[(Op, u32)], bases: &str) -> Alignment {
         Alignment {
@@ -316,6 +332,44 @@ mod tests {
         let found = Support::of(&reads, 12, "G", &["T".to_owned()]);
         assert_eq!(found, support(2, 5));
         assert_eq!(found.share(), Some(0.4));
+    }
+
+    /// The two reads of a pair, in this order.
+    fn pair(mut reads: [Alignment; 2]) -> [Alignment; 2] {
+        reads[0].flags = PAIRED | FIRST;
+        reads[1].flags = PAIRED | SECOND;
+        reads
+    }
+
+    /// The two reads of a pair show one molecule, so they count one time.
+    #[test]
+    fn a_pair_counts_as_one_read() {
+        let whole = |bases: &str| read(10, &[(Op::Match, 6)], bases);
+        let of = |reads: &[Alignment]| Support::of(reads, 12, "G", &["T".to_owned()]);
+        let (with, without) = (whole("ACTTAC"), whole("ACGTAC"));
+        assert_eq!(of(&pair([with.clone(), with.clone()])), support(1, 1));
+        assert_eq!(of(&pair([without.clone(), without.clone()])), support(0, 1));
+        // Two reads that differ do not tell which allele is right.
+        assert_eq!(of(&pair([with.clone(), without.clone()])), support(0, 0));
+        assert_eq!(of(&pair([without, with.clone()])), support(0, 0));
+        // One read of the pair does not have the place.
+        let late = read(13, &[(Op::Match, 6)], "TACGTA");
+        assert_eq!(of(&pair([with.clone(), late.clone()])), support(1, 1));
+        assert_eq!(of(&pair([late, with])), support(1, 1));
+    }
+
+    #[test]
+    fn a_pair_counts_each_of_its_gaps_one_time() {
+        let gap = |reads: &[Alignment]| Support::of(reads, 150, "A", &["AC".to_owned()]).gap;
+        let (one, other) = (gapped(40, Op::Deletion, 2), gapped(41, Op::Deletion, 2));
+        assert_eq!(gap(&pair([one.clone(), one.clone()])), 1);
+        let mut reads = vec![other.clone()];
+        reads.extend(pair([one, other]));
+        assert_eq!(
+            gap(&reads),
+            2,
+            "the second read of the pair has the gap too"
+        );
     }
 
     /// A read from 100 to 200 that has one gap.

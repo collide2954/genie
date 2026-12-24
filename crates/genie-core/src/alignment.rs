@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use crate::modification::Modifications;
 use crate::{Region, Strand};
 
@@ -13,6 +16,31 @@ pub const SECONDARY: u16 = 0x100;
 pub const QC_FAIL: u16 = 0x200;
 pub const DUPLICATE: u16 = 0x400;
 pub const SUPPLEMENTARY: u16 = 0x800;
+
+/// The place in the list of the other read of the pair of each read. The two reads of a pair are
+/// the two ends of one molecule. Where they overlap, they show the same bases two times.
+pub fn partners(reads: &[&Alignment]) -> Vec<Option<usize>> {
+    let end = |read: &Alignment| read.flags & (FIRST | SECOND);
+    let mut found = vec![None; reads.len()];
+    let mut waiting: HashMap<&str, usize> = HashMap::new();
+    for (number, read) in reads.iter().enumerate() {
+        if !read.has(PAIRED) || read.has(SECONDARY | SUPPLEMENTARY) {
+            continue;
+        }
+        match waiting.entry(&read.name) {
+            Entry::Vacant(entry) => {
+                entry.insert(number);
+            }
+            Entry::Occupied(entry) if end(reads[*entry.get()]) != end(read) => {
+                let other = entry.remove();
+                found[other] = Some(number);
+                found[number] = Some(other);
+            }
+            Entry::Occupied(_) => {}
+        }
+    }
+    found
+}
 
 const MIN_PAIRS: usize = 100;
 
@@ -496,14 +524,49 @@ impl Inserts {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alignment, DUPLICATE, Filter, Gap, Inserts, MATE_REVERSE, MATE_UNMAPPED, Mate, Mismatch,
-        Op, PAIRED, PROPER, Pairing, Part, Parts, Placed, QC_FAIL, REVERSE, SECONDARY,
-        SUPPLEMENTARY, Tags, UNMAPPED, parts,
+        Alignment, DUPLICATE, FIRST, Filter, Gap, Inserts, MATE_REVERSE, MATE_UNMAPPED, Mate,
+        Mismatch, Op, PAIRED, PROPER, Pairing, Part, Parts, Placed, QC_FAIL, REVERSE, SECOND,
+        SECONDARY, SUPPLEMENTARY, Tags, UNMAPPED, partners, parts,
     };
     use crate::{Region, Strand};
 
     fn region(start: u64, end: u64) -> Region {
         Region::new(start, end).unwrap()
+    }
+
+    /// The two ends of a molecule have one name, and each one has its flag. Other parts of a read
+    /// have the name and the flag of the read.
+    #[test]
+    fn partners_are_the_two_ends_of_one_molecule() {
+        let read = |name: &str, flags: u16| Alignment {
+            name: name.to_owned(),
+            ..pair(flags, 0, 0, 0, 0)
+        };
+        let found = |reads: &[Alignment]| partners(&reads.iter().collect::<Vec<_>>());
+        let (one, two) = (PAIRED | FIRST, PAIRED | SECOND);
+        let reads = [
+            read("a", one),
+            read("b", two | REVERSE),
+            read("c", one),
+            read("b", one),
+            read("a", two),
+            read("d", two),
+        ];
+        assert_eq!(
+            found(&reads),
+            [Some(4), Some(3), None, Some(1), Some(0), None]
+        );
+        for flags in [two | SECONDARY, two | SUPPLEMENTARY, SECOND, one, PAIRED] {
+            let reads = [read("a", one), read("a", flags), read("a", two)];
+            let wanted = if flags == PAIRED {
+                [Some(1), Some(0), None]
+            } else {
+                [Some(2), None, Some(0)]
+            };
+            assert_eq!(found(&reads), wanted, "{flags:#x}");
+        }
+        assert_eq!(found(&[read("a", 0), read("a", 0)]), [None, None]);
+        assert_eq!(found(&[]), []);
     }
 
     #[test]

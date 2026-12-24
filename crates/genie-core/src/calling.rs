@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::Region;
-use crate::alignment::{Alignment, Op, REVERSE};
+use crate::alignment::{Alignment, Op, REVERSE, partners};
 
 /// The least quality of a base that counts. A read without qualities has this one.
 const LEAST_QUALITY: u8 = 10;
@@ -80,7 +80,7 @@ impl Doubt {
     }
 }
 
-/// The reads with an allele.
+/// The reads with an allele. The two reads of a pair count as one where they overlap.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Count {
     /// On the forward and on the reverse strand.
@@ -230,8 +230,31 @@ pub(crate) fn chance(quality: u8) -> f64 {
     10_f64.powf(-f64::from(quality) / 10.0)
 }
 
-/// The base of each read at a place.
-type Pile = Vec<(u8, Seen)>;
+/// The base of each read at a place, with the number of the read. The numbers go up.
+type Pile = Vec<(usize, u8, Seen)>;
+
+/// The other read of the pair of each read. The two show the same molecule, so they count one time
+/// at a place that both have.
+type Partners<'a> = &'a [Option<usize>];
+
+/// The other read of a pair, when it comes before the read in the list.
+fn earlier(partners: Partners<'_>, number: usize) -> Option<usize> {
+    partners[number].filter(|other| *other < number)
+}
+
+/// Adds the base of a read to a pile. If the other read of the pair has the same base, the better
+/// one of the two stays. If it has another base, the pair does not tell which one is right, and
+/// both go away.
+fn put(pile: &mut Pile, (number, partner): (usize, Option<usize>), base: u8, seen: Seen) {
+    let other = partner.and_then(|other| pile.binary_search_by_key(&other, |one| one.0).ok());
+    match other {
+        None => pile.push((number, base, seen)),
+        Some(at) if pile[at].1 == base => pile[at].2.error = pile[at].2.error.min(seen.error),
+        Some(at) => {
+            pile.remove(at);
+        }
+    }
+}
 
 fn haplotype(read: &Alignment) -> Option<usize> {
     match read.tags.phase {
@@ -295,7 +318,11 @@ fn code(base: u8) -> usize {
 }
 
 /// The reads at each place where enough of them have another base than the reference.
-fn piles(reads: &[&Alignment], reference: &Reference<'_>, region: Region) -> BTreeMap<u64, Pile> {
+fn piles(
+    (reads, partners): (&[&Alignment], Partners<'_>),
+    reference: &Reference<'_>,
+    region: Region,
+) -> BTreeMap<u64, Pile> {
     let place = |position: u64| usize::try_from(position.checked_sub(region.start())?).ok();
     let mut counts = vec![[0_u32; 5]; usize::try_from(region.len()).unwrap_or(0)];
     for read in reads {
@@ -306,6 +333,12 @@ fn piles(reads: &[&Alignment], reference: &Reference<'_>, region: Region) -> BTr
         };
         walk(read, add, |_| {});
     }
+    // Pairs count twice here. The depth can then be two times the one of the molecules.
+    let times = if partners.iter().any(Option::is_some) {
+        2
+    } else {
+        1
+    };
     let differs = |(position, count): &(u64, &[u32; 5])| {
         let own = reference.base(*position).map_or(4, code);
         let depth: u32 = count.iter().sum();
@@ -315,14 +348,15 @@ fn piles(reads: &[&Alignment], reference: &Reference<'_>, region: Region) -> BTr
             .filter(|(base, _)| *base != own);
         others
             .map(|(_, count)| *count)
-            .any(|count| is_enough(count, depth as usize))
+            .any(|count| is_enough(count, depth as usize / times))
     };
     let places = (region.start()..).zip(&counts).filter(differs);
     let mut piles: BTreeMap<u64, Pile> = places
         .map(|(position, _)| (position, Pile::new()))
         .collect();
     let wanted: Vec<u64> = piles.keys().copied().collect();
-    for read in reads {
+    for (number, read) in reads.iter().enumerate() {
+        let partner = earlier(partners, number);
         let first = wanted.partition_point(|position| *position < read.start);
         let mut next = wanted[first..].iter().copied().peekable();
         let mapped = chance(read.mapq);
@@ -339,7 +373,8 @@ fn piles(reads: &[&Alignment], reference: &Reference<'_>, region: Region) -> BTr
                 is_reverse,
                 haplotype,
             };
-            piles.entry(position).or_default().push((base, seen));
+            let pile = piles.entry(position).or_default();
+            put(pile, (number, partner), base, seen);
         };
         walk(read, add, |_| {});
     }
@@ -349,24 +384,26 @@ fn piles(reads: &[&Alignment], reference: &Reference<'_>, region: Region) -> BTr
 /// The gaps of each read at their leftmost places, and the number of reads with each gap that is
 /// in the region.
 fn gaps(
-    reads: &[&Alignment],
+    (reads, partners): (&[&Alignment], Partners<'_>),
     reference: &Reference<'_>,
     region: Region,
 ) -> (Vec<Vec<Gap>>, BTreeMap<Gap, u32>) {
-    let mut counts: BTreeMap<Gap, u32> = BTreeMap::new();
     let own = reads.iter().map(|read| {
         let mut own = Vec::new();
-        let add = |gap| {
-            let gap = reference.leftmost(gap);
-            if region.start() <= gap.at && gap.at < region.end() {
-                *counts.entry(gap.clone()).or_default() += 1;
-            }
-            own.push(gap);
-        };
-        walk(read, |_, _, _| {}, add);
+        walk(read, |_, _, _| {}, |gap| own.push(reference.leftmost(gap)));
         own
     });
-    let own = own.collect();
+    let own: Vec<Vec<Gap>> = own.collect();
+    let mut counts: BTreeMap<Gap, u32> = BTreeMap::new();
+    for (number, gaps) in own.iter().enumerate() {
+        let other = earlier(partners, number).map(|other| &own[other]);
+        for gap in gaps {
+            let is_counted = other.is_some_and(|other| other.contains(gap));
+            if region.start() <= gap.at && gap.at < region.end() && !is_counted {
+                *counts.entry(gap.clone()).or_default() += 1;
+            }
+        }
+    }
     (own, counts)
 }
 
@@ -556,7 +593,7 @@ fn substitution(position: u64, pile: &Pile, reference: &Reference<'_>) -> Option
         .base(position)
         .filter(|base| b"ACGT".contains(base))?;
     let counts = b"ACGT".iter().filter(|base| **base != own).map(|base| {
-        let count = pile.iter().filter(|(other, _)| other == base).count();
+        let count = pile.iter().filter(|(_, other, _)| other == base).count();
         (*base, u32::try_from(count).unwrap_or(u32::MAX))
     });
     let others = candidates(&counts.collect::<Vec<_>>(), pile.len());
@@ -566,7 +603,7 @@ fn substitution(position: u64, pile: &Pile, reference: &Reference<'_>) -> Option
     let alleles: Vec<u8> = std::iter::once(own).chain(others).collect();
     let seen: Vec<Seen> = pile
         .iter()
-        .map(|(base, seen)| Seen {
+        .map(|(_, base, seen)| Seen {
             allele: alleles.iter().position(|allele| allele == base),
             ..*seen
         })
@@ -604,7 +641,7 @@ pub(crate) fn spans(read: &Alignment, from: u64, to: u64) -> bool {
 /// The insertions and deletions at one leftmost place.
 fn gap(
     gaps: &[(Gap, u32)],
-    (reads, own): (&[&Alignment], &[Vec<Gap>]),
+    (reads, partners, own): (&[&Alignment], Partners<'_>, &[Vec<Gap>]),
     reference: &Reference<'_>,
 ) -> Option<Call> {
     let at = gaps.first()?.0.at;
@@ -616,21 +653,24 @@ fn gap(
         .iter()
         .map(|(gap, _)| gap.at + gap.deleted + reference.reach(gap))
         .max()?;
-    let covering: Vec<(&Alignment, &Vec<Gap>)> = (reads.iter().copied().zip(own))
-        .filter(|(read, _)| spans(read, at, end))
+    let covers = |number: usize| spans(reads[number], at, end);
+    let partner = |number: usize| partners[number].filter(|other| covers(*other));
+    let covering: Vec<usize> = (0..reads.len())
+        .filter(|&number| covers(number) && partner(number).is_none_or(|other| other > number))
         .collect();
     let found = candidates(gaps, covering.len());
     if found.is_empty() {
         return None;
     }
     let repeat = reference.repeat(at);
-    let shown = |(read, own): &(&Alignment, &Vec<Gap>)| {
+    let allele = |number: usize| gap_allele(&own[number], &found, (at, end));
+    let shown = |&number: &usize| {
+        let read = reads[number];
         let error = gap_error(repeat.0) + chance(read.mapq);
-        seen(
-            read,
-            gap_allele(own, &found, (at, end)),
-            error.min(MOST_GAP_ERROR),
-        )
+        // A pair whose two reads differ does not tell which allele is right.
+        let own = allele(number);
+        let agrees = partner(number).is_none_or(|other| allele(other) == own);
+        seen(read, own.filter(|_| agrees), error.min(MOST_GAP_ERROR))
     };
     let seen: Vec<Seen> = covering.iter().map(shown).collect();
     let place = Place {
@@ -681,11 +721,12 @@ pub(crate) fn gap_texts(at: u64, found: &[Gap], reference: &Reference<'_>) -> Op
 /// from `start`, and it must have some bases on each side of the region.
 pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region) -> Vec<Call> {
     let reference = Reference { bases, start };
-    let piles = piles(reads, &reference, region);
+    let partners = partners(reads);
+    let piles = piles((reads, &partners), &reference, region);
     let mut calls: Vec<Call> = (piles.iter())
         .filter_map(|(position, pile)| substitution(*position, pile, &reference))
         .collect();
-    let (own, counts) = gaps(reads, &reference, region);
+    let (own, counts) = gaps((reads, &partners), &reference, region);
     let mut places: HashMap<u64, Vec<(Gap, u32)>> = HashMap::new();
     for (gap, count) in counts {
         places.entry(gap.at).or_default().push((gap, count));
@@ -693,7 +734,7 @@ pub fn calls(reads: &[&Alignment], (bases, start): (&[u8], u64), region: Region)
     calls.extend(
         places
             .values()
-            .filter_map(|gaps| gap(gaps, (reads, &own), &reference)),
+            .filter_map(|gaps| gap(gaps, (reads, &partners, &own), &reference)),
     );
     calls.sort_by(|a, b| (a.position, &a.reference).cmp(&(b.position, &b.reference)));
     calls
@@ -706,7 +747,7 @@ mod tests {
         is_rare, is_weak, likelihood, spans, strands, variable,
     };
     use crate::Region;
-    use crate::alignment::{Alignment, Op, REVERSE, Tags};
+    use crate::alignment::{Alignment, FIRST, Op, PAIRED, REVERSE, SECOND, Tags};
 
     /// Bases from a seed, so that the tests always have the same ones.
     struct Random(u64);
@@ -822,6 +863,125 @@ mod tests {
             read.qualities[7] = 9;
         }
         assert_eq!(words(&called(&weak)), [""; 0]);
+    }
+
+    /// Makes each two reads that follow each other the two reads of a pair.
+    fn paired(mut reads: Vec<Alignment>) -> Vec<Alignment> {
+        for (number, read) in reads.iter_mut().enumerate() {
+            read.name = format!("pair {}", number / 2);
+            read.flags |= PAIRED | if number % 2 == 0 { FIRST } else { SECOND };
+        }
+        reads
+    }
+
+    /// The two reads of a pair show one molecule. As two reads, they would make an error of the
+    /// sample look like a variant.
+    #[test]
+    fn the_two_reads_of_a_pair_count_as_one() {
+        let changed = |count: usize, has: fn(usize) -> bool| {
+            reads(count, |number| {
+                whole(|bases| {
+                    if has(number) {
+                        bases[7] = b'A';
+                    }
+                })
+            })
+        };
+        let found = called(&paired(changed(40, |number| number % 4 < 2)));
+        assert_eq!(words(&found), ["7 G>A 0/1"]);
+        assert_eq!(found[0].depth, 20);
+        let counts: Vec<u32> = found[0].counts.iter().map(Count::reads).collect();
+        assert_eq!(counts, [10, 10]);
+        // Two pairs have the base, which is not enough for a closer look.
+        let few = changed(12, |number| number < 4);
+        assert_eq!(words(&called(&few)), ["7 G>A 0/1"]);
+        assert_eq!(words(&called(&paired(few))), [""; 0]);
+        // The two reads of each pair differ, so no pair tells about the place.
+        let unlike = changed(20, |number| number % 2 == 0);
+        assert_eq!(words(&called(&unlike)), ["7 G>A 0/1"]);
+        assert_eq!(words(&called(&paired(unlike))), [""; 0]);
+    }
+
+    /// Three reads without a mate have the base, and 20 pairs do not. The share of the molecules is
+    /// enough for a closer look, and the one of the reads is not.
+    #[test]
+    fn pairs_do_not_hide_a_variant_of_other_reads() {
+        let sure = |mut reads: Vec<Alignment>| {
+            for read in &mut reads {
+                read.qualities.fill(40);
+            }
+            reads
+        };
+        let mut all = paired(sure(reads(40, |_| whole(|_| {}))));
+        all.extend(sure(reads(3, |_| whole(|bases| bases[7] = b'A'))));
+        let found = called(&all);
+        assert_eq!(words(&found), ["7 G>A 0/1"]);
+        assert_eq!(found[0].depth, 23);
+    }
+
+    /// The better base of the two reads of a pair counts.
+    #[test]
+    fn a_pair_has_the_quality_of_its_better_read() {
+        let quality = |qualities: [u8; 2]| {
+            let mut reads = reads(20, |number| {
+                whole(|bases| {
+                    if number % 4 < 2 {
+                        bases[7] = b'A';
+                    }
+                })
+            });
+            for (number, read) in reads.iter_mut().enumerate() {
+                read.qualities[7] = qualities[number % 2];
+            }
+            called(&paired(reads))[0].quality
+        };
+        let best = quality([30, 30]);
+        assert!((quality([30, 12]) - best).abs() < 1e-9);
+        assert!((quality([12, 30]) - best).abs() < 1e-9);
+        assert!(quality([12, 12]) < best - 10.0);
+    }
+
+    #[test]
+    fn a_pair_counts_one_time_at_a_gap() {
+        let gapped = |has: bool| {
+            if !has {
+                return whole(|_| {});
+            }
+            let mut bases = REFERENCE.to_vec();
+            bases.remove(20);
+            let rest = REFERENCE.len() as u32 - 21;
+            (
+                vec![(Op::Match, 20), (Op::Deletion, 1), (Op::Match, rest)],
+                bases,
+            )
+        };
+        let found = called(&paired(reads(32, |number| gapped(number % 4 < 2))));
+        assert_eq!(words(&found), ["19 TG>T 0/1"]);
+        assert_eq!(found[0].depth, 16);
+        let counts: Vec<u32> = found[0].counts.iter().map(Count::reads).collect();
+        assert_eq!(counts, [8, 8]);
+        let few = reads(12, |number| gapped(number < 4));
+        assert_eq!(words(&called(&few)), ["19 TG>T 0/1"]);
+        assert_eq!(words(&called(&paired(few))), [""; 0]);
+        // Four pairs have the gap. In four more pairs, one of the two reads has it, and they count
+        // for no allele.
+        let mixed = reads(24, |number| {
+            gapped(number < 8 || (number < 16 && number % 2 == 1))
+        });
+        let found = called(&paired(mixed));
+        assert_eq!(words(&found), ["19 TG>T 0/1"]);
+        let counts: Vec<u32> = found[0].counts.iter().map(Count::reads).collect();
+        assert_eq!((found[0].depth, counts), (12, vec![4, 4]));
+        // A mate that ends before the gap does not hide the read that has it.
+        let mut short = paired(reads(16, |number| gapped(number % 2 == 1)));
+        for read in short.iter_mut().step_by(2) {
+            read.cigar = vec![(Op::Match, 10)];
+            read.bases.truncate(10);
+            read.qualities.truncate(10);
+        }
+        let found = called(&short);
+        assert_eq!(words(&found), ["19 TG>T 1/1"]);
+        assert_eq!(found[0].depth, 8);
     }
 
     /// The bases after a clip or an intron keep their places, and a read can start at the variant.

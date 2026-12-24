@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Region;
-use crate::alignment::{Alignment, Op};
+use crate::alignment::{Alignment, Op, partners};
 
 /// The fewest reads that give a base of the consensus of a region.
 pub const LEAST_READS: u32 = 3;
@@ -165,16 +165,31 @@ impl<'a> Pileup<'a> {
     }
 
     /// Counts a part of a read without a skipped region, from its first base to before its last.
-    fn span(&mut self, start: u64, end: u64) {
+    /// The other read of the pair counts the places that it has.
+    fn span(&mut self, start: u64, end: u64, other: Option<Region>) {
         let clamp = |position: u64| {
             position.clamp(self.region.start(), self.region.end()) - self.region.start()
         };
-        let (from, to) = (clamp(start + 1) as usize, clamp(end) as usize);
-        self.spans[from] += 1;
-        self.spans[to.max(from)] -= 1;
+        let parts = match other {
+            Some(other) => [
+                (start + 1, end.min(other.start() + 1)),
+                ((start + 1).max(other.end()), end),
+            ],
+            None => [(start + 1, end), (end, end)],
+        };
+        for (from, to) in parts {
+            let (from, to) = (clamp(from) as usize, clamp(to) as usize);
+            self.spans[from] += 1;
+            self.spans[to.max(from)] -= 1;
+        }
     }
 
-    fn add(&mut self, number: usize, read: &'a Alignment) {
+    /// Adds the votes of a read. `other` is the region of the other read of its pair, if that one
+    /// has its votes already. The two are one molecule, so the read has no second vote there.
+    fn add(&mut self, number: usize, read: &'a Alignment, other: Option<Region>) {
+        let is_free = |position: u64| other.is_none_or(|other| !other.contains(position));
+        let is_between =
+            |at: u64| other.is_some_and(|other| other.start() < at && at < other.end());
         let (mut at, mut query) = (read.start, 0_usize);
         let mut first = at;
         for &(op, length) in &read.cigar {
@@ -183,14 +198,16 @@ impl<'a> Pileup<'a> {
                 Op::Match | Op::Equal | Op::Diff => {
                     let bases = read.bases.get(query..query + size).unwrap_or_default();
                     for (position, &base) in (at..).zip(bases) {
-                        if let (Some(place), Some(code)) = (self.place(position), code(base)) {
+                        if let (Some(place), Some(code)) = (self.place(position), code(base))
+                            && is_free(position)
+                        {
                             self.votes[place][code] += 1;
                         }
                     }
                 }
                 Op::Deletion => {
                     for position in at..at + u64::from(length) {
-                        if let Some(place) = self.place(position) {
+                        if let Some(place) = self.place(position).filter(|_| is_free(position)) {
                             self.votes[place][GONE] += 1;
                         }
                     }
@@ -198,12 +215,13 @@ impl<'a> Pileup<'a> {
                 Op::Insertion if at > first && at > self.region.start() => {
                     if let (Some(_), Some(bases)) =
                         (self.place(at), read.bases.get(query..query + size))
+                        && !is_between(at)
                     {
                         self.inserted.push((at, number, bases));
                     }
                 }
                 Op::Skip => {
-                    self.span(first, at);
+                    self.span(first, at, other);
                     first = at + u64::from(length);
                 }
                 _ => {}
@@ -218,7 +236,7 @@ impl<'a> Pileup<'a> {
                 query += size;
             }
         }
-        self.span(first, at);
+        self.span(first, at, other);
     }
 
     /// The insertions that more than half of the reads over their position have. Short ones have
@@ -272,13 +290,15 @@ impl<'a> Pileup<'a> {
 impl Consensus {
     /// The consensus of reads in a region. A base or a deletion needs `LEAST_READS` reads and more
     /// than half of the reads at its place. A region that a read skips, as an intron, gives no
-    /// vote.
+    /// vote. The two reads of a pair have one vote where they overlap.
     pub fn new<'a>(reads: impl IntoIterator<Item = &'a Alignment>, region: Region) -> Self {
+        let reads = reads.into_iter().filter(|read| !read.bases.is_empty());
+        let reads: Vec<&Alignment> = reads.collect();
+        let partners = partners(&reads);
         let mut pileup = Pileup::new(region);
-        for (number, read) in reads.into_iter().enumerate() {
-            if !read.bases.is_empty() {
-                pileup.add(number, read);
-            }
+        for (number, read) in reads.iter().enumerate() {
+            let other = partners[number].filter(|other| *other < number);
+            pileup.add(number, read, other.map(|other| reads[other].span()));
         }
         Self {
             region,
@@ -635,7 +655,7 @@ mod tests {
         of_sequences, steps, voted,
     };
     use crate::Region;
-    use crate::alignment::{Alignment, Op, Tags};
+    use crate::alignment::{Alignment, FIRST, Op, PAIRED, SECOND, Tags};
 
     /// Bases that look random and are the same in each run.
     struct Random(u64);
@@ -727,6 +747,84 @@ mod tests {
         let five = [b"A", b"C", b"A", b"G", b"A"].map(|base| read(10, &[(Op::Match, 1)], base));
         let most = Consensus::new(&five, Region::between(10, 11));
         assert_eq!(calls(&most), "A");
+    }
+
+    /// The two reads of a pair, in this order.
+    fn pair(mut reads: [Alignment; 2]) -> [Alignment; 2] {
+        reads[0].flags = PAIRED | FIRST;
+        reads[1].flags = PAIRED | SECOND;
+        reads
+    }
+
+    /// The two reads of a pair are one molecule, so they have one vote where they overlap.
+    #[test]
+    fn a_pair_has_one_vote_where_its_reads_overlap() {
+        let votes = |reads: &[Alignment], region: Region| -> Vec<u32> {
+            let consensus = Consensus::new(reads, region);
+            consensus.places.iter().map(|place| place.reads()).collect()
+        };
+        let cigar = [(Op::Match, 2), (Op::Deletion, 1), (Op::Match, 2)];
+        let reads = pair([
+            read(2, &[(Op::Match, 4)], b"GTAC"),
+            read(1, &cigar, b"CGAC"),
+        ]);
+        assert_eq!(votes(&reads, Region::between(0, 7)), [0, 1, 1, 1, 1, 1, 0]);
+        let reads = pair([
+            read(2, &[(Op::Match, 2)], b"GT"),
+            read(1, &[(Op::Match, 6)], b"CGTACG"),
+        ]);
+        assert_eq!(
+            votes(&reads, Region::between(0, 8)),
+            [0, 1, 1, 1, 1, 1, 1, 0]
+        );
+        let deleted = pair([
+            read(0, &[(Op::Match, 3)], b"ACG"),
+            read(
+                0,
+                &[(Op::Match, 1), (Op::Deletion, 3), (Op::Match, 1)],
+                b"AC",
+            ),
+        ]);
+        assert_eq!(votes(&deleted, Region::between(0, 5)), [1, 1, 1, 1, 1]);
+    }
+
+    /// An insertion that both reads of a pair have counts one time, and so does the pair among the
+    /// reads over the insertion.
+    #[test]
+    fn a_pair_counts_one_time_at_an_insertion() {
+        let found = |reads: &[Alignment]| -> Vec<(u64, u32, u32)> {
+            let consensus = Consensus::new(reads, Region::between(0, 9));
+            let insertions = consensus.insertions.iter();
+            insertions
+                .map(|insertion| (insertion.position, insertion.agree, insertion.reads))
+                .collect()
+        };
+        let with = |start: u64, before: u32| {
+            let bases = &b"ACGT"[(3 - before) as usize..];
+            let cigar = [(Op::Match, before), (Op::Insertion, 1), (Op::Match, 3)];
+            read(start, &cigar, &[bases, b"ACG"].concat())
+        };
+        let mut reads = vec![with(1, 3); 2];
+        reads.extend(pair([with(1, 3), with(2, 2)]));
+        assert_eq!(found(&reads), [(4, 3, 3)]);
+        assert_eq!(found(&reads[1..]), []);
+        // The first read ends at the insertion or starts there, so the second one counts it.
+        for start in [1, 4] {
+            let short = read(start, &[(Op::Match, 3)], b"CGT");
+            reads[2] = pair([short, with(1, 3)])[0].clone();
+            assert_eq!(found(&reads), [(4, 3, 3)], "{start}");
+        }
+        // The two reads of a pair without the insertion are one read over it. The first one of
+        // the second pair has only bases before the insertion.
+        let whole = read(0, &[(Op::Match, 8)], b"ACGTACGT");
+        let plain = pair([read(2, &[(Op::Match, 4)], b"GTAC"), whole.clone()]);
+        let beside = pair([read(1, &[(Op::Match, 2)], b"CG"), whole]);
+        let mut reads = vec![with(1, 3); 3];
+        reads.extend(plain);
+        assert_eq!(found(&reads), [(4, 3, 4)]);
+        reads.truncate(3);
+        reads.extend(beside);
+        assert_eq!(found(&reads), [(4, 3, 4)]);
     }
 
     /// The part of a read before an intron and the part after it count, but the intron does not.
