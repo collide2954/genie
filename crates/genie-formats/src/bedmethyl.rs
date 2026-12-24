@@ -54,14 +54,18 @@ pub fn parse(line: &str) -> Result<Option<(&str, Record)>, Reason> {
     if code.is_empty() || !code.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Err(Reason::MissingField);
     }
+    let (valid, modified) = (count(counts[0])?, count(counts[2])?);
+    if modified > valid {
+        return Err(Reason::BadNumber);
+    }
     Ok(Some((
         contig,
         Record {
             span,
             code: code.to_owned(),
             strand,
-            valid: count(counts[0])?,
-            modified: count(counts[2])?,
+            valid,
+            modified,
         },
     )))
 }
@@ -137,8 +141,8 @@ pub fn sites(records: &[Record], name: &str, join: bool) -> Vec<Site> {
                 .is_some_and(|before| forward.contains(&before));
         let position = start - u64::from(shifts);
         let entry = sites.entry(position).or_default();
-        entry.0 += record.modified;
-        entry.1 += record.valid;
+        entry.0 = entry.0.saturating_add(record.modified);
+        entry.1 = entry.1.saturating_add(record.valid);
     }
     sites
         .into_iter()
@@ -200,6 +204,10 @@ mod tests {
         assert_eq!(parse("chr1\t100\t101\tm"), Err(Reason::MissingField));
         let bad = TABS.replace("\t20\t75.00", "\tx\t75.00");
         assert_eq!(parse(&bad), Err(Reason::BadNumber));
+        let modified = |count: u32| TABS.replace("\t75.00\t15", &format!("\t75.00\t{count}"));
+        assert!(parse(&modified(20)).is_ok());
+        let more = parse(&modified(21));
+        assert_eq!(more, Err(Reason::BadNumber), "more than the valid reads");
     }
 
     #[test]
@@ -251,6 +259,9 @@ mod tests {
             codes(&[record(5, "h", b'+', 1, 1), record(5, "m", b'+', 1, 1)]),
             ["5mC", "5hmC"]
         );
+        let most = record(100, "m", b'+', u32::MAX, u32::MAX);
+        let sum = sites(&[most.clone(), most], "5mC", true);
+        assert_eq!(sum, [site(100, u32::MAX, u32::MAX)]);
     }
 
     #[test]

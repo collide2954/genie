@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter::successors;
 
 use crate::Region;
 use crate::alignment::{Alignment, REVERSE};
@@ -207,10 +208,10 @@ pub fn difference(a: &[Site], b: &[Site]) -> Vec<Difference> {
                 a: site,
                 b: other,
                 points: (site.share() - other.share()) * 100.0,
-                p: fisher([
-                    [site.modified, site.total - site.modified],
-                    [other.modified, other.total - other.modified],
-                ]),
+                p: fisher([site, other].map(|site| {
+                    let rest = site.total.saturating_sub(site.modified);
+                    [site.modified, rest]
+                })),
             })
         })
         .collect()
@@ -301,8 +302,8 @@ pub fn pooled(sets: &[Vec<Site>]) -> Vec<Site> {
     let mut found: BTreeMap<u64, (u32, u32)> = BTreeMap::new();
     for site in sets.iter().flatten() {
         let counts = found.entry(site.position).or_default();
-        counts.0 += site.modified;
-        counts.1 += site.total;
+        counts.0 = counts.0.saturating_add(site.modified);
+        counts.1 = counts.1.saturating_add(site.total);
     }
     found
         .into_iter()
@@ -317,30 +318,43 @@ pub fn pooled(sets: &[Vec<Site>]) -> Vec<Site> {
 /// The two-sided p value of Fisher's exact test for a table of counts. It is the chance of a
 /// table with the same sums of rows and columns that is as likely as this one or less likely.
 pub fn fisher(table: [[u32; 2]; 2]) -> f64 {
-    let [[first, second], [third, fourth]] = table;
+    let [[first, second], [third, fourth]] = table.map(|row| row.map(u64::from));
     let (row, other, column) = (first + second, third + fourth, first + third);
     let total = row + other;
     if total == 0 {
         return 1.0;
     }
-    let mut logs = vec![0.0_f64; total as usize + 1];
-    for value in 2..=total as usize {
-        logs[value] = logs[value - 1] + (value as f64).ln();
+    // The first count of a table sets the other three. The chance of a table follows from the
+    // chance of the table with one less, so the walk starts at the most likely table and goes to
+    // both sides. It ends where no table is, or where a chance is too small for a number. Its work
+    // and its memory stay small for all counts that a file can have.
+    let grows = move |count: u64| {
+        let more = (row - count) as f64 * (column - count) as f64;
+        more / ((count + 1) as f64 * (other + count + 1 - column) as f64)
+    };
+    let most = (u128::from(row) * u128::from(column) / u128::from(total)) as u64;
+    let chances = move || {
+        let up = successors(Some((most, 1.0_f64)), move |&(count, chance)| {
+            let next = chance * grows(count);
+            next.is_normal().then_some((count + 1, next))
+        });
+        let down = successors(Some((most, 1.0_f64)), move |&(count, chance)| {
+            let before = count.checked_sub(1)?;
+            let next = chance / grows(before);
+            next.is_normal().then_some((before, next))
+        });
+        up.chain(down.skip(1))
+    };
+    let observed = chances().find(|(count, _)| *count == first);
+    let limit = observed.map_or(0.0, |(_, chance)| chance) * (1.0 + 1e-7);
+    let (mut all, mut rare) = (0.0, 0.0);
+    for (_, chance) in chances() {
+        all += chance;
+        if limit.total_cmp(&chance).is_ge() {
+            rare += chance;
+        }
     }
-    let choose = |all: u32, some: u32| {
-        logs[all as usize] - logs[some as usize] - logs[(all - some) as usize]
-    };
-    let chance = |count: u32| {
-        (choose(row, count) + choose(other, column - count) - choose(total, column)).exp()
-    };
-    let observed = chance(first);
-    let low = column.saturating_sub(other);
-    let high = row.min(column);
-    let p: f64 = (low..=high)
-        .map(chance)
-        .filter(|value| *value <= observed * (1.0 + 1e-7))
-        .sum();
-    p.min(1.0)
+    rare / all
 }
 
 #[cfg(test)]
@@ -420,6 +434,21 @@ mod tests {
         assert!(near(fisher([[10, 0], [0, 10]]), 2.0 / 184_756.0));
         assert!(near(fisher([[5, 5], [5, 5]]), 1.0));
         assert!(near(fisher([[0, 0], [0, 0]]), 1.0));
+        assert!(near(fisher([[7, 0], [5, 0]]), 1.0));
+        assert!(near(fisher([[12, 5], [29, 2]]), 0.080_268_6));
+    }
+
+    /// The counts of a damaged file can be as large as their numbers allow.
+    #[test]
+    fn fisher_tests_take_all_counts() {
+        let most = u32::MAX;
+        assert!((fisher([[most, most], [most, most]]) - 1.0).abs() < 1e-6);
+        assert!(fisher([[most, 0], [0, most]]) < 1e-300);
+        assert!(fisher([[0, most], [most, 0]]) < 1e-300);
+        let sites = vec![site(10, most, most), site(10, 5, most)];
+        assert_eq!(pooled(&[sites]), [site(10, most, most)]);
+        let wrong = difference(&[site(10, 9, 5)], &[site(10, 1, 9)]);
+        assert!((0.0..=1.0).contains(&wrong[0].p), "{}", wrong[0].p);
     }
 
     /// The groups differ at the sites with reads in both groups. A minus B, in percentage points.
