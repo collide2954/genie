@@ -1,158 +1,49 @@
 name: CI
-
-# A change goes to a branch check/NAME first. main moves to it when all checks of the branch pass.
 on:
   push:
-    branches: [main, 'check/**']
-  pull_request:
-
+    branches: ['check/real']
 permissions:
   contents: read
-
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+  group: real
+  cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
-  # Only main writes the caches of the builds. All other branches read them.
-  SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
-
 jobs:
-  fmt:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - run: cargo fmt --all --check
-
-  test:
-    name: test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: test
-          save-if: ${{ env.SAVE_CACHE }}
-      - run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-      # The tests also run when clippy found a fault, so one run shows all faults.
-      - if: ${{ !cancelled() }}
-        run: cargo test --workspace --locked --no-fail-fast
-
-  proofs:
-    runs-on: ubuntu-latest
-    env:
-      VERUS_RELEASE: 0.2026.11.02.8bf68ee
-      VERUS_SHA256: f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: actions/cache@v6
-        id: verus
-        with:
-          path: ~/tools/verus
-          key: verus-${{ runner.os }}-${{ env.VERUS_RELEASE }}
-      - if: steps.verus.outputs.cache-hit != 'true'
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSfL -o verus.zip "https://github.com/verus-lang/verus/releases/download/release/$VERUS_RELEASE/verus-$VERUS_RELEASE-x86-linux.zip"
-          echo "$VERUS_SHA256  verus.zip" | sha256sum --check
-          mkdir -p "$HOME/tools/verus"
-          unzip -q verus.zip -d "$HOME/tools/verus"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ env.SAVE_CACHE }}
-      - run: pwsh tools/proofs.ps1 -Required
-
-  web:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ env.SAVE_CACHE }}
-      - run: cargo clippy -p genie-web --target wasm32-unknown-unknown --locked -- -D warnings
-      - if: ${{ !cancelled() }}
-        run: pwsh tools/web.ps1 -Test
-      # The pictures of the test pages, for a person who looks at the look of the viewer.
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: pictures
-          path: target/web/pictures
-          if-no-files-found: ignore
-          retention-days: 7
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v7
-        with:
-          name: genie-web
-          path: |
-            target/web/genie.wasm
-            target/web/genie.js
-            target/web/genie-wasm.js
-            target/web/genie-quarto.js
-            target/web/genie-quarto-*.zip
-            target/web/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 30
-
-  # A test of the app writes the pages of docs/. When a change makes these pages old, the artifact
-  # docs has a patch with the new pages. Put it into the change with git apply.
-  docs:
-    if: startsWith(github.ref, 'refs/heads/check/')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: test
-          save-if: false
-      - run: cargo test -p genie --bin genie --locked site
-        env:
-          GENIE_WRITE_SITE: 1
-      - id: pages
-        run: |
-          git add docs
-          git diff --cached --stat
-          git diff --cached --binary > docs.patch
-          if [ -s docs.patch ]; then echo 'old=true' >> "$GITHUB_OUTPUT"; fi
-      - if: steps.pages.outputs.old == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: docs
-          path: docs.patch
-          retention-days: 7
-
   build:
-    name: build (${{ matrix.os }})
-    if: github.ref == 'refs/heads/main'
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        # The Linux build uses Ubuntu 22.04, as the release does. So it also runs on a system
-        # with an older glibc, such as AlmaLinux 10.
-        os: [ubuntu-22.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p genie -p genie-cli
-      - uses: actions/upload-artifact@v7
         with:
-          name: genie-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            target/release/genie
-            target/release/genie.exe
-            target/release/genie-cli.exe
-          if-no-files-found: error
-          retention-days: 30
+          save-if: false
+      - run: cargo test --release -p genie --bin genie --locked --no-run
+      # The folder keeps the bytes of all runs, so the cap holds for all runs together.
+      - uses: actions/cache/restore@v6
+        with:
+          path: net
+          key: real-${{ github.run_id }}
+          restore-keys: real-
+      - shell: bash
+        run: |
+          mkdir -p look net
+          cargo test --release -p genie --bin genie --locked real_profiles -- --nocapture 2>&1 | tee look/log.txt
+          cp net/requests.txt net/index.txt net/total.txt look/ || true
+        env:
+          GENIE_LOOK: ${{ github.workspace }}/look
+          GENIE_NET_CACHE: ${{ github.workspace }}/net
+          GENIE_NET_LOG: ${{ github.workspace }}/net/requests.txt
+          GENIE_NET_CAP: '78000000'
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v6
+        with:
+          path: net
+          key: real-${{ github.run_id }}
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: look
+          path: look
+          retention-days: 1

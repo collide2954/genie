@@ -28,7 +28,7 @@ use crate::app::{Genie, Message};
 use crate::theme::Appearance;
 
 const FPS: f32 = 30.0;
-const SIZE: Size = Size::new(1024.0, 576.0);
+const SIZE: Size = Size::new(1280.0, 860.0);
 /// The exome reads of NA12878 on hg38, from the public data of `JBrowse`.
 const CRAM: &str = "https://s3.amazonaws.com/jbrowse.org/genomes/GRCh38/alignments/NA12878/NA12878.alt_bwamem_GRCh38DH.20150826.CEU.exome.cram";
 /// The exon of BRCA1 where the clips show reads.
@@ -105,7 +105,8 @@ fn runs(message: &Message) -> bool {
             command,
             Command::Open | Command::SaveSession | Command::Copy
         ),
-        Message::Genome(_)
+        Message::Profile(_)
+        | Message::Genome(_)
         | Message::Opened(_)
         | Message::TrackOpened(_)
         | Message::TrackLoaded(..)
@@ -243,8 +244,11 @@ impl Recorder {
             return;
         }
         let runs = runs(&message);
-        let label: String = format!("{message:?}").chars().take(70).collect();
+        let label = real::short(&message, 70);
+        let begin = Instant::now();
         let task = self.genie.update(message);
+        let time = begin.elapsed().as_secs_f64() * 1e3;
+        real::WORK.lock().unwrap().push((label.chars().take(40).collect(), time));
         if runs {
             self.spawn(task);
         } else if into_stream(task).is_some() {
@@ -791,4 +795,467 @@ fn brca1() {
         recorder.pointer = Point::new(-60.0, -60.0);
         recorder.hold(0.1);
     });
+}
+
+/// A throwaway check of the profiles with real tracks, and of the time of each frame.
+mod real {
+    use std::fmt::Write as _;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::Mutex;
+
+    use iced::Event;
+    use iced::advanced::renderer::{Headless, Style};
+    use iced::advanced::clipboard;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+    use super::*;
+    use crate::app::profiles::Profiling;
+    use crate::location::Location;
+    use crate::scene::Pointer as Over;
+    use crate::track::Content;
+
+    const HG002: &str = "https://jbrowse.org/demos/methylation/HG002_SNRPN_5mC_haplotagged.bam";
+    const RNA: &str = "https://storage.googleapis.com/brain-genomics-public/research/sequencing/grch38/bam/rna/illumina/mrna/hg005_gm26107.mrna.grch38.bam";
+    const SNRPN: &str = "chr15:24,951,001-24,959,400";
+    const BRCA1: &str = "chr17:43,044,295-43,125,364";
+
+    pub static WORK: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
+
+    fn ms(duration: Duration) -> f64 {
+        duration.as_secs_f64() * 1e3
+    }
+
+    /// The first letters of the debug text of a value, without the rest of it.
+    struct Short(String, usize);
+
+    impl std::fmt::Write for Short {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            self.0.push_str(text);
+            if self.0.len() > self.1 { Err(std::fmt::Error) } else { Ok(()) }
+        }
+    }
+
+    pub fn short(value: &impl std::fmt::Debug, most: usize) -> String {
+        let mut text = Short(String::new(), most);
+        let _ = write!(text, "{value:?}");
+        text.0.chars().take(most).collect()
+    }
+
+    fn total() -> f64 {
+        genie_formats::budget::budget().total() as f64 / 1e6
+    }
+
+    fn state(recorder: &Recorder, label: &str) {
+        let genie = &recorder.genie;
+        let notice = genie.notice.as_ref().map(|notice| notice.text.clone());
+        let note = genie.preferences.note.as_ref().map(|note| note.text.clone());
+        println!("[state] {label}: {:.3} MB in all, notice {notice:?}, note {note:?}, locus error {:?}, web cards {} {} {}", total(), genie.locus_error, genie.settings.gnomad, genie.settings.missense, genie.settings.gtex);
+        let Some(session) = &genie.session else {
+            println!("  no session, {}", short(&genie.status, 300));
+            return;
+        };
+        println!("  {} at {}", session.id, session.locus());
+        for track in &session.tracks {
+            let data = track.slot.loaded.as_ref().map_or_else(|| "NOTHING".to_owned(), |(_, data)| {
+                let what = match &data.content {
+                    Content::Features(found) => format!("{} features in {} rows", found.features.len(), found.count),
+                    Content::Reads(pile) => format!("{} reads, {} junctions", pile.reads.len(), pile.junctions.len()),
+                    other => short(other, 150),
+                };
+                format!("{what}, {} bases", data.region.len())
+            });
+            let missing = track.contigs.iter().filter(|contig| contig.is_none()).count();
+            println!("  - {} | {data} | mode {:?} | error {:?} | names {} | {missing} contigs without data | {}", track.name, track.mode, track.slot.error, track.names.is_some(), track.source.location.name());
+        }
+    }
+
+    fn shot(recorder: &mut Recorder, name: &str) {
+        let folder = PathBuf::from(std::env::var("GENIE_LOOK").unwrap());
+        for (look, word) in [(Appearance::Light, "light"), (Appearance::Dark, "dark")] {
+            recorder.genie.settings.appearance = look;
+            let theme = recorder.genie.theme();
+            let mut ui = Simulator::with_size(settings(), SIZE, recorder.genie.view());
+            let shot = ui.snapshot(&theme).unwrap();
+            shot.matches_image(folder.join(format!("{name}-{word}"))).unwrap();
+        }
+        recorder.genie.settings.appearance = Appearance::Light;
+    }
+
+    /// Opens the card of the first feature or variant of each track, as a click does.
+    fn cards(recorder: &mut Recorder, name: &str) {
+        let tracks: Vec<(u64, String)> = recorder.genie.session.iter().flat_map(|session| &session.tracks)
+            .filter(|track| !track.source.has_reads())
+            .map(|track| (track.id, track.name.clone())).collect();
+        for (at, (id, track)) in tracks.into_iter().enumerate() {
+            let found = (0..150).flat_map(|x| (0..40).map(move |y| (300.0 + 6.0 * x as f32, 4.0 + 5.0 * y as f32)))
+                .map(|(x, y)| Over { local: Point::new(x, y), at: Point::new(x, 300.0) })
+                .find(|over| recorder.genie.card(id, 0, *over).is_some());
+            let Some(over) = found else {
+                println!("[card] {track}: no feature under the pointer");
+                continue;
+            };
+            recorder.apply(Message::TrackClicked(id, 0, over));
+            recorder.wait();
+            thread::sleep(Duration::from_millis(300));
+            recorder.pump();
+            if let Some(card) = &recorder.genie.pinned {
+                println!("[card] {track}: {}\n    fields {}\n    effects {:?}", short(&card.detail, 900), short(&card.fields, 1500), card.effects);
+            }
+            shot(recorder, &format!("{name}-card{at}"));
+            recorder.apply(Message::CardClosed);
+        }
+    }
+
+    /// The widgets keep their state from frame to frame, as in a window.
+    struct Meter {
+        renderer: Renderer,
+        cache: Option<Cache>,
+        frames: Vec<([f64; 5], String)>,
+        waiting: Vec<Message>,
+    }
+
+    impl Meter {
+        fn new() -> Self {
+            let renderer = <Renderer as Headless>::new(crate::font::UI, iced::Pixels(16.0), Some("wgpu"));
+            let renderer = block_on(renderer).or_else(|| {
+                block_on(<Renderer as Headless>::new(crate::font::UI, iced::Pixels(16.0), Some("tiny-skia")))
+            }).unwrap();
+            println!("[meter] {}", renderer.name());
+            Self { renderer, cache: None, frames: Vec::new(), waiting: Vec::new() }
+        }
+
+        fn frame(&mut self, recorder: &mut Recorder, message: Option<Message>, at: Point) {
+            WORK.lock().unwrap().clear();
+            let begin = Instant::now();
+            for message in std::mem::take(&mut self.waiting) {
+                recorder.deliver(message);
+            }
+            if let Some(message) = message {
+                recorder.deliver(message);
+            }
+            recorder.pump();
+            if recorder.genie.is_animating() {
+                recorder.clock = recorder.clock.max(Instant::now());
+                recorder.deliver(Message::Frame(recorder.clock));
+            }
+            let update = begin.elapsed();
+            let theme = recorder.genie.theme();
+            let from = Instant::now();
+            let view = recorder.genie.view();
+            let viewed = from.elapsed();
+            let from = Instant::now();
+            let mut ui = UserInterface::build(view, SIZE, self.cache.take().unwrap_or_default(), &mut self.renderer);
+            let built = from.elapsed();
+            let from = Instant::now();
+            let cursor = mouse::Cursor::Available(at);
+            let _ = ui.update(&[Event::Mouse(mouse::Event::CursorMoved { position: at })], cursor, &mut self.renderer, &mut clipboard::Null, &mut self.waiting);
+            let moved = from.elapsed();
+            let from = Instant::now();
+            let style = Style { text_color: Color::BLACK };
+            ui.draw(&mut self.renderer, &theme, &style, cursor);
+            let drawn = from.elapsed();
+            self.cache = Some(ui.into_cache());
+            let mut work = std::mem::take(&mut *WORK.lock().unwrap());
+            work.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let words = work.iter().take(3).map(|(label, time)| format!("{label} {time:.1}")).collect::<Vec<_>>().join("; ");
+            self.frames.push(([update, viewed, built, moved, drawn].map(ms), words));
+            let spent = begin.elapsed();
+            thread::sleep(Duration::from_millis(16).saturating_sub(spent));
+        }
+
+        /// The time to hand the last frame to the graphics card. The picture is small, so that the
+        /// software adapter of the runner takes little of the time.
+        fn present(&mut self) -> f64 {
+            let begin = Instant::now();
+            let size = Size::new((SIZE.width / 10.0) as u32, (SIZE.height / 10.0) as u32);
+            let _ = self.renderer.screenshot(size, 0.1, Color::WHITE);
+            ms(begin.elapsed())
+        }
+
+        fn presents(&mut self, recorder: &mut Recorder, label: &str) {
+            use iced::advanced::Renderer as _;
+            let middle = Point::new(SIZE.width * 0.6, SIZE.height * 0.55);
+            let mut times = Vec::new();
+            for step in 0..30 {
+                let dx = if step % 2 == 0 { -3.0 } else { 3.0 };
+                self.frame(recorder, Some(Message::Pan(0, dx)), middle);
+                times.push(self.present());
+            }
+            let mut empty = Vec::new();
+            for _ in 0..10 {
+                self.renderer.reset(Rectangle::with_size(SIZE));
+                empty.push(self.present());
+            }
+            times.sort_by(f64::total_cmp);
+            empty.sort_by(f64::total_cmp);
+            println!("[present] {label}: median {:.2} ms, worst {:.2} ms, an empty picture {:.2} ms", times[15], times[29], empty[5]);
+            self.frames.clear();
+        }
+
+        /// The time of the hand-over for a number of boxes and of short texts.
+        fn basis(&mut self) {
+            use iced::advanced::Renderer as _;
+            use iced::advanced::text::Renderer as _;
+            use iced::advanced::{renderer, text};
+            for count in [1_000usize, 10_000, 40_000] {
+                let mut times = Vec::new();
+                for _ in 0..7 {
+                    self.renderer.reset(Rectangle::with_size(SIZE));
+                    for at in 0..count {
+                        let place = Point::new((at % 1_200) as f32, (at / 1_200) as f32 * 9.0);
+                        let quad = renderer::Quad { bounds: Rectangle::new(place, Size::new(4.0, 4.0)), ..Default::default() };
+                        self.renderer.fill_quad(quad, Color::BLACK);
+                    }
+                    times.push(self.present());
+                }
+                times.sort_by(f64::total_cmp);
+                println!("[basis] {count} boxes: {:.2} ms", times[3]);
+            }
+            for count in [100usize, 1_000, 4_000] {
+                let mut times = Vec::new();
+                for _ in 0..7 {
+                    self.renderer.reset(Rectangle::with_size(SIZE));
+                    for at in 0..count {
+                        let place = Point::new((at % 120) as f32 * 10.0, (at / 120) as f32 * 12.0);
+                        let letter = text::Text {
+                            content: ["A", "C", "G", "T"][at % 4].to_owned(),
+                            bounds: Size::new(20.0, 20.0),
+                            size: 10.0.into(),
+                            line_height: text::LineHeight::default(),
+                            font: iced::Font::MONOSPACE,
+                            align_x: text::Alignment::Center,
+                            align_y: iced::alignment::Vertical::Center,
+                            shaping: text::Shaping::Basic,
+                            wrapping: text::Wrapping::None,
+                        };
+                        self.renderer.fill_text(letter, place, Color::BLACK, Rectangle::with_size(SIZE));
+                    }
+                    times.push(self.present());
+                }
+                times.sort_by(f64::total_cmp);
+                println!("[basis] {count} texts: {:.2} ms", times[3]);
+            }
+        }
+
+        fn report(&mut self, label: &str) {
+            let mut frames = std::mem::take(&mut self.frames);
+            let sum = |frame: &([f64; 5], String)| frame.0.iter().sum::<f64>();
+            frames.sort_by(|a, b| sum(a).total_cmp(&sum(b)));
+            let count = frames.len();
+            let at = |share: f64| &frames[((count - 1) as f64 * share).round() as usize];
+            let late = frames.iter().filter(|frame| sum(frame) > 16.0).count();
+            println!("[frames] {label}: {count} frames, {late} over 16 ms (update, view, build, events, draw)");
+            for (word, share) in [("median", 0.5), ("95 %", 0.95), ("worst", 1.0)] {
+                let frame = at(share);
+                println!("    {word:>7}: {:7.2} ms = {}", sum(frame), frame.0.map(|time| format!("{time:.2}")).join(" + "));
+            }
+            for frame in frames.iter().rev().take(4) {
+                println!("    slow {:7.2} ms = {} | {}", sum(frame), frame.0.map(|time| format!("{time:.2}")).join(" + "), frame.1);
+            }
+        }
+    }
+
+    /// Pans, zooms and moves the pointer, as a person does, and times each frame.
+    fn motion(recorder: &mut Recorder, label: &str) {
+        let mut meter = Meter::new();
+        let middle = Point::new(SIZE.width * 0.6, SIZE.height * 0.55);
+        for _ in 0..30 {
+            meter.frame(recorder, None, middle);
+        }
+        meter.report(&format!("{label}, at rest"));
+        meter.presents(recorder, label);
+        for step in 0..150 {
+            let dx = if step < 90 { -14.0 } else { 14.0 };
+            meter.frame(recorder, Some(Message::Pan(0, dx)), middle);
+        }
+        meter.report(&format!("{label}, pan"));
+        recorder.wait();
+        for step in 0..60 {
+            let factor = if step < 30 { 1.0 / 1.05 } else { 1.05 };
+            meter.frame(recorder, Some(Message::Zoom(0, factor, middle.x)), middle);
+        }
+        meter.report(&format!("{label}, zoom"));
+        recorder.wait();
+        // The time to free the data of a lane.
+        let session = recorder.genie.session.as_mut().unwrap();
+        for track in &mut session.tracks {
+            let old = track.slot.loaded.clone();
+            let shared = old.as_ref().map(|(_, data)| Arc::strong_count(data));
+            drop(old);
+            let old = track.slot.loaded.take();
+            let begin = Instant::now();
+            drop(old);
+            println!("[free] {label}, {}: {:.2} ms, {shared:?} owners", track.name, ms(begin.elapsed()));
+        }
+        let task = recorder.genie.fetch();
+        recorder.spawn(task);
+        recorder.apply(Message::Pan(0, 1.0));
+        recorder.wait();
+        for step in 0..90 {
+            let at = Point::new(200.0 + 10.0 * step as f32, 120.0 + 7.0 * step as f32);
+            meter.frame(recorder, None, at);
+        }
+        meter.report(&format!("{label}, pointer"));
+        recorder.wait();
+    }
+
+    fn start(genome: &str) -> Recorder {
+        let mut recorder = Recorder::new(Appearance::Light);
+        recorder.apply(Message::Genome(genome.to_owned()));
+        recorder.wait();
+        recorder
+    }
+
+    fn employ(recorder: &mut Recorder, name: &str, tracks: bool) {
+        let begin = Instant::now();
+        recorder.apply(Message::Profile(Profiling::Use(name.to_owned(), tracks)));
+        recorder.wait();
+        let genie = &recorder.genie;
+        let id = genie.session.as_ref().unwrap().id.clone();
+        let wanted = genie.setups.find(name).unwrap().tracks(Some(id.as_str())).len();
+        let missing = genie.missing(name);
+        println!("[profile] {name} on {id}: {wanted} tracks wanted, {} missing, {:.1} s", missing.len(), begin.elapsed().as_secs_f64());
+        for track in missing {
+            println!("    MISSING {}", track.name());
+        }
+    }
+
+    fn reads(recorder: &mut Recorder, url: &str) {
+        let source = crate::track::open(Location::parse(url).unwrap());
+        recorder.apply(Message::TrackOpened(source.map(Arc::new)));
+        recorder.wait();
+    }
+
+    fn visit(name: &str, work: impl FnOnce()) {
+        println!("\n######## {name}, {:.3} MB so far", total());
+        if catch_unwind(AssertUnwindSafe(work)).is_err() {
+            println!("[PANIC] {name}");
+        }
+    }
+
+    #[test]
+    fn real_profiles() {
+        crate::font::load();
+        for (at, genome, profile, locus) in [
+            (14, "dm6", "Population and GWAS", "chr3R:5,000,000-5,050,000"),
+            (15, "ce11", "Population and GWAS", "chrI:5,000,000-5,050,000"),
+            (16, "ce11", "Microbial genomics", "chrI:5,000,000-5,050,000"),
+            (11, "mm39", "Population and GWAS", "chr5:142,870,000-142,910,000"),
+            (12, "mm10", "Population and GWAS", "chr5:142,885,000-142,925,000"),
+            (13, "mm10", "Epigenetics", "chr5:142,885,000-142,925,000"),
+        ] {
+            visit(&format!("{profile} on {genome}"), || {
+                let mut recorder = start(genome);
+                recorder.go(locus);
+                employ(&mut recorder, profile, true);
+                state(&recorder, locus);
+                shot(&mut recorder, &format!("{at}-{genome}"));
+            });
+        }
+        visit("offer on hg19", || {
+            let mut recorder = start("hg38");
+            employ(&mut recorder, "Clinical genetics", false);
+            recorder.apply(Message::Genome("hg19".to_owned()));
+            recorder.wait();
+            state(&recorder, "after the genome");
+            let add = recorder.genie.notice.as_ref().and_then(|notice| notice.action.clone());
+            println!("[offer] {:?}", add.as_ref().map(|(label, _)| label));
+            recorder.go("chr17:41,196,312-41,277,500");
+            if let Some((_, add)) = add {
+                recorder.apply(add);
+                recorder.wait();
+            }
+            state(&recorder, "BRCA1 after Add");
+            shot(&mut recorder, "09-hg19-clinical");
+            employ(&mut recorder, "Population and GWAS", true);
+            state(&recorder, "BRCA1, population");
+            shot(&mut recorder, "10-hg19-population");
+        });
+        visit("the graphics card", || Meter::new().basis());
+        visit("genes of drug response", || {
+            let mut recorder = start("hg38");
+            employ(&mut recorder, "Pharmacogenomics", false);
+            let genes = recorder.genie.setups.find("Pharmacogenomics").unwrap().genes.clone();
+            for gene in genes {
+                recorder.genie.locus_error = None;
+                recorder.apply(Message::Profile(Profiling::Gene(gene.clone())));
+                recorder.wait();
+                let place = recorder.genie.session.as_ref().unwrap().locus();
+                println!("[gene] {gene}: {place} {:?}", recorder.genie.locus_error);
+            }
+        });
+        visit("clinical", || {
+            let mut recorder = start("hg38");
+            recorder.go(BRCA1);
+            employ(&mut recorder, "Clinical genetics", true);
+            state(&recorder, "BRCA1");
+            shot(&mut recorder, "01-clinical-gene");
+            cards(&mut recorder, "01-clinical");
+            motion(&mut recorder, "clinical, BRCA1, 81 kb");
+            recorder.go(EXON);
+            reads(&mut recorder, CRAM);
+            state(&recorder, "exon with reads");
+            shot(&mut recorder, "02-clinical-exon");
+            motion(&mut recorder, "clinical, exon, 2 kb with exome reads");
+            let undo = recorder.genie.preferences.note.as_ref().and_then(|note| note.undo.clone());
+            if let Some(undo) = undo {
+                recorder.apply(undo);
+                recorder.wait();
+            }
+            state(&recorder, "after Undo");
+        });
+        visit("epigenetics", || {
+            let mut recorder = start("hg38");
+            recorder.go(SNRPN);
+            employ(&mut recorder, "Epigenetics", true);
+            reads(&mut recorder, HG002);
+            state(&recorder, "SNRPN");
+            shot(&mut recorder, "03-epigenetics");
+            cards(&mut recorder, "03-epigenetics");
+            motion(&mut recorder, "epigenetics, SNRPN, 8 kb with nanopore reads");
+        });
+        visit("long reads", || {
+            let mut recorder = start("hg38");
+            recorder.go(SNRPN);
+            employ(&mut recorder, "Long reads and SVs", true);
+            reads(&mut recorder, HG002);
+            state(&recorder, "SNRPN");
+            shot(&mut recorder, "04-long-reads");
+        });
+        visit("rna", || {
+            let mut recorder = start("hg38");
+            recorder.go("chr22:29,268,600-29,287,000");
+            employ(&mut recorder, "RNA and splicing", true);
+            reads(&mut recorder, RNA);
+            state(&recorder, "EWSR1");
+            shot(&mut recorder, "05-rna");
+            motion(&mut recorder, "rna, EWSR1, 18 kb with reads");
+        });
+        visit("population", || {
+            let mut recorder = start("hg38");
+            recorder.go("chr2:135,787,850-135,837,180");
+            employ(&mut recorder, "Population and GWAS", true);
+            state(&recorder, "LCT");
+            shot(&mut recorder, "06-population");
+            cards(&mut recorder, "06-population");
+            motion(&mut recorder, "population, LCT, 49 kb");
+        });
+        visit("cancer", || {
+            let mut recorder = start("hg38");
+            recorder.go(EXON);
+            employ(&mut recorder, "Cancer genomics", true);
+            reads(&mut recorder, CRAM);
+            state(&recorder, "exon");
+            shot(&mut recorder, "07-cancer");
+        });
+        visit("pharmacogenomics", || {
+            let mut recorder = start("hg38");
+            employ(&mut recorder, "Pharmacogenomics", true);
+            recorder.apply(Message::Profile(Profiling::Gene("CYP2C19".to_owned())));
+            recorder.wait();
+            state(&recorder, "CYP2C19");
+            shot(&mut recorder, "08-pharmacogenomics");
+        });
+        println!("\n[end] {:.3} MB in all", total());
+    }
 }
