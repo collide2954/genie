@@ -11,7 +11,7 @@ use genie_core::{Counting, Region, Viewport, grouped};
 use genie_formats::counts::Counts;
 use genie_formats::fields::Field;
 use genie_formats::json::Json;
-use genie_render::alignments::{self, GROUP_GAP, Look, Sizes};
+use genie_render::alignments::{self, EVERY_ROW, GROUP_GAP, Look, Sizes};
 use genie_render::card::{
     cigar, consensus_lines, insertion_words, modification_line, pair_lines, read_facts, read_fields,
 };
@@ -342,9 +342,9 @@ impl Pile {
                 ..Look::default()
             };
             let (stack, look) = (self.stack(shown), (look, &[][..], false));
-            let (rows, groups) = (&stack.rows, &stack.groups);
+            let places = (&stack.rows[..], &stack.groups[..]);
             let mode = (mode, sizes);
-            let reads = alignments::painted(viewport, &self.reads, rows, groups, mode, look);
+            let reads = alignments::painted(viewport, &self.reads, places, mode, look, &EVERY_ROW);
             let top = consensus::height(lanes.len());
             under.extend(reads.into_iter().map(|mark| mark.lowered(top)));
         }

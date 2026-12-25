@@ -14,6 +14,11 @@ impl Pile {
         self.consensus.get_or(0, || self.find_consensus())
     }
 
+    #[cfg(test)]
+    pub fn has_consensus(&self) -> bool {
+        self.consensus.is_kept()
+    }
+
     fn find_consensus(&self) -> Vec<Lane> {
         let region = self.coverage.region();
         let bases = (self.reference.as_slice(), self.offset);
@@ -76,7 +81,7 @@ mod tests {
         for read in reads {
             gather.add(read);
         }
-        let Content::Reads(pile) = Loaded::reads(gather, vec![b'A'; 100], 0).content else {
+        let Content::Reads(pile) = Loaded::reads(gather, vec![b'A'; 100], 0).into_content() else {
             panic!("expected reads");
         };
         pile

@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
+use std::mem;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -37,6 +38,7 @@ use genie_render::signal::{Operation, Scale, Style};
 
 use crate::location::{Location, Reader};
 use crate::reference::Reference;
+use crate::spare;
 
 mod against;
 pub mod allelic;
@@ -65,6 +67,7 @@ pub(crate) mod reads;
 mod segments;
 #[cfg(test)]
 mod served;
+mod sieve;
 mod signal;
 mod species;
 pub mod support;
@@ -88,6 +91,7 @@ pub use motifs::MotifFile;
 pub use ratio::{Depths, RatioFile, Ratios};
 pub use reads::{Cut, ReadFile};
 pub use segments::SegmentFile;
+pub use sieve::{Sieve, Sifted};
 pub use signal::SignalFile;
 pub use species::{Species, SpeciesFile};
 pub use variants::VariantFile;
@@ -1011,6 +1015,12 @@ impl<T> Memo<T> {
         *kept = Some((key, Arc::clone(&value)));
         value
     }
+
+    #[cfg(test)]
+    fn is_kept(&self) -> bool {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.is_some()
+    }
 }
 
 impl<T> std::fmt::Debug for Memo<T> {
@@ -1779,9 +1789,28 @@ pub struct Loaded {
     /// The r² of each pair of the variants of the region for `options.ld`, or nothing when the
     /// region has more than `LD_LIMIT` variants.
     pub ld: Option<Arc<Matrix>>,
+    /// The data after the filter of the track, when the load made it.
+    pub sifted: Option<Box<Sifted>>,
+}
+
+/// The content goes to a thread of its own, since a lane of reads takes longer than a frame to
+/// free. The window drops old data at each move to a new place.
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        spare::free(self.take());
+    }
 }
 
 impl Loaded {
+    /// Takes the content out and leaves nothing in its place.
+    fn take(&mut self) -> Content {
+        mem::replace(&mut self.content, Content::Links(Vec::new()))
+    }
+
+    pub fn into_content(mut self) -> Content {
+        self.take()
+    }
+
     pub fn features(region: Region, features: Vec<Feature>) -> Self {
         let rows = rows::pack(&features, Feature::span, 0);
         let count = count(&rows);
@@ -1790,6 +1819,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Features(Annotation {
                 features,
                 rows,
@@ -1858,9 +1888,7 @@ impl Loaded {
         let how = (options.group, &values, options.mates);
         let (rows, groups) = pack(&reads, &members, how, region);
         let count = count(&rows);
-        let hues = options
-            .color
-            .map_or_else(Vec::new, |name| tag_hues(&reads, name));
+        let hues = options.color.map(|name| tag_hues(&reads, name));
         let junctions = junctions
             .finish()
             .into_iter()
@@ -1876,6 +1904,7 @@ impl Loaded {
             options,
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Reads(Box::new(Pile {
                 coverage,
                 left,
@@ -1895,7 +1924,7 @@ impl Loaded {
                 grouping: options.group,
                 mates: options.mates,
                 values,
-                hues,
+                hues: hues.unwrap_or_default(),
                 cells: lanes,
             })),
         }
@@ -1907,6 +1936,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Variants(Calls { variants, samples }),
         }
     }
@@ -1917,6 +1947,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Links(links),
         }
     }
@@ -1931,6 +1962,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Junctions(Splices { junctions, fields }),
         }
     }
@@ -1942,6 +1974,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Cells(lanes),
         }
     }
@@ -1952,6 +1985,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Associations(associations),
         }
     }
@@ -1962,6 +1996,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Contacts(contacts),
         }
     }
@@ -1972,6 +2007,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Segments(Copies { segments, samples }),
         }
     }
@@ -1982,6 +2018,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Signal(Signal {
                 summaries,
                 step,
@@ -1998,6 +2035,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Signal(Signal {
                 summaries,
                 step,
@@ -2016,6 +2054,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Signal(Signal {
                 summaries,
                 step,
@@ -2059,6 +2098,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Species(comparison),
         }
     }
@@ -2070,6 +2110,7 @@ impl Loaded {
             options: Options::default(),
             fractions: None,
             ld: None,
+            sifted: None,
             content: Content::Ratio(ratios),
         }
     }
@@ -2603,78 +2644,9 @@ impl Track {
         }
     }
 
+    /// The data that shows after the filter of the track, or nothing when all of it shows.
     fn derive(&self, contig: usize, data: &Loaded) -> Option<Arc<Loaded>> {
-        if self.filter.is_empty() {
-            return None;
-        }
-        let content = match &data.content {
-            Content::Features(annotation) => {
-                let kept = annotation
-                    .features
-                    .iter()
-                    .filter_map(|feature| self.kept(feature))
-                    .collect();
-                Loaded::features(data.region, kept).content
-            }
-            Content::Variants(calls) => {
-                let (rules, trios) = (&self.filter.rules, &self.trios_on(contig));
-                let variants = calls
-                    .variants
-                    .iter()
-                    .filter(|variant| {
-                        let review = self.review_of(contig, variant);
-                        let fields = variant_fields(&self.source, variant, trios, review);
-                        fields::passes(rules, &fields)
-                    })
-                    .cloned()
-                    .collect();
-                Content::Variants(Calls {
-                    variants,
-                    samples: calls.samples,
-                })
-            }
-            Content::Links(links) => {
-                let rules = &self.filter.rules;
-                Content::Links(
-                    links
-                        .iter()
-                        .filter(|link| fields::passes(rules, &link_fields(&self.source, link)))
-                        .cloned()
-                        .collect(),
-                )
-            }
-            Content::Junctions(splices) => {
-                let rules = &self.filter.rules;
-                let kept: Vec<usize> = (0..splices.junctions.len())
-                    .filter(|&at| fields::passes(rules, &splices.fields[at]))
-                    .collect();
-                Content::Junctions(Splices {
-                    junctions: kept.iter().map(|&at| splices.junctions[at]).collect(),
-                    fields: kept.iter().map(|&at| splices.fields[at].clone()).collect(),
-                })
-            }
-            Content::Reads(_)
-            | Content::Signal(_)
-            | Content::Segments(_)
-            | Content::Contacts(_)
-            | Content::Associations(_)
-            | Content::Cells(_)
-            | Content::Ratio(_)
-            | Content::Species(_) => return None,
-        };
-        Some(Arc::new(Loaded {
-            region: data.region,
-            options: data.options,
-            content,
-            fractions: data.fractions.clone(),
-            ld: data.ld.clone(),
-        }))
-    }
-
-    fn kept(&self, feature: &Feature) -> Option<Feature> {
-        let fields = feature_fields(&self.source, feature);
-        let label = self.filter.label.as_deref();
-        fields::kept(feature, &fields, &self.filter.rules, label)
+        Sieve::of(self, contig)?.shown(data)
     }
 
     pub fn slot(&self, panel: usize) -> &Slot {
@@ -3639,12 +3611,13 @@ pub fn ld_key(group: Option<&str>) -> u64 {
 
 /// Loaded variants with the r² of each pair of them over some samples, or over all samples
 /// without `samples`. A region with more than `LD_LIMIT` variants gets no r².
-pub fn with_ld(loaded: Loaded, samples: Option<&[usize]>) -> Loaded {
+pub fn with_ld(mut loaded: Loaded, samples: Option<&[usize]>) -> Loaded {
     let Content::Variants(calls) = &loaded.content else {
         return loaded;
     };
     if calls.variants.len() > LD_LIMIT {
-        return Loaded { ld: None, ..loaded };
+        loaded.ld = None;
+        return loaded;
     }
     let rows: Vec<&[Call]> = calls
         .variants
@@ -3652,10 +3625,8 @@ pub fn with_ld(loaded: Loaded, samples: Option<&[usize]>) -> Loaded {
         .map(|variant| variant.calls.as_slice())
         .collect();
     let matrix = Matrix::new(&rows, samples);
-    Loaded {
-        ld: Some(Arc::new(matrix)),
-        ..loaded
-    }
+    loaded.ld = Some(Arc::new(matrix));
+    loaded
 }
 
 /// The name of the field of the review mark of a variant.
@@ -3760,7 +3731,8 @@ pub fn cut_contacts(
         return Err(format!("{} is not a Hi-C file.", source.name));
     };
     let showing = (step, Showing::default());
-    match file.load(source.data(), contig, region, showing)?.content {
+    let loaded = file.load(source.data(), contig, region, showing)?;
+    match loaded.into_content() {
         Content::Contacts(found) => Ok(found),
         _ => Err(format!("{} has no contacts.", source.name)),
     }
@@ -3892,10 +3864,10 @@ pub fn load_kept(
     mut reference: impl FnMut(Region) -> Result<Vec<u8>, String>,
 ) -> Result<Loaded, String> {
     let location = source.data();
-    let loaded = match &source.format {
+    let mut loaded = match &source.format {
         Format::Features(file) => file.load(location, contig, region, scope, DENSITY_BUDGET)?,
         Format::Variants(file) => {
-            let loaded = match scope.rival.filter(|_| scope.detail) {
+            let mut loaded = match scope.rival.filter(|_| scope.detail) {
                 Some(rival) => {
                     let names = rule_names(scope.rules);
                     let place = (contig, region);
@@ -3904,16 +3876,11 @@ pub fn load_kept(
                 }
                 None => file.load(location, contig, region, scope)?,
             };
-            match options.baf {
-                Some(sample) => {
-                    let found = file.fractions(location, (contig, region), sample)?;
-                    Loaded {
-                        fractions: found.map(Arc::from),
-                        ..loaded
-                    }
-                }
-                None => loaded,
+            if let Some(sample) = options.baf {
+                let found = file.fractions(location, (contig, region), sample)?;
+                loaded.fractions = found.map(Arc::from);
             }
+            loaded
         }
         Format::Reads(file) => file.load(location, contig, region, (options, scope), reference)?,
         Format::Signal(file) => file.load(location, contig, region, scope.step, options.methyl)?,
@@ -3934,7 +3901,8 @@ pub fn load_kept(
             Loaded::ratios(region, ratios)
         }
     };
-    Ok(Loaded { options, ..loaded })
+    loaded.options = options;
+    Ok(loaded)
 }
 
 /// Loads a region of a contig in view for a track, through its lift when it has one.
@@ -5206,7 +5174,7 @@ mod tests {
             no_reference,
         )
         .unwrap();
-        let Content::Variants(calls) = loaded.content else {
+        let Content::Variants(calls) = loaded.into_content() else {
             panic!("expected variants");
         };
         calls
@@ -5232,7 +5200,7 @@ mod tests {
             no_reference,
         )
         .unwrap();
-        let Content::Associations(found) = loaded.content else {
+        let Content::Associations(found) = loaded.into_content() else {
             panic!("expected associations");
         };
         found
@@ -5332,7 +5300,7 @@ mod tests {
         let options = Options::default();
         let place = ("chrX", region);
         let moved = super::load_lifted(&source, &lift, place, options, scope).unwrap();
-        let Content::Associations(moved) = moved.content else {
+        let Content::Associations(moved) = moved.into_content() else {
             panic!("expected associations");
         };
         let places: Vec<u64> = moved.iter().map(|found| found.position).collect();
@@ -5369,7 +5337,7 @@ mod tests {
                 no_reference,
             )
             .unwrap()
-            .content
+            .into_content()
         };
         let Content::Signal(scores) = shown(Pick::Auto) else {
             panic!("expected a signal");
@@ -5438,7 +5406,7 @@ mod tests {
             true,
             no_reference,
         );
-        let Content::Contacts(found) = loaded.unwrap().content else {
+        let Content::Contacts(found) = loaded.unwrap().into_content() else {
             panic!("expected contacts");
         };
         found
@@ -6093,7 +6061,7 @@ ORIGIN
             let loaded = file
                 .load(source.data(), "chr1", whole, scope, budget)
                 .unwrap();
-            let Content::Signal(signal) = loaded.content else {
+            let Content::Signal(signal) = loaded.into_content() else {
                 panic!("expected a density");
             };
             signal
@@ -6263,7 +6231,7 @@ ORIGIN
                 Err("There is no reference.".to_owned())
             })
             .unwrap();
-            let Content::Features(annotation) = loaded.content else {
+            let Content::Features(annotation) = loaded.into_content() else {
                 panic!("expected features");
             };
             annotation.features
@@ -7265,7 +7233,7 @@ ORIGIN
             let bases = |window: Region| Ok(vec![b'A'; window.len() as usize]);
             let loaded =
                 load_kept(&ratio, "chr1", visible, Options::default(), scope, bases).unwrap();
-            let Content::Ratio(found) = loaded.content else {
+            let Content::Ratio(found) = loaded.into_content() else {
                 panic!("expected ratios");
             };
             found
@@ -7350,7 +7318,7 @@ ORIGIN
         let name = &assembly.contigs()[contig].name;
         let options = Options::default();
         let loaded = load_kept(&ratio, name, visible, options, scope, no_reference).unwrap();
-        let Content::Ratio(found) = loaded.content else {
+        let Content::Ratio(found) = loaded.into_content() else {
             panic!("expected ratios");
         };
         found
@@ -7431,7 +7399,7 @@ ORIGIN
             };
             let bases = |window: Region| Ok(vec![b'A'; window.len() as usize]);
             let loaded = load_kept(&reads, "chr1", window, options, scope, bases).unwrap();
-            let Content::Reads(pile) = loaded.content else {
+            let Content::Reads(pile) = loaded.into_content() else {
                 panic!("expected reads");
             };
             let found: Vec<Alignment> = pile.reads.into_iter().map(|read| read.alignment).collect();
@@ -7516,7 +7484,7 @@ ORIGIN
                 reference,
             )
             .unwrap();
-            let Content::Reads(pile) = loaded.content else {
+            let Content::Reads(pile) = loaded.into_content() else {
                 panic!("expected reads");
             };
             pile.reads
@@ -7689,7 +7657,7 @@ ORIGIN
             mates: true,
             ..Options::default()
         };
-        let Content::Reads(pile) = piled(region(0, 100), reads, options).content else {
+        let Content::Reads(pile) = piled(region(0, 100), reads, options).into_content() else {
             panic!("expected reads");
         };
         assert!(pile.mates);
@@ -7727,7 +7695,7 @@ ORIGIN
             .collect();
         let pile = |options| {
             let loaded = piled(region(0, 100), deep.clone(), options);
-            let Content::Reads(pile) = loaded.content else {
+            let Content::Reads(pile) = loaded.into_content() else {
                 panic!("expected reads");
             };
             pile

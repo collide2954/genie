@@ -311,7 +311,7 @@ fn summaries(
         return Ok(Vec::new());
     };
     let loaded = file.load(location, name, region, step(size as f64), methyl)?;
-    let Content::Signal(signal) = loaded.content else {
+    let Content::Signal(signal) = loaded.into_content() else {
         return Ok(Vec::new());
     };
     Ok(signal.summaries)

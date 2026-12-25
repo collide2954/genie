@@ -9,7 +9,8 @@ use genie_core::{Assembly, Region};
 use genie_formats::fields::Rule;
 
 use super::{
-    Depths, Lift, Loaded, Options, Phasing, Rival, Scope, Source, Track, load_track, with_ld,
+    Content, Depths, Lift, Loaded, Options, Phasing, Rival, Scope, Sieve, Source, Track,
+    load_track, with_ld,
 };
 use crate::reference::Reference;
 
@@ -29,6 +30,10 @@ pub struct Job {
     rival: Option<Rival>,
     /// The samples whose LD shows, or nothing for all samples.
     samples: Option<Arc<[usize]>>,
+    /// The filter that the load uses on its data, for the window.
+    sieve: Option<Sieve>,
+    /// Whether the load finds the consensus of its reads, for the window.
+    consensus: bool,
     step: u64,
     detail: bool,
 }
@@ -55,9 +60,19 @@ impl Job {
             depths: Depths::of(tracks, track, place, bases),
             rival: Rival::of(tracks, track),
             samples: track.ld_samples(),
+            sieve: None,
+            consensus: false,
             step,
             detail: track.source.detailed(bases),
         })
+    }
+
+    /// The same load for the window. It filters its data and finds the consensus of its reads, so
+    /// that the first frame with the data takes no longer than the next ones.
+    pub fn for_window(mut self, track: &Track) -> Self {
+        self.sieve = Sieve::of(track, self.contig.0);
+        self.consensus = track.plot.consensus;
+        self
     }
 
     /// The same load with the features that the filter of the track hides too.
@@ -117,11 +132,20 @@ impl Job {
             scope,
             bases,
         )?;
-        Ok(if self.options.ld.is_some() {
+        let mut loaded = if self.options.ld.is_some() {
             with_ld(loaded, self.samples.as_deref())
         } else {
             loaded
-        })
+        };
+        if let Some(sieve) = &self.sieve {
+            sieve.clone().attach(&mut loaded);
+        }
+        if let Content::Reads(pile) = &loaded.content
+            && self.consensus
+        {
+            pile.consensus();
+        }
+        Ok(loaded)
     }
 }
 
@@ -133,7 +157,7 @@ mod tests {
 
     use super::super::{Content, Track, open};
     use super::Job;
-    use crate::scratch::Scratch;
+    use crate::scratch::{Scratch, read};
 
     const CALLS: &str = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ta\tb\n\
                          chr1\t20\trs1\tA\tC\t.\tPASS\t.\tGT\t0/1\t1/1\n\
@@ -165,5 +189,25 @@ mod tests {
         assert!(linked.ld.is_some());
         assert_eq!(linked.options, track.options);
         assert!(job(&track, 1).is_none());
+    }
+
+    /// The load for the window finds the consensus of the reads when their track shows it.
+    #[test]
+    fn a_load_for_the_window_finds_the_consensus() {
+        let scratch = Scratch::new("window-job");
+        let reference = scratch.reference(&[("chr1", &"A".repeat(1_000))]);
+        let reads = ["a", "b", "c"].map(|name| read(name, 100, 50, 0));
+        let file = scratch.bam("reads.bam", ("chr1", 1_000), &reads);
+        let mut track = Track::new(7, Arc::new(open(file).unwrap()), &reference.assembly);
+        let region = Region::between(0, 1_000);
+        for shows in [false, true] {
+            track.plot.consensus = shows;
+            let job = Job::of(&[], &track, (&reference.assembly, 0), (1_000, 1)).unwrap();
+            let loaded = job.for_window(&track).load(&reference, region).unwrap();
+            let Content::Reads(pile) = &loaded.content else {
+                panic!("expected reads");
+            };
+            assert_eq!(pile.has_consensus(), shows);
+        }
     }
 }

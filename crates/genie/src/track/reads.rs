@@ -457,7 +457,7 @@ mod tests {
         )
         .unwrap();
         let loaded = Loaded::reads(gather, vec![b'A'; 200], 0);
-        let Content::Reads(pile) = loaded.content else {
+        let Content::Reads(pile) = loaded.into_content() else {
             panic!("expected reads");
         };
         let mut found: Vec<(String, Option<i64>, bool)> = pile

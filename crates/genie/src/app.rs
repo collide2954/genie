@@ -41,6 +41,7 @@ use crate::shortcuts::{Command, Press};
 use crate::theme;
 use crate::tiles::{Key, Tiles};
 use crate::track::{self, Change, Failed, Loaded, Prepared, Source, Track};
+use crate::workers::Workers;
 use crate::{font, paths, profile, timer, update};
 
 mod address;
@@ -1839,6 +1840,7 @@ pub fn run() -> iced::Result {
         .scale_factor(Genie::scale_factor)
         .theme(Genie::theme)
         .subscription(Genie::subscription)
+        .executor::<Workers>()
         .run()
 }
 
@@ -9394,10 +9396,8 @@ ORIGIN
         };
         let track = &mut genie.session.as_mut().unwrap().tracks[1];
         track.slot.wanted = Some((0, region));
-        let loaded = Loaded {
-            options: track.options,
-            ..Loaded::ratios(region, ratios)
-        };
+        let mut loaded = Loaded::ratios(region, ratios);
+        loaded.options = track.options;
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         let x = genie.session.as_ref().unwrap().viewport.to_px(150.0) as f32;
         let _ = genie.update(Message::TrackHovered(id, 0, Some(over(x, 44.2))));
@@ -9955,11 +9955,9 @@ ORIGIN
             call: Call::Het,
         };
         let variants = vec![site(20, vec![Call::Het, Call::Alternate])];
-        let loaded = Loaded {
-            options: track.options,
-            fractions: Some(Arc::from([dot])),
-            ..Loaded::variants(region, variants, 2)
-        };
+        let mut loaded = Loaded::variants(region, variants, 2);
+        loaded.options = track.options;
+        loaded.fractions = Some(Arc::from([dot]));
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         genie
     }
@@ -10352,10 +10350,8 @@ ORIGIN
         let region = Region::between(0, 1_000);
         let track = &mut genie.session.as_mut().unwrap().tracks[0];
         track.slot.wanted = Some((0, region));
-        let loaded = Loaded {
-            options: track.options,
-            ..Loaded::variants(region, variants, 2)
-        };
+        let mut loaded = Loaded::variants(region, variants, 2);
+        loaded.options = track.options;
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         genie
     }
@@ -10496,10 +10492,8 @@ ORIGIN
             site(30, vec![Call::Het, Call::Alternate]),
             site(40, vec![Call::Alternate, Call::Het]),
         ];
-        let loaded = Loaded {
-            options: track.options,
-            ..Loaded::variants(region, variants, 2)
-        };
+        let mut loaded = Loaded::variants(region, variants, 2);
+        loaded.options = track.options;
         let loaded = crate::track::with_ld(loaded, None);
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         assert!((height(&genie) - plain - genie_render::ld::HEIGHT).abs() < 0.01);
@@ -10543,10 +10537,8 @@ ORIGIN
             site(499, vec![Call::Het, Call::Alternate]),
             site(599, vec![Call::Het, Call::Alternate]),
         ];
-        let loaded = Loaded {
-            options: calls.options,
-            ..Loaded::variants(region, variants, 2)
-        };
+        let mut loaded = Loaded::variants(region, variants, 2);
+        loaded.options = calls.options;
         let loaded = crate::track::with_ld(loaded, None);
         calls.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         let zoom = |genie: &Genie| {
