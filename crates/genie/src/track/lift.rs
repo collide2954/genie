@@ -116,18 +116,15 @@ pub fn load_lifted(
                 kept.extend(moved);
                 kept
             });
-        lifted.add(loaded.content, (target, contig), &lift.chains);
+        lifted.add(loaded.into_content(), (target, contig), &lift.chains);
     }
-    let loaded = lifted.into_loaded(region, scope.step);
-    let fractions = fractions.map(|mut found| {
+    let mut loaded = lifted.into_loaded(region, scope.step);
+    loaded.options = options;
+    loaded.fractions = fractions.map(|mut found| {
         found.sort_by_key(|site| site.position);
         Arc::from(found)
     });
-    Ok(Loaded {
-        options,
-        fractions,
-        ..loaded
-    })
+    Ok(loaded)
 }
 
 /// The B-allele frequency of a site of a target contig at its place on a contig in view.
@@ -428,7 +425,7 @@ mod tests {
             ..Scope::default()
         };
         let gene = |loaded: Loaded| {
-            let Content::Features(annotation) = loaded.content else {
+            let Content::Features(annotation) = loaded.into_content() else {
                 panic!("expected features");
             };
             let found = annotation

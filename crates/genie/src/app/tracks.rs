@@ -715,10 +715,8 @@ impl Genie {
             .filter(|(_, track)| track.needs_within(panel, frame, drawing.span(track)))
             .filter_map(|(at, track)| {
                 let place = (&reference.assembly, contig);
-                Some((
-                    at,
-                    Job::of(tracks, track, place, (frame.widest, frame.step))?,
-                ))
+                let job = Job::of(tracks, track, place, (frame.widest, frame.step))?;
+                Some((at, job.filtered(track)))
             })
             .collect();
         let mut tasks = Vec::new();

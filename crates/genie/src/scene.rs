@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use genie_render::palette;
 use genie_render::scene::{Align, Font, Paint, Primitive, chip};
 use iced::advanced::graphics::geometry::Renderer as _;
@@ -32,6 +34,8 @@ pub fn one_line(height: f32) -> Size {
 }
 
 type Handler<'a, Message> = Box<dyn Fn(f32) -> Message + 'a>;
+/// The marks of a band of a scene, from its top to its bottom edge.
+type Rows<'a> = Box<dyn Fn(&Range<f32>) -> Vec<Primitive> + 'a>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pointer {
@@ -41,6 +45,7 @@ pub struct Pointer {
 
 pub struct Scene<'a, Message> {
     primitives: Vec<Primitive>,
+    rows: Option<Rows<'a>>,
     height: f32,
     on_press: Option<Handler<'a, Message>>,
     on_drag: Option<Handler<'a, Message>>,
@@ -64,6 +69,7 @@ struct State {
 pub fn view<'a, Message>(primitives: Vec<Primitive>, height: f32) -> Scene<'a, Message> {
     Scene {
         primitives,
+        rows: None,
         height,
         on_press: None,
         on_drag: None,
@@ -77,6 +83,13 @@ pub fn view<'a, Message>(primitives: Vec<Primitive>, height: f32) -> Scene<'a, M
 }
 
 impl<'a, Message> Scene<'a, Message> {
+    /// Adds marks over the others that the scene asks for each time it draws, for the band that
+    /// shows. A lane of reads can be far taller than its scroll area.
+    pub fn rows(mut self, rows: impl Fn(&Range<f32>) -> Vec<Primitive> + 'a) -> Self {
+        self.rows = Some(Box::new(rows));
+        self
+    }
+
     pub fn on_hover(mut self, on_hover: impl Fn(Option<Pointer>) -> Message + 'a) -> Self {
         self.on_hover = Some(Box::new(on_hover));
         self
@@ -322,10 +335,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
             return;
         };
         let (tokens, look) = (tokens(theme), look(theme));
+        let band = shown.y - bounds.y..shown.y + shown.height - bounds.y;
+        let rows = self.rows.as_ref().map_or_else(Vec::new, |rows| rows(&band));
+        let primitives = || {
+            let all = self.primitives.iter().chain(&rows);
+            all.filter(|primitive| shows(primitive, bounds.width, &band))
+        };
 
         renderer.with_layer(shown, |renderer| {
             let mut marks: Option<Frame> = None;
-            for primitive in &self.primitives {
+            for primitive in primitives() {
                 match primitive {
                     Primitive::Chevron { .. }
                     | Primitive::Arc { .. }
@@ -401,13 +420,33 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
         });
         // In one layer, iced draws text over boxes. The labels have a layer of their own, so that
         // their backgrounds cover the text under them.
-        if self.primitives.iter().any(is_label) {
+        if primitives().any(is_label) {
             renderer.with_layer(shown, |renderer| {
-                for primitive in &self.primitives {
+                for primitive in primitives() {
                     label(renderer, bounds, primitive, (tokens, look));
                 }
             });
         }
+    }
+}
+
+/// Whether a mark can show in a scene of a width when a band of it shows. Most marks are boxes and
+/// text, and the renderer takes time for each one, also for those out of view. The other marks
+/// are few, so they always count.
+fn shows(primitive: &Primitive, width: f32, band: &Range<f32>) -> bool {
+    let across = |top: f32, bottom: f32| bottom >= band.start - 1.0 && top <= band.end + 1.0;
+    match primitive {
+        Primitive::Rect {
+            x,
+            y,
+            width: own,
+            height,
+            ..
+        } => across(*y, y + height) && x + own >= -1.0 && *x <= width + 1.0,
+        Primitive::Text { y, size, .. }
+        | Primitive::Label { y, size, .. }
+        | Primitive::Note { y, size, .. } => across(y - size, y + size),
+        _ => true,
     }
 }
 
@@ -722,6 +761,67 @@ mod tests {
             let over = darkest(primitives);
             assert!(over + 20 > alone, "{over} {alone}");
         }
+    }
+
+    /// The marks of a scene that can show in a band of it. A mark at the edge still counts.
+    #[test]
+    fn marks_out_of_view_do_not_draw() {
+        use genie_render::scene::{Align, Font, Primitive};
+        let bar = |x, y| Primitive::Rect {
+            x,
+            y,
+            width: 10.0,
+            height: 8.0,
+            paint: Paint::Coverage,
+        };
+        let shows = |mark: &Primitive| super::shows(mark, 100.0, &(50.0..150.0));
+        for (x, y) in [(20.0, 60.0), (-9.0, 43.0), (100.0, 150.0)] {
+            assert!(shows(&bar(x, y)), "{x} {y}");
+        }
+        for (x, y) in [(20.0, 40.0), (20.0, 152.0), (-12.0, 60.0), (102.0, 60.0)] {
+            assert!(!shows(&bar(x, y)), "{x} {y}");
+        }
+        let text = |y| Primitive::Text {
+            x: 5.0,
+            y,
+            content: "A".into(),
+            size: 10.0,
+            paint: Paint::Text,
+            font: Font::Ui,
+            align: Align::Start,
+        };
+        assert!(shows(&text(45.0)) && shows(&text(155.0)));
+        assert!(!shows(&text(30.0)) && !shows(&text(170.0)));
+        let line = Primitive::Line {
+            from: (0.0, 0.0),
+            to: (1.0, 1.0),
+            width: 1.0,
+            paint: Paint::Text,
+        };
+        assert!(shows(&line));
+    }
+
+    /// A scene asks for the rows of the band that its scroll area shows, and it draws them.
+    #[test]
+    fn a_scene_asks_for_the_rows_that_show() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let scene = view::<()>(Vec::new(), 400.0).rows(|band| {
+            asked.borrow_mut().push(band.clone());
+            vec![genie_render::scene::Primitive::Rect {
+                x: 0.0,
+                y: band.start,
+                width: 100.0,
+                height: 10.0,
+                paint: Paint::Text,
+            }]
+        });
+        let page = container(iced::widget::scrollable(scene).height(80)).width(100);
+        let image = crate::export::render(page.into(), 100.0, &light()).unwrap();
+        let first = image.rgba[(4 * image.width as usize + 20) * 4];
+        assert!(first < 100, "{first}");
+        let asked = asked.borrow();
+        assert!(!asked.is_empty());
+        assert!(asked.iter().all(|band| *band == (0.0..80.0)), "{asked:?}");
     }
 
     /// A tall lane in a scroll area draws only the part that the scroll area shows. It then does

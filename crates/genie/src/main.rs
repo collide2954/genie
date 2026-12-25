@@ -48,6 +48,7 @@ mod settings;
 mod shortcuts;
 #[cfg(test)]
 mod site;
+mod spare;
 mod stripes;
 mod style;
 mod svg;
@@ -61,6 +62,7 @@ mod track;
 mod track_dialog;
 mod update;
 mod webpage;
+mod workers;
 
 use std::process::ExitCode;
 

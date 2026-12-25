@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ops::Range;
 
-use genie_core::alignment::{Alignment, Gap, Op, Pairing};
+use genie_core::alignment::{Alignment, Gap, Mismatch, Op, Pairing};
 use genie_core::methylation::Site;
 use genie_core::pileup::{Coverage, Junction, Read};
 use genie_core::{Region, Strand, Viewport};
@@ -588,6 +589,34 @@ enum Tagged {
     Other,
 }
 
+/// The pixels at each side of a view where a mark of a read can start and still show in the view.
+/// The box with the length of a long insertion is the widest one.
+const OUTSIDE: f64 = 40.0;
+
+/// The bases of a view, with the bases at its sides whose marks can show in it.
+fn reach(viewport: Viewport) -> (u64, u64) {
+    let visible = viewport.visible();
+    let side = (OUTSIDE * viewport.scale()).ceil() as u64 + 1;
+    (
+        visible.start().saturating_sub(side),
+        visible.end().saturating_add(side),
+    )
+}
+
+/// The parts of a read from the first to the last base of a reach. The parts are in the order of
+/// their places, so a long read costs no more than the part of it that shows. `place` tells the
+/// first base of a part, and the base after its last one.
+fn within<T>(parts: &[T], (from, to): (u64, u64), place: impl Fn(&T) -> (u64, u64)) -> &[T] {
+    let first = parts.partition_point(|part| place(part).1 < from);
+    let count = parts[first..].partition_point(|part| place(part).0 <= to);
+    &parts[first..first + count]
+}
+
+/// The place of one base for `within`.
+fn at(position: u64) -> (u64, u64) {
+    (position, position + 1)
+}
+
 /// The colored cells of the bases of a read that differ from the reference, and their letters
 /// when `letters` is true and the letters fit.
 fn mismatches(
@@ -599,7 +628,10 @@ fn mismatches(
     let cell = cell(1.0 / viewport.scale());
     let letters = letter_size(cell, size).filter(|_| letters);
     let (mut cells, mut marks) = (Vec::new(), Vec::new());
-    for mismatch in read.parts.mismatches.iter().chain(&read.parts.clips) {
+    let view = reach(viewport);
+    let shown = |bases| within(bases, view, |base: &Mismatch| at(base.position));
+    let (own, clips) = (shown(&read.parts.mismatches), shown(&read.parts.clips));
+    for mismatch in own.iter().chain(clips) {
         let base = Base::from_byte(mismatch.base);
         let paint = if mismatch.quality < FADED_BELOW {
             Paint::Faded(base)
@@ -664,9 +696,7 @@ fn modified(viewport: Viewport, read: &Read, (top, size): (f32, f32)) -> Vec<Pri
     let visible = viewport.visible();
     let pixels = 1.0 / viewport.scale();
     let px = |bp: u64| viewport.to_px(bp as f64) as f32;
-    let shown = read
-        .parts
-        .modified
+    let shown = within(&read.parts.modified, reach(viewport), |base| at(base.0))
         .iter()
         .filter(|(position, _)| *position >= visible.start() && *position < visible.end());
     let mark = |x: f32, width: f32, chance: u8| Primitive::Rect {
@@ -711,7 +741,8 @@ pub fn reads(
     look: Look,
 ) -> Vec<Primitive> {
     let mode = (mode, Sizes::default());
-    painted(viewport, reads, rows, groups, mode, (look, &[], false))
+    let look = (look, &[][..], false);
+    painted(viewport, reads, (rows, groups), mode, look, &EVERY_ROW)
 }
 
 /// Insertions of this length or longer show their length.
@@ -785,16 +816,20 @@ pub fn insertion_hit(viewport: Viewport, insertions: &[(u64, u32)], x: f32) -> O
         .map(|(found, _)| found)
 }
 
-/// The lines between the two mates of each pair that share a row, at the middle of the row.
+/// The lines between the two mates of each pair that share a row, at the middle of the row. Only
+/// the rows that `shows` takes have lines.
 fn mate_lines(
     viewport: Viewport,
     reads: &[Read],
-    rows: &[usize],
-    groups: &[(usize, String)],
+    (rows, groups): (&[usize], &[(usize, String)]),
     (row_height, offset, size): (f32, f32, f32),
+    shows: impl Fn(usize) -> bool,
 ) -> Vec<Primitive> {
     let mut found: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
     for (index, (read, &row)) in reads.iter().zip(rows).enumerate() {
+        if !shows(row) {
+            continue;
+        }
         found
             .entry((read.alignment.name.as_str(), row))
             .or_default()
@@ -833,16 +868,20 @@ fn mate_lines(
         .collect()
 }
 
+/// The band of a lane that shows all its rows.
+pub const EVERY_ROW: Range<f32> = f32::NEG_INFINITY..f32::INFINITY;
+
 /// The reads like `reads`, with a hue for each read when the track colors reads by a tag. When
 /// the track shows `mates`, a line joins the mates of each pair on one row. An empty list of hues
-/// keeps the colors of `look`.
+/// keeps the colors of `look`. Only the rows in a band of the lane have marks, from its top to its
+/// bottom edge. A deep lane has thousands of rows under the ones that show.
 pub fn painted(
     viewport: Viewport,
     reads: &[Read],
-    rows: &[usize],
-    groups: &[(usize, String)],
+    (rows, groups): (&[usize], &[(usize, String)]),
     (mode, sizes): (Mode, Sizes),
     (look, hues, mates): (Look, &[Option<Hue>], bool),
+    band: &Range<f32>,
 ) -> Vec<Primitive> {
     let shape = sizes.shape(mode);
     let (row_height, offset, size) = shape;
@@ -862,20 +901,24 @@ pub fn painted(
             paint,
         }
     };
+    let place = |row: usize| row as f32 * row_height + offset + bands(row, groups);
+    let shows = |row: usize| place(row) <= band.end && place(row) + size >= band.start;
     let mut primitives = if mates {
-        mate_lines(viewport, reads, rows, groups, shape)
+        mate_lines(viewport, reads, (rows, groups), shape, shows)
     } else {
         Vec::new()
     };
     let mut marks = Vec::new();
+    let view = reach(viewport);
     for (index, (read, &row)) in reads.iter().zip(rows).enumerate() {
         let span = read.extent;
-        if span.start() > visible.end() || span.end() < visible.start() {
+        if span.start() > visible.end() || span.end() < visible.start() || !shows(row) {
             continue;
         }
-        let top = row as f32 * row_height + offset + bands(row, groups);
+        let top = place(row);
         let tint = tint(read, look, tagged(hues, index));
-        for block in &read.parts.blocks {
+        let ends = |part: Region| (part.start(), part.end());
+        for block in within(&read.parts.blocks, view, |block| ends(*block)) {
             primitives.push(bar(*block, top, size, tint));
         }
         marks.extend(clipped_end(&read.alignment).map(|edge| Primitive::Rect {
@@ -885,7 +928,7 @@ pub fn painted(
             height: size,
             paint: Paint::Text,
         }));
-        for (gap, kind) in &read.parts.gaps {
+        for (gap, kind) in within(&read.parts.gaps, view, |(gap, _)| ends(*gap)) {
             let middle = top + size / 2.0 - 0.5;
             primitives.push(match kind {
                 Gap::Deletion if gap.len() < u64::from(sizes.indel) => bar(*gap, top, size, tint),
@@ -901,8 +944,8 @@ pub fn painted(
         marks.extend(letters);
         let labels = mode == Mode::Expanded && size >= INSERTION_SIZE;
         let insertions = sizes.insertions(read);
-        let (boxes, lengths) =
-            insertion_marks(viewport, &insertions, (top, size), (labels, pixels));
+        let insertions = within(&insertions, view, |(position, _)| at(*position));
+        let (boxes, lengths) = insertion_marks(viewport, insertions, (top, size), (labels, pixels));
         primitives.extend(boxes);
         marks.extend(lengths);
     }
@@ -982,6 +1025,8 @@ fn bucket(base: u8) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use genie_core::alignment::{Alignment, Op, PAIRED, Pairing, Part, REVERSE};
     use genie_core::pileup::{Coverage, Junction, Read};
     use genie_core::{Region, Strand, Viewport};
@@ -989,8 +1034,8 @@ mod tests {
     use genie_core::methylation::Site;
 
     use super::{
-        ArcLook, COVERAGE_HEIGHT, JUNCTION_HEIGHT, LEFT_HEIGHT, LEFT_MARK, LIMIT, Look, Sizes,
-        arc_hit, arc_hit_in, arcs, arcs_in, arcs_looked, coverage, fit, hit, insertion_hit,
+        ArcLook, COVERAGE_HEIGHT, EVERY_ROW, JUNCTION_HEIGHT, LEFT_HEIGHT, LEFT_MARK, LIMIT, Look,
+        Sizes, arc_hit, arc_hit_in, arcs, arcs_in, arcs_looked, coverage, fit, hit, insertion_hit,
         left_at, left_height, left_marks, methylation, methylation_height, methylation_hit,
         note_at, painted, reads,
     };
@@ -1366,7 +1411,14 @@ mod tests {
         let reads = [mate(10), mate(60), single];
         let lines = |mates: bool, rows: &[usize]| {
             let look = (Look::default(), &[] as &[Option<Hue>], mates);
-            let primitives = painted(view(0, 100), &reads, rows, &[], expanded(), look);
+            let primitives = painted(
+                view(0, 100),
+                &reads,
+                (rows, &[]),
+                expanded(),
+                look,
+                &EVERY_ROW,
+            );
             rects(&primitives)
                 .into_iter()
                 .filter(|(_, paint)| *paint == Paint::Muted)
@@ -1582,10 +1634,10 @@ mod tests {
         let found = rects(&super::painted(
             view(0, 100),
             &shown,
-            &[0, 1, 2],
-            &[],
+            (&[0, 1, 2], &[]),
             expanded(),
             (PAIRS, &hues, false),
+            &EVERY_ROW,
         ));
         let paints: Vec<Paint> = found.into_iter().map(|(_, paint)| paint).collect();
         assert_eq!(
@@ -1778,7 +1830,118 @@ mod tests {
         ];
         let read = read(0, 0, cigar, b"AGAAAAAAA");
         let look = (PAIRS, &[] as &[Option<Hue>], false);
-        painted(view(0, 10), &[read], &[0], &[], (mode, sizes), look)
+        painted(
+            view(0, 10),
+            &[read],
+            (&[0], &[]),
+            (mode, sizes),
+            look,
+            &EVERY_ROW,
+        )
+    }
+
+    /// A lane asks for the rows that its scroll area shows. The rows above and below have no
+    /// marks, and the rows of the band have the same marks as in the whole lane.
+    #[test]
+    fn a_band_has_the_marks_of_its_rows_only() {
+        let mate = |start, name: &str| {
+            let mut read = read(start, PAIRED, vec![(Op::Match, 10)], &[b'C'; 10]);
+            read.alignment.name = name.to_owned();
+            read
+        };
+        let names = ["a", "b", "c", "d", "e"];
+        let reads: Vec<Read> = names
+            .iter()
+            .flat_map(|name| [mate(10, name), mate(60, name)])
+            .collect();
+        let rows: Vec<usize> = (0..10).map(|at| at / 2).collect();
+        let groups = [(0, "Haplotype 1".to_owned()), (3, "Haplotype 2".to_owned())];
+        let marks = |band: &Range<f32>| {
+            let look = (Look::default(), &[] as &[Option<Hue>], true);
+            painted(
+                view(0, 100),
+                &reads,
+                (&rows, &groups),
+                expanded(),
+                look,
+                band,
+            )
+        };
+        let tops = |marks: &[Primitive]| -> Vec<f32> {
+            let mut tops: Vec<f32> = rects(marks)
+                .iter()
+                .filter(|(rect, _)| rect[3] > 1.0)
+                .map(|(rect, _)| rect[1])
+                .collect();
+            tops.dedup();
+            tops
+        };
+        // The rows start at 15, 25 and 35, and at 59 and 69 under the second heading.
+        let all = marks(&EVERY_ROW);
+        assert_eq!(tops(&all), [15.0, 25.0, 35.0, 59.0, 69.0]);
+        let some = marks(&(26.0..60.0));
+        assert_eq!(tops(&some), [25.0, 35.0, 59.0]);
+        assert!(some.iter().all(|mark| all.contains(mark)));
+        let lines = |marks: &[Primitive]| {
+            let rects = rects(marks).into_iter();
+            rects.filter(|(_, paint)| *paint == Paint::Muted).count()
+        };
+        assert_eq!((lines(&all), lines(&some)), (5, 3));
+        // The names of the groups stay, as their number is small.
+        let texts = |marks: &[Primitive]| {
+            let texts = marks.iter();
+            texts
+                .filter(|mark| matches!(mark, Primitive::Text { .. }))
+                .count()
+        };
+        assert_eq!((texts(&all), texts(&some)), (2, 2));
+    }
+
+    /// A long read costs no more than its part in view. A mark that starts a little outside still
+    /// shows, such as the box with the length of an insertion.
+    #[test]
+    fn the_parts_of_a_read_out_of_view_have_no_marks() {
+        let unit = [
+            (Op::Diff, 1),
+            (Op::Match, 5),
+            (Op::Insertion, 12),
+            (Op::Match, 2),
+            (Op::Deletion, 2),
+        ];
+        let cigar: Vec<(Op, u32)> = unit.iter().copied().cycle().take(500).collect();
+        let long = read(0, 0, cigar, &[b'G'; 2_000]);
+        let marks = |from, to| {
+            let view = view(from, to);
+            let found = reads(
+                view,
+                std::slice::from_ref(&long),
+                &[0],
+                &[],
+                Mode::Expanded,
+                PAIRS,
+            );
+            (view, rects(&found))
+        };
+        let (near, few) = marks(400, 500);
+        let (far, every) = marks(0, 1_000);
+        assert!(few.len() * 3 < every.len(), "{} {}", few.len(), every.len());
+        let count = |marks: &[([f32; 4], Paint)], view: Viewport, paint: Paint| {
+            let place = |rect: &[f32; 4]| view.to_bp(f64::from(rect[0] + rect[2] / 2.0));
+            let marks = marks.iter().filter(|(_, own)| *own == paint);
+            marks
+                .filter(|(rect, _)| (400.0..500.0).contains(&place(rect)))
+                .count()
+        };
+        for paint in [Paint::Base(Base::G), Paint::Insertion, Paint::Text] {
+            let found = count(&few, near, paint);
+            assert_eq!(found, count(&every, far, paint), "{paint:?}");
+            assert!(found >= 10, "{paint:?} {found}");
+        }
+        // The insertion before base 506 is outside the view, and its box reaches into it.
+        let edge = few.iter().filter(|(rect, paint)| {
+            *paint == Paint::Insertion && rect[0] < 100.0 && rect[0] + rect[2] > 100.0
+        });
+        assert_eq!(edge.count(), 1);
     }
 
     #[test]

@@ -183,7 +183,7 @@ impl SignalFile {
 
 /// The signal of loaded data for a page of the web viewer, or nothing for data of another kind.
 pub fn fitted(loaded: Loaded) -> Option<Vec<Summary>> {
-    let Content::Signal(signal) = loaded.content else {
+    let Content::Signal(signal) = loaded.into_content() else {
         return None;
     };
     let mut fit = Fit::new(MOST);
@@ -225,7 +225,7 @@ mod tests {
     fn values(source: &Source, contig: &str, region: Region, options: Options) -> Vec<Summary> {
         let none = |_: Region| Err(String::new());
         let loaded = load(source, contig, region, options, 1, true, none).unwrap();
-        let Content::Signal(signal) = loaded.content else {
+        let Content::Signal(signal) = loaded.into_content() else {
             panic!("expected a signal");
         };
         signal.summaries

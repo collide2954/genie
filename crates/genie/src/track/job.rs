@@ -9,7 +9,7 @@ use genie_core::{Assembly, Region};
 use genie_formats::fields::Rule;
 
 use super::{
-    Depths, Lift, Loaded, Options, Phasing, Rival, Scope, Source, Track, load_track, with_ld,
+    Depths, Lift, Loaded, Options, Phasing, Rival, Scope, Sieve, Source, Track, load_track, with_ld,
 };
 use crate::reference::Reference;
 
@@ -29,6 +29,8 @@ pub struct Job {
     rival: Option<Rival>,
     /// The samples whose LD shows, or nothing for all samples.
     samples: Option<Arc<[usize]>>,
+    /// The filter that the load uses on its data, for the window.
+    sieve: Option<Sieve>,
     step: u64,
     detail: bool,
 }
@@ -55,9 +57,16 @@ impl Job {
             depths: Depths::of(tracks, track, place, bases),
             rival: Rival::of(tracks, track),
             samples: track.ld_samples(),
+            sieve: None,
             step,
             detail: track.source.detailed(bases),
         })
+    }
+
+    /// The same load, with the data after the filter of the track beside its data.
+    pub fn filtered(mut self, track: &Track) -> Self {
+        self.sieve = Sieve::of(track, self.contig.0);
+        self
     }
 
     /// The same load with the features that the filter of the track hides too.
@@ -117,11 +126,15 @@ impl Job {
             scope,
             bases,
         )?;
-        Ok(if self.options.ld.is_some() {
+        let mut loaded = if self.options.ld.is_some() {
             with_ld(loaded, self.samples.as_deref())
         } else {
             loaded
-        })
+        };
+        if let Some(sieve) = &self.sieve {
+            sieve.clone().attach(&mut loaded);
+        }
+        Ok(loaded)
     }
 }
 

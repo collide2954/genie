@@ -8,7 +8,7 @@ use genie_core::consensus::{Consensus, Difference, LEAST_READS, Place};
 use genie_core::pileup::Read;
 use genie_core::{Region, Viewport};
 
-use crate::alignments::{Look, Sizes, insertion_hit, painted};
+use crate::alignments::{EVERY_ROW, Look, Sizes, insertion_hit, painted};
 use crate::features::Mode;
 use crate::scene::{Align, Primitive};
 
@@ -175,7 +175,7 @@ pub fn scene(viewport: Viewport, lanes: &[Lane], size: f32) -> Vec<Primitive> {
         // A list of hues without a hue gives gray reads.
         let look = (Look::default(), hues.as_slice(), false);
         let mode = (Mode::Expanded, sizes);
-        let marks = painted(viewport, &lane.rows, &rows, &[], mode, look);
+        let marks = painted(viewport, &lane.rows, (&rows, &[]), mode, look, &EVERY_ROW);
         found.extend(marks.into_iter().map(|mark| mark.lowered(top)));
         found.push(Primitive::Label {
             x: 4.0,

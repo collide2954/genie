@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use genie_core::isoform::{Isoform, Kind, kind};
 use genie_core::pileup::sort_rows;
 use genie_core::{Counting, Feature, Region, Strand, Viewport, grouped, trio};
 use genie_formats::fields::{Rule, Test};
-use genie_render::alignments::HINT as READ_HINT;
+use genie_render::alignments::{EVERY_ROW, HINT as READ_HINT};
 use genie_render::figure::{LINE_HEIGHT, Labels, NAME_INSET, Names, Shape, hint_middle};
 use genie_render::scene::{Align, Font, Hue, Paint, Primitive, relabeled};
 use genie_render::svg::Face;
@@ -1020,7 +1021,7 @@ pub(super) enum Body {
 }
 
 fn track_body<'a>(
-    session: &Session,
+    session: &'a Session,
     track: &'a Track,
     panel: usize,
     shape: Shape,
@@ -1041,7 +1042,8 @@ fn track_body<'a>(
             view.on_click(move |pointer| Message::TrackClicked(id, panel, pointer))
         }
     };
-    let content = match body(session, track, panel, shape, repack) {
+    // In the window, the lane asks for the reads that show each time it draws.
+    let content = match body_with(session, track, panel, (shape, repack), repack) {
         Body::Hint(words) => {
             let width = session.view(panel).1.width() as f32;
             hint(words, width, chip_taken(session, track, panel))
@@ -1069,7 +1071,11 @@ fn track_body<'a>(
             }
             let mut body = column![shown].spacing(1);
             if let Some((primitives, height)) = reads {
-                body = body.push(interactive(primitives, height));
+                let mut lane = interactive(primitives, height);
+                if !repack {
+                    lane = lane.rows(move |band| shown_reads(session, track, panel, band));
+                }
+                body = body.push(lane);
             }
             body.into()
         }
@@ -1192,9 +1198,20 @@ pub(super) fn body(
     shape: Shape,
     repack: bool,
 ) -> Body {
+    body_with(session, track, panel, (shape, repack), true)
+}
+
+/// The body of a lane. Its reads have marks only with `rows`.
+fn body_with(
+    session: &Session,
+    track: &Track,
+    panel: usize,
+    shape: (Shape, bool),
+    rows: bool,
+) -> Body {
     let width = session.view(panel).1.width() as f32;
     let size = session.drawing.labels.size;
-    let body = match drawing(session, track, panel, shape, repack) {
+    let body = match drawing(session, track, panel, shape, rows) {
         Body::Scene(marks, height) => Body::Scene(relabeled(marks, height, size), height),
         Body::Reads {
             coverage: (marks, height),
@@ -1295,7 +1312,13 @@ fn zoom_hint(track: &Track) -> &'static str {
     }
 }
 
-fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack: bool) -> Body {
+fn drawing(
+    session: &Session,
+    track: &Track,
+    panel: usize,
+    (shape, repack): (Shape, bool),
+    rows: bool,
+) -> Body {
     let (contig, viewport) = session.view(panel);
     let slot = track.slot(panel);
     let mode = track.mode_at(panel, contig);
@@ -1363,7 +1386,9 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
             let mode = (mode, session.drawing.labels.size);
             features_body(viewport, track, annotation, mode, (shape, repack))
         }
-        Some(Content::Reads(pile)) => reads_body(session, track, panel, pile, (shape, repack)),
+        Some(Content::Reads(pile)) => {
+            reads_body(session, track, panel, pile, (shape, repack), rows)
+        }
         Some(Content::Cells(lanes)) => {
             let primitives = genie_render::cells::scene(viewport, &lanes.depths, &lanes.lanes)
                 .into_iter()
@@ -1661,13 +1686,43 @@ fn coverage(session: &Session, viewport: Viewport, pile: &Pile) -> (Vec<Primitiv
     (primitives, sizes.coverage + pile.left_height())
 }
 
-/// The coverage and the reads of a read track, or its Sashimi plot.
+/// Whether a read track shows its reads in rows, and not a plot of them.
+fn has_rows(track: &Track, pile: &Pile, mode: features::Mode) -> bool {
+    let plot = &track.plot;
+    let cells = plot.cells && pile.cells.is_some();
+    !(plot.sashimi || plot.isoforms || cells || mode == features::Mode::Collapsed)
+}
+
+/// The marks of the reads of a track for a band of the lane under its coverage. Another kind of
+/// track has none.
+fn shown_reads(
+    session: &Session,
+    track: &Track,
+    panel: usize,
+    band: &Range<f32>,
+) -> Vec<Primitive> {
+    let (contig, viewport) = session.view(panel);
+    let data = track.slot(panel).data(contig);
+    let Some(Content::Reads(pile)) = data.map(|data| &data.content) else {
+        return Vec::new();
+    };
+    let mode = track.mode_at(panel, contig);
+    if !has_rows(track, pile, mode) {
+        return Vec::new();
+    }
+    let place = (panel, viewport, (mode, session.drawing));
+    read_marks(track, place, pile, false, band)
+}
+
+/// The coverage and the reads of a read track, or its Sashimi plot. The reads have marks only with
+/// `rows`.
 fn reads_body(
     session: &Session,
     track: &Track,
     panel: usize,
     pile: &Pile,
     (shape, repack): (Shape, bool),
+    rows: bool,
 ) -> Body {
     let (contig, viewport) = session.view(panel);
     let looks = shown_splicing(session, track, panel)
@@ -1692,8 +1747,12 @@ fn reads_body(
         || !pile.junctions.is_empty()
         || lanes_height(track, pile) > 0.0;
     let reads = shown.then(|| {
-        let place = (panel, viewport, (mode, session.drawing));
-        (read_lane(track, place, pile, &looks, repack), height)
+        let mut lane = read_lanes(track, (viewport, session.drawing), pile, &looks);
+        if rows && has_rows(track, pile, mode) {
+            let place = (panel, viewport, (mode, session.drawing));
+            lane.extend(read_marks(track, place, pile, repack, &EVERY_ROW));
+        }
+        (lane, height)
     });
     Body::Reads { coverage, reads }
 }
@@ -2142,14 +2201,13 @@ fn manhattan_body(
     Body::Scene(primitives, height)
 }
 
-/// The lanes of a read track over its reads, its junction arcs with the looks of a splicing
-/// difference, and its reads.
-fn read_lane(
+/// The lanes of a read track over its reads, and its junction arcs with the looks of a splicing
+/// difference.
+fn read_lanes(
     track: &Track,
-    (panel, viewport, (mode, drawing)): (usize, Viewport, (features::Mode, Drawing)),
+    (viewport, drawing): (Viewport, Drawing),
     pile: &Pile,
     looks: &[Option<alignments::ArcLook>],
-    repack: bool,
 ) -> Vec<Primitive> {
     let (_, lanes) = track.methylation_lanes(pile);
     let mut above = alignments::methylation_height(lanes.len());
@@ -2168,20 +2226,33 @@ fn read_lane(
     let height = alignments::JUNCTION_HEIGHT;
     let arcs = alignments::arcs_looked(viewport, &pile.junctions, height, looks);
     lane.extend(arcs.into_iter().map(|primitive| primitive.lowered(above)));
-    if mode == features::Mode::Collapsed {
-        return lane;
-    }
+    lane
+}
+
+/// The marks of the reads of a track under the lanes over them. Only the rows in a band have
+/// marks, from its top to its bottom edge in the lane under the coverage.
+fn read_marks(
+    track: &Track,
+    (panel, viewport, (mode, drawing)): (usize, Viewport, (features::Mode, Drawing)),
+    pile: &Pile,
+    repack: bool,
+    band: &Range<f32>,
+) -> Vec<Primitive> {
     let view = (viewport.visible(), repack);
     let (rows, groups) = read_rows((track, panel), pile, view);
-    let top = above + pile.arc_height();
+    let top = lanes_height(track, pile) + pile.arc_height();
+    let band = band.start - top..band.end - top;
     // Reads without any data about modifications keep their other colors.
     let mut look = track.plot.look;
     look.mods &= !pile.methylation.names().is_empty();
     let look = (look, pile.hues.as_slice(), pile.mates);
     let mode = (mode, drawing.reads);
-    let reads = alignments::painted(viewport, &pile.reads, &rows, &groups, mode, look);
-    lane.extend(reads.into_iter().map(|primitive| primitive.lowered(top)));
-    lane
+    let places = (&rows[..], &groups[..]);
+    let reads = alignments::painted(viewport, &pile.reads, places, mode, look, &band);
+    reads
+        .into_iter()
+        .map(|primitive| primitive.lowered(top))
+        .collect()
 }
 
 /// The row of each read of a track, and the first row and the name of each group.

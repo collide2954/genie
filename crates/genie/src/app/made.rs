@@ -560,10 +560,8 @@ mod tests {
         let _ = genie.update(Message::Made(Making::Window(id, 500)));
         assert_eq!(track(&genie).2, wanted);
         let (contig, region) = wanted;
-        let late = Loaded {
-            options,
-            ..Loaded::features(region, Vec::new())
-        };
+        let mut late = Loaded::features(region, Vec::new());
+        late.options = options;
         let failed = Failed {
             options,
             error: "The file is gone.".to_owned(),

@@ -76,7 +76,7 @@ mod tests {
         for read in reads {
             gather.add(read);
         }
-        let Content::Reads(pile) = Loaded::reads(gather, vec![b'A'; 100], 0).content else {
+        let Content::Reads(pile) = Loaded::reads(gather, vec![b'A'; 100], 0).into_content() else {
             panic!("expected reads");
         };
         pile
