@@ -3494,6 +3494,38 @@ ORIGIN
         assert!(shows(&genie, "Added"));
     }
 
+    /// The long variants of ClinVar fill the window at most genes, so they start on one row. The
+    /// rows that the user picks for new tracks still count.
+    #[test]
+    fn a_deep_track_of_the_catalog_starts_on_one_row() {
+        let mut genie = Genie::default();
+        let _ = genie.update(Message::Opened(Ok(reference())));
+        let entries = crate::catalog::entries("hg38").iter();
+        let mut modes = Vec::new();
+        for entry in entries.filter(|entry| entry.name.starts_with("ClinVar")) {
+            let url = genie_formats::http::Url::parse(&entry.url()).unwrap();
+            let source = Source {
+                location: Location::Url(url),
+                name: entry.name.to_owned(),
+                data: None,
+                format: Format::Features(FeatureFile::Indexed {
+                    kind: Kind::Bed,
+                    index: Index::default(),
+                }),
+            };
+            let _ = genie.update(Message::TrackOpened(Ok(Arc::new(source))));
+            let track = genie.session.as_ref().unwrap().tracks.last().unwrap();
+            modes.push((entry.name, track.mode));
+        }
+        assert_eq!(
+            modes,
+            [
+                ("ClinVar", None),
+                ("ClinVar long variants", Some(Rows::Collapsed))
+            ]
+        );
+    }
+
     /// A collapsed track draws all its features in one row.
     #[test]
     fn tracks_with_too_much_to_draw_show_a_hint() {

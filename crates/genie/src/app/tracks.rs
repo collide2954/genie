@@ -1093,7 +1093,12 @@ impl Genie {
         } else {
             match wanted.and_then(Wanted::look) {
                 Some(look) => lift = apply_saved(&mut track, &look),
-                None => start(&mut track, &self.settings.starts),
+                None => {
+                    start(&mut track, &self.settings.starts);
+                    if crate::catalog::is_deep(&source.location.to_string()) {
+                        track.mode.get_or_insert(Mode::Collapsed);
+                    }
+                }
             }
             if let Some(wanted) = wanted {
                 track.name = wanted.name();

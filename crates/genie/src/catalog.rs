@@ -33,6 +33,8 @@ pub struct Entry {
     pub about: &'static str,
     pub path: &'static str,
     pub label: Option<&'static str>,
+    /// Whether most places have so many features that their rows fill the window.
+    deep: bool,
 }
 
 impl Entry {
@@ -44,6 +46,11 @@ impl Entry {
         self.label = Some(field);
         self
     }
+
+    const fn deep(mut self) -> Self {
+        self.deep = true;
+        self
+    }
 }
 
 const fn entry(group: Group, name: &'static str, about: &'static str, path: &'static str) -> Entry {
@@ -53,6 +60,7 @@ const fn entry(group: Group, name: &'static str, about: &'static str, path: &'st
         about,
         path,
         label: None,
+        deep: false,
     }
 }
 
@@ -87,7 +95,8 @@ const HG38: &[Entry] = &[
         "ClinVar long variants",
         LONG_CLINVAR,
         "gbdb/hg38/bbi/clinvar/clinvarCnv.bb",
-    ),
+    )
+    .deep(),
     entry(
         Group::Variation,
         "dbSNP 155 common",
@@ -138,7 +147,8 @@ const HG19: &[Entry] = &[
         "ClinVar long variants",
         LONG_CLINVAR,
         "gbdb/hg19/bbi/clinvar/clinvarCnv.bb",
-    ),
+    )
+    .deep(),
     entry(
         Group::Variation,
         "dbSNP 155 common",
@@ -300,19 +310,25 @@ pub fn entries(genome: &str) -> &'static [Entry] {
 
 const LISTS: [&[Entry]; 9] = [HG38, HG19, MM39, MM10, HS1, RN7, DANRER11, DM6, CE11];
 
+fn find(url: &str) -> Option<&'static Entry> {
+    let mut entries = LISTS.iter().flat_map(|list| list.iter());
+    entries.find(|entry| entry.url() == url)
+}
+
 pub fn label(url: &str) -> Option<&'static str> {
-    LISTS
-        .iter()
-        .flat_map(|list| list.iter())
-        .find(|entry| entry.url() == url)
-        .and_then(|entry| entry.label)
+    find(url)?.label
+}
+
+/// Whether the track of an address starts on one row, since its rows fill the window.
+pub fn is_deep(url: &str) -> bool {
+    find(url).is_some_and(|entry| entry.deep)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use super::{Group, entries, label};
+    use super::{Group, entries, is_deep, label};
     use crate::genome;
 
     fn groups(genome: &str) -> Vec<Group> {
@@ -356,6 +372,10 @@ mod tests {
         assert_eq!(label(&url("mm10", "UCSC Genes")), Some("geneName"));
         assert_eq!(label(&url("hg38", "MANE Select")), None);
         assert_eq!(label("https://example.org/gbdb/mm10/knownGene.bb"), None);
+        for genome in ["hg38", "hg19"] {
+            assert!(is_deep(&url(genome, "ClinVar long variants")));
+            assert!(!is_deep(&url(genome, "ClinVar")));
+        }
     }
 
     #[test]
