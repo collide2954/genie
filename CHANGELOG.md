@@ -59,6 +59,7 @@ genie calls the small variants of your reads, compares variant files and opens p
 
 ### Fixes
 
+- On Linux, the theme **System** follows the light or dark setting of the desktop, for example in GNOME. Before, genie was always light.
 - A damaged line in the settings file costs one setting, and a copy of the file stays. Before, genie lost all settings and keys of such a file.
 - A session keeps the tracks that did not open, for example because a drive was away. **Try again** in their lanes opens them. Before, the next save lost these tracks and their notes.
 - genie warns about a track whose contigs have other lengths than the genome in view, such as an hg19 file on hg38. The track shows the two lengths.

@@ -15,7 +15,8 @@ genie-core = { path = "crates/genie-core" }
 genie-formats = { path = "crates/genie-formats", default-features = false }
 genie-render = { path = "crates/genie-render" }
 genie-web = { path = "crates/genie-web" }
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "x11", "wayland", "canvas", "advanced"] }
+# On Linux, iced reads the light or dark setting of the desktop only with linux-theme-detection.
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "x11", "wayland", "canvas", "advanced"] }
 iced_test = "0.14"
 iced_tiny_skia = { version = "0.14.1", default-features = false, features = ["geometry"] }
 tiny-skia = { version = "0.11", default-features = false }

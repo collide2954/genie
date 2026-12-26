@@ -345,6 +345,10 @@ mod tests {
     fn only_system_appearance_follows_the_os() {
         assert!(Appearance::System.is_dark(Mode::Dark));
         assert!(!Appearance::System.is_dark(Mode::Light));
+        assert!(
+            !Appearance::System.is_dark(Mode::None),
+            "the light style of GNOME is no preference"
+        );
         assert!(!Appearance::Light.is_dark(Mode::Dark));
         assert!(Appearance::Dark.is_dark(Mode::Light));
     }
