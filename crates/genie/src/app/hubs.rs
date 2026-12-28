@@ -26,7 +26,6 @@ const INDENT: f32 = 14.0;
 const HEADING: f32 = 23.0;
 const LINE: f32 = 23.0;
 const DOUBLE: f32 = 38.0;
-const HINT: &str = "Click a track to add it or to remove it.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Hubbing {
@@ -348,26 +347,24 @@ impl Genie {
         if hub.long != hub.short {
             head = head.push(text(hub.long.clone()).size(11).style(style::muted));
         }
-        let (about, placeholder, list, note) = if let Some(chosen) = hub.genome() {
+        let (about, placeholder, list, full) = if let Some(chosen) = hub.genome() {
             let mut about = format!("Tracks for {}", chosen.name);
             if !chosen.organism.is_empty() {
                 about = format!("{about} ({})", chosen.organism);
             }
             let state = |data: &Location| self.hub_state(data);
-            let (list, note) = track_list(hub, &words, &state);
-            (about, "Find a track", list, note)
+            let list = track_list(hub, &words, &state);
+            let full = track_list(hub, &[], &state).height;
+            (Some(about), "Find a track", list, full)
         } else {
-            let about = match &self.session {
-                Some(session) => format!(
-                    "This hub has no tracks for {}. Open one of its genomes.",
-                    session.reference.label()
-                ),
-                None => "Open a genome of this hub to see its tracks.".to_owned(),
-            };
-            let (list, note) = genome_list(hub, &words);
-            (about, "Find a genome", list, note)
+            let about = self
+                .session
+                .as_ref()
+                .map(|session| format!("No tracks for {} in this hub", session.reference.label()));
+            let (list, full) = (genome_list(hub, &words), genome_list(hub, &[]).height);
+            (about, "Find a genome", list, full)
         };
-        head = head.push(text(about).size(11).style(style::muted));
+        head = head.push(about.map(|about| text(about).size(11).style(style::muted)));
         let input = text_input(placeholder, &view.query)
             .id(SEARCH)
             .size(12)
@@ -375,29 +372,24 @@ impl Genie {
             .style(style::locus)
             .on_input(|query| Message::Hub(Hubbing::Query(query)));
         let most = (self.window.height - 260.0).clamp(160.0, 560.0);
-        let height = list.height.clamp(LINE, most);
+        // The whole list sets the height, so the dialog keeps its size while somebody types.
+        let height = full.clamp(LINE, most);
         let body = scrollable(Column::with_children(list.rows).spacing(1))
             .direction(Direction::Vertical(
                 Scrollbar::new().width(6).scroller_width(6).margin(0),
             ))
             .style(style::scrollbar)
             .height(height);
-        let card = container(
-            column![head, input, body, text(note).size(11).style(style::muted)].spacing(8),
-        )
-        .id("hub-dialog")
-        .width(WIDTH)
-        .padding(16)
-        .style(style::menu);
+        let card = container(column![head, input, body].spacing(8))
+            .id("hub-dialog")
+            .width(WIDTH)
+            .padding(16)
+            .style(style::menu);
         Some(center(opaque(card)).width(Length::Fill).into())
     }
 }
 
-fn track_list<'a>(
-    hub: &Hub,
-    words: &[String],
-    state: &dyn Fn(&Location) -> State,
-) -> (List<'a>, String) {
+fn track_list<'a>(hub: &Hub, words: &[String], state: &dyn Fn(&Location) -> State) -> List<'a> {
     let searching = !words.is_empty();
     let found: Vec<(usize, &Entry)> = hub
         .tracks
@@ -416,16 +408,21 @@ fn track_list<'a>(
             list.push(row, height);
         }
     }
-    let note = if total > ROWS {
-        format!("genie shows {ROWS} of {total} tracks. Type words to find a track.")
+    if total > ROWS {
+        list.push(note(format!("The first {ROWS} of {total} tracks")), LINE);
     } else if total == 0 && searching {
-        "No track has these words.".to_owned()
+        list.push(note("No track has these words.".to_owned()), LINE);
     } else if total == 0 {
-        "This hub has no tracks for this genome.".to_owned()
-    } else {
-        HINT.to_owned()
-    };
-    (list, note)
+        list.push(note("No tracks for this genome".to_owned()), LINE);
+    }
+    list
+}
+
+/// A row of a list with words in place of a track or a genome.
+fn note<'a>(words: String) -> Element<'a, Message> {
+    container(text(words).size(11).style(style::muted))
+        .padding([4, 8])
+        .into()
 }
 
 fn heading<'a>(entry: &Entry) -> Element<'a, Message> {
@@ -457,9 +454,8 @@ fn track_row<'a>(
         (None, _, _) => ("This track has no file.".to_owned(), false),
         (_, None, _) if entry.kind.is_empty() => ("This track has no type.".to_owned(), false),
         (_, None, _) => (format!("genie cannot show {} tracks.", entry.kind), false),
-        (_, _, State::Added) => ("Added".to_owned(), true),
         (_, _, State::Opening) => ("Opening…".to_owned(), false),
-        (_, _, State::Off) => (entry.kind.clone(), true),
+        (_, _, State::Added | State::Off) => (entry.kind.clone(), true),
     };
     let title = row![
         text(entry.short.clone())
@@ -507,7 +503,7 @@ fn track_row<'a>(
     (row.into(), height)
 }
 
-fn genome_list<'a>(hub: &Hub, words: &[String]) -> (List<'a>, String) {
+fn genome_list<'a>(hub: &Hub, words: &[String]) -> List<'a> {
     let known = genome::all();
     let mut list = List::default();
     let found: Vec<(usize, &hub::Genome)> = hub
@@ -525,11 +521,7 @@ fn genome_list<'a>(hub: &Hub, words: &[String]) -> (List<'a>, String) {
         let named = known.iter().find(|known| known.id == genome.name);
         let label = named.map_or_else(|| genome.name.clone(), |known| known.label.clone());
         let openable = genome.sequence.is_some() || named.is_some();
-        let status = if openable {
-            "Open"
-        } else {
-            "genie cannot open this genome."
-        };
+        let status = (!openable).then_some("genie cannot open this genome.");
         let about: Vec<&str> = [genome.organism.as_str(), genome.description.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -544,11 +536,13 @@ fn genome_list<'a>(hub: &Hub, words: &[String]) -> (List<'a>, String) {
                 })
                 .wrapping(text::Wrapping::None),
             space::horizontal(),
+        ]
+        .push(status.map(|status| {
             text(status)
                 .size(11)
                 .style(style::muted)
                 .wrapping(text::Wrapping::None)
-        ]
+        }))
         .spacing(8)
         .align_y(Alignment::Center);
         let height = if about.is_empty() { LINE } else { DOUBLE };
@@ -566,14 +560,15 @@ fn genome_list<'a>(hub: &Hub, words: &[String]) -> (List<'a>, String) {
             .on_press_maybe(openable.then_some(Message::Hub(Hubbing::Genome(index))));
         list.push(row, height);
     }
-    let note = if total > GENOMES {
-        format!("genie shows {GENOMES} of {total} genomes. Type words to find a genome.")
+    if total > GENOMES {
+        list.push(
+            note(format!("The first {GENOMES} of {total} genomes")),
+            LINE,
+        );
     } else if total == 0 {
-        "No genome has these words.".to_owned()
-    } else {
-        "Click a genome to open it with the tracks of this hub.".to_owned()
-    };
-    (list, note)
+        list.push(note("No genome has these words.".to_owned()), LINE);
+    }
+    list
 }
 
 #[cfg(test)]
@@ -583,7 +578,7 @@ mod tests {
     use std::sync::Arc;
 
     use genie_formats::fai::FaiRecord;
-    use iced_test::simulator;
+    use iced_test::{selector, simulator};
 
     use super::Hubbing;
     use crate::app::tests::is_opening;
@@ -683,14 +678,20 @@ mod tests {
         let tracks = &genie.session.as_ref().unwrap().tracks;
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].name, "Genes");
-        assert!(shows(&genie, "Added"));
+        assert!(!shows(&genie, "Opening…"));
         let _ = genie.update(toggle);
         assert!(genie.session.as_ref().unwrap().tracks.is_empty());
         let _ = genie.update(Message::Hub(Hubbing::Query("WAVE".to_owned())));
         assert!(shows(&genie, "Wave"));
         assert!(!shows(&genie, "Genes"));
+        let place = |genie: &Genie| {
+            let mut ui = simulator(genie.view());
+            ui.find(selector::id("hub-dialog")).unwrap().bounds()
+        };
+        let before = place(&genie);
         let _ = genie.update(Message::Hub(Hubbing::Query("nothing".to_owned())));
         assert!(shows(&genie, "No track has these words."));
+        assert_eq!(place(&genie), before, "the dialog keeps its size");
     }
 
     #[test]
@@ -761,10 +762,6 @@ mod tests {
         let _ = genie.update(Message::Reopen(location.clone()));
         assert!(is_opening(&genie, "hub.txt"));
         load(&mut genie, &location, Wanted::default());
-        assert!(shows(
-            &genie,
-            "Open a genome of this hub to see its tracks."
-        ));
         assert!(shows(&genie, "myAsm"));
         assert!(shows(&genie, "Fly"));
         let _ = genie.update(Message::Hub(Hubbing::Genome(0)));
@@ -839,10 +836,7 @@ mod tests {
             reference: Some(&open),
         };
         load(&mut genie, &location, wanted);
-        assert!(shows(
-            &genie,
-            "This hub has no tracks for other.fa. Open one of its genomes."
-        ));
+        assert!(shows(&genie, "No tracks for other.fa in this hub"));
         assert!(shows(&genie, "genie cannot open this genome."));
         let mut ui = simulator(genie.view());
         ui.click("ref").unwrap();

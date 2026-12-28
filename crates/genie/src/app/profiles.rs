@@ -777,7 +777,7 @@ mod tests {
         click(&mut genie, "Use with 3 tracks");
         let web = arrived(&genie, NAME);
         ask(&mut genie, Profiling::Opened(web));
-        assert!(shows(&genie, "In use") && shows(&genie, "Added"));
+        assert!(shows(&genie, "In use"));
         assert!(
             !shows(&genie, "Groups (Reads)"),
             "nothing is left to change"

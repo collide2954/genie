@@ -142,13 +142,13 @@ impl<'a> Page<'a> {
         if self.tracks.is_empty() {
             return Some(heading(format!("No tracks for {genome}")));
         }
-        let tracks = self.tracks.iter().map(|(name, is_there)| {
-            let there = is_there.then(|| heading("Added"));
-            row![text(name.clone()).size(12), space::horizontal()]
-                .push(there)
-                .align_y(Alignment::Center)
-                .into()
-        });
+        let new = self.tracks.iter().filter(|(_, is_there)| !is_there);
+        let tracks: Vec<Element<'a, Message>> = new
+            .map(|(name, _)| text(name.clone()).size(12).into())
+            .collect();
+        if tracks.is_empty() {
+            return None;
+        }
         let list = column![heading(format!("Tracks for {genome}{from}"))]
             .extend(tracks)
             .spacing(3);

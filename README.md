@@ -86,7 +86,7 @@ Click the tracks button (the layers icon) in the title bar to add a public track
 | ce11 | | | phyloP 135-way, GC percent | |
 
 - genie reads these tracks in parts from the UCSC download server, as for other [files on the web](#files-on-the-web).
-- The track gets the name from the list, for example ClinVar. A track that is open shows **Added** in the list.
+- The track gets the name from the list, for example ClinVar. A track that is open has a gray row in the list.
 - For yeast and for reference files, the menu has no UCSC tracks. It always has the [track hubs](#track-hubs).
 - Sessions keep these tracks with their names.
 

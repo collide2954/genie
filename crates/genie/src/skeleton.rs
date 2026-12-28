@@ -16,6 +16,8 @@ pub const ID: &str = "skeleton";
 const BAR: f32 = 8.0;
 const INSET: f32 = 8.0;
 const GAP: f32 = 24.0;
+/// The shortest bar. A row ends where a bar has less room.
+const SHORTEST: f32 = 24.0;
 const WIDTHS: [f32; 5] = [220.0, 96.0, 150.0, 300.0, 120.0];
 
 /// The bars of an area. The area always has one row or more, and no bar goes over its right edge.
@@ -27,7 +29,7 @@ pub fn bars(size: Size) -> Vec<Rectangle> {
     for row in 0..rows {
         let mut x = INSET;
         for width in WIDTHS.iter().cycle().skip(2 * row) {
-            if x >= right {
+            if x + SHORTEST > right {
                 break;
             }
             bars.push(Rectangle {
@@ -109,7 +111,7 @@ impl<Message> From<Skeleton> for Element<'_, Message> {
 mod tests {
     use iced::Size;
 
-    use super::{INSET, ROW, bars};
+    use super::{INSET, ROW, SHORTEST, bars};
 
     #[test]
     fn the_bars_fill_the_rows_of_an_area_and_stay_in_it() {
@@ -123,6 +125,7 @@ mod tests {
                     bar.x >= INSET && bar.x + bar.width <= width - INSET,
                     "{bar:?}"
                 );
+                assert!(bar.width >= SHORTEST, "{bar:?}");
                 assert!(bar.y >= 0.0 && bar.y + bar.height <= height, "{bar:?}");
             }
         }

@@ -19,7 +19,7 @@ use crate::button::button;
 use crate::hub;
 use crate::icon::{self, Icon};
 use crate::location::Location;
-use crate::{font, style};
+use crate::{font, skeleton, style};
 
 use super::{Genie, Message, Popup};
 
@@ -33,9 +33,6 @@ const FRESH: Duration = Duration::from_hours(7 * 24);
 /// The folder in the cache that keeps the `GenArk` list.
 const FOLDER: &str = "genark";
 const FILE: &str = "assemblies.txt";
-const READING: &str = "Reading the list of UCSC GenArk…";
-const HINT: &str =
-    "Type a species, a common name or an accession, for example Gallus gallus or GCF_016699485.2.";
 const NONE: &str = "No assembly of UCSC GenArk has these words.";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +50,8 @@ pub enum Assembling {
 pub(super) struct Assemblies {
     list: Option<Arc<[Assembly]>>,
     query: String,
-    /// The assemblies of the list that match the query. They are found again only when the query
+    /// The assemblies of the list that match the query, or the first ones without a query. They are
+    /// found again only when the query
     /// or the list changes.
     found: Vec<Assembly>,
     reading: bool,
@@ -65,6 +63,9 @@ pub(super) struct Assemblies {
 impl Assemblies {
     fn find(&mut self) {
         self.found = self.list.as_deref().map_or_else(Vec::new, |list| {
+            if self.query.trim().is_empty() {
+                return list.iter().take(MOST).cloned().collect();
+            }
             let found = genark::search(list, &self.query, MOST);
             found.into_iter().cloned().collect()
         });
@@ -202,6 +203,32 @@ impl Genie {
         rows
     }
 
+    /// The rows of the dialog in a place of one size, so the dialog keeps its size while the list
+    /// loads and while somebody types.
+    fn assembly_list(&self) -> Element<'_, Message> {
+        let state = &self.assemblies;
+        let rows = self.assembly_rows();
+        let words = |words| container(text(words).size(11).style(style::muted)).padding([4, 8]);
+        let rest: Option<Element<'_, Message>> = if state.reading {
+            Some(skeleton::view(Length::Fill).into())
+        } else if let Some(error) = &state.error {
+            Some(words(error.as_str()).into())
+        } else {
+            rows.is_empty().then(|| words(NONE).into())
+        };
+        let rows = Column::with_children(rows).spacing(1);
+        if let Some(rest) = rest {
+            return rows.push(rest).height(LIST_HEIGHT).into();
+        }
+        scrollable(rows)
+            .direction(Direction::Vertical(
+                Scrollbar::new().width(6).scroller_width(6).margin(0),
+            ))
+            .style(style::scrollbar)
+            .height(LIST_HEIGHT)
+            .into()
+    }
+
     pub(super) fn assembly_dialog(&self) -> Option<Element<'_, Message>> {
         if self.popup != Some(Popup::Assemblies) {
             return None;
@@ -219,37 +246,13 @@ impl Genie {
             close
         ]
         .align_y(Alignment::Center);
-        let search = text_input("Find an assembly", &state.query)
+        let search = text_input("Species, common name or accession", &state.query)
             .id(SEARCH)
             .size(12)
             .padding([3, 8])
             .style(style::locus)
             .on_input(|query| Message::Assemblies(Assembling::Query(query)));
-        let rows = self.assembly_rows();
-        let note = if let Some(error) = &state.error {
-            Some(error.as_str())
-        } else if state.reading {
-            Some(READING)
-        } else if state.query.trim().is_empty() {
-            Some(HINT)
-        } else if rows.is_empty() {
-            Some(NONE)
-        } else {
-            None
-        };
-        let mut body = column![heading, search].spacing(10);
-        if let Some(note) = note {
-            body = body.push(text(note).size(11).style(style::muted));
-        }
-        if !rows.is_empty() {
-            let list = scrollable(Column::with_children(rows).spacing(1))
-                .direction(Direction::Vertical(
-                    Scrollbar::new().width(6).scroller_width(6).margin(0),
-                ))
-                .style(style::scrollbar)
-                .height(Length::Shrink);
-            body = body.push(container(list).max_height(LIST_HEIGHT));
-        }
+        let body = column![heading, search, self.assembly_list()].spacing(10);
         let card = container(body)
             .id("assembly-dialog")
             .width(WIDTH)
@@ -276,7 +279,7 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     use genie_formats::genark::{self, Assembly};
-    use iced_test::simulator;
+    use iced_test::{selector, simulator};
 
     use super::{Assembling, read_list};
     use crate::app::tests::is_opening;
@@ -405,9 +408,20 @@ mod tests {
         assert!(shows(&genie, "NCBI assembly…"));
         let _ = genie.update(Message::Assemblies(Assembling::Open));
         assert!(shows(&genie, "NCBI assemblies"));
-        assert!(shows(&genie, "Reading the list of UCSC GenArk…"));
-        let _ = genie.update(Message::Assemblies(Assembling::Query("chicken".to_owned())));
+        let place = |genie: &Genie, id: &'static str| {
+            let mut ui = simulator(genie.view());
+            ui.find(selector::id(id)).ok().map(|found| found.bounds())
+        };
+        let before = place(&genie, "assembly-dialog");
+        assert!(before.is_some() && place(&genie, crate::skeleton::ID).is_some());
         let _ = genie.update(Message::Assemblies(Assembling::Read(Ok(list()))));
+        assert_eq!(place(&genie, "assembly-dialog"), before);
+        assert_eq!(place(&genie, crate::skeleton::ID), None);
+        assert!(shows(&genie, "Homo sapiens (human)"), "the list shows");
+        let _ = genie.update(Message::Assemblies(Assembling::Query("zebra".to_owned())));
+        assert!(shows(&genie, super::NONE));
+        assert_eq!(place(&genie, "assembly-dialog"), before);
+        let _ = genie.update(Message::Assemblies(Assembling::Query("chicken".to_owned())));
         assert!(shows(&genie, "Gallus gallus (chicken)"));
         assert!(shows(
             &genie,

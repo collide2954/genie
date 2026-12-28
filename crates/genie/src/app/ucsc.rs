@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use genie_formats::http::Url;
-use iced::widget::{Column, column, container, row, space, text};
-use iced::{Alignment, Element, Length, Point, Task};
+use iced::widget::{Column, column, container, text};
+use iced::{Element, Length, Point, Task};
 
 use crate::button::button;
 use crate::catalog::{self, Entry, Group};
@@ -20,7 +20,7 @@ const HEADING: f32 = 23.0;
 const CHOICE: f32 = 40.0;
 const ITEM: f32 = 22.0;
 const SEPARATOR: f32 = 7.0;
-const NOTE: &str = "genie reads these tracks in parts from the UCSC Genome Browser.";
+const NOTE: &str = "UCSC Genome Browser";
 
 impl Genie {
     fn catalog(&self) -> &'static [Entry] {
@@ -182,16 +182,14 @@ fn hub_choice<'a>(name: &str, location: &Location, message: Message) -> Element<
 }
 
 fn choice<'a>(index: usize, entry: &Entry, added: bool) -> Element<'a, Message> {
-    let mut title = row![text(entry.name).size(12)].align_y(Alignment::Center);
-    if added {
-        title = title
-            .push(space::horizontal())
-            .push(text("Added").size(11).style(style::muted));
-    }
-    button(column![title, text(entry.about).size(11).style(style::muted)].spacing(1))
+    let words = column![
+        text(entry.name).size(12),
+        text(entry.about).size(11).style(style::muted)
+    ];
+    button(words.spacing(1))
         .width(Length::Fill)
         .padding([3, 8])
-        .style(style::ghost)
+        .style(if added { style::chosen } else { style::ghost })
         .on_press_maybe((!added).then_some(Message::Catalog(index)))
         .into()
 }

@@ -3501,7 +3501,10 @@ ORIGIN
         assert_eq!(genie.busy, busy);
         assert_eq!(track_name(&genie), "ClinVar");
         let _ = genie.update(Message::CatalogMenu);
-        assert!(shows(&genie, "Added"));
+        let mut ui = simulator(genie.view());
+        ui.click(entries[index].about).unwrap();
+        let adds = |message| matches!(message, Message::Catalog(_));
+        assert!(!ui.into_messages().any(adds), "the track is there");
     }
 
     /// A collapsed track draws all its features in one row.

@@ -6,6 +6,8 @@
 
 - A track has its full height before its data loads, so nothing moves when the data arrives. A feature track has room for 3 rows, and a read track has 40% of the height of the window. Click **+4 rows** at the right of a track to show all its rows.
 - Gray bars show in the place of data that loads. They also show in the place of a genome that opens, and each track of a saved session keeps its place while its file opens.
+- The windows of the NCBI assemblies and of the track hubs keep their size while a list loads and while you type. The assemblies show before you type.
+- An added track has a gray row in the track catalog and in the hubs, without the word **Added**.
 - All of a row in the lists of the start view is a button, and the lists fit a narrow window.
 - An error on the start view shows in the corner, as other messages do.
 - The line of tips under the ruler and its setting are gone. F1 has the same keys.
