@@ -181,6 +181,8 @@ fn layout(page: &Page) -> String {
 <meta name="theme-color" content="#F8F8F8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="{up}images/logo.svg" type="image/svg+xml">
+<link rel="preload" href="{up}fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{up}fonts/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{up}style.css">
 <script src="{up}site.js" defer></script>
 </head>

@@ -135,14 +135,4 @@ with socket.create_connection(("127.0.0.1", 60151)) as connection:
     for line in ["goto BRCA1", "snapshotDirectory /tmp", "snapshot brca1.png"]:
         connection.sendall((line + "\n").encode())
         print(answers.readline().strip())</code></pre>
-
-  <h2>Documentation</h2>
-  <ul>
-    <li>The <a href="tutorial.html">tutorial</a> shows the main work in ten short clips.</li>
-    <li>The <a href="manual/index.html">manual</a> tells all that genie does, with a search box.</li>
-    <li>The <a href="examples.html">examples</a> are sessions that open public data.</li>
-    <li>The <a href="keys.html">keys</a> page lists all keys and mouse actions for Windows, Linux and macOS.</li>
-    <li>The <a href="changelog.html">changelog</a> lists the changes of each version.</li>
-    <li>The <a href="faq.html">help</a> page tells about the first start, the cache folder, files on the web, updates and problems.</li>
-  </ul>
 </div>

@@ -60,8 +60,8 @@
     });
   }
 
-  // The links of the download table go to the packages of the latest GitHub release, with
-  // their names and sizes.
+  // The links of the download table go to the packages of the latest GitHub release. Their words
+  // stay, so the table does not move.
   function packages() {
     var links = document.querySelectorAll("a[data-package]");
     if (!links.length || !window.fetch) return;
@@ -72,13 +72,7 @@
         links.forEach(function (link) {
           var test = new RegExp(link.dataset.package);
           var asset = assets.filter(function (asset) { return test.test(asset.name); })[0];
-          if (!asset) return;
-          link.href = asset.browser_download_url;
-          link.textContent = asset.name;
-          var size = document.createElement("span");
-          size.className = "muted";
-          size.textContent = " " + Math.round(asset.size / 1e6) + " MB";
-          link.parentNode.appendChild(size);
+          if (asset) link.href = asset.browser_download_url;
         });
       })
       .catch(function () {});
@@ -113,7 +107,7 @@
         if (!hits.length) {
           var none = document.createElement("li");
           none.className = "empty";
-          none.textContent = "No section has these words.";
+          none.textContent = "Nothing found.";
           list.appendChild(none);
           return;
         }

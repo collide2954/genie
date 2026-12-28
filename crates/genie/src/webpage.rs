@@ -73,7 +73,7 @@ fn page(options: &str, title: &str, module: &[u8]) -> String {
 
 /// The look of a report. The table is over the viewer, and each of them scrolls. The colors are
 /// variables, which `colors` gives for the light and the dark theme.
-const TABLE: &str = r#"html, body { height: 100%; margin: 0; }
+pub(crate) const TABLE: &str = r#"html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; color: var(--text); background: var(--surface);
   font: 12px/1.3 "genie Inter", Inter, "Segoe UI", system-ui, sans-serif; }
 header { display: flex; flex: none; align-items: center; gap: 8px; padding: 4px 8px; }
@@ -91,8 +91,9 @@ table { min-width: 100%; border-collapse: collapse; font-size: 11px; white-space
 th { position: sticky; top: 0; padding: 0; text-align: left; background: var(--surface); }
 th button { width: 100%; padding: 2px 8px; border: 0; color: inherit; background: none;
   font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+th button::after { content: " \25BC"; visibility: hidden; }
+th[aria-sort] button::after { visibility: visible; }
 th[aria-sort="ascending"] button::after { content: " \25B2"; }
-th[aria-sort="descending"] button::after { content: " \25BC"; }
 td { max-width: 320px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; }
 tbody tr { scroll-margin-top: 20px; cursor: pointer; }
 tbody tr:hover, th button:hover { background: var(--line); }

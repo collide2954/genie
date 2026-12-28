@@ -13,6 +13,7 @@
 - All of a row in the lists of the start view is a button, and the lists fit a narrow window.
 - An error on the start view shows in the corner, as other messages do.
 - The window has less text. The bar of labels, the address field, the empty list of annotations and the settings no longer explain what they show. The tips of the track names are gone too. The tip of each label tool says how to use it, and F1 has the mouse actions.
+- The names of the columns of a report keep their width when you sort by them.
 - The line of tips under the ruler and its setting are gone. F1 has the same keys.
 - The name of a row that does not fit in its track no longer shows through the track below.
 

@@ -115,3 +115,19 @@ fn an_error_does_not_move_the_start_view() {
     assert!(shows(&genie, "The file is gone."));
     assert_eq!(text_top(&genie, "Genomes").to_bits(), before.to_bits());
 }
+
+/// The look of the website, of the web viewer and of the reports has no line at the left side of
+/// an item. A chosen item has a background.
+#[test]
+fn no_item_of_a_web_page_has_a_line_at_its_left() {
+    let looks = [
+        include_str!("../../../../../site/style.css"),
+        include_str!("../../../../genie-web/js/genie.js"),
+        crate::webpage::TABLE,
+    ];
+    for look in looks {
+        for part in ["border-left", "border-inline-start", "border-width: 0 0 0"] {
+            assert!(!look.contains(part), "{part}");
+        }
+    }
+}
