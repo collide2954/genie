@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A page keeps its height while the module and the files of servers load</title>
+</head>
+<body style="margin: 0">
+<div id="view" style="width: 600px"></div>
+<pre id="result">waiting</pre>
+<script src="check.js"></script>
+<script src="../genie-wasm.js"></script>
+<script src="../genie.js"></script>
+<script>
+  const element = document.getElementById('view');
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const root = () => element.firstElementChild.shadowRoot;
+  const high = () => element.getBoundingClientRect().height;
+  const text = (words) => Array.from(root().querySelectorAll('svg text')).find((each) => each.textContent === words);
+  const bars = () => root().querySelectorAll('svg rect[rx="2"][height="8"]').length;
+
+  // Five genes at one place need five rows. The answer waits until the page asks for it.
+  let answer = null;
+  window.fetch = () => new Promise((resolve) => {
+    const genes = [1, 2, 3, 4, 5].map((number) => 'chr17\t1010\t1150\tgene' + number + '\t0\t-\n');
+    answer = () => resolve(new Response(genes.join('')));
+  });
+
+  function click(words) {
+    const box = text(words).getBoundingClientRect();
+    for (const type of ['pointerdown', 'pointerup']) {
+      element.firstElementChild.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, isPrimary: true,
+        clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+      }));
+    }
+  }
+
+  async function run() {
+    const viewer = genie.mount(element, {
+      reference: { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) },
+      title: 'BRCA1',
+      regions: [{ locus: 'chr17:1,020-1,040', label: 'Exon' }],
+      views: [{ locus: 'chr17:1,001-1,200', caption: 'All' }],
+      tracks: [
+        { name: 'one.bed', data: 'chr17\t1010\t1150\tone\t0\t-\n' },
+        { name: 'depth.bedgraph', data: 'chr17\t1010\t1150\t4\n' },
+        { name: 'calls.vcf', data: '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nchr17\t1100\trs1\tA\tG\t.\tPASS\t.\n' },
+        { url: 'https://example.org/genes.bed' },
+      ],
+    });
+    const before = high();
+    check.truthy('gray bars show before the module is here', bars() > 0, 'no bars');
+    await viewer.ready;
+    await frame();
+    check.equal('the page keeps its height when the module is here', high(), before);
+    check.truthy('gray bars show in the lane that waits for its file', bars() > 0, 'no bars');
+    answer();
+    while (!text('gene1')) {
+      await frame();
+    }
+    check.equal('the page keeps its height when the file is here', high(), before);
+    check.equal('no bars show with the data', bars(), 0);
+    click('+2 rows');
+    await frame();
+    check.truthy('a click shows the rows that have no room', text('gene5') && !text('+2 rows'), 'no row');
+    check.equal('the lane fits its rows after the click', high(), before + 40);
+    viewer.destroy();
+
+    const broken = genie.mount(element, { tracks: 'none' });
+    check.truthy('a viewer with wrong options has a page too', root().querySelector('svg.waiting'), 'no page');
+    await broken.ready.catch(() => null);
+    broken.destroy();
+  }
+
+  run().catch((fault) => check.fail('the steps end', fault)).then(check.done);
+</script>
+</body>
+</html>

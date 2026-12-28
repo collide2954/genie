@@ -1072,7 +1072,7 @@ The app can write these options from its view (see [Files for the web viewer](#f
 | `url`, `index` | The address of the file on a server, in place of `data`. `index` is the address of the index of a BAM or CRAM file. See [Files on a server](#files-on-a-server). |
 | `coverage` | The depth of all the reads of a BAM track, and the windows where a cut left reads out. `genie page` and the export dialog write it. |
 | `color` | The color of the track: `blue` (default), `green`, `orange`, `vermillion` or `purple`. |
-| `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. |
+| `mode`, `height` | The mode of the rows (`expanded`, `squished` or `collapsed`) and a fixed height in pixels. Without a mode, the track takes the mode that fits its rows, as in the app. Without a height, the lane fits its data. The lane of a file on a server has room for three rows of features, so the lanes stay in their places when the data arrives. A click on **+2 rows** in such a lane shows the other rows. |
 | `group` | With `phase`, the reads of a BAM or CRAM track show in groups by haplotype, from their HP tags. |
 | `consensus` | With `true`, lanes show the [consensus](#consensus) of the reads of a BAM or CRAM track. Reads in groups have a lane for each haplotype. |
 | `style` | How a signal track shows its values: `bars` (default) or `line`. |

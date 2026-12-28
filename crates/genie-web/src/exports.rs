@@ -295,6 +295,21 @@ pub extern "C" fn genie_name(viewer: u32, x: f32, y: f32) -> bool {
     })
 }
 
+/// Finds the track whose words for more rows are at a point of the last page of a viewer, and
+/// shows all its rows after a click. The outbox gets the place of the track, or null when no such
+/// words are there.
+#[unsafe(no_mangle)]
+pub extern "C" fn genie_more(viewer: u32, x: f32, y: f32, click: bool) -> bool {
+    step(viewer, |viewer| {
+        let place = viewer.more_at(x, y);
+        if let Some(place) = place.filter(|_| click) {
+            viewer.show_all(place);
+        }
+        answer(or_null(place.map(|place| place.to_string())).as_bytes());
+        Ok(())
+    })
+}
+
 /// Puts the names of the tracks of a viewer in the outbox, as a list in JSON. Each item has the
 /// name and the box of the name on the last page, as left, top, width and height.
 #[unsafe(no_mangle)]

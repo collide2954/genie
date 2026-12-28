@@ -51,6 +51,17 @@
     'd="M6 6L18 18M18 6L6 18" transform="translate(3 3) scale(0.4166667)" fill="none" ' +
     'stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
 
+  // The gray bars of a viewer that loads, and the heights of the parts of its page. The lines
+  // between the parts count. A test compares the numbers with the numbers of the module.
+  const BARS = { row: 20, bar: 8, inset: 8, gap: 24, shortest: 24, radius: 2 };
+  const BAR_WIDTHS = [220, 96, 150, 300, 120];
+  const PARTS = { caption: 23, ruler: 21, sequence: 21, bands: 15, lane: 5, least: 10 };
+  const LANES = { features: 60, reads: 141, variants: 12, signal: 48, contacts: 160, links: 72 };
+  const KINDS = {
+    bam: 'reads', cram: 'reads', vcf: 'variants', bigwig: 'signal', bw: 'signal', bedgraph: 'signal',
+    hic: 'contacts', cool: 'contacts', mcool: 'contacts', bedpe: 'links',
+  };
+
   // The style in the shadow root of a viewer. The SVG of the module names the fonts of the app,
   // and the rules give it the fonts of genie. Rules of CSS win over the attributes of SVG. The
   // module gives the sizes and the colors of the app as CSS properties, such as --surface.
@@ -61,6 +72,7 @@
     :host(.genie-dragging) { cursor: grabbing; }
     :host(:focus-visible) { outline: 1px solid var(--muted); outline-offset: -1px; }
     svg { display: block; }
+    .waiting rect { fill: currentColor; opacity: 0.1; }
     [font-family^="Inter"] { font-family: "genie Inter", Inter, sans-serif; }
     [font-family^="'JetBrains"] { font-family: "genie JetBrains Mono", "JetBrains Mono", monospace; }
     .hint { position: absolute; top: 4px; right: 6px; padding: 2px 6px; border-radius: 4px;
@@ -632,6 +644,13 @@
       return JSON.parse(this.message());
     }
 
+    // Gives the place of the track whose words for more rows are at a point of the last page of a
+    // viewer, or null. After a click, the track shows all its rows.
+    more(viewer, x, y, click) {
+      this.step('genie_more', viewer, x, y, click);
+      return JSON.parse(this.message());
+    }
+
     // Gives the place of the track whose lane is at a height of the last page of a viewer, or
     // null.
     lane(viewer, y) {
@@ -865,6 +884,61 @@
       .finally(() => URL.revokeObjectURL(address));
   }
 
+  // The height of the lane of a track before the module is here. A text with one or two features
+  // has as many rows, and other features get the three rows of a file on a server.
+  function laneHeight(track) {
+    if (Number(track.height) > 0) {
+      return Math.max(PARTS.least, Number(track.height));
+    }
+    const file = String(track.type || track.url || track.name || '').toLowerCase();
+    const kind = KINDS[file.replace(/[?#].*$/, '').replace(/\.b?gz$/, '').split('.').pop()] || 'features';
+    if (kind !== 'features') {
+      return LANES[kind];
+    }
+    const text = typeof track.data === 'string' && !track.data.startsWith('data:') ? track.data : '';
+    const lines = text.split('\n').filter((line) => line && !line.startsWith('#')).length;
+    const rows = track.mode === 'collapsed' ? 1 : lines || 3;
+    return Math.min(LANES.features, rows * BARS.row);
+  }
+
+  // The page of a viewer that loads, as an SVG. Each lane has the gray bars of the app. The module
+  // has the colors, so until it is here the bars have a light tone of the text of the page.
+  function waitingPage(options, width) {
+    const parts = [];
+    const rect = (x, y, wide, high, radius) => parts.push(
+      '<rect x="' + x + '" y="' + y + '" width="' + wide + '" height="' + high + '" rx="' + radius + '"/>');
+    let y = 0;
+    const part = (height) => {
+      y += height;
+      rect(0, y - 1, width, 1, 0);
+    };
+    if (options.caption !== false) {
+      part(PARTS.caption);
+    }
+    part(PARTS.ruler);
+    if ([].concat(options.regions || []).length > 0) {
+      part(PARTS.bands);
+    }
+    if (options.reference && options.reference.sequence) {
+      part(PARTS.sequence);
+    }
+    const right = width - BARS.inset;
+    for (const track of Array.isArray(options.tracks) ? options.tracks : []) {
+      const height = laneHeight(track || {});
+      const top = y + (PARTS.lane - 1) / 2 + Math.max(0, (Math.min(height, BARS.row) - BARS.bar) / 2);
+      for (let row = 0; row < Math.max(1, Math.floor(height / BARS.row)); row += 1) {
+        let x = BARS.inset;
+        for (let next = 2 * row; x + BARS.shortest <= right; next += 1) {
+          const wide = BAR_WIDTHS[next % BAR_WIDTHS.length];
+          rect(x, top + row * BARS.row, Math.min(wide, right - x), BARS.bar, BARS.radius);
+          x += wide + BARS.gap;
+        }
+      }
+      part(height + PARTS.lane);
+    }
+    return '<svg class="waiting" width="' + width + '" height="' + y + '">' + parts.join('') + '</svg>';
+  }
+
   // A viewer in an element of the page. It draws the page of the module in a shadow root, so the
   // styles of the page and of the viewer stay apart.
   class Viewer {
@@ -940,10 +1014,14 @@
       this.keyed = false;
       this.root.append(this.style, this.page, this.names, this.voice, this.hint);
       if (this.bar) {
+        // The module has the sizes of the bar. Until it is here, the bar has a fixed height.
+        this.bar.element.style.cssText = 'overflow: hidden; height: ' + (PARTS.caption - 1) + 'px';
         this.root.append(this.bar.element);
         this.stepped();
       }
       this.theme();
+      this.page.setAttribute('aria-hidden', 'true');
+      this.page.innerHTML = waitingPage(options, this.measured());
       this.ready = load(options).then((module) => this.open(module));
       this.ready.catch((fault) => this.show(fault));
       this.handle = Object.freeze({
@@ -1006,7 +1084,10 @@
       }
       this.listen();
       this.paint();
-      this.stepped();
+      if (this.bar) {
+        this.bar.element.style.cssText = '';
+        this.stepped();
+      }
       this.follow();
       return this.handle;
     }
@@ -1132,8 +1213,9 @@
       this.pan((now - last) / 2);
     }
 
-    // A press that did not move is a click. A click on the name of a track opens its menu, and a
-    // click elsewhere keeps the card at its point open.
+    // A press that did not move is a click. A click on the name of a track opens its menu. A click
+    // on the words for more rows shows all rows of the track, and a click elsewhere keeps the card
+    // at its point open.
     release(event) {
       if (!this.pointers.delete(event.pointerId)) {
         return;
@@ -1147,7 +1229,9 @@
         return;
       }
       const track = this.nameAt(event);
-      if (track === null) {
+      if (track === null && this.moreAt(event, true)) {
+        this.draw();
+      } else if (track === null) {
         this.keep(event);
       } else {
         this.showMenu(this.module.menu(this.number, track), track, event.clientX, event.clientY);
@@ -1166,12 +1250,19 @@
       return this.module.name(this.number, event.clientX - box.left, event.clientY - box.top);
     }
 
+    // True when the words for more rows of a track are at the point of an event.
+    moreAt(event, click) {
+      const box = this.page.getBoundingClientRect();
+      const [x, y] = [event.clientX - box.left, event.clientY - box.top];
+      return this.module.more(this.number, x, y, click) !== null;
+    }
+
     // Shows the card of the feature or the variant under the pointer, as the app does. The kept
-    // card of the same feature or variant shows in its place. The name of a track shows no card,
-    // and the pointer is a hand there.
+    // card of the same feature or variant shows in its place. The name of a track and the words for
+    // more rows show no card, and the pointer is a hand there.
     hover(event) {
       this.point = event;
-      const named = Boolean(this.number) && this.nameAt(event) !== null;
+      const named = Boolean(this.number) && (this.nameAt(event) !== null || this.moreAt(event, false));
       this.host.classList.toggle('genie-name', named);
       const text = this.number && !named ? this.cardAt(event, false) : 'null';
       if (text !== this.shown) {

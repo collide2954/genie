@@ -33,7 +33,9 @@ use genie_render::samples::Rows;
 use genie_render::scene::{Hue, LABEL_SIZE, Primitive};
 use genie_render::signal::{self, Column, Scale};
 use genie_render::svg::{Measure, Picture};
-use genie_render::{bands, contacts, guides, labels, links, rows, sequence, variants};
+use genie_render::{
+    alignments, bands, contacts, guides, labels, links, rows, sequence, skeleton, variants,
+};
 
 use crate::card::Card;
 use crate::menu::Menu;
@@ -47,6 +49,10 @@ use crate::{data, fonts, marks};
 pub const TYPES: [&str; 9] = [
     "bed", "gff3", "gtf", "vcf", "bam", "bigwig", "bedgraph", "hic", "bedpe",
 ];
+/// The height of a lane of features of a file on a server, which has three rows.
+const FEATURES: f32 = 3.0 * skeleton::ROW;
+/// The height of a lane of reads of a file on a server, with the coverage.
+const READS: f32 = alignments::COVERAGE_HEIGHT + alignments::LEFT_HEIGHT + 101.0;
 /// The space above and under the data of a lane, as in the compact layout of the app.
 /// The most pixels under the top of a lane where the card of an item goes.
 const ITEM_DROP: f32 = 40.0;
@@ -122,6 +128,9 @@ pub struct Track {
     words: Option<String>,
     /// True until the first data of a file on a server is here.
     waits: bool,
+    /// True after a click on the words for the rows that the lane does not show. The lane then
+    /// fits its data.
+    full: bool,
     /// All the data of the file of the track.
     pub all: Data,
     /// The data that the filter of the track keeps.
@@ -162,6 +171,29 @@ pub struct Track {
 }
 
 impl Track {
+    /// The height that the lane of a file on a server keeps, so that the lanes under it stay in
+    /// their places when its data comes. It is the height of such a lane in the app. The rows of a
+    /// VCF file come with its header, so its lane keeps a height only until then.
+    fn kept_height(&self) -> Option<f32> {
+        let remote = self.remote.as_ref().filter(|_| !self.full)?;
+        if self.words.is_some() && remote.fault().is_none() {
+            return None;
+        }
+        let is_collapsed = self.mode == Some(Mode::Collapsed);
+        match &self.data {
+            Data::Features(_) if is_collapsed => Some(skeleton::ROW),
+            Data::Features(_) => Some(FEATURES),
+            Data::Reads(_) if is_collapsed => None,
+            Data::Reads(_) => Some(READS),
+            Data::Signal(_) => Some(signal::HEIGHT),
+            Data::Contacts(_) => Some(contacts::HEIGHT),
+            Data::Links(..) => Some(links::HEIGHT),
+            Data::Variants { .. } => {
+                (self.waits && self.words.is_none()).then_some(variants::SITE_HEIGHT)
+            }
+        }
+    }
+
     /// The fields of a feature of the track. GFF3 and GTF features have their attributes, and BED
     /// features the columns after the twelfth, as in the app.
     fn feature_fields(&self, feature: &Feature) -> Vec<Field> {
@@ -271,6 +303,9 @@ pub struct Viewer {
     table: Option<Table>,
     /// The annotations of the page. The track of a label or of a note is its place in `tracks`.
     marks: Marks,
+    /// The box of the words for the rows that each lane does not show, as left, top, width and
+    /// height. It is nothing for a lane that shows all its rows.
+    more: Vec<Option<(f32, f32, f32, f32)>>,
     /// The top and the height of the bands of the ranges, as the page was last drawn.
     bands: Option<(f32, f32)>,
     /// The requests to servers that have no answer yet, by their numbers. Each has the place of
@@ -405,6 +440,7 @@ impl Viewer {
             caption: !matches!(options.get("caption"), Some(Json::Bool(false))),
             lanes: Vec::new(),
             names: Vec::new(),
+            more: Vec::new(),
             table: None,
             marks: Marks::default(),
             bands: None,
@@ -531,6 +567,7 @@ impl Viewer {
             name,
             kind,
             waits: remote.is_some(),
+            full: false,
             remote,
             words: None,
             data: data.clone(),
@@ -761,23 +798,29 @@ impl Viewer {
         let muted = look.0.muted;
         let mut lanes = Vec::with_capacity(self.tracks.len());
         let mut names = Vec::with_capacity(self.tracks.len());
+        let mut more = Vec::with_capacity(self.tracks.len());
         let shared = self.shared_range();
         for (place, track) in self.tracks.iter().enumerate() {
             let (shape, body) = self.lane(track, shared);
-            let height = track.height.unwrap_or(shape.height);
+            let height = track.height.or_else(|| track.kept_height());
+            let height = height.unwrap_or(shape.height);
+            let hidden = shape.hidden(height);
             lanes.push((y + PADDING, height));
             let lane = Lane {
                 names: vec![(track.name.as_str(), muted)],
                 height,
                 bodies: vec![body],
                 notes: vec![self.notes((place, track), (height, measure))],
-                hidden: shape.hidden(height),
+                hidden,
             };
             names.push(page.label_box(y, &lane.names));
             y = page.lane(y, PADDING, &lane);
+            let has_more = hidden > 0 && track.height.is_none();
+            more.push(has_more.then(|| page.rows_note(y - 1.0, hidden).1));
         }
         self.lanes = lanes;
         self.names = names;
+        self.more = more;
         self.bands = band;
         (page, y)
     }
@@ -787,6 +830,22 @@ impl Viewer {
         self.names.iter().position(|&(left, top, width, height)| {
             x >= left && x < left + width && y >= top && y < top + height
         })
+    }
+
+    /// The track whose words for more rows are at a point of the page, as the page was last drawn.
+    pub fn more_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.more.iter().position(|note| {
+            note.is_some_and(|(left, top, width, height)| {
+                x >= left && x < left + width && y >= top && y < top + height
+            })
+        })
+    }
+
+    /// Shows all the rows of a track.
+    pub fn show_all(&mut self, place: usize) {
+        if let Some(track) = self.tracks.get_mut(place) {
+            track.full = true;
+        }
     }
 
     /// The names of the tracks. Each has its box on the page, as left, top, width and height. The
@@ -1055,8 +1114,8 @@ impl Viewer {
         if let Some(words) = &track.words {
             return (Shape::plain(EMPTY_HEIGHT), Body::Hint(words.clone()));
         }
-        if track.waits && !matches!(track.data, Data::Signal(_)) {
-            return (Shape::plain(EMPTY_HEIGHT), Body::Space);
+        if track.waits {
+            return (Shape::plain(EMPTY_HEIGHT), Body::Loading);
         }
         let viewport = self.viewport;
         match &track.data {
@@ -1827,6 +1886,40 @@ mod tests {
                 .err()
                 .unwrap_or_default();
             assert!(found.starts_with(error), "{found}");
+        }
+    }
+
+    /// The script shows the page before the module is there, so it has the numbers itself.
+    #[test]
+    fn the_script_has_the_bars_and_the_heights_of_the_module() {
+        use super::{BASE_HEIGHT, FEATURES, MIN_HEIGHT, PADDING, READS};
+        use genie_render::skeleton::{BAR, GAP, INSET, RADIUS, ROW, SHORTEST, WIDTHS};
+        use genie_render::{bands, contacts, links, signal, variants};
+        let line = 1.0 + 2.0 * PADDING;
+        let [first, second, third, fourth, fifth] = WIDTHS;
+        let numbers = [
+            format!(
+                "const BARS = {{ row: {ROW}, bar: {BAR}, inset: {INSET}, gap: {GAP}, \
+                 shortest: {SHORTEST}, radius: {RADIUS} }};"
+            ),
+            format!("const BAR_WIDTHS = [{first}, {second}, {third}, {fourth}, {fifth}];"),
+            format!(
+                "const LANES = {{ features: {FEATURES}, reads: {READS}, variants: {}, \
+                 signal: {}, contacts: {}, links: {} }};",
+                variants::SITE_HEIGHT,
+                signal::HEIGHT,
+                contacts::HEIGHT,
+                links::HEIGHT
+            ),
+            format!(
+                "sequence: {}, bands: {}, lane: {line}, least: {MIN_HEIGHT} }};",
+                BASE_HEIGHT + line,
+                bands::ROW_HEIGHT + 1.0
+            ),
+        ];
+        let script = include_str!("../js/genie.js");
+        for numbers in numbers {
+            assert!(script.contains(&numbers), "{numbers}");
         }
     }
 

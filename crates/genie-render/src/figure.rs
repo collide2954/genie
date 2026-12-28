@@ -7,7 +7,7 @@ use crate::guides::Guides;
 use crate::palette::{Look, Rgba};
 use crate::scene::{Align, CHIP, CHIP_EDGE, LABEL_SIZE, Primitive};
 use crate::svg::{Face, Fonts, Measure, Part, Picture, Svg, draw};
-use crate::{ruler, sequence, translation};
+use crate::{ruler, sequence, skeleton, translation};
 
 /// The height of the first line of a figure, with the title, reference and locus.
 pub const CAPTION_HEIGHT: f32 = 22.0;
@@ -219,6 +219,8 @@ pub enum Body {
     /// A line of text in place of the data, such as "Zoom in to see the reads".
     Hint(String),
     Space,
+    /// The gray bars of a lane whose data loads.
+    Loading,
     Scene(Vec<Primitive>),
     /// The coverage of reads with its height, and the reads under it.
     Reads {
@@ -431,6 +433,21 @@ impl Page {
         bottom + 1.0
     }
 
+    /// The words for the rows that a lane does not show, and their box, as left, top, width and
+    /// height. The box is at the right of the bottom of the lane.
+    pub fn rows_note(&self, bottom: f32, hidden: usize) -> (String, (f32, f32, f32, f32)) {
+        let words = if hidden == 1 {
+            "+1 row".to_owned()
+        } else {
+            format!("+{hidden} rows")
+        };
+        let size = self.labels.size;
+        let width = self.svg.text_width(&words, size, Face::Ui) + 8.0;
+        let height = size * LINE_HEIGHT;
+        let left = self.width - CHIP_EDGE - width;
+        (words, (left, bottom - 1.0 - height, width, height))
+    }
+
     /// The lane of a track, with its label.
     pub fn lane(&mut self, y: f32, padding: f32, lane: &Lane) -> f32 {
         let muted = self.look.0.muted;
@@ -454,6 +471,12 @@ impl Page {
                         .text(at, words, HINT_SIZE, Face::Ui, muted, Align::Center);
                 }
                 Body::Space => {}
+                Body::Loading => {
+                    for bar in skeleton::bars(column, lane.height) {
+                        let area = (x + bar.x, top + bar.y, bar.width, skeleton::BAR);
+                        self.svg.rounded(area, skeleton::RADIUS, self.look.0.line);
+                    }
+                }
                 Body::Scene(primitives) => self.draw(primitives, (x, top)),
                 Body::Reads {
                     coverage: (coverage, height),
@@ -474,18 +497,8 @@ impl Page {
         self.gaps(top, lane.height);
         self.names((y, bottom), padding, &lane.names);
         if lane.hidden > 0 {
-            let words = if lane.hidden == 1 {
-                "+1 row".to_owned()
-            } else {
-                format!("+{} rows", lane.hidden)
-            };
-            let size = self.labels.size;
-            let width = self.svg.text_width(&words, size, Face::Ui) + 8.0;
-            let at = (
-                self.width - CHIP_EDGE - width,
-                bottom - 1.0 - size * LINE_HEIGHT,
-            );
-            self.chip(at, &[(&words, muted)]);
+            let (words, (left, top, ..)) = self.rows_note(bottom, lane.hidden);
+            self.chip((left, top), &[(&words, muted)]);
         }
         self.hairline(bottom);
         bottom + 1.0

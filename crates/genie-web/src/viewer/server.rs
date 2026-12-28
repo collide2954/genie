@@ -88,8 +88,12 @@ impl Viewer {
         }
     }
 
-    /// Reads all that the view needs from the servers. Gives the first fault of a file.
+    /// Reads all that the view needs from the servers. Gives the first fault of a file. The page is
+    /// for a picture, where no click can show more rows, so each lane fits its data.
     pub fn settle(&mut self, send: &Send<'_>) -> Result<(), String> {
+        for track in &mut self.tracks {
+            track.full = true;
+        }
         loop {
             self.load();
             let (numbers, requests): (Vec<u32>, Vec<Request>) = self.requests().into_iter().unzip();
