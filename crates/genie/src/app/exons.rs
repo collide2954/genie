@@ -336,10 +336,7 @@ impl Genie {
             (Some(depths), Some(rows)) if !rows.is_empty() => {
                 grid(table, session, depths, rows, self.main_width(session))
             }
-            _ => container(text(hint(table, session)).size(11).style(style::muted))
-                .padding([4, 8])
-                .height(Length::Fill)
-                .into(),
+            _ => rows::empty(hint(table, session)),
         };
         let header = bar(table, &track.name, rows.as_deref().unwrap_or_default());
         Some(
@@ -384,25 +381,20 @@ fn needs_genes(session: &Session, table: &ExonTable) -> bool {
     table.genes.is_empty() && track.is_some_and(|track| track.source.data().is_remote())
 }
 
-/// The words in place of the rows.
-fn hint(table: &ExonTable, session: &Session) -> String {
+/// The words in place of the rows, or nothing while the rows are on their way.
+fn hint(table: &ExonTable, session: &Session) -> Option<String> {
     if read_tracks(session).next().is_none() {
-        return NO_READS.to_owned();
+        return Some(NO_READS.to_owned());
     }
     if needs_genes(session, table) {
-        return TYPE_GENES.to_owned();
+        return Some(TYPE_GENES.to_owned());
     }
-    match (&table.depths, table.found) {
-        (Some(Err(error)), _) => error.clone(),
-        (Some(Ok(depths)), _) if depths.exons.is_empty() => NO_EXONS.to_owned(),
-        (Some(Ok(_)), _) => NONE_LOW.to_owned(),
-        (None, Some((rows, _))) => format!(
-            "Counting the depth… {} of {} exons",
-            grouped(table.done as u64),
-            grouped(rows as u64)
-        ),
-        (None, None) => "Finding the exons…".to_owned(),
-    }
+    let words = match table.depths.as_ref()? {
+        Err(error) => error.clone(),
+        Ok(depths) if depths.exons.is_empty() => NO_EXONS.to_owned(),
+        Ok(_) => NONE_LOW.to_owned(),
+    };
+    Some(words)
 }
 
 /// The table as tab-separated text, with the mean depth and the share of the bases under the
@@ -453,7 +445,9 @@ fn bar<'a>(table: &'a ExonTable, name: &str, rows: &[usize]) -> Element<'a, Mess
             .on_press(Message::Exons(Exoning::Cutoff(index)))
             .into()
     });
-    let words = table.shown().map_or_else(String::new, |depths| {
+    let all = table.found.map(|(rows, _)| rows);
+    let waits = || rows::progress(table.done, all, "exons");
+    let words = table.shown().map_or_else(waits, |depths| {
         let all = depths.exons.len();
         let mut words = if table.all {
             format!("{} exons", grouped(all as u64))
@@ -562,13 +556,14 @@ fn grid<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
     use iced_test::simulator;
 
     use super::{CUTOFFS, Exoning, inputs, job, read};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Filtering, Genie, Message};
     use crate::scratch::{Scratch, read as aligned};
 
@@ -577,7 +572,7 @@ mod tests {
     const GENES: &str = "chr1\t100\t500\tGENEA\t0\t+\t120\t500\t0\t2\t100,100,\t0,300,\n\
                          chr1\t700\t800\tGENEB\t0\t-\t700\t800\t0\t1\t100,\t0,\n";
 
-    fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let bases = "ACGTTGCA".repeat(125);
@@ -598,7 +593,7 @@ mod tests {
     }
 
     /// Reads the rows of the table at once, as the task of the table would.
-    fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let (session, table) = (
             genie.session.as_ref().unwrap(),
             genie.exons.as_ref().unwrap(),
@@ -625,8 +620,11 @@ mod tests {
         let _ = genie.update(Message::TrackMenu(0, iced::Point::new(100.0, 40.0)));
         assert!(shows(&genie, "Exon depth"));
         send(&mut genie, Exoning::Open(0));
-        assert!(shows(&genie, "Finding the exons…"));
+        assert!(is_loading_in(&genie, "exon-table"));
+        let place = bounds_of(&genie, "exon-table");
         read_now(&mut genie);
+        assert!(!is_loading_in(&genie, "exon-table"));
+        assert_eq!(bounds_of(&genie, "exon-table"), place);
         assert!(shows(&genie, "Exon depth · genes.bed"));
         assert!(shows(&genie, "2 of 3 exons with bases under 20×"));
         // The first exon has its coding part at 121-200, with 25 reads.

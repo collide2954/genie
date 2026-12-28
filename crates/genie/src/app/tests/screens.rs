@@ -17,7 +17,11 @@ use super::{
     opened, read, read_source, signal_source, signal_table, site, source, variant_source,
     with_recent,
 };
-use crate::app::{Genie, Lane, Message, Popup, Regions, Status, assemblies, find};
+use crate::app::{
+    Genie, Lane, Message, Popup, Regions, Status, allelic, assemblies, circle, dotplot, exons,
+    find, protein, support,
+};
+use crate::scratch::Scratch;
 use crate::shortcuts::Command;
 use crate::theme::Appearance;
 use crate::track::{Gather, Loaded, Source};
@@ -201,4 +205,58 @@ fn pictures_of_the_screens() {
     let query = assemblies::Assembling::Query("gallus".to_owned());
     let _ = genie.update(Message::Assemblies(query));
     shoot(&folder, "ncbi-3-found", &mut genie);
+    panels(&folder);
+}
+
+/// The panels and the views in place of the tracks, before and after their data loads.
+fn panels(folder: &Path) {
+    let scratch = Scratch::new("screens");
+    let both = |name: &str, mut genie: Genie, open: Message, read: fn(&mut Genie)| {
+        let _ = genie.update(open);
+        shoot(folder, &format!("{name}-1-loading"), &mut genie);
+        read(&mut genie);
+        shoot(folder, &format!("{name}-2-loaded"), &mut genie);
+    };
+    let open = Message::Alleles(allelic::Balancing::Open(0));
+    both(
+        "alleles",
+        allelic::tests::genie(&scratch),
+        open,
+        allelic::tests::read_now,
+    );
+    let open = Message::Exons(exons::Exoning::Open(0));
+    both(
+        "exons",
+        exons::tests::genie(&scratch),
+        open,
+        exons::tests::read_now,
+    );
+    let open = Message::Support(support::Supporting::Open(0));
+    both(
+        "support",
+        support::tests::genie(&scratch),
+        open,
+        support::tests::read_now,
+    );
+    let open = Message::Protein(protein::Proteining::Open(0));
+    both(
+        "protein",
+        protein::tests::with_variants(&scratch),
+        open,
+        protein::tests::read_now,
+    );
+    let open = Message::Circle(circle::Circling::Toggle);
+    both(
+        "circle",
+        circle::tests::genie(&scratch),
+        open,
+        circle::tests::read_now,
+    );
+    let open = Message::Plot(dotplot::Plotting::Itself(None));
+    both(
+        "dot-plot",
+        dotplot::tests::copies(&scratch),
+        open,
+        dotplot::tests::compare_now,
+    );
 }

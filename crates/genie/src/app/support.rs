@@ -372,10 +372,7 @@ impl Genie {
                 normal,
                 self.main_width(session),
             ),
-            _ => container(text(hint(panel, session)).size(11).style(style::muted))
-                .padding([4, 8])
-                .height(Length::Fill)
-                .into(),
+            _ => rows::empty(hint(panel, session)),
         };
         let header = bar(panel, session, &track.name, (order.len(), normal));
         Some(
@@ -404,22 +401,17 @@ fn update(table: &mut SupportTable, supporting: Supporting) {
     }
 }
 
-/// The words in place of the rows.
-fn hint(panel: &SupportTable, session: &Session) -> String {
+/// The words in place of the rows, or nothing while the rows are on their way.
+fn hint(panel: &SupportTable, session: &Session) -> Option<String> {
     if read_tracks(session).next().is_none() {
-        return NO_READS.to_owned();
+        return Some(NO_READS.to_owned());
     }
-    match (&panel.table, panel.found) {
-        (Some(Err(error)), _) => error.clone(),
-        (Some(Ok(table)), _) if table.rows.is_empty() => NO_VARIANTS.to_owned(),
-        (Some(Ok(_)), _) => NONE_ONLY.to_owned(),
-        (None, Some(rows)) => format!(
-            "Counting the reads… {} of {} variants",
-            grouped(panel.done as u64),
-            grouped(rows as u64)
-        ),
-        (None, None) => "Finding the variants…".to_owned(),
-    }
+    let words = match panel.table.as_ref()? {
+        Err(error) => error.clone(),
+        Ok(table) if table.rows.is_empty() => NO_VARIANTS.to_owned(),
+        Ok(_) => NONE_ONLY.to_owned(),
+    };
+    Some(words)
 }
 
 /// The table as tab-separated text, with the reads of each read track that have the variant, all
@@ -490,7 +482,8 @@ fn bar<'a>(
         .spacing(4)
         .align_y(Alignment::Center)
     });
-    let words = panel.shown().map_or_else(String::new, |table| {
+    let waits = || rows::progress(panel.done, panel.found, "variants");
+    let words = panel.shown().map_or_else(waits, |table| {
         let all = grouped(table.rows.len() as u64);
         let mut words = if panel.only && normal.is_some() {
             format!("{} of {all} variants", grouped(count as u64))
@@ -592,7 +585,7 @@ fn grid<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -600,6 +593,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Supporting, job, read};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Genie, Message};
     use crate::scratch::{Scratch, read as aligned};
 
@@ -637,7 +631,7 @@ mod tests {
             .collect()
     }
 
-    fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let reference = scratch.reference(&[("chr1", &"A".repeat(1_000))]);
@@ -654,7 +648,7 @@ mod tests {
     }
 
     /// Counts the reads at once, as the task of the table would.
-    fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let (session, panel) = (
             genie.session.as_ref().unwrap(),
             genie.support.as_ref().unwrap(),
@@ -680,8 +674,11 @@ mod tests {
         let _ = genie.update(Message::TrackMenu(0, iced::Point::new(100.0, 40.0)));
         assert!(shows(&genie, "Variant reads"));
         send(&mut genie, Supporting::Open(0));
-        assert!(shows(&genie, "Finding the variants…"));
+        assert!(is_loading_in(&genie, "support-table"));
+        let place = bounds_of(&genie, "support-table");
         read_now(&mut genie);
+        assert!(!is_loading_in(&genie, "support-table"));
+        assert_eq!(bounds_of(&genie, "support-table"), place);
         // The symbolic deletion has no bases to compare.
         assert!(shows(&genie, "Variant reads · calls.vcf") && shows(&genie, "3 variants"));
         for words in [

@@ -2,19 +2,14 @@
 //! when its content loads, all of a row is a button, the same bars show in the place of data that
 //! loads, and one window shows at a time.
 
-use iced::{Point, Rectangle, Size};
+use iced::{Point, Size};
 use iced_test::{selector, simulator};
 
 use super::screens::{arrive, loading};
-use super::{opened, reference, shows, source, with_recent};
+use super::{bounds_of, opened, reference, shows, source, with_recent};
 use crate::app::{Genie, Lane, Message};
 use crate::saved::{Saved, SavedTrack};
 use crate::skeleton;
-
-fn bounds_of(genie: &Genie, id: &'static str) -> Rectangle {
-    let mut ui = simulator(genie.view());
-    ui.find(selector::id(id)).expect(id).bounds()
-}
 
 fn text_top(genie: &Genie, text: &str) -> f32 {
     let mut ui = simulator(genie.view());

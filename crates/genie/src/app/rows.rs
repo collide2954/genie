@@ -1,5 +1,6 @@
 //! The rows of a table under the tracks, under a row of column names that sort them.
 
+use genie_core::grouped;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, column, container, row, scrollable, text};
@@ -7,7 +8,7 @@ use iced::{Element, Length};
 
 use super::Message;
 use crate::button::button;
-use crate::{font, style};
+use crate::{font, skeleton, style};
 
 const HEIGHT: f32 = 20.0;
 
@@ -91,6 +92,27 @@ pub(super) fn next_sort(sort: Option<(usize, bool)>, column: usize) -> Option<(u
         Some((sorted, false)) if sorted == column => None,
         _ => Some((column, true)),
     }
+}
+
+/// The part of the work on a table that is done, for example "12 of 340 genes". The text is empty
+/// before the number of all rows is known.
+pub(super) fn progress(done: usize, all: Option<usize>, rows: &str) -> String {
+    let count = |count: usize| grouped(count as u64);
+    all.map_or_else(String::new, |all| {
+        format!("{} of {} {rows}", count(done), count(all))
+    })
+}
+
+/// The place of the rows of a table without rows. It has words, or the bars of rows that are on
+/// their way.
+pub(super) fn empty<'a>(words: Option<String>) -> Element<'a, Message> {
+    let Some(words) = words else {
+        return skeleton::view(Length::Fill).into();
+    };
+    container(text(words).size(11).style(style::muted))
+        .padding([4, 8])
+        .height(Length::Fill)
+        .into()
 }
 
 /// A p value, for example "0.031" or "5.6e-6".

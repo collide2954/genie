@@ -18,7 +18,7 @@ use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
-use iced::widget::{column, container, row, scrollable, text};
+use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Task};
 
 use super::export::is_svg;
@@ -31,7 +31,7 @@ use crate::picture::Drawing;
 use crate::theme::{look, tokens};
 use crate::track::around::{Input, Job, Profile, Progress, can_profile, is_signal, read};
 use crate::track::{Methyl, Track};
-use crate::{export, font, scene, style, svg};
+use crate::{export, font, scene, skeleton, style, svg};
 
 /// The height of the panel, with its bar.
 const HEIGHT: f32 = 300.0;
@@ -39,7 +39,6 @@ const HEIGHT: f32 = 300.0;
 const GAP: f32 = 6.0;
 const NO_SIGNAL: &str = "Open a bigWig or bedGraph track to see its signal around the features.";
 const NO_FEATURES: &str = "No feature of the track passes its filter.";
-const FINDING: &str = "Finding the features…";
 const DRAW_FAILED: &str = "The signal could not be drawn.";
 
 /// The numbers of the readings, so that the rows of an earlier reading do not come into a panel.
@@ -217,9 +216,9 @@ fn words(panel: &ProfilePanel, session: &Session, tracks: &[&Track], hit: Option
             let all = rows * tracks.len();
             let share = (panel.done * 100).checked_div(all).unwrap_or(0);
             let features = feature_count(rows, found);
-            format!("Reading the signal around {features} · {share} %")
+            format!("{features} · {share} %")
         }
-        (None, None) => FINDING.to_owned(),
+        (None, None) => String::new(),
     }
 }
 
@@ -470,10 +469,12 @@ impl Genie {
                     .height(Length::Fill)
                     .into()
             }
-            _ => container(text("")).height(Length::Fill).into(),
+            _ if panel.profile.is_none() => skeleton::view(Length::Fill).into(),
+            _ => space().height(Length::Fill).into(),
         };
         Some(
             container(column![hairline(), header, body])
+                .id("profile-panel")
                 .width(Length::Fill)
                 .height(HEIGHT)
                 .style(|theme| container::background(tokens(theme).bar))

@@ -5627,6 +5627,25 @@ ORIGIN
         ui.find(selector::id("opening")).is_ok() && shows(genie, name)
     }
 
+    /// The place and the size of a part of the window.
+    pub(super) fn bounds_of(genie: &Genie, id: &'static str) -> iced::Rectangle {
+        let mut ui = simulator(genie.view());
+        ui.find(selector::id(id)).expect(id).bounds()
+    }
+
+    /// Whether the bars of data that loads show in a panel.
+    pub(super) fn is_loading_in(genie: &Genie, panel: &'static str) -> bool {
+        let panel = bounds_of(genie, panel);
+        let mut ui = simulator(genie.view());
+        let bars = iced::widget::Id::new(crate::skeleton::ID);
+        ui.find(move |found: selector::Candidate<'_>| {
+            let place = found.visible_bounds()?;
+            let is_there = found.id() == Some(&bars) && panel.contains(place.center());
+            is_there.then_some(())
+        })
+        .is_ok()
+    }
+
     fn opened() -> Genie {
         let mut genie = Genie::default();
         let _ = genie.update(Message::Opened(Ok(reference())));
@@ -12804,7 +12823,8 @@ ORIGIN
         assert!(palette_shows(&mut genie, "signal around", words));
         let _ = genie.update(Message::Around(Surrounding::Open(0)));
         assert!(shows(&genie, "Signal around genes.bed"));
-        assert!(shows(&genie, "Finding the features…"));
+        assert!(is_loading_in(&genie, "profile-panel"));
+        let place = bounds_of(&genie, "profile-panel");
         let (number, job) = {
             let (session, panel) = (genie.session.as_ref(), genie.profiles.as_ref());
             let (session, panel) = (session.unwrap(), panel.unwrap());
@@ -12812,6 +12832,7 @@ ORIGIN
         };
         let profile = crate::track::around::read(&job, &AtomicBool::new(false), &|_| {});
         let read = Surrounding::Read(number, Ok(Arc::new(profile.unwrap())));
+        assert_eq!(bounds_of(&genie, "profile-panel"), place);
         let _ = genie.update(Message::Around(read));
         assert!(shows(&genie, "3 features"));
 
@@ -12846,7 +12867,7 @@ ORIGIN
             "g1 with 2 kb on each side"
         );
         let _ = genie.update(Message::Around(Surrounding::Anchor(Anchor::Body)));
-        assert!(shows(&genie, "Finding the features…"));
+        assert!(is_loading_in(&genie, "profile-panel"));
         let _ = genie.update(Message::TrackChanged(0, Change::Remove));
         assert!(genie.profiles.is_none());
     }

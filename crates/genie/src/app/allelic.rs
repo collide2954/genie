@@ -428,10 +428,7 @@ impl Genie {
             Some(found) if !order.is_empty() => {
                 grid(table, session, (found, &order), self.main_width(session))
             }
-            _ => container(text(hint(table, session)).size(11).style(style::muted))
-                .padding([4, 8])
-                .height(Length::Fill)
-                .into(),
+            _ => rows::empty(hint(table, session)),
         };
         let header = bar(table, session, track, order.len());
         Some(
@@ -466,31 +463,26 @@ fn change(table: &mut AlleleTable, balancing: Balancing) {
     }
 }
 
-/// The words in place of the rows.
-fn hint(table: &AlleleTable, session: &Session) -> String {
+/// The words in place of the rows, or nothing while the rows are on their way.
+fn hint(table: &AlleleTable, session: &Session) -> Option<String> {
     if variant_track(session).is_none() {
-        return NO_VARIANTS.to_owned();
+        return Some(NO_VARIANTS.to_owned());
     }
     if gene_track(session).is_none() {
-        return NO_GENES.to_owned();
+        return Some(NO_GENES.to_owned());
     }
     if table.needs_names(session) {
-        return TYPE_GENES.to_owned();
+        return Some(TYPE_GENES.to_owned());
     }
-    match (&table.result, table.found) {
-        (Some(Err(error)), _) => error.clone(),
-        (Some(Ok(found)), _) if found.found == 0 => NO_HETS.to_owned(),
-        (Some(Ok(found)), _) if found.genes.is_empty() => {
+    let words = match table.result.as_ref()? {
+        Err(error) => error.clone(),
+        Ok(found) if found.found == 0 => NO_HETS.to_owned(),
+        Ok(found) if found.genes.is_empty() => {
             format!("No gene has {LEAST_READS} reads or more over a heterozygous SNV.")
         }
-        (Some(Ok(_)), _) => NONE_UNBALANCED.to_owned(),
-        (None, Some(genes)) => format!(
-            "Counting the reads… {} of {} genes",
-            grouped(table.done as u64),
-            grouped(genes as u64)
-        ),
-        (None, None) => "Finding the heterozygous SNVs…".to_owned(),
-    }
+        Ok(_) => NONE_UNBALANCED.to_owned(),
+    };
+    Some(words)
 }
 
 /// The words about the reads that a gene counts.
@@ -610,9 +602,10 @@ fn bar<'a>(
         .style(style::locus)
         .on_input(|text| Message::Alleles(Balancing::Genes(text)))
         .on_submit(Message::Alleles(Balancing::Apply));
+    let waits = || rows::progress(table.done, table.found, "genes");
     let words = table
         .shown()
-        .map_or_else(String::new, |found| summary(table, found, count));
+        .map_or_else(waits, |found| summary(table, found, count));
     let filter =
         (!table.snvs).then(|| toggle("Out of balance", table.unbalanced, Balancing::Unbalanced));
     row![
@@ -708,7 +701,7 @@ fn grid<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -716,6 +709,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Balancing, job, read};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Genie, Message};
     use crate::scratch::{Scratch, read as aligned};
 
@@ -772,7 +766,7 @@ mod tests {
         reads
     }
 
-    fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let reference = scratch.reference(&[("chr1", &"A".repeat(8_000))]);
@@ -796,7 +790,7 @@ mod tests {
     }
 
     /// Counts the reads now, as the thread of the table does.
-    fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let session = genie.session.as_ref().unwrap();
         let table = genie.alleles.as_ref().unwrap();
         let job = job(session, table, table.inputs.as_ref().unwrap()).unwrap();
@@ -819,8 +813,11 @@ mod tests {
         assert!(shows(&genie, "Allele expression"));
         send(&mut genie, Balancing::Open(0));
         assert!(shows(&genie, "Allele expression · rna.bam"));
-        assert!(shows(&genie, "Finding the heterozygous SNVs…"));
+        assert!(is_loading_in(&genie, "allele-table"));
+        let place = bounds_of(&genie, "allele-table");
         read_now(&mut genie);
+        assert!(!is_loading_in(&genie, "allele-table"));
+        assert_eq!(bounds_of(&genie, "allele-table"), place);
         let table = genie.alleles.as_ref().unwrap();
         let found = table.shown().unwrap();
         assert_eq!(found.found, 2);
@@ -905,7 +902,7 @@ mod tests {
         send(&mut genie, Balancing::Genes("geneb, x".to_owned()));
         assert!(shows(&genie, "24 : 4"), "the names wait for Enter");
         send(&mut genie, Balancing::Apply);
-        assert!(shows(&genie, "Finding the heterozygous SNVs…"));
+        assert!(is_loading_in(&genie, "allele-table"));
         read_now(&mut genie);
         assert!(!shows(&genie, "24 : 4") && shows(&genie, "6 : 6"));
         send(&mut genie, Balancing::Genes(String::new()));

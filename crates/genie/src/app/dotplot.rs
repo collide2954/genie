@@ -25,7 +25,7 @@ use crate::reference::Reference;
 use crate::scene::{self, Pointer};
 use crate::theme::tokens;
 use crate::track::{Format, Source};
-use crate::{font, style};
+use crate::{font, skeleton, style};
 
 /// The least move of the pointer, in pixels, that makes a drag instead of a click.
 const SLOP: f32 = 4.0;
@@ -589,8 +589,7 @@ pub(super) fn plot_view<'a>(session: &'a Session, plot: &'a DotPlot) -> Element<
     };
     let itself = matches!(plot.of, Of::Region(..));
     let body: Element<'a, Message> = match &plot.plot {
-        None if itself => hint(format!("Comparing {name} with itself…")),
-        None => hint(format!("Reading the alignments of {name}…")),
+        None => skeleton::view(Length::Fill).into(),
         Some(Err(error)) => hint(error.clone()),
         // The first line is the region itself.
         Some(Ok(data)) if itself && data.hits.len() < 2 => hint(NO_COPIES.to_owned()),
@@ -609,7 +608,9 @@ pub(super) fn plot_view<'a>(session: &'a Session, plot: &'a DotPlot) -> Element<
         })
         .into(),
     };
-    column![bar(plot, &name), hairline(), body].into()
+    container(column![bar(plot, &name), hairline(), body])
+        .id("dot-plot")
+        .into()
 }
 
 fn hint<'a>(words: String) -> Element<'a, Message> {
@@ -702,7 +703,7 @@ fn bar<'a>(plot: &DotPlot, name: &str) -> Element<'a, Message> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -713,6 +714,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Of, Plotting, compare, read};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Filtering, Genie, Message};
     use crate::reference::Reference;
     use crate::scene::Pointer;
@@ -727,7 +729,7 @@ mod tests {
     /// The size of the plot in the tests.
     const SIZE: (f32, f32) = (1_000.0, 600.0);
 
-    fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let records = [("chr1", 3_000), ("chr2", 1_000)]
             .iter()
             .scan(0, |offset, (name, length)| {
@@ -753,7 +755,7 @@ mod tests {
     }
 
     /// Reads the alignments of the plot at once, as the task of the plot would.
-    fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let session = genie.session.as_ref().unwrap();
         let plot = session.plot.as_ref().unwrap();
         let track = session
@@ -800,7 +802,7 @@ mod tests {
     }
 
     /// A genie with a contig of 3,000 bases. Its bases 501-900 come again at 2,001-2,400.
-    fn copies(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn copies(scratch: &Scratch) -> Genie {
         let mut state: u64 = 11;
         let mut bases: String = (0..3_000)
             .map(|_| {
@@ -825,7 +827,7 @@ mod tests {
     }
 
     /// Compares the region of the plot with itself at once, as the task of the plot would.
-    fn compare_now(genie: &mut Genie) {
+    pub(in crate::app) fn compare_now(genie: &mut Genie) {
         let session = genie.session.as_ref().unwrap();
         let plot = session.plot.as_ref().unwrap();
         let Of::Region(contig, region) = plot.of else {
@@ -851,8 +853,11 @@ mod tests {
         let _ = genie.update(Message::CopyMenu(None, Point::new(300.0, 60.0)));
         assert!(shows(&genie, "Dot plot with itself"));
         let _ = genie.update(Message::Plot(Plotting::Itself(None)));
-        assert!(shows(&genie, "Comparing chr1:1-3,000 with itself…"));
+        assert!(is_loading_in(&genie, "dot-plot"));
+        let place = bounds_of(&genie, "dot-plot");
         compare_now(&mut genie);
+        assert!(!is_loading_in(&genie, "dot-plot"));
+        assert_eq!(bounds_of(&genie, "dot-plot"), place);
         assert!(shows(&genie, "Dot plot · chr1:1-3,000 with itself"));
         assert!(shows(&genie, "1 pair of parts"));
         assert!(!shows(&genie, "Synteny view"));
@@ -910,7 +915,7 @@ mod tests {
         let messages: Vec<Message> = ui.into_messages().collect();
         assert!(messages.contains(&Message::Plot(Plotting::Open(0))));
         let _ = genie.update(Message::Plot(Plotting::Open(0)));
-        assert!(shows(&genie, "Reading the alignments of asm.paf…"));
+        assert!(is_loading_in(&genie, "dot-plot"));
         read_now(&mut genie);
         assert!(shows(&genie, "Dot plot · asm.paf"));
         assert!(shows(&genie, "3 alignments · 2 queries · 2 targets"));
@@ -979,7 +984,7 @@ mod tests {
             test: Test::AtLeast(bound),
         };
         let _ = genie.update(Message::Filter(0, Filtering::Add(rule(90.0))));
-        assert!(shows(&genie, "Reading the alignments of asm.paf…"));
+        assert!(is_loading_in(&genie, "dot-plot"));
         read_now(&mut genie);
         assert!(shows(&genie, "2 alignments · 2 queries · 2 targets"));
         let _ = genie.update(Message::Filter(0, Filtering::Add(rule(101.0))));

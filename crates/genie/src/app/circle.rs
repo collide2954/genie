@@ -26,7 +26,7 @@ use crate::theme::tokens;
 use crate::track::around::Input;
 use crate::track::circle::{Job, Link, MOST_LINKS, Part, read};
 use crate::track::{self, Frame, Keep, Options, Track};
-use crate::{font, scene, style};
+use crate::{font, scene, skeleton, style};
 
 /// The longest contig that opens alone. A longer one opens with the other chromosomes.
 const SMALL: u64 = 20_000_000;
@@ -208,14 +208,15 @@ impl CircleView {
         })
     }
 
-    /// The words about the tracks that are not in the picture yet, and about the ones with a fault.
+    /// Whether a track is on its way. Each ring takes a part of the circle, so the circle waits for
+    /// all of them.
+    fn is_waiting(&self, session: &Session) -> bool {
+        shown_tracks(session).any(|track| !self.parts.contains_key(&track.id))
+    }
+
+    /// The words about the tracks with a fault, and about links that do not show.
     fn state(&self, session: &Session) -> String {
         let mut words = Vec::new();
-        let waits = shown_tracks(session).filter(|track| !self.parts.contains_key(&track.id));
-        let waits: Vec<&str> = waits.map(|track| track.name.as_str()).collect();
-        if !waits.is_empty() {
-            words.push(format!("Reading {}…", waits.join(", ")));
-        }
         for track in shown_tracks(session) {
             if let Some(Err(error)) = self.parts.get(&track.id) {
                 words.push(format!("{}: {error}", track.name));
@@ -477,6 +478,11 @@ impl Genie {
             .hover
             .and_then(|hit| view.words(session, hit))
             .unwrap_or_else(|| view.state(session));
+        if view.is_waiting(session) {
+            let bars = skeleton::view(Length::Fill);
+            let view = column![header(view, session, words), hairline(), bars];
+            return Some(container(view).id("circle").into());
+        }
         let body = responsive(move |size| {
             let size = (size.width, size.height);
             let (hovered, clicked) = (Arc::clone(&view.picture), Arc::clone(&view.picture));
@@ -496,7 +502,8 @@ impl Genie {
                 })
                 .into()
         });
-        Some(column![header(view, session, words), hairline(), body].into())
+        let view = column![header(view, session, words), hairline(), body];
+        Some(container(view).id("circle").into())
     }
 }
 
@@ -568,7 +575,7 @@ fn header<'a>(view: &CircleView, session: &Session, words: String) -> Element<'a
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -576,6 +583,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Circling, job, read, shown_tracks};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Genie, Message};
     use crate::scratch::Scratch;
 
@@ -595,7 +603,7 @@ mod tests {
                          chr2\t100\t300\trep\t0\t+\n";
     const SIGNAL: &str = "chr1\t0\t2000\t10\nchr1\t2000\t4000\t5\nchr2\t0\t2000\t1\n";
 
-    fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let contigs = [
@@ -624,7 +632,7 @@ mod tests {
     }
 
     /// Reads the tracks now, as the tasks of the view do.
-    fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let (session, view) = (
             genie.session.as_ref().unwrap(),
             genie.circle.as_ref().unwrap(),
@@ -660,11 +668,11 @@ mod tests {
         assert!(shows(&genie, "Circular view"));
         send(&mut genie, Circling::Toggle);
         assert!(shows(&genie, "Circle · chr1"));
-        assert!(shows(
-            &genie,
-            "Reading genes.bed, depth.bedgraph, calls.vcf…"
-        ));
+        assert!(is_loading_in(&genie, "circle"));
+        let place = bounds_of(&genie, "circle");
         read_now(&mut genie);
+        assert!(!is_loading_in(&genie, "circle"));
+        assert_eq!(bounds_of(&genie, "circle"), place);
         let view = genie.circle.as_ref().unwrap();
         assert_eq!((view.picture.rings.len(), view.links.len()), (3, 1));
         let words: Vec<&str> = (view.picture.legend.iter())

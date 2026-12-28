@@ -30,13 +30,14 @@ use crate::theme::{data, tokens};
 use crate::track::around::Input;
 use crate::track::protein::{Found, Job, MOST, read};
 use crate::track::{self, Keep, Track, domains};
-use crate::{font, scene, style};
+use crate::{font, scene, skeleton, style};
 
 const NO_GENE: &str = "No transcript with a coding part is in view. Go to a gene first.";
 const NO_TRACK: &str = "Open a VCF file to see its variants on the protein.";
 /// The height of the bar, and the most height of the panel.
 const BAR: f32 = 28.0;
-const HIGHEST: f32 = 300.0;
+/// The height of a protein with the most rows of variants and one row of domains.
+const USUAL: f32 = 190.0;
 const NO_PROTEIN: &str = "Open the protein view of a gene, then open the structure.";
 /// The height of a structure in the panel and in a picture.
 const TALL: f32 = 270.0;
@@ -314,7 +315,7 @@ impl ProteinPanel {
             return NO_TRACK.to_owned();
         }
         match &self.found {
-            None => "Reading the variants…".to_owned(),
+            None => String::new(),
             Some(Err(error)) => error.clone(),
             Some(Ok(found)) if found.more => {
                 format!("The first {} variants show.", grouped(MOST as u64))
@@ -616,13 +617,21 @@ impl Genie {
             })
             .on_click(|pointer| Message::Protein(Proteining::Go(pointer.local.x, pointer.local.y)));
         let bar = Scrollbar::new().width(6).scroller_width(6).margin(0);
-        let body = scrollable(canvas)
+        // The protein is at the bottom, and the variants stand on it. A protein with few variants
+        // has an empty space over them.
+        let over = space().height((USUAL - height).max(0.0));
+        let body = scrollable(column![over, canvas])
             .direction(Direction::Vertical(bar))
             .style(style::scrollbar)
             .width(Length::Fill)
             .height(Length::Fill);
-        let mut parts = row![body];
-        let mut height = height;
+        let is_waiting = panel.found.is_none() && variant_tracks(session).next().is_some();
+        let mut parts = if is_waiting {
+            row![skeleton::view(Length::Fill)]
+        } else {
+            row![body]
+        };
+        let mut height = USUAL;
         if let Some(shape) = &panel.shape {
             let line = container(space())
                 .width(1)
@@ -648,7 +657,7 @@ impl Genie {
             ])
             .id("protein-panel")
             .width(Length::Fill)
-            .height((BAR + 1.0 + height).min(HIGHEST))
+            .height(BAR + 1.0 + height)
             .style(|theme| container::background(tokens(theme).bar))
             .into(),
         )
@@ -845,7 +854,7 @@ fn header<'a>(panel: &ProteinPanel, length: u64, words: String) -> Element<'a, M
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::fmt::Write as _;
     use std::sync::Arc;
 
@@ -855,6 +864,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Proteining, read};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Change, Genie, Message};
     use crate::scratch::Scratch;
     use crate::track::protein::Job;
@@ -875,7 +885,7 @@ mod tests {
         chr1\t2001\t.\tG\tGA\t.\tPASS\t.\n";
     const DOMAINS: &str = "PA1.1\tmd5\t3\tPfam\tPF00001\tKinase\t2\t3\t1E-9\tT\t01-01-2026\n";
 
-    fn genie(scratch: &Scratch, files: &[(&str, &str)]) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch, files: &[(&str, &str)]) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let mut bases = vec![b'A'; 4_000];
@@ -897,7 +907,17 @@ mod tests {
     }
 
     /// Reads the variants now, as the task of the panel does.
-    fn read_now(genie: &mut Genie) {
+    /// A session with a gene and its variants.
+    pub(in crate::app) fn with_variants(scratch: &Scratch) -> Genie {
+        let files = [
+            ("genes.gtf", GENES),
+            ("calls.vcf", CALLS),
+            ("domains.tsv", DOMAINS),
+        ];
+        genie(scratch, &files)
+    }
+
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let (panel, session) = (
             genie.protein.as_ref().unwrap(),
             genie.session.as_ref().unwrap(),
@@ -924,19 +944,17 @@ mod tests {
     #[test]
     fn a_gene_shows_its_protein_with_the_variants_and_the_domains() {
         let scratch = Scratch::new("protein-panel");
-        let files = [
-            ("genes.gtf", GENES),
-            ("calls.vcf", CALLS),
-            ("domains.tsv", DOMAINS),
-        ];
-        let mut genie = genie(&scratch, &files);
+        let mut genie = with_variants(&scratch);
         let _ = genie.update(Message::TrackMenu(0, iced::Point::new(100.0, 40.0)));
         assert!(shows(&genie, "Protein view"));
         send(&mut genie, Proteining::Open(0));
         assert!(shows(&genie, "Protein · GENEA"));
         assert!(shows(&genie, "TA1.2 · 4 aa · 1 of 2"));
-        assert!(shows(&genie, "Reading the variants…"));
+        assert!(is_loading_in(&genie, "protein-panel"));
+        let place = bounds_of(&genie, "protein-panel");
         read_now(&mut genie);
+        assert!(!is_loading_in(&genie, "protein-panel"));
+        assert_eq!(bounds_of(&genie, "protein-panel"), place);
         for words in ["1 missense", "1 synonymous", "1 truncating"] {
             assert!(shows(&genie, words), "{words}");
         }
@@ -983,9 +1001,9 @@ mod tests {
         let first = genie.protein.as_ref().unwrap().number;
         send(&mut genie, Proteining::Step(true));
         assert!(shows(&genie, "TA2.1 · 3 aa · 2 of 2"));
-        assert!(shows(&genie, "Reading the variants…"));
+        assert!(is_loading_in(&genie, "protein-panel"));
         send(&mut genie, Proteining::Read(first, Err("old".to_owned())));
-        assert!(shows(&genie, "Reading the variants…"));
+        assert!(is_loading_in(&genie, "protein-panel"));
         send(&mut genie, Proteining::Step(true));
         read_now(&mut genie);
         assert!(shows(&genie, "1 synonymous"));
@@ -995,7 +1013,7 @@ mod tests {
             .rules
             .push(rule);
         let _ = genie.update(Message::Resized(1_000.0));
-        assert!(shows(&genie, "Reading the variants…"));
+        assert!(is_loading_in(&genie, "protein-panel"));
         read_now(&mut genie);
         assert!(!shows(&genie, "1 synonymous") && shows(&genie, "1 missense"));
         let _ = genie.update(Message::TrackChanged(1, Change::Remove));
