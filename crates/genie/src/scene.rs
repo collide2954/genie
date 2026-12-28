@@ -390,7 +390,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Scene<'_, Message> {
                         },
                         Point::new(bounds.x + x, bounds.y + y),
                         color(*paint, look),
-                        text_clip(bounds, *x, content.chars().count() as f32 * size, *align),
+                        text_clip(bounds, (*x, *y), (content.chars().count(), *size), *align),
                     ),
                     Primitive::Label { .. } | Primitive::Note { .. } => {}
                 }
@@ -497,14 +497,23 @@ fn stroke_mark(frame: &mut Frame, primitive: &Primitive, bounds: Rectangle, look
     frame.stroke(&path, stroke);
 }
 
-fn text_clip(bounds: Rectangle, x: f32, ems: f32, align: Align) -> Rectangle {
-    let reach = ems * GLYPH_REACH;
+/// The clip of words with their center line at y. The renderer cuts words only when their clip is
+/// larger than their layer, so words that go over an edge have such a clip.
+fn text_clip(
+    bounds: Rectangle,
+    (x, y): (f32, f32),
+    (letters, size): (usize, f32),
+    align: Align,
+) -> Rectangle {
+    let reach = letters as f32 * size * GLYPH_REACH;
     let (from, to) = match align {
         Align::Start => (x, x + reach),
         Align::Center => (x - reach / 2.0, x + reach / 2.0),
         Align::End => (x - reach, x),
     };
-    if from >= 0.0 && to <= bounds.width {
+    let is_across = from >= 0.0 && to <= bounds.width;
+    let is_down = y >= size / 2.0 && y + size / 2.0 <= bounds.height;
+    if is_across && is_down {
         return bounds;
     }
     Rectangle {
@@ -581,7 +590,7 @@ fn label(
         text(content).with_content(content.to_owned()),
         Point::new(bounds.x + x, bounds.y + y),
         ink,
-        bounds,
+        text_clip(bounds, (x, y), (content.chars().count(), size), align),
     );
 }
 
@@ -652,6 +661,29 @@ mod tests {
             .filter(|&at| image.rgba[at] < 200)
             .count();
         assert_eq!(dark, 0);
+    }
+
+    /// A lane can be lower than its rows. The names of the rows under its edge do not show in the
+    /// lane below.
+    #[test]
+    fn text_under_the_edge_of_a_cut_scene_does_not_show() {
+        crate::font::load();
+        let text = genie_render::scene::Primitive::Text {
+            x: 10.0,
+            y: 30.0,
+            content: std::borrow::Cow::Borrowed("UNDER"),
+            size: 12.0,
+            paint: Paint::Text,
+            font: genie_render::scene::Font::Ui,
+            align: genie_render::scene::Align::Start,
+        };
+        let cut = container(view::<()>(vec![text], 40.0))
+            .height(20)
+            .clip(true);
+        let page = iced::widget::column![cut, iced::widget::space().height(40)];
+        let image = crate::export::render(page.into(), 100.0, &light()).unwrap();
+        let dark = image.rgba.chunks(4).filter(|pixel| pixel[0] < 200);
+        assert_eq!(dark.count(), 0);
     }
 
     /// A text that is wider than its scene stays on one line, as in the pictures of genie-render
