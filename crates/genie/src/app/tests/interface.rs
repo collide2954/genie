@@ -7,7 +7,7 @@ use iced_test::{selector, simulator};
 
 use super::screens::{arrive, loading};
 use super::{bounds_of, is_loading, opened, reference, shows, source, with_recent};
-use crate::app::{Change, Genie, Lane, Message, assemblies};
+use crate::app::{Change, Genie, Lane, Message, Popup, assemblies};
 use crate::saved::{Saved, SavedTrack};
 use crate::shortcuts::Command;
 
@@ -181,4 +181,32 @@ fn one_window_shows_at_a_time() {
             assert_eq!(count, 1, "{first:?}, then {second:?}: {open:?}");
         }
     }
+}
+
+/// A normal state has no mark. The lists and the windows show words only for what is different,
+/// such as a fault.
+#[test]
+fn no_mark_shows_for_a_normal_state() {
+    let mut loaded = loading();
+    arrive(&mut loaded);
+    let _ = loaded.update(Message::Command(Command::TrackList));
+    let marks = [
+        "Added", "In use", "New", "Active", "Current", "Loaded", "Ready", "Done", "OK",
+    ];
+    let popups = [
+        Popup::Catalog,
+        Popup::Genomes,
+        Popup::Settings,
+        Popup::Export,
+    ];
+    let check = |genie: &mut Genie| {
+        for popup in std::iter::once(None).chain(popups.map(Some)) {
+            genie.popup = popup;
+            for mark in marks {
+                assert!(!shows(genie, mark), "{mark} in {popup:?}");
+            }
+        }
+    };
+    check(&mut with_recent(&["/data/hg38.2bit"]));
+    check(&mut loaded);
 }
