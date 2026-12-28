@@ -24,7 +24,7 @@ use crate::icon::{self, Icon};
 use crate::reference::Reference;
 use crate::theme::tokens;
 use crate::track::{Content, Job, Options, Track};
-use crate::{font, scene, style};
+use crate::{font, scene, skeleton, style};
 
 /// The longest gene that the view shows, in bases, because genie reads all its reads.
 const LONGEST: u64 = 3_000_000;
@@ -278,6 +278,12 @@ impl Genie {
         let (primitives, height) = view.scene(width, session.drawing.labels.size);
         let canvas = scene::view(primitives, height)
             .on_click(|pointer| Message::Folded(Folding::Go(pointer.local.x)));
+        // The lanes of the reads come under the transcripts.
+        let lanes = read_tracks(session).count();
+        if view.lanes.is_none() && lanes > 0 {
+            let bars = skeleton::view(lanes as f32 * drawing::LANE);
+            return Some(column![header(view, session), hairline(), canvas, bars].into());
+        }
         let bar = Scrollbar::new().width(6).scroller_width(6).margin(0);
         let body = scrollable(canvas)
             .direction(Direction::Vertical(bar))
@@ -319,13 +325,9 @@ fn header<'a>(view: &ExonView, session: &Session) -> Element<'a, Message> {
     };
     let place = session.region_text(view.contig, view.fold.region());
     let mut words = format!("{place} · {transcripts}");
-    match &view.lanes {
-        None if read_tracks(session).next().is_some() => words.push_str(" · Reading the reads…"),
-        Some(Err(error)) => {
-            words.push_str(" · ");
-            words.push_str(error);
-        }
-        _ => {}
+    if let Some(Err(error)) = &view.lanes {
+        words.push_str(" · ");
+        words.push_str(error);
     }
     let row = row![
         text(format!("Exons · {}", view.gene))
@@ -361,7 +363,7 @@ fn header<'a>(view: &ExonView, session: &Session) -> Element<'a, Message> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use genie_core::Feature;
@@ -369,6 +371,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Folding, jobs, read_lanes};
+    use crate::app::tests::is_loading;
     use crate::app::{Change, Genie, Message};
     use crate::scratch::{Scratch, read as aligned};
 
@@ -389,7 +392,7 @@ mod tests {
             .collect()
     }
 
-    pub(super) fn genie(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn genie(scratch: &Scratch) -> Genie {
         let mut genie = Genie::default();
         genie.settings.motion = false;
         let reference = scratch.reference(&[("chr1", &"ACGTTGCA".repeat(1_250))]);
@@ -423,7 +426,7 @@ mod tests {
     }
 
     /// Reads the lanes at once, as the task of the view would.
-    pub(super) fn read_now(genie: &mut Genie) {
+    pub(in crate::app) fn read_now(genie: &mut Genie) {
         let (session, view) = (
             genie.session.as_ref().unwrap(),
             genie.folded.as_ref().unwrap(),
@@ -450,7 +453,7 @@ mod tests {
         send(&mut genie, Folding::Open(0));
         let place = "chr1:801-9,500 · 2 transcripts";
         assert!(shows(&genie, "Exons · GENEA"));
-        assert!(shows(&genie, &format!("{place} · Reading the reads…")));
+        assert!(shows(&genie, place) && is_loading(&genie));
         read_now(&mut genie);
         assert!(shows(&genie, place));
         let view = genie.folded.as_ref().unwrap();

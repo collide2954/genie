@@ -19,7 +19,7 @@ use super::{
 };
 use crate::app::{
     Genie, Lane, Message, Popup, Regions, Status, allelic, assemblies, circle, dotplot, exons,
-    find, preferences::Preferring, protein, support,
+    find, folded, preferences::Preferring, primers, protein, support,
 };
 use crate::scratch::Scratch;
 use crate::settings::rows::Group;
@@ -255,6 +255,20 @@ fn panels(folder: &Path) {
         circle::tests::genie(&scratch),
         open,
         circle::tests::read_now,
+    );
+    let open = Message::Folded(folded::Folding::Open(0));
+    both(
+        "exon-view",
+        folded::tests::genie(&scratch),
+        open,
+        folded::tests::read_now,
+    );
+    let open = Message::Primers(primers::Priming::Open(0, Region::between(1_400, 1_500)));
+    both(
+        "primers",
+        primers::tests::opened(&scratch),
+        open,
+        primers::tests::design_now,
     );
     let open = Message::Plot(dotplot::Plotting::Itself(None));
     both(

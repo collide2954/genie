@@ -14,27 +14,28 @@ use genie_formats::ini::{self, Section};
 use iced::time::Instant;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, center, column, container, opaque, operation, row, scrollable, space, text, text_input,
+    Column, column, container, opaque, operation, row, scrollable, space, text, text_input,
 };
-use iced::{Alignment, Element, Length, Task};
+use iced::{Alignment, Element, Length, Padding, Task};
 
 use crate::button::button;
 use crate::card::Detail;
 use crate::icon::{self, Icon};
 use crate::location::Location;
-use crate::{export, font, genome, hub, paths, settings, style, update};
+use crate::{export, font, genome, hub, paths, settings, skeleton, style, update};
 
 use super::{Genie, Message, Popup};
 
 const FIELD: &str = "blat-sequence";
 const WIDTH: f32 = 560.0;
 const LIST_HEIGHT: f32 = 300.0;
+/// The space over the window.
+const TOP: f32 = 96.0;
 /// UCSC asks programs to send at most one BLAT search in this time.
 const GAP: Duration = Duration::from_secs(15);
 /// The folder in the cache that keeps the PSL files of the searches.
 const FOLDER: &str = "blat";
 const NO_GENOME: &str = "BLAT needs a genome of UCSC, such as hg38. Open one in the start view.";
-const SEARCHING: &str = "Asking the BLAT server of UCSC…";
 const NONE: &str = "BLAT found no alignment.";
 const ABOUT: &str = "genie sends the bases to the BLAT server of UCSC.";
 const KEY_FIELD: &str = "blat-key";
@@ -426,6 +427,22 @@ impl Genie {
             .collect()
     }
 
+    /// The list of the alignments, or the bars of a search in its place. Both have one height.
+    fn hit_list(&self) -> Option<Element<'_, Message>> {
+        if self.blat.searching {
+            return Some(skeleton::view(LIST_HEIGHT).into());
+        }
+        let rows = self.hit_rows();
+        let bar = Scrollbar::new().width(6).scroller_width(6).margin(0);
+        (!rows.is_empty()).then(|| {
+            scrollable(Column::with_children(rows).spacing(1))
+                .direction(Direction::Vertical(bar))
+                .style(style::scrollbar)
+                .height(LIST_HEIGHT)
+                .into()
+        })
+    }
+
     pub(super) fn blat_dialog(&self) -> Option<Element<'_, Message>> {
         if self.popup != Some(Popup::Blat) {
             return None;
@@ -496,10 +513,9 @@ impl Genie {
         let note = state
             .error
             .as_deref()
-            .or_else(|| state.searching.then_some(SEARCHING))
             .or_else(|| keyless.then_some(KEY_NEEDED))
             .unwrap_or(ABOUT);
-        let mut body = column![
+        let body = column![
             heading,
             field,
             key,
@@ -507,22 +523,20 @@ impl Genie {
             text(note).size(11).style(style::muted)
         ]
         .spacing(10);
-        let rows = self.hit_rows();
-        if !rows.is_empty() {
-            let list = scrollable(Column::with_children(rows).spacing(1))
-                .direction(Direction::Vertical(
-                    Scrollbar::new().width(6).scroller_width(6).margin(0),
-                ))
-                .style(style::scrollbar)
-                .height(Length::Shrink);
-            body = body.push(container(list).max_height(LIST_HEIGHT));
-        }
+        let body = body.push(self.hit_list());
         let card = container(body)
             .id("blat-dialog")
             .width(WIDTH)
             .padding(16)
             .style(style::menu);
-        Some(center(opaque(card)).width(Length::Fill).into())
+        // The window grows down when the alignments come, so its fields stay in their places.
+        Some(
+            container(opaque(card))
+                .center_x(Length::Fill)
+                .height(Length::Fill)
+                .padding(Padding::ZERO.top(TOP))
+                .into(),
+        )
     }
 }
 
@@ -536,6 +550,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Blatting, Query, clipped, search};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Genie, Message};
     use crate::card::{Card, Changes, Detail};
     use crate::scratch::Scratch;
@@ -704,7 +719,7 @@ mod tests {
         let _ = human.update(Message::Blat(Blatting::Edit("ACGT".repeat(6))));
         let _ = human.update(Message::Blat(Blatting::Submit));
         assert!(human.blat.searching);
-        assert!(shows(&human, "Asking the BLAT server of UCSC…"));
+        assert!(is_loading_in(&human, "blat-dialog"));
     }
 
     #[test]
@@ -754,6 +769,11 @@ mod tests {
         assert!(shows(&genie, "chr2:101-124 (+)"));
         assert!(shows(&genie, "chr1:501-524 (−)"));
         assert!(shows(&genie, "100.0 % · score 24 · 24 bp"));
+        let place = bounds_of(&genie, "blat-dialog");
+        genie.blat.searching = true;
+        assert!(is_loading_in(&genie, "blat-dialog"));
+        assert_eq!(bounds_of(&genie, "blat-dialog"), place);
+        genie.blat.searching = false;
         assert_eq!(genie.busy, busy + 1);
         let _ = genie.update(Message::Blat(Blatting::Go(1)));
         let session = genie.session.as_ref().unwrap();

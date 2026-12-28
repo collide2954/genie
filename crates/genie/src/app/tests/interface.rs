@@ -3,22 +3,16 @@
 //! loads, and one window shows at a time.
 
 use iced::{Point, Size};
-use iced_test::{selector, simulator};
+use iced_test::simulator;
 
 use super::screens::{arrive, loading};
-use super::{bounds_of, opened, reference, shows, source, with_recent};
+use super::{bounds_of, is_loading, opened, reference, shows, source, with_recent};
 use crate::app::{Genie, Lane, Message};
 use crate::saved::{Saved, SavedTrack};
-use crate::skeleton;
 
 fn text_top(genie: &Genie, text: &str) -> f32 {
     let mut ui = simulator(genie.view());
     ui.find(text).expect(text).bounds().y
-}
-
-fn is_loading(genie: &Genie) -> bool {
-    let mut ui = simulator(genie.view());
-    ui.find(selector::id(skeleton::ID)).is_ok()
 }
 
 #[test]

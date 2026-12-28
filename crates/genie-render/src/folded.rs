@@ -41,6 +41,9 @@ fn title(name: String) -> Primitive {
     }
 }
 
+/// The height of the lane of a read track.
+pub const LANE: f32 = TITLE + sashimi::HEIGHT + GAP;
+
 /// The scene for an axis of a length in a width, and its height. `label` is the size of the names
 /// of the transcripts.
 pub fn scene(
@@ -66,7 +69,7 @@ pub fn scene(
         let plot = sashimi::scene(viewport, &lane.coverage, &lane.junctions, look);
         own.extend(plot.into_iter().map(|part| part.lowered(TITLE)));
         scene.extend(own.into_iter().map(|part| part.lowered(y)));
-        y += TITLE + sashimi::HEIGHT + GAP;
+        y += LANE;
     }
     (scene, y)
 }
@@ -76,8 +79,7 @@ mod tests {
     use genie_core::pileup::{Coverage, Junction};
     use genie_core::{Feature, Hue, Region, Strand};
 
-    use super::{GAP, Lane, TITLE, scene};
-    use crate::sashimi;
+    use super::{LANE, Lane, TITLE, scene};
     use crate::scene::Primitive;
 
     #[test]
@@ -102,7 +104,7 @@ mod tests {
         let lanes = [lane("liver", 40), lane("brain", 7)];
         let (found, height) = scene((400, 800.0), &transcripts, &lanes, 11.0);
         let (_, bare) = scene((400, 800.0), &transcripts, &[], 11.0);
-        let each = TITLE + sashimi::HEIGHT + GAP;
+        let each = LANE;
         assert!((height - bare - 2.0 * each).abs() < 0.01);
         let place = |words: &str| {
             found.iter().find_map(|primitive| match primitive {

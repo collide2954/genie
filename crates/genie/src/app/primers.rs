@@ -11,7 +11,10 @@ use genie_core::primer::{self, PCR, Pair, QPCR, SANGER, Settings};
 use genie_core::{Region, Span, Target, grouped};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::{Column, center, column, container, opaque, row, space, text, text_input};
+use iced::widget::scrollable::{Direction, Scrollbar};
+use iced::widget::{
+    Column, center, column, container, opaque, row, scrollable, space, text, text_input,
+};
 use iced::{Alignment, Element, Length, Task};
 
 use crate::button::button;
@@ -19,12 +22,14 @@ use crate::card::Detail;
 use crate::icon::{self, Icon};
 use crate::reference::Reference;
 use crate::track::{self, Content, Keep, Lift, Options, Scope, Source, Track};
-use crate::{font, style};
+use crate::{font, skeleton, style};
 
 use super::find::Finding;
 use super::{Genie, Message, Popup};
 
 const WIDTH: f32 = 640.0;
+/// The height of the list of the pairs.
+const LIST_HEIGHT: f32 = 290.0;
 /// The pairs that genie checks in the genome, the best first.
 const CHECKED: usize = 20;
 /// The pairs that the dialog shows.
@@ -240,7 +245,7 @@ impl Genie {
         dialog.note = None;
         dialog.work += 1;
         dialog.stop = Arc::new(AtomicBool::new(false));
-        dialog.progress = Some(DESIGNING.to_owned());
+        dialog.progress = Some(String::new());
         let contig = dialog.contig;
         let (tracks, place) = (&session.tracks, (&session.reference, contig));
         let variants = tracks
@@ -403,13 +408,28 @@ impl Genie {
                     .style(style::primary)
                     .on_press(Message::Primers(Priming::Design)),
             );
-        let mut body = column![heading, sizes].spacing(10);
-        if let Some(words) = dialog.progress.as_deref().or(dialog.note.as_deref()) {
-            body = body.push(text(words.to_owned()).size(11).style(style::muted));
-        }
-        body = body.push(pair_rows(dialog));
+        let words = |words: &str| text(words.to_owned()).size(11).style(style::muted);
+        let note = dialog.note.as_deref();
+        let list: Element<'_, Message> = if dialog.progress.is_some() {
+            skeleton::view(LIST_HEIGHT).into()
+        } else if dialog.pairs.is_empty() {
+            container(words(note.unwrap_or_default()))
+                .height(LIST_HEIGHT)
+                .into()
+        } else {
+            let bar = Scrollbar::new().width(6).scroller_width(6).margin(0);
+            scrollable(pair_rows(dialog))
+                .direction(Direction::Vertical(bar))
+                .style(style::scrollbar)
+                .height(LIST_HEIGHT)
+                .into()
+        };
+        // The line under the list has how far the check is, or what it covers.
         let scope = if dialog.whole { WHOLE } else { AROUND_ONLY };
-        body = body.push(text(scope).size(11).style(style::muted));
+        let step = dialog.progress.as_deref().filter(|step| !step.is_empty());
+        let note = note.filter(|_| !dialog.pairs.is_empty());
+        let foot = words(step.or(note).unwrap_or(scope));
+        let body = column![heading, sizes, list, foot].spacing(10);
         let card = container(body)
             .id("primer-dialog")
             .width(Length::Fill)
@@ -421,7 +441,6 @@ impl Genie {
 }
 
 const BAD_SIZES: &str = "Type two product sizes in bases. The second must be larger.";
-const DESIGNING: &str = "Designing primers…";
 const NO_PAIR: &str = "No pair keeps to the rules. Try other product sizes.";
 const OTHER_PRODUCTS: &str = "Each pair also makes other products. These are the best pairs; check them before you use them.";
 const WHOLE: &str = "genie checks each pair for other products up to 4 kb in the whole genome.";
@@ -621,7 +640,7 @@ fn design_and_check(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
@@ -631,6 +650,7 @@ mod tests {
     use genie_formats::fields::{Rule, Test};
 
     use super::{Job, Masker, Priming, design_and_check as work, masked};
+    use crate::app::tests::{bounds_of, is_loading_in};
     use crate::app::{Genie, Message};
     use crate::scratch::Scratch;
     use crate::track::{Change, INHERITANCE, Track, change, differences, open};
@@ -788,7 +808,7 @@ mod tests {
         assert_eq!(places(&tracks), [0_u64; 0]);
     }
 
-    fn opened(scratch: &Scratch) -> Genie {
+    pub(in crate::app) fn opened(scratch: &Scratch) -> Genie {
         let reference = open_reference(scratch, "ref.fa", &format!(">chr1\n{}\n", bases(3_000, 3)));
         let mut genie = Genie::default();
         let _ = genie.update(Message::Opened(Ok(reference)));
@@ -824,11 +844,15 @@ mod tests {
             "Checking chr1 (1 of 1)…".to_owned(),
         )));
         assert!(shows(&genie, "Checking chr1 (1 of 1)…"));
+        assert!(is_loading_in(&genie, "primer-dialog"));
+        let place = bounds_of(&genie, "primer-dialog");
         let checked = work_now(&job);
         let left = checked[0].pair.left.bases.clone();
         let _ = genie.update(Message::Primers(Priming::Done(work, Ok(checked))));
         assert!(shows(&genie, &left));
+        assert!(!is_loading_in(&genie, "primer-dialog"));
         assert!(shows(&genie, "1 product in the genome"));
+        assert_eq!(bounds_of(&genie, "primer-dialog"), place);
         let _ = genie.update(Message::Primers(Priming::Show(0)));
         assert!(genie.popup.is_none());
         assert!(genie.finder.is_some());
@@ -838,7 +862,7 @@ mod tests {
         )));
         let _ = genie.update(Message::Primers(Priming::Size(400, 800)));
         assert!(shows(&genie, "Primers for chr1:1,401-1,500"));
-        assert!(shows(&genie, "Designing primers…"));
+        assert!(is_loading_in(&genie, "primer-dialog"));
         let _ = genie.update(Message::Primers(Priming::Open(
             0,
             Region::between(0, 2_000),
@@ -848,6 +872,20 @@ mod tests {
             &genie,
             "The target is too long for products of 150 to 500 bp."
         ));
+    }
+
+    /// Designs the pairs of the open dialog at once, as its thread would.
+    pub(in crate::app) fn design_now(genie: &mut Genie) {
+        let job = Job {
+            reference: Arc::clone(&genie.session.as_ref().unwrap().reference),
+            contig: 0,
+            target: genie.primers.as_ref().unwrap().target,
+            variants: Vec::new(),
+            settings: Settings::default(),
+            whole: true,
+        };
+        let done = Priming::Done(genie.primer_work(), Ok(work_now(&job)));
+        let _ = genie.update(Message::Primers(done));
     }
 
     fn work_now(job: &Job) -> Vec<super::Checked> {

@@ -5622,6 +5622,12 @@ ORIGIN
         ui.find(selector::id(id)).expect(id).bounds()
     }
 
+    /// Whether the bars of data that loads show in the window.
+    pub(super) fn is_loading(genie: &Genie) -> bool {
+        let mut ui = simulator(genie.view());
+        ui.find(selector::id(crate::skeleton::ID)).is_ok()
+    }
+
     /// Whether the bars of data that loads show in a panel.
     pub(super) fn is_loading_in(genie: &Genie, panel: &'static str) -> bool {
         let panel = bounds_of(genie, panel);
