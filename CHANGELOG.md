@@ -4,6 +4,7 @@
 
 ### The window
 
+- The line of tips under the ruler and its setting are gone. F1 has the same keys.
 - The name of a row that does not fit in its track no longer shows through the track below.
 
 ## 0.5.0

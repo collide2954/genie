@@ -1,11 +1,9 @@
 use iced::widget::{Column, center, column, container, opaque, row, space, text};
 use iced::{Alignment, Element, Length};
 
-use crate::app::{Message, Preferring};
+use crate::app::Message;
 use crate::button::button;
-use crate::chrome;
 use crate::icon::{self, Icon};
-use crate::settings::rows::TIPS;
 use crate::settings::{Drag, Settings, Wheel};
 use crate::shortcuts::{Command, modifier};
 use crate::{font, style};
@@ -17,53 +15,6 @@ const WIDTH: f32 = 720.0;
 /// A mouse action with Ctrl or Cmd, for example "Ctrl+wheel".
 fn held(action: &str) -> String {
     format!("{}+{action}", modifier())
-}
-
-/// The main mouse actions and the keys of the help, as the settings have them.
-pub fn tips(settings: &Settings) -> String {
-    let mouse = settings.mouse;
-    let drag = match mouse.drag {
-        Drag::Move => "Drag to move",
-        Drag::Select => "Drag to zoom to a range",
-    };
-    let wheel = match mouse.wheel {
-        Wheel::Scroll => held("wheel"),
-        Wheel::Zoom => "Wheel".to_owned(),
-    };
-    let tips = format!("{drag} · {wheel} to zoom · Right-click a track for its menu");
-    let help = settings.keys.hint(Command::Help);
-    if help.is_empty() {
-        tips
-    } else {
-        format!("{tips} · {help} for all keys")
-    }
-}
-
-pub fn strip<'a>(settings: &Settings) -> Element<'a, Message> {
-    let close = container(
-        button(icon::view(Icon::Close, 9.0))
-            .width(16)
-            .height(16)
-            .padding(0)
-            .style(style::ghost)
-            .on_press(Message::Preferences(Preferring::Set(
-                TIPS,
-                "off".to_owned(),
-            ))),
-    )
-    .id("tips-close");
-    row![
-        text(tips(settings)).size(11).style(style::muted),
-        space::horizontal(),
-        chrome::tip(
-            close,
-            "Hide the tips",
-            iced::widget::tooltip::Position::Left
-        )
-    ]
-    .padding([2, 8])
-    .align_y(Alignment::Center)
-    .into()
 }
 
 pub struct Group {
@@ -294,7 +245,7 @@ pub fn view<'a>(settings: &Settings) -> Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, tips};
+    use super::columns;
     use crate::settings::{Drag, MouseSettings, Settings, Wheel};
     use crate::shortcuts::modifier;
 
@@ -357,10 +308,6 @@ mod tests {
             keys(&other, "Zoom to a range"),
             "Drag on the ruler, Drag the tracks"
         );
-        let first = tips(&usual);
-        assert!(first.starts_with(&format!("Drag to move · {wheel} to zoom · ")));
-        assert!(first.ends_with(" · F1 for all keys"), "{first}");
-        assert!(tips(&other).starts_with("Drag to zoom to a range · Wheel to zoom · "));
     }
 
     /// An action shows with the keys that it has now. A group without keys does not show.
@@ -397,6 +344,5 @@ mod tests {
         );
         assert_eq!(keys(&settings, "Open a file"), "F9, F10");
         assert_eq!(keys(&settings, "Find a sequence"), "");
-        assert!(tips(&settings).ends_with(" · Right-click a track for its menu"));
     }
 }

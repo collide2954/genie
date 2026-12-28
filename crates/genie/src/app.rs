@@ -3805,20 +3805,6 @@ ORIGIN
     }
 
     #[test]
-    fn first_start_tips_show_until_closed() {
-        let tips = crate::help::tips(&crate::settings::Settings::default());
-        assert!(!shows(&Genie::default(), &tips));
-        let mut genie = opened();
-        assert!(shows(&genie, &tips));
-        let closed = click_id(&genie, "tips-close");
-        let hide = Message::Preferences(super::Preferring::Set("tips", "off".to_owned()));
-        assert!(closed.contains(&hide), "{closed:?}");
-        let _ = genie.update(hide);
-        assert!(!genie.settings.show.tips);
-        assert!(!shows(&genie, &tips));
-    }
-
-    #[test]
     fn the_app_menu_lists_actions_with_their_keys() {
         let mut genie = opened();
         prefer(&mut genie, "key-genome", "Ctrl+G");
@@ -6820,17 +6806,13 @@ ORIGIN
     }
 
     #[test]
-    fn the_band_the_ruler_and_the_tips_can_go_away() {
+    fn the_band_and_the_ruler_can_go_away() {
         let mut genie = opened();
-        let tips = crate::help::tips(&genie.settings);
         for (key, id) in [("band", "overview"), ("ruler", "ruler")] {
             assert!(has_id(&genie, id), "{id}");
             prefer(&mut genie, key, "off");
             assert!(!has_id(&genie, id), "{id}");
         }
-        assert!(shows(&genie, &tips));
-        prefer(&mut genie, "tips", "off");
-        assert!(!shows(&genie, &tips));
         let rows = |genie: &Genie| {
             let figure = genie.figure(genie.session.as_ref().unwrap());
             figure.matches("<text").count()

@@ -184,8 +184,6 @@ pub struct ShowSettings {
     pub grid: bool,
     /// A line through the tracks at the middle of the view.
     pub center: bool,
-    /// The line over the tracks with the main mouse actions.
-    pub tips: bool,
     /// The cards of what is under the pointer. A click opens a card in both cases.
     pub cards: bool,
     /// The time that the pointer stays on something before its card shows, in ms.
@@ -204,7 +202,6 @@ impl Default for ShowSettings {
             ruler: true,
             grid: false,
             center: false,
-            tips: true,
             cards: true,
             delay: 0,
             fields: HOVER_FIELDS as u16,
@@ -632,7 +629,6 @@ mod tests {
                 ruler: false,
                 grid: true,
                 center: true,
-                tips: false,
                 cards: false,
                 delay: 400,
                 fields: 12,
@@ -687,7 +683,6 @@ mod tests {
     fn settings_read_back_what_they_write() {
         assert_eq!(Settings::parse(&changed().export()), changed());
         assert!(Settings::default().port);
-        assert!(Settings::default().show.tips);
         assert!(
             !Settings::default().gnomad
                 && !Settings::default().missense
@@ -755,7 +750,7 @@ mod tests {
         );
         settings.reset_group(Group::Web);
         assert!(settings.port && settings.updates && !settings.gnomad);
-        assert!(!settings.show.tips, "the other sections stay");
+        assert!(!settings.show.ruler, "the other sections stay");
         assert_eq!(settings.starts, starts());
         for group in Group::ALL {
             settings.reset_group(group);
@@ -763,14 +758,16 @@ mod tests {
         assert_eq!(settings, Settings::default());
     }
 
+    /// The files of genie 0.5 have a setting for a line of tips. genie does not have the line now,
+    /// and an import of such a file goes on without it.
     #[test]
     fn an_import_takes_the_settings_of_the_file_and_leaves_the_rest() {
         let mut settings = changed();
-        let text = "[settings]\nscale = 90\ntheme = dark\ntips = on\n";
+        let text = "[settings]\nscale = 90\ntheme = dark\nruler = on\ntips = on\n";
         let names = |list: &[&str]| Ok(list.iter().map(|name| (*name).to_owned()).collect());
-        assert_eq!(settings.import(text), names(&["UI scale", "Tips"]));
+        assert_eq!(settings.import(text), names(&["UI scale", "Ruler"]));
         let mut wanted = changed();
-        (wanted.scale, wanted.show.tips) = (90, true);
+        (wanted.scale, wanted.show.ruler) = (90, true);
         assert_eq!(settings, wanted);
         assert_eq!(settings.import(text), Ok(Vec::new()));
         for bad in ["[recent]\nfile = /data/a.fa\n", "", "chr1 1 2\n"] {

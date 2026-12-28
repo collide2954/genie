@@ -1345,7 +1345,6 @@ On macOS, Cmd takes the place of Ctrl, and Option takes the place of Alt. The se
 | Ruler | The positions over the tracks | On |
 | Grid lines | Lines through the tracks at the positions of the ruler | Off |
 | Center line | A line through the tracks at the middle of the view | Off |
-| Tips | The line over the tracks with the main mouse actions | On |
 | Cards under the pointer | What is under the pointer shows in a card. A click opens the card in both cases | On |
 | Card delay | The time that the pointer stays on something before its card shows | 0 ms |
 | Fields in a card | The number of fields in a card under the pointer. An open card has all fields | 6 |

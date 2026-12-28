@@ -840,10 +840,6 @@ impl Genie {
         if let Some(bar) = self.label_bar() {
             top = top.push(hairline()).push(bar);
         }
-        if show.tips {
-            let strip = crate::help::strip(&self.settings);
-            top = top.push(hairline()).push(strip);
-        }
         let tracks = scrollable(self.tracks(session, false))
             .direction(Direction::Vertical(
                 Scrollbar::new().width(6).scroller_width(6).margin(0),

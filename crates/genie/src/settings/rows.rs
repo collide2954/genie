@@ -17,7 +17,6 @@ use super::{Density, Drag, NamePlace, Rgb, Scheme, Settings, Start, Wheel};
 pub const GNOMAD: &str = "gnomad";
 pub const ALPHAMISSENSE: &str = "alphamissense";
 pub const GTEX: &str = "gtex";
-pub const TIPS: &str = "tips";
 /// The word for the accent without a hue.
 pub const GRAY: &str = "gray";
 /// The choice that shows the own colors of the bases.
@@ -586,16 +585,6 @@ pub const ROWS: &[Row] = &[
         ),
         Kind::Switch,
         field!(show.center),
-    ),
-    row(
-        TIPS,
-        Group::Show,
-        (
-            "Tips",
-            "The line over the tracks with the main mouse actions.",
-        ),
-        Kind::Switch,
-        field!(show.tips),
     ),
     row(
         CARDS.0,
@@ -1370,8 +1359,8 @@ mod tests {
         assert_eq!(keys("web gene"), ["gnomad", "gtex"]);
         assert_eq!(keys("scale zebra"), Vec::<&str>::new());
         assert_eq!(keys(" ").len(), ROWS.len());
-        assert_eq!(find("tips").map(|row| row.label), Some("Tips"));
-        assert!(find("tip").is_none());
+        assert_eq!(find("ruler").map(|row| row.label), Some("Ruler"));
+        assert!(find("rule").is_none());
     }
 
     #[test]
@@ -1471,7 +1460,7 @@ mod tests {
         assert_eq!(settings.starts.value(reads, "mapq"), Some("10"));
         assert_eq!(rest.name(), "Other settings (Reads)");
         let name = |key| find(key).map(Row::name);
-        assert_eq!(name("tips").as_deref(), Some("Tips"));
+        assert_eq!(name("ruler").as_deref(), Some("Ruler"));
         assert_eq!(name("read-height").as_deref(), Some("Row height (Reads)"));
     }
 
