@@ -710,7 +710,7 @@ mod tests {
         let _ = genie.update(ask);
         assert!(shows(
             &genie,
-            "Open a track hub from the web, or an NCBI assembly by its accession"
+            "Address of a hub.txt file, or NCBI accession"
         ));
         let address = "https://example.org/x/hub.txt".to_owned();
         let _ = genie.update(Message::Address(Address::Edit(address)));

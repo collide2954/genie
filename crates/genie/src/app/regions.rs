@@ -24,7 +24,6 @@ use crate::context::Context;
 use crate::icon::{self, Icon};
 use crate::motion;
 use crate::paths::{self, file_name};
-use crate::shortcuts::Command;
 use crate::theme::{data, tokens};
 use crate::{font, style};
 
@@ -349,8 +348,10 @@ impl Genie {
             ("Notes", notes),
         ];
         let filled = parts.iter().filter(|(_, rows)| !rows.is_empty()).count();
+        let words = |words| text(words).size(11).style(style::muted);
+        let hint = |hint| container(words(hint)).padding([4, 8]).height(Length::Fill);
         if filled == 0 && session.marks.is_empty() {
-            return self.no_annotations();
+            return hint("No annotations.").into();
         }
         let find = text_input("Find", query)
             .id(FIND)
@@ -359,12 +360,8 @@ impl Genie {
             .style(style::locus)
             .on_input(|text| Message::Regions(Regions::Find(text)));
         let find = container(find).padding([0, 8]);
-        let words = |words| text(words).size(11).style(style::muted);
         if filled == 0 {
-            let hint = container(words("No annotation has these words."))
-                .padding([4, 8])
-                .height(Length::Fill);
-            return column![find, hint].spacing(4).into();
+            return column![find, hint("Nothing found.")].spacing(4).into();
         }
         let rows = parts.into_iter().flat_map(|(part, rows)| {
             let heading = (filled > 1 && !rows.is_empty())
@@ -378,26 +375,6 @@ impl Genie {
             .style(style::scrollbar)
             .height(Length::Fill);
         column![find, list].spacing(4).into()
-    }
-
-    /// How to add each kind of annotation, for a list without one.
-    fn no_annotations(&self) -> Element<'_, Message> {
-        let keys = self.settings.keys.hint(Command::AddRegion);
-        let region = if keys.is_empty() {
-            "Hold Shift and drag on the ruler to add a region.".to_owned()
-        } else {
-            format!("Push {keys} to add the view to the regions.")
-        };
-        let lines = [
-            region,
-            "Right-click a track to add a label or a feature.".to_owned(),
-            "Click a read or a variant, and then Note, to add a note.".to_owned(),
-        ];
-        let lines = lines.map(|words| text(words).size(11).style(style::muted).into());
-        container(Column::with_children(lines).spacing(8))
-            .padding([4, 8])
-            .height(Length::Fill)
-            .into()
     }
 
     /// A region in the list. The chosen region has its colors and the field of its note.

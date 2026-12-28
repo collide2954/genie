@@ -190,7 +190,7 @@ impl Genie {
             .height(Length::Shrink);
         let count = track.species.known().count();
         let picked = match dialog.picked.len() {
-            0 => "With no pick, the well-known species show.".to_owned(),
+            0 => "The well-known species".to_owned(),
             picks => format!("{picks} of {count} species picked"),
         };
         let show = button(text("Show").size(12))
@@ -472,7 +472,7 @@ mod tests {
         pick(&mut genie, Picking::Query(String::new()));
         assert!(shows(&genie, "2 of 3 species picked"));
         pick(&mut genie, Picking::Clear);
-        assert!(shows(&genie, "With no pick, the well-known species show."));
+        assert!(shows(&genie, "The well-known species"));
         pick(&mut genie, Picking::Show);
         assert_eq!(showing(&genie), ["panTro6", "mm39", "galGal6"]);
     }

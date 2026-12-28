@@ -362,21 +362,20 @@ impl<'a> View<'a> {
         chrome::tip(reset, "Reset this setting", tooltip::Position::Left)
     }
 
-    /// The label of a setting with the words about it. The label of keys says enough alone.
+    /// The label of a setting with the words about it, or with what is wrong with its value.
     fn words(&self, setting: &'static Row) -> Element<'a, Message> {
         let label = text(setting.label).size(12);
-        if matches!(setting.kind, Kind::Keys(_)) {
-            return label.width(Length::Fill).into();
-        }
         let wrong = |text: &str| !setting.set(&mut self.settings.clone(), text);
         let about = match (setting.kind, self.draft(setting)) {
-            (Kind::Number(range), Some(text)) if wrong(text) => {
-                format!("Type a number from {} to {}.", range.least, range.most)
-            }
-            (Kind::Color, Some(text)) if wrong(text) => "Type six hex digits.".to_owned(),
-            _ => setting.about.to_owned(),
+            (Kind::Number(range), Some(text)) if wrong(text) => Some(format!(
+                "Type a number from {} to {}.",
+                range.least, range.most
+            )),
+            (Kind::Color, Some(text)) if wrong(text) => Some("Type six hex digits.".to_owned()),
+            _ => setting.has_words().then(|| setting.about.to_owned()),
         };
-        column![label, text(about).size(11).style(style::muted)]
+        column![label]
+            .push(about.map(|about| text(about).size(11).style(style::muted)))
             .spacing(1)
             .width(Length::Fill)
             .into()

@@ -118,8 +118,7 @@ fn can_copy(track: &Track) -> bool {
 fn place_words(session: &Session, track: &Track, current: Option<&(usize, Item)>) -> String {
     let variants = track.source.has_variants();
     let Some((contig, item)) = current else {
-        let what = if variants { "variant" } else { "region" };
-        return format!("Finding a {what}…");
+        return String::new();
     };
     let (contig, region) = (*contig, item.span);
     if !variants {

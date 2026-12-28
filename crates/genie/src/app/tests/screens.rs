@@ -19,9 +19,10 @@ use super::{
 };
 use crate::app::{
     Genie, Lane, Message, Popup, Regions, Status, allelic, assemblies, circle, dotplot, exons,
-    find, protein, support,
+    find, preferences::Preferring, protein, support,
 };
 use crate::scratch::Scratch;
+use crate::settings::rows::Group;
 use crate::shortcuts::Command;
 use crate::theme::Appearance;
 use crate::track::{Gather, Loaded, Source};
@@ -182,6 +183,9 @@ fn pictures_of_the_screens() {
         genie.popup = Some(popup);
         shoot(&folder, name, &mut genie);
     }
+    genie.popup = Some(Popup::Settings);
+    let _ = genie.update(Message::Preferences(Preferring::Show(Group::Reads)));
+    shoot(&folder, "settings-reads", &mut genie);
     genie.popup = None;
     let _ = genie.update(Message::TrackMenu(1, Point::new(100.0, 160.0)));
     shoot(&folder, "track-menu", &mut genie);

@@ -646,7 +646,7 @@ impl Genie {
             .results(0, contig)
             .filter(|searched| covers(searched.region, visible))
         else {
-            return ("Searching…".to_owned(), false);
+            return (String::new(), false);
         };
         if !searched.found.complete {
             let most = grouped(HITS as u64);
@@ -960,7 +960,7 @@ mod tests {
         answer(&mut genie, 0, &sites);
         assert!(shows(&genie, "1 match in view"));
         let _ = genie.update(Message::Find(Finding::Mismatches(1)));
-        assert!(shows(&genie, "Searching…"));
+        assert!(!shows(&genie, "1 match in view"));
         answer(&mut genie, 0, &sites);
         assert!(shows(&genie, "2 matches in view"));
     }

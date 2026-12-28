@@ -288,7 +288,7 @@ impl Genie {
             .height(Length::Shrink);
         let count = dialog.set.motifs.len();
         let picked = match dialog.chosen.len() {
-            0 => format!("With no pick, all {count} motifs show in views of 5 kb or less."),
+            0 => format!("All {count} motifs, in views up to 5 kb"),
             1 => "1 motif picked".to_owned(),
             picks => format!("{picks} motifs picked"),
         };
@@ -310,7 +310,7 @@ impl Genie {
         let mut body = column![heading, field, container(list).max_height(LIST_HEIGHT)].spacing(10);
         if more {
             body = body.push(
-                text(format!("Type to find more of the {count} motifs."))
+                text(format!("The first {MOST_ROWS} motifs show."))
                     .size(11)
                     .style(style::muted),
             );
@@ -471,10 +471,7 @@ letter-probability matrix: alength= 4 w= 8 nsites= 100
         assert!(shows(&genie, "Motifs of jaspar.meme"));
         assert!(shows(&genie, "GATA"));
         assert!(shows(&genie, "CEBP"));
-        assert!(shows(
-            &genie,
-            "With no pick, all 2 motifs show in views of 5 kb or less."
-        ));
+        assert!(shows(&genie, "All 2 motifs, in views up to 5 kb"));
         let _ = genie.update(Message::Motifs(Motifing::Query("ceb".to_owned())));
         assert!(!shows(&genie, "GATA"));
         let _ = genie.update(Message::Motifs(Motifing::Query(String::new())));

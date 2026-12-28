@@ -4940,9 +4940,8 @@ ORIGIN
         fn a_tool_puts_a_label_on_a_track() {
             let mut genie = with_features();
             send(&mut genie, [Labeling::Toggle]);
-            assert!(shows(&genie, "Take a tool, or click a label to change it."));
+            assert!(has_id(&genie, "label-bar"));
             send(&mut genie, [Labeling::Tool(Tool::Arrow)]);
-            assert!(shows(&genie, "Drag from the tip of the arrow to its text."));
             let drag = [
                 Touch::Add((100.0, 40.0)),
                 Touch::Drag((130.0, 30.0)),
@@ -5078,7 +5077,7 @@ ORIGIN
             let _ = genie.update(Message::Command(Command::Annotate));
             send(&mut genie, [Labeling::Tool(Tool::Text)]);
             let _ = genie.update(Message::Command(Command::Dismiss));
-            assert!(shows(&genie, "Take a tool, or click a label to change it."));
+            assert!(has_id(&genie, "label-bar"));
             let _ = genie.update(Message::Command(Command::Dismiss));
             assert!(!has_id(&genie, "label-bar"));
         }
@@ -5224,7 +5223,7 @@ ORIGIN
         assert_eq!(find("figure closed"), (false, true));
         assert_eq!(find("chr1:101"), (true, false));
         assert_eq!(find("nothing"), (false, false));
-        assert!(shows(&genie, "No annotation has these words."));
+        assert!(shows(&genie, "Nothing found."));
         let _ = genie.update(Message::Command(Command::AddRegion));
         settle(&mut genie);
         assert!(shows(&genie, "Open") && shows(&genie, "Region 1"));
@@ -5380,28 +5379,18 @@ ORIGIN
     }
 
     #[test]
-    fn an_empty_region_list_says_how_to_add_regions() {
+    fn an_empty_list_of_annotations_says_so() {
         let mut genie = opened();
         let _ = genie.update(Message::Regions(Regions::Toggle));
         settle(&mut genie);
-        let keys = genie.settings.keys.hint(Command::AddRegion);
-        assert!(shows(
-            &genie,
-            &format!("Push {keys} to add the view to the regions.")
-        ));
-        prefer(&mut genie, "key-add-region", "");
-        let words = "Hold Shift and drag on the ruler to add a region.";
-        assert!(shows(&genie, words));
+        assert!(shows(&genie, "No annotations."));
     }
 
     #[test]
     fn the_address_field_opens_urls() {
         let mut genie = Genie::default();
         let _ = genie.update(Message::Command(Command::OpenUrl));
-        assert!(shows(
-            &genie,
-            "Open a file from the web, or an NCBI assembly by its accession"
-        ));
+        assert!(shows(&genie, "Address of a file, or NCBI accession"));
         let text = "http://127.0.0.1:9/data/hg38.2bit".to_owned();
         let _ = genie.update(Message::Address(Address::Edit(text)));
         let _ = genie.update(Message::Address(Address::Submit));
@@ -10221,7 +10210,6 @@ ORIGIN
         let open = Message::Review(Reviewing::Open(0));
         assert!(ui.into_messages().any(|message| message == open));
         let _ = genie.update(open);
-        assert!(shows(&genie, "Finding a variant…"));
         let found = Ok(Some((0, Region::between(20, 21).into())));
         let _ = genie.update(Message::Jumped(0, true, found));
         assert!(shows(&genie, "chr1:21 A > G rs20"));
@@ -10291,7 +10279,6 @@ ORIGIN
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
         assert!(shows(&genie, "Review regions…"));
         let _ = genie.update(Message::Review(Reviewing::Open(0)));
-        assert!(shows(&genie, "Finding a region…"));
         let region = Region::between(300, 500);
         let _ = genie.update(Message::Jumped(0, true, Ok(Some((0, region.into())))));
         // The view shows the region with 70 bases on each side.

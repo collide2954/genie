@@ -434,11 +434,11 @@ impl Genie {
             let content = row![shape, text(tool.word()).size(11)]
                 .spacing(4)
                 .align_y(Alignment::Center);
-            button(content)
+            let button = button(content)
                 .padding([2, 7])
                 .style(look)
-                .on_press(Message::Label(Labeling::Tool(tool)))
-                .into()
+                .on_press(Message::Label(Labeling::Tool(tool)));
+            chrome::tip(button, tool.hint(), below)
         });
         let paint = |hue| Message::Label(Labeling::Paint(hue));
         let squares = swatches("label-color", self.labels.hue, paint);
@@ -462,12 +462,7 @@ impl Genie {
                 .push(chrome::tip(remove, "Remove", below))
                 .push(space().width(Length::Fill));
         } else {
-            let hint = self
-                .labels
-                .tool
-                .map_or("Take a tool, or click a label to change it.", Tool::hint);
-            let hint = text(hint).size(11).style(style::muted);
-            bar = bar.push(hint.width(Length::Fill));
+            bar = bar.push(space().width(Length::Fill));
         }
         let close = small(Icon::Close, Message::Label(Labeling::Toggle));
         let bar = bar.push(chrome::tip(close, "Close (Escape)", below));

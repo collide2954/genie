@@ -331,6 +331,30 @@ const REVIEW: &str = "Review of variants";
 const WORK: &str = "Files and work";
 const WINDOW: &str = "Window";
 
+/// The settings whose label says enough. The window does not show their words, and the manual does.
+const PLAIN: &[&str] = &[
+    "theme",
+    "ruler",
+    "read-height",
+    "squished-height",
+    "coverage-height",
+    "zoom-speed",
+    "cache",
+    "version",
+    "Reads mode",
+    "Reads duplicates",
+    "Reads clips",
+    "Reads secondary",
+    "Reads supplementary",
+    "Genes mode",
+    "Genes color",
+    "Signals style",
+    "Signals color",
+    "Signals height",
+    "Variants mode",
+    "Contacts height",
+];
+
 /// For a row that shows something and has no value.
 const NO_VALUE: (Read, Write) = (|_| String::new(), |_, _| false);
 
@@ -1195,6 +1219,11 @@ impl Row {
         !matches!(self.kind, Kind::Cache | Kind::Version)
     }
 
+    /// True when the window shows the words about the setting under its label.
+    pub fn has_words(&self) -> bool {
+        !matches!(self.kind, Kind::Keys(_)) && !PLAIN.contains(&self.key)
+    }
+
     /// True when the window shows the row with these settings.
     pub fn is_shown(&self, settings: &Settings) -> bool {
         self.needs.is_none_or(|(key, value)| {
@@ -1314,6 +1343,13 @@ mod tests {
         let wanted = tables.join("\n\n");
         for table in &tables {
             assert!(manual.contains(table), "The manual needs:\n\n{wanted}\n");
+        }
+    }
+
+    #[test]
+    fn the_settings_without_words_in_the_window_are_in_the_table() {
+        for key in super::PLAIN {
+            assert!(super::find(key).is_some(), "{key}");
         }
     }
 

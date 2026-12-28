@@ -73,7 +73,6 @@ const CROWDED_HINT: &str = "There is too much to draw here. Zoom in.";
 const CROWDED_READS: &str = "There are too many reads to draw here. Zoom in.";
 const HINT_SIZE: f32 = 11.0;
 const FILTER_HINT: &str = "Zoom in to use the filter";
-const NAME_TIP: &str = "Drag to move · Double-click to rename · Right-click for options";
 const DRAW_LIMIT: usize = 200_000;
 const SPECIES_WIDTH: f32 = 72.0;
 const MENU_ROW: f32 = 24.0;
@@ -852,11 +851,7 @@ impl Genie {
             height: BASE_HEIGHT + codon_height,
             padding,
         };
-        let name = chrome::tip(
-            spot.names([text("Sequence").style(style::muted)]),
-            "Right-click for the strand and reading frames",
-            tooltip::Position::Right,
-        );
+        let name = spot.names([text("Sequence").style(style::muted)]);
         let strands = container(strands).padding([padding, 0.0]);
         let sequence = Context::new(spot.lane(name, strands), Message::SequenceMenu);
         container(sequence).id("sequence").into()
@@ -2478,18 +2473,15 @@ fn handle<'a>(
             .on_submit(Message::Rename(Renaming::Done));
         return Escape::new(field, Message::Rename(Renaming::Cancel)).into();
     }
+    let label = name_label(session, track, spot);
     // The column can cut a name, so its tip has the whole name.
-    let tip = if beside {
-        format!("{}\n{NAME_TIP}", track.name)
+    let label = if beside {
+        chrome::tip(label, track.name.as_str(), tooltip::Position::Right)
     } else {
-        NAME_TIP.to_owned()
+        label
     };
     let name = Grip::new(
-        chrome::tip(
-            name_label(session, track, spot),
-            tip,
-            tooltip::Position::Right,
-        ),
+        label,
         move |delta| Message::Lane(id, Lane::Moved(delta)),
         Message::Lane(id, Lane::Dropped),
     )

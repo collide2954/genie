@@ -57,18 +57,12 @@ impl Genie {
 
     pub(super) fn address_view(&self) -> Option<Element<'_, Message>> {
         let field = self.address.as_ref()?;
-        let (example, words) = if field.hub {
-            (
-                "https://example.org/hub.txt",
-                "Open a track hub from the web, or an NCBI assembly by its accession",
-            )
+        let words = if field.hub {
+            "Address of a hub.txt file, or NCBI accession"
         } else {
-            (
-                "https://example.org/data/genome.2bit",
-                "Open a file from the web, or an NCBI assembly by its accession",
-            )
+            "Address of a file, or NCBI accession"
         };
-        let input = text_input(example, &field.text)
+        let input = text_input(words, &field.text)
             .id(FIELD)
             .font(font::MONO)
             .size(12)
@@ -76,9 +70,8 @@ impl Genie {
             .style(style::locus)
             .on_input(|text| Message::Address(Address::Edit(text)))
             .on_submit(Message::Address(Address::Submit));
-        let caption = text(words).size(11).style(style::muted);
         let error = field.error.as_deref().map(|error| text(error).size(11));
-        let card = container(column![caption, input].push(error).spacing(6))
+        let card = container(column![input].push(error).spacing(6))
             .width(WIDTH)
             .padding(8)
             .style(style::menu);
