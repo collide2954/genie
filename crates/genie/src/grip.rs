@@ -1,17 +1,25 @@
 use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{self, Tree, Widget, tree};
-use iced::advanced::{Clipboard, Shell, renderer};
-use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
+use iced::advanced::{Clipboard, Renderer as _, Shell};
+use iced::{Border, Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
+
+use genie_render::menu;
+
+use crate::theme::tokens;
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// A press that moves fewer pixels than this is a click.
+const CLICK: f32 = 3.0;
 
 pub struct Grip<'a, Message> {
     content: Element<'a, Message>,
     on_drag: Box<dyn Fn(f32) -> Message + 'a>,
     on_release: Message,
     on_double_click: Option<Message>,
+    on_click: Option<Message>,
     interaction: mouse::Interaction,
 }
 
@@ -20,6 +28,7 @@ struct State {
     origin: Option<f32>,
     moved: bool,
     pressed: Option<Instant>,
+    hovered: bool,
 }
 
 impl<'a, Message> Grip<'a, Message> {
@@ -33,12 +42,21 @@ impl<'a, Message> Grip<'a, Message> {
             on_drag: Box::new(on_drag),
             on_release,
             on_double_click: None,
+            on_click: None,
             interaction: mouse::Interaction::Grab,
         }
     }
 
     pub fn on_double_click(mut self, message: Message) -> Self {
         self.on_double_click = Some(message);
+        self
+    }
+
+    /// Makes the content a row that a click chooses. The row has the background of a button while
+    /// the pointer is on it.
+    pub fn on_click(mut self, message: Message) -> Self {
+        self.on_click = Some(message);
+        self.interaction = mouse::Interaction::Pointer;
         self
     }
 
@@ -127,8 +145,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Grip<'_, Message> {
                 shell.capture_event();
             }
             mouse::Event::CursorMoved { .. } => {
+                let hovered = cursor.is_over(layout.bounds());
+                if self.on_click.is_some() && hovered != state.hovered {
+                    state.hovered = hovered;
+                    shell.request_redraw();
+                }
                 if let (Some(origin), Some(position)) = (state.origin, cursor.position()) {
-                    state.moved = true;
+                    state.moved |= (position.y - origin).abs() >= CLICK;
+                    if !state.moved {
+                        return;
+                    }
                     shell.publish((self.on_drag)(position.y - origin));
                     shell.capture_event();
                 }
@@ -136,6 +162,10 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Grip<'_, Message> {
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.origin.take().is_some() => {
                 if state.moved {
                     shell.publish(self.on_release.clone());
+                } else if let Some(message) = &self.on_click
+                    && cursor.is_over(layout.bounds())
+                {
+                    shell.publish(message.clone());
                 }
                 shell.capture_event();
             }
@@ -153,6 +183,14 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Grip<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if self.on_click.is_some() && cursor.is_over(layout.bounds()) {
+            let quad = Quad {
+                bounds: layout.bounds(),
+                border: Border::default().rounded(menu::ITEM_RADIUS),
+                ..Quad::default()
+            };
+            renderer.fill_quad(quad, tokens(theme).line);
+        }
         self.content.as_widget().draw(
             &tree.children[0],
             renderer,
@@ -200,16 +238,15 @@ mod tests {
         By(f32),
         Released,
         Reset,
+        Chosen,
     }
 
-    fn grip<'a>() -> Element<'a, Moved> {
-        let grip = Grip::new(
+    fn grip<'a>() -> Grip<'a, Moved> {
+        Grip::new(
             space().width(Length::Fill).height(10),
             Moved::By,
             Moved::Released,
         )
-        .on_double_click(Moved::Reset);
-        column![space().height(20), grip].into()
     }
 
     fn button(pressed: bool) -> Event {
@@ -222,7 +259,12 @@ mod tests {
     }
 
     fn run(steps: &[(Point, Option<bool>)]) -> Vec<Moved> {
-        let mut ui = Simulator::with_size(Settings::default(), (200.0, 100.0), grip());
+        run_in(grip().on_double_click(Moved::Reset), steps)
+    }
+
+    fn run_in(grip: Grip<'_, Moved>, steps: &[(Point, Option<bool>)]) -> Vec<Moved> {
+        let view: Element<'_, Moved> = column![space().height(20), grip].into();
+        let mut ui = Simulator::with_size(Settings::default(), (200.0, 100.0), view);
         for (at, press) in steps {
             ui.point_at(*at);
             let event = match press {
@@ -261,6 +303,24 @@ mod tests {
             (Point::new(50.0, 25.0), Some(false)),
         ]);
         assert_eq!(click, []);
+    }
+
+    /// A hand moves the pointer a little during a click. A longer move is a drag.
+    #[test]
+    fn clicks_choose_a_row_and_drags_move_it() {
+        let steps = |far: f32| {
+            [
+                (Point::new(190.0, 22.0), Some(true)),
+                (Point::new(190.0, 22.0 + far), None),
+                (Point::new(190.0, 22.0 + far), Some(false)),
+            ]
+        };
+        let row = || grip().on_click(Moved::Chosen);
+        assert_eq!(run_in(row(), &steps(2.0)), [Moved::Chosen]);
+        assert_eq!(
+            run_in(row(), &steps(5.0)),
+            [Moved::By(5.0), Moved::Released]
+        );
     }
 
     #[test]

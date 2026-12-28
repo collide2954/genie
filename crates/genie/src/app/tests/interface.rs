@@ -3,12 +3,13 @@
 //! loads, and one window shows at a time.
 
 use iced::{Point, Size};
-use iced_test::simulator;
+use iced_test::{selector, simulator};
 
 use super::screens::{arrive, loading};
 use super::{bounds_of, is_loading, opened, reference, shows, source, with_recent};
-use crate::app::{Genie, Lane, Message};
+use crate::app::{Change, Genie, Lane, Message, assemblies};
 use crate::saved::{Saved, SavedTrack};
+use crate::shortcuts::Command;
 
 fn text_top(genie: &Genie, text: &str) -> f32 {
     let mut ui = simulator(genie.view());
@@ -128,6 +129,56 @@ fn no_item_of_a_web_page_has_a_line_at_its_left() {
     for look in looks {
         for part in ["border-left", "border-inline-start", "border-width: 0 0 0"] {
             assert!(!look.contains(part), "{part}");
+        }
+    }
+}
+
+/// A click at the empty end of a row of the track list hides its track, as the eye does.
+#[test]
+fn the_rows_of_the_track_list_are_buttons_from_end_to_end() {
+    let mut genie = loading();
+    let _ = genie.update(Message::Command(Command::TrackList));
+    let id = genie.session.as_ref().unwrap().tracks[0].id;
+    let mut ui = simulator(genie.view());
+    let row = ui.find(selector::id(format!("row-{id}"))).unwrap().bounds();
+    ui.point_at(Point::new(row.x + row.width - 4.0, row.center_y()));
+    let _ = ui.simulate(iced_test::simulator::click());
+    let hides = Message::TrackChanged(id, Change::Visible(false));
+    assert!(ui.into_messages().any(|message| message == hides));
+}
+
+/// Each window, menu and field takes the place of the one before it.
+#[test]
+fn one_window_shows_at_a_time() {
+    let at = Point::new(200.0, 160.0);
+    let opens = || {
+        [
+            Message::Command(Command::Settings),
+            Message::Command(Command::Help),
+            Message::Command(Command::Palette),
+            Message::Command(Command::OpenUrl),
+            Message::Command(Command::Export),
+            Message::CatalogMenu,
+            Message::Assemblies(assemblies::Assembling::Open),
+            Message::TrackMenu(1, at),
+            Message::SequenceMenu(at),
+            Message::CopyMenu(None, at),
+        ]
+    };
+    for first in opens() {
+        for second in opens().into_iter().filter(|second| *second != first) {
+            let mut genie = loading();
+            let _ = genie.update(first.clone());
+            let _ = genie.update(second.clone());
+            let open = [
+                genie.popup.is_some(),
+                genie.address.is_some(),
+                genie.menu.is_some(),
+                genie.sequence_menu.is_some(),
+                genie.copy_menu.is_some(),
+            ];
+            let count = open.into_iter().filter(|open| *open).count();
+            assert_eq!(count, 1, "{first:?}, then {second:?}: {open:?}");
         }
     }
 }

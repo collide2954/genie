@@ -358,6 +358,7 @@ impl Genie {
     }
 
     pub(super) fn open_menu(&mut self, id: u64, at: Point) {
+        self.close_menus();
         self.pointed = Some(id);
         self.menu = Some((id, Point::new(at.x, at.y - self.scroll)));
         self.range_draft = self.shown_range(id).map(signal::Scale::texts);

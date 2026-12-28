@@ -1657,6 +1657,7 @@ impl Genie {
     }
 
     fn open_sequence_menu(&mut self, at: Point) {
+        self.close_menus();
         self.sequence_menu = Some(Point::new(at.x, at.y - self.scroll));
     }
 

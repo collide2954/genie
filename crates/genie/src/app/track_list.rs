@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use genie_render::scene::Hue;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{
-    Column, column, container, operation, row, scrollable, space, text, text_input,
+    Column, column, container, operation, row, scrollable, space, stack, text, text_input,
 };
-use iced::{Alignment, Element, Length, Task};
+use iced::{Alignment, Element, Length, Padding, Task};
 
 use crate::button::{Button, button};
 use crate::context::Context;
@@ -557,15 +557,26 @@ impl Genie {
     }
 }
 
-/// A part of a row that a drag moves.
-fn grip<'a>(content: impl Into<Element<'a, Message>>, grab: Grab) -> Element<'a, Message> {
-    let content = container(content).width(Length::Fill);
-    Grip::new(
-        content,
+/// A row of the panel. All of the row is a button, and a drag moves it. The controls are over the
+/// row at its left, and the label starts after them.
+fn line<'a>(
+    controls: iced::widget::Row<'a, Message>,
+    label: iced::widget::Row<'a, Message>,
+    left: f32,
+    (grab, click): (Grab, Message),
+) -> Element<'a, Message> {
+    let label = container(label.height(ROW_HEIGHT))
+        .padding(Padding::ZERO.left(left))
+        .width(Length::Fill)
+        .clip(true);
+    let row = Grip::new(
+        label,
         move |delta| Message::TrackList(Listing::Moved(grab.clone(), delta)),
         Message::TrackList(Listing::Dropped),
     )
-    .into()
+    .on_click(click);
+    let controls = controls.align_y(Alignment::Center).height(ROW_HEIGHT);
+    stack![row, controls].into()
 }
 
 fn eye<'a>(hidden: bool, message: Message) -> Button<'a, Message> {
@@ -608,15 +619,13 @@ fn item_view<'a>(item: Item) -> Element<'a, Message> {
             ]
             .spacing(6)
             .align_y(Alignment::Center);
-            let line = row![
+            let controls = row![
                 fold,
                 container(eye(hidden, visible)).id(format!("folder-eye-{name}")),
-                grip(label, grab),
             ]
-            .spacing(6)
-            .align_y(Alignment::Center)
-            .height(ROW_HEIGHT);
-            let line = container(line)
+            .spacing(6);
+            let click = Message::TrackList(Listing::Fold(name.clone()));
+            let line = container(line(controls, label, 48.0, (grab, click)))
                 .id(format!("folder-{name}"))
                 .width(Length::Fill)
                 .clip(true);
@@ -659,14 +668,14 @@ fn row_view<'a>(row: Row) -> Element<'a, Message> {
         );
     }
     let visible = Message::TrackChanged(id, Change::Visible(hidden));
-    let line = row![
-        space().width(if inside { INDENT } else { 0.0 }),
-        container(eye(hidden, visible)).id(format!("eye-{id}")),
-        grip(label, Grab::Track(id)),
+    let indent = if inside { INDENT } else { 0.0 };
+    let controls = row![
+        space().width(indent),
+        container(eye(hidden, visible.clone())).id(format!("eye-{id}")),
     ]
-    .spacing(6)
-    .align_y(Alignment::Center);
-    let line = container(line.height(ROW_HEIGHT))
+    .spacing(6);
+    let click = (Grab::Track(id), visible);
+    let line = container(line(controls, label, indent + 32.0, click))
         .id(format!("row-{id}"))
         .width(Length::Fill)
         .clip(true);

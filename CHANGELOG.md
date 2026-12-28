@@ -10,7 +10,7 @@
 - The windows of the primers, the NCBI assemblies and the track hubs keep their size while a list loads and while you type. The assemblies show before you type.
 - The BLAT window opens near the top and grows down, so its fields stay in their places when the alignments come.
 - An added track has a gray row in the track catalog and in the hubs, without the word **Added**.
-- All of a row in the lists of the start view is a button, and the lists fit a narrow window.
+- All of a row in the lists of the start view is a button, and the lists fit a narrow window. In the tracks panel, a click on a row shows or hides its track, and a click on a folder opens or closes it.
 - An error on the start view shows in the corner, as other messages do.
 - The window has less text. The bar of labels, the address field, the empty list of annotations and the settings no longer explain what they show. The tips of the track names are gone too. The tip of each label tool says how to use it, and F1 has the mouse actions.
 - The names of the columns of a report keep their width when you sort by them.
