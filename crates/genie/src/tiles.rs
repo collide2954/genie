@@ -53,6 +53,12 @@ impl Tiles {
         })
     }
 
+    /// Whether bases of a region are on their way.
+    pub fn is_waiting(&self, contig: usize, region: Region) -> bool {
+        let mut tiles = TILING.covering(region);
+        tiles.any(|index| self.pending.contains(&Key { contig, index }))
+    }
+
     pub fn clear(&mut self) {
         *self = Self::default();
     }

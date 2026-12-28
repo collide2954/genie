@@ -124,7 +124,7 @@ fn lane<'a>(session: &'a Session, track: &'a Track, (tokens, data): Look) -> Lan
         .map(
             |(panel, shape)| match body(session, track, panel, shape, true) {
                 Body::Hint(words) => figure::Body::Hint(words),
-                Body::Space(_) => figure::Body::Space,
+                Body::Space(_) | Body::Loading => figure::Body::Space,
                 Body::Scene(primitives, _) => figure::Body::Scene(primitives),
                 Body::Reads { coverage, reads } => figure::Body::Reads {
                     coverage,

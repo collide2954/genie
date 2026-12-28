@@ -586,6 +586,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::Hubbing;
+    use crate::app::tests::is_opening;
     use crate::app::{Address, Genie, Message, Paletting};
     use crate::hub::{self, Wanted};
     use crate::location::Location;
@@ -758,7 +759,7 @@ mod tests {
         let location = Location::File(scratch.file("hub.txt", text));
         let mut genie = Genie::default();
         let _ = genie.update(Message::Reopen(location.clone()));
-        assert!(shows(&genie, "Opening hub.txt…"));
+        assert!(is_opening(&genie, "hub.txt"));
         load(&mut genie, &location, Wanted::default());
         assert!(shows(
             &genie,
@@ -768,7 +769,7 @@ mod tests {
         assert!(shows(&genie, "Fly"));
         let _ = genie.update(Message::Hub(Hubbing::Genome(0)));
         assert_eq!(genie.hubs_next, [(location.clone(), true)]);
-        assert!(shows(&genie, "Opening myAsm.2bit…"));
+        assert!(is_opening(&genie, "myAsm.2bit"));
         let Some(Location::File(sequence)) = genie.hubs[0].genomes[0].sequence.clone() else {
             panic!("the genome has a sequence on this computer");
         };

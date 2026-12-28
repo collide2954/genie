@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use genie_core::review::Reviews;
 use genie_core::samples::Choice;
 use genie_core::{
-    Counting, Form, Item, Mark, Model, Place, Region, Strand, ranges_text, read_ranges,
+    Counting, Form, Item, Mark, Model, Place, Region, Span, Strand, ranges_text, read_ranges,
 };
 use genie_formats::fields;
 use genie_formats::http::Url;
@@ -295,6 +295,18 @@ impl Saved {
     pub fn at(&self, location: &Location) -> Option<usize> {
         let mut tracks = self.tracks.iter();
         tracks.position(|track| track.location == *location)
+    }
+
+    /// The bases of the narrowest view of the session. The width of a view of a whole contig is
+    /// not known before the reference is open, so it counts as the widest.
+    pub fn bases(&self) -> u64 {
+        let loci = self.locus.iter().flat_map(|loci| loci.split_whitespace());
+        loci.filter_map(|locus| match Counting::One.read(locus).ok()?.span {
+            Span::Region(region) => Some(region.len()),
+            Span::Whole | Span::Position(_) => None,
+        })
+        .min()
+        .unwrap_or(u64::MAX)
     }
 
     /// A session with a reference, and with tracks that nobody changed.

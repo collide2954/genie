@@ -71,6 +71,7 @@ mod gnomad;
 #[cfg(test)]
 mod graphs;
 mod guides;
+mod heights;
 mod hover;
 mod hubs;
 mod isoforms;
@@ -514,6 +515,8 @@ struct Session {
     plot: Option<Box<dotplot::DotPlot>>,
     /// The settings for the tracks.
     drawing: Drawing,
+    /// The height of the window. The lanes of reads have a share of it.
+    screen: f32,
 }
 
 /// A file that gets its index. `saved` is the session that opened it, for its settings, its place
@@ -576,6 +579,7 @@ impl Session {
             steps: undo::Steps::default(),
             plot: None,
             drawing: Drawing::default(),
+            screen: chrome::WINDOW.height,
         }
     }
 
@@ -1391,6 +1395,7 @@ impl Genie {
         self.setups.offers = true;
         self.session = Some(Session {
             drawing: Drawing::of(&self.settings),
+            screen: self.window.height,
             ..Session::new(reference, self.width)
         });
         self.resume();
@@ -1567,7 +1572,10 @@ impl Genie {
             Message::Panel(panel, paneling) => return self.panel(panel, paneling),
             Message::Preferences(preferring) => return self.preferring(preferring),
             Message::Profile(profiling) => return self.profiling(profiling),
-            Message::WindowResized(size) => self.window = size,
+            Message::WindowResized(size) => {
+                self.window = size;
+                self.on_session(|session| session.screen = size.height);
+            }
             Message::Pan(panel, dx) => return self.pan(panel, dx),
             Message::Zoom(panel, factor, anchor) => return self.zoom(panel, factor, anchor),
             Message::Resized(width) => return self.resize(width),
@@ -1712,9 +1720,8 @@ impl Genie {
 
     fn fail(&mut self, error: String) {
         log::warn!("{error}");
-        if self.session.is_some() {
-            self.warn(error);
-        } else {
+        self.warn(error.clone());
+        if self.session.is_none() {
             self.status = Status::Failed(error);
         }
     }
@@ -1844,6 +1851,9 @@ pub fn run() -> iced::Result {
 
 #[cfg(test)]
 mod tests {
+    mod interface;
+    mod screens;
+
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -2062,7 +2072,7 @@ mod tests {
         let mut genie = Genie::default();
         let track = Location::File(PathBuf::from("/data/genes.bed.gz"));
         let _ = genie.launch(vec![track.clone(), PathBuf::from("/data/ref.fa").into()]);
-        assert!(shows(&genie, "Opening ref.fa…"));
+        assert!(is_opening(&genie, "ref.fa"));
         assert_eq!(genie.pending, [track]);
         let _ = genie.update(Message::Opened(Ok(reference())));
         assert_eq!(genie.pending, [] as [Location; 0]);
@@ -2100,7 +2110,7 @@ ORIGIN
         let gbk = Location::File(scratch.file("virus.gbk", VIRUS));
         let mut genie = Genie::default();
         let _ = genie.update(Message::Reopen(gbk.clone()));
-        assert!(shows(&genie, "Opening virus.gbk…"));
+        assert!(is_opening(&genie, "virus.gbk"));
         let _ = genie.update(records_opened(&gbk));
         assert_eq!(reference_name(&genie), "virus.gbk");
         assert_eq!(track_name(&genie), "virus.gbk");
@@ -2147,7 +2157,7 @@ ORIGIN
         let reads = Location::File(PathBuf::from("/data/reads.bam"));
         let gbk = Location::File(PathBuf::from("/data/virus.gbk"));
         let _ = genie.launch(vec![reads.clone(), gbk]);
-        assert!(shows(&genie, "Opening virus.gbk…"));
+        assert!(is_opening(&genie, "virus.gbk"));
         assert_eq!(genie.pending, [reads]);
     }
 
@@ -2184,7 +2194,7 @@ ORIGIN
     fn choosing_a_genome_opens_it_with_its_gene_track() {
         let mut genie = Genie::default();
         let _ = genie.update(Message::Genome("hg38".to_owned()));
-        assert!(shows(&genie, "Opening hg38…"));
+        assert!(is_opening(&genie, "hg38"));
         let folder = genie.cache.clone().unwrap().join("genomes").join("hg38");
         assert_eq!(
             genie.pending,
@@ -2361,7 +2371,7 @@ ORIGIN
         let mut genie = Genie::default();
         let cache = genie.cache.clone().unwrap();
         let _ = genie.update(Message::Picked(Some(file)));
-        assert!(shows(&genie, "Opening hg38…"));
+        assert!(is_opening(&genie, "hg38"));
         assert_eq!(
             genie.pending,
             [
@@ -5393,7 +5403,7 @@ ORIGIN
         let _ = genie.update(Message::Address(Address::Edit(text)));
         let _ = genie.update(Message::Address(Address::Submit));
         assert_eq!(genie.address, None);
-        assert!(shows(&genie, "Opening hg38.2bit…"));
+        assert!(is_opening(&genie, "hg38.2bit"));
     }
 
     #[test]
@@ -5606,6 +5616,12 @@ ORIGIN
         let _ = genie.update(Message::Opened(Ok(reference())));
         let _ = genie.update(Message::Resized(500.0));
         assert!(shows(&genie, "chr1:1-500"));
+    }
+
+    /// Whether the bars of the browser show in the place of a reference that opens.
+    pub(super) fn is_opening(genie: &Genie, name: &str) -> bool {
+        let mut ui = simulator(genie.view());
+        ui.find(selector::id("opening")).is_ok() && shows(genie, name)
     }
 
     fn opened() -> Genie {
@@ -5851,7 +5867,7 @@ ORIGIN
     fn picking_a_file_shows_that_it_is_opening() {
         let mut genie = Genie::default();
         let _ = genie.update(Message::Picked(Some(PathBuf::from("/data/ref.fa"))));
-        assert!(shows(&genie, "Opening ref.fa…"));
+        assert!(is_opening(&genie, "ref.fa"));
     }
 
     #[test]
@@ -5859,7 +5875,7 @@ ORIGIN
         let mut genie = Genie::default();
         let _ = genie.update(Message::FileHovered);
         let _ = genie.update(Message::FileDropped(PathBuf::from("/data/ref.fa")));
-        assert!(shows(&genie, "Opening ref.fa…"));
+        assert!(is_opening(&genie, "ref.fa"));
         assert!(!shows(&genie, DROP_HINT));
     }
 
@@ -6103,7 +6119,7 @@ ORIGIN
         prefer(&mut genie, "start", "genome");
         prefer(&mut genie, "start-genome", "sacCer3");
         let _ = genie.start();
-        assert!(shows(&genie, "Opening sacCer3…"));
+        assert!(is_opening(&genie, "sacCer3"));
     }
 
     #[test]
@@ -6323,7 +6339,7 @@ ORIGIN
     fn dragging_a_label_moves_the_track() {
         let mut genie = with_menu();
         let _ = genie.update(Message::MenuDismissed);
-        let _ = genie.update(Message::Lane(1, Lane::Moved(-25.0)));
+        let _ = genie.update(Message::Lane(1, Lane::Moved(-45.0)));
         assert!(simulator(genie.view()).find(selector::id("drop")).is_ok());
         let _ = genie.update(Message::Lane(1, Lane::Dropped));
         assert_eq!(ids(&genie), [1, 0]);
@@ -6336,7 +6352,7 @@ ORIGIN
         let _ = genie.update(Message::Lane(0, Lane::Moved(5.0)));
         let _ = genie.update(Message::Lane(0, Lane::Dropped));
         assert_eq!(ids(&genie), [0, 1]);
-        let _ = genie.update(Message::Lane(0, Lane::Moved(40.0)));
+        let _ = genie.update(Message::Lane(0, Lane::Moved(100.0)));
         let _ = genie.update(Message::Lane(0, Lane::Dropped));
         assert_eq!(ids(&genie), [1, 0]);
     }
@@ -6354,6 +6370,25 @@ ORIGIN
         assert!(!shows(&genie, "+2 rows"));
     }
 
+    /// A lane has room for three rows of features. A click on the number of the other rows shows
+    /// them, and a double click on the edge takes the lane back.
+    #[test]
+    fn a_click_on_the_hidden_rows_shows_them_all() {
+        let mut genie = with_rows(7);
+        let mut ui = simulator(genie.view());
+        ui.click(selector::id("rows-0")).unwrap();
+        assert!(
+            ui.into_messages()
+                .any(|message| message == Message::Lane(0, Lane::Fit))
+        );
+        let _ = genie.update(Message::Lane(0, Lane::Fit));
+        assert_eq!(first_height(&genie), Some(7.0 * 20.0));
+        assert!(!shows(&genie, "+4 rows"));
+        let _ = genie.update(Message::Lane(0, Lane::Fit));
+        assert_eq!(first_height(&genie), None);
+        assert!(shows(&genie, "+4 rows"));
+    }
+
     #[test]
     fn lanes_have_the_height_the_app_expects() {
         let makers: [fn() -> Genie; 5] = [
@@ -6366,7 +6401,7 @@ ORIGIN
         for make in makers {
             let genie = make();
             let session = genie.session.as_ref().unwrap();
-            let expected = super::view::body_height(session, &session.tracks[0]) + 4.0;
+            let expected = super::heights::body_height(session, &session.tracks[0]) + 4.0;
             let mut ui = simulator(genie.view());
             let bounds = ui.find(selector::id("lane-0")).unwrap().bounds();
             assert!(
@@ -6458,8 +6493,8 @@ ORIGIN
     fn species_tracks_show_a_row_per_species() {
         let mut genie = with_species();
         let session = genie.session.as_ref().unwrap();
-        let height = super::view::body_height(session, &session.tracks[0]);
-        assert!((height - 36.0).abs() < 0.5, "{height}");
+        let (_, all) = super::view::shapes(session, &session.tracks[0], false);
+        assert!((all.height - 36.0).abs() < 0.5, "{}", all.height);
         let _ = genie.update(Message::TrackMenu(0, Point::new(100.0, 40.0)));
         assert!(shows(&genie, "Squished"));
         for item in ["Lift over\u{2026}", "Next feature"] {
@@ -6538,7 +6573,7 @@ ORIGIN
     fn hic_tracks_show_the_contacts_of_a_viewpoint_under_the_map() {
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let mut genie = with_contact_map();
         assert!((height(&genie) - 160.0).abs() < 0.5);
@@ -6925,7 +6960,7 @@ ORIGIN
         let mut genie = with_two_features();
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let before = height(&genie);
         prefer(&mut genie, "label-size", "14");
@@ -9920,7 +9955,7 @@ ORIGIN
     fn variant_tracks_show_the_b_allele_frequency_of_a_sample() {
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let mut genie = with_variants();
         let plain = height(&genie);
@@ -10151,7 +10186,7 @@ ORIGIN
         use genie_core::review::Verdict;
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let reviews = |genie: &Genie| genie.session.as_ref().unwrap().tracks[0].reviews.len();
         let mut genie = with_variants();
@@ -10366,7 +10401,7 @@ ORIGIN
     fn compared_variants_show_what_the_other_file_has() {
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let mut genie = with_comparison();
         let strip = genie_render::variants::STRIP_HEIGHT;
@@ -10428,7 +10463,7 @@ ORIGIN
     fn variant_tracks_show_the_ld_of_their_variants() {
         let height = |genie: &Genie| {
             let session = genie.session.as_ref().unwrap();
-            super::view::body_height(session, &session.tracks[0])
+            super::heights::body_height(session, &session.tracks[0])
         };
         let mut genie = with_sample_table();
         let plain = height(&genie);
@@ -10642,7 +10677,7 @@ ORIGIN
     fn signal_lanes_have_a_fixed_height() {
         let genie = with_signal();
         let session = genie.session.as_ref().unwrap();
-        let height = super::view::body_height(session, &session.tracks[0]);
+        let height = super::heights::body_height(session, &session.tracks[0]);
         assert!((height - 48.0).abs() < f32::EPSILON, "{height}");
     }
 
@@ -11021,7 +11056,7 @@ ORIGIN
     fn variant_lanes_hold_a_row_per_sample() {
         let genie = with_variants();
         let session = genie.session.as_ref().unwrap();
-        let height = super::view::body_height(session, &session.tracks[0]);
+        let height = super::heights::body_height(session, &session.tracks[0]);
         assert!((height - 33.0).abs() < f32::EPSILON, "{height}");
     }
 
@@ -11051,7 +11086,7 @@ ORIGIN
         let loaded = Loaded::variants(region, vec![site(20, calls)], 3_202);
         track.accept_at(0, 0, region, Ok(Arc::new(loaded)));
         let session = genie.session.as_ref().unwrap();
-        let height = super::view::body_height(session, &session.tracks[0]);
+        let height = super::heights::body_height(session, &session.tracks[0]);
         assert!(height < 900.0, "{height}");
         let _ = genie.update(Message::TrackHovered(0, 0, Some(over(20.5, 13.0 + 7.5))));
         assert!(shows(&genie, "S23 to S33 (11 samples) · heterozygous"));
@@ -11250,7 +11285,7 @@ ORIGIN
             ]
         );
         let session = genie.session.as_ref().unwrap();
-        let height = super::view::body_height(session, &session.tracks[0]);
+        let height = super::heights::body_height(session, &session.tracks[0]);
         assert!((height - 61.0).abs() < f32::EPSILON, "{height}");
         arrange(&mut genie, Arranging::Color("age".to_owned()));
         assert_eq!(rows(&genie).strip, [Paint::Level(100), Paint::Level(0)]);
@@ -11553,10 +11588,13 @@ ORIGIN
             .to_vec();
         add_reads(&mut genie, reads);
         let session = genie.session.as_ref().unwrap();
+        let reads = session.tracks.last().unwrap();
+        let rows = |repack| super::view::shapes(session, reads, repack).1.rows;
+        assert_eq!((rows(false), rows(true)), (3, 1));
         let theme = genie.theme();
+        let image = export::render(genie.tracks(session, true), genie.width, &theme).unwrap();
         let live = export::render(genie.tracks(session, false), genie.width, &theme).unwrap();
-        let packed = export::render(genie.tracks(session, true), genie.width, &theme).unwrap();
-        assert_eq!(live.height - packed.height, 2 * 2 * 10);
+        assert!(image.height < live.height);
     }
 
     #[test]

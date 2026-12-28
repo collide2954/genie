@@ -37,13 +37,15 @@ use crate::menu::{self, Place, Section};
 use crate::navigator::Navigator;
 use crate::reading;
 use crate::recent::Entry;
+use crate::saved::SavedTrack;
 use crate::settings::drawing::Drawing;
 use crate::shortcuts::Command;
 use crate::theme::{Appearance, tokens};
 use crate::tiles;
 use crate::track::{self, Calls, Change, Content, GroupKey, Loaded, Pile, Track, junctions};
-use crate::{font, scene, style, svg};
+use crate::{font, scene, skeleton, style, svg};
 
+use super::heights::{self, body_height};
 use super::labels::{Pane, Pen};
 use super::tracks::TRACK_NAME;
 use super::{
@@ -76,15 +78,16 @@ const DRAW_LIMIT: usize = 200_000;
 const SPECIES_WIDTH: f32 = 72.0;
 const MENU_ROW: f32 = 24.0;
 const GENOME_WIDTH: f32 = 64.0;
+/// The width of the lists of the start view.
+const LIST_WIDTH: f32 = 260.0;
+const PROFILES_WIDTH: f32 = 160.0;
+/// The space between the lists of the start view.
+const START_GAP: f32 = 48.0;
 
 /// The profiles that come with genie. A click shows what a profile changes.
 fn profiles<'a>() -> Element<'a, Message> {
     let choice = |words: Text<'a>, profiling| -> Element<'a, Message> {
-        button(words.size(12))
-            .padding([3, 8])
-            .style(style::ghost)
-            .on_press(Message::Profile(profiling))
-            .into()
+        start_row(words.size(12), Message::Profile(profiling))
     };
     let names = crate::profile::built_in().iter().map(|profile| {
         let open = super::Profiling::Open(Some(profile.name.clone()));
@@ -97,33 +100,37 @@ fn profiles<'a>() -> Element<'a, Message> {
             super::Profiling::Skip,
         ))
         .spacing(2)
+        .width(PROFILES_WIDTH)
         .into()
 }
 
 fn genomes<'a>() -> Element<'a, Message> {
     let rows = genome::all().into_iter().map(|genome| {
-        button(
-            row![
-                text(genome.species).size(12).width(SPECIES_WIDTH),
-                text(genome.label).size(12).width(GENOME_WIDTH),
-                text(genome.assembly).size(11).style(style::muted)
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .padding([3, 8])
-        .style(style::ghost)
-        .on_press(Message::Genome(genome.id))
-        .into()
+        let words = row![
+            text(genome.species).size(12).width(SPECIES_WIDTH),
+            text(genome.label).size(12).width(GENOME_WIDTH),
+            text(genome.assembly).size(11).style(style::muted)
+        ];
+        let words = words.spacing(8).align_y(Alignment::Center);
+        start_row(words, Message::Genome(genome.id))
     });
-    let other = button(text("Other NCBI assemblies…").size(12))
-        .padding([3, 8])
-        .style(style::ghost)
-        .on_press(Message::Assemblies(super::Assembling::Open));
+    let other = Message::Assemblies(super::Assembling::Open);
+    let other = start_row(text("Other NCBI assemblies…").size(12), other);
     column![text("Genomes").size(11).style(style::muted)]
         .extend(rows)
         .push(other)
         .spacing(2)
+        .width(LIST_WIDTH)
+        .into()
+}
+
+/// A row of a list of the start view. All of it is a button, also the part after its words.
+fn start_row<'a>(words: impl Into<Element<'a, Message>>, message: Message) -> Element<'a, Message> {
+    button(container(words).clip(true))
+        .width(Length::Fill)
+        .padding([3, 8])
+        .style(style::ghost)
+        .on_press(message)
         .into()
 }
 
@@ -202,13 +209,19 @@ impl Genie {
         element
     }
 
-    fn window_view(&self) -> Element<'_, Message> {
-        let appearance = match self.settings.appearance {
-            Appearance::System => Icon::Monitor,
-            Appearance::Light => Icon::Sun,
-            Appearance::Dark => Icon::Moon,
-        };
-        let locus = self.session.as_ref().map(|session| {
+    /// The parts of the title bar for a reference. A reference that opens has its name there, and
+    /// its locus comes with it.
+    fn title_field(&self) -> Option<LocusField> {
+        let opening = self.opening().map(|name| LocusField {
+            value: self.draft.clone().unwrap_or_default(),
+            back: false,
+            forward: false,
+            genome: name.to_owned(),
+            about: name.to_owned(),
+            room: chrome::locus_room(Controls::CURRENT, self.window.width),
+            hidden: chrome::hidden(Controls::CURRENT, self.window.width),
+        });
+        let open = self.session.as_ref().map(|session| {
             let reference = &session.reference;
             let about = match reference.genome.as_deref().and_then(genome::find) {
                 Some(genome) => format!("{} {}", genome.species, genome.assembly),
@@ -225,8 +238,22 @@ impl Genie {
                 hidden: chrome::hidden(Controls::CURRENT, self.window.width),
             }
         });
+        open.or(opening)
+    }
+
+    fn window_view(&self) -> Element<'_, Message> {
+        let appearance = match self.settings.appearance {
+            Appearance::System => Icon::Monitor,
+            Appearance::Light => Icon::Sun,
+            Appearance::Dark => Icon::Moon,
+        };
         let mut layers = stack![column![
-            chrome::title_bar(Controls::CURRENT, appearance, locus, &self.settings.keys),
+            chrome::title_bar(
+                Controls::CURRENT,
+                appearance,
+                self.title_field(),
+                &self.settings.keys
+            ),
             self.body()
         ]];
         if let Some(menu) = self.suggestion_menu() {
@@ -256,9 +283,8 @@ impl Genie {
             layers = layers.push(card::tip(name, pointer.at, self.window));
         }
         let progress = self
-            .session
+            .indexing
             .as_ref()
-            .and(self.indexing.as_ref())
             .map(|(name, percent)| indexing(name, *percent))
             .or_else(|| self.download_text());
         let notice = self.notice.as_ref();
@@ -541,29 +567,26 @@ impl Genie {
         body.into()
     }
 
+    /// The name of the reference that opens, when no session shows.
+    fn opening(&self) -> Option<&str> {
+        match &self.status {
+            Status::Opening(name) if self.session.is_none() => Some(name),
+            _ => None,
+        }
+    }
+
     fn body(&self) -> Element<'_, Message> {
         if let Some(session) = &self.session {
             return self.session_body(session);
         }
-        let message = match (&self.status, &self.indexing) {
-            (Status::Idle, _) => None,
-            (Status::Opening(_), Some((name, percent))) => {
-                Some(text(indexing(name, *percent)).style(style::muted))
-            }
-            (Status::Opening(name), None) => {
-                Some(text(format!("Opening {name}…")).style(style::muted))
-            }
-            (Status::Failed(error), _) => Some(text(error.as_str())),
-        };
+        if self.opening().is_some() {
+            return self.opening_body();
+        }
         let open = button(text("Open reference").font(font::UI_STRONG).size(13))
             .padding([8, 16])
             .style(style::primary)
             .on_press(Message::Open);
-        let mut welcome = column![]
-            .push(message)
-            .push(open)
-            .spacing(16)
-            .align_x(Alignment::Center);
+        let mut welcome = column![open].spacing(16).align_x(Alignment::Center);
         if let Some(last) = &self.last {
             let tracks = match last.tracks.len() {
                 0 => String::new(),
@@ -596,7 +619,7 @@ impl Genie {
                 .on_press(Message::RestoreLast),
             );
         }
-        let mut lists = row![genomes()].spacing(48);
+        let mut lists = row![genomes()].spacing(START_GAP);
         if !self.recent.entries().is_empty() {
             let files = self.recent.entries().iter().filter_map(|entry| {
                 let (name, place, message) = match entry {
@@ -614,30 +637,27 @@ impl Genie {
                         )
                     }
                 };
-                let row = row![
-                    text(name).size(12),
-                    text(place).size(11).style(style::muted)
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center);
-                Some(
-                    button(row)
-                        .padding([3, 8])
-                        .style(style::ghost)
-                        .on_press(message)
-                        .into(),
-                )
+                let one_line = |words: String, size: f32| {
+                    text(words).size(size).wrapping(text::Wrapping::None)
+                };
+                let words = row![
+                    one_line(name, 12.0),
+                    one_line(place, 11.0).style(style::muted)
+                ];
+                let words = words.spacing(8).align_y(Alignment::Center);
+                Some(start_row(words, message))
             });
             lists = lists.push(
                 column![text("Recent").size(11).style(style::muted)]
                     .extend(files)
-                    .spacing(2),
+                    .spacing(2)
+                    .width(LIST_WIDTH),
             );
         }
         if !self.setups.answered {
             lists = lists.push(profiles());
         }
-        center(welcome.push(lists)).into()
+        center(welcome.push(lists.wrap().vertical_spacing(START_GAP / 2.0))).into()
     }
 
     pub(super) fn tracks<'a>(&'a self, session: &'a Session, repack: bool) -> Element<'a, Message> {
@@ -658,7 +678,9 @@ impl Genie {
         } else {
             column![self.sequence_row(session), line(0)]
         };
+        let not_open = |before: usize| (!repack).then(|| self.not_open_lanes(session, before));
         for (index, track) in session.tracks.iter().enumerate() {
+            data = data.push(not_open(index));
             if track.over.is_some() || track.hidden {
                 continue;
             }
@@ -682,6 +704,7 @@ impl Genie {
                 ))
                 .push(line(index + 1));
         }
+        data = data.push(not_open(session.tracks.len()));
         if !repack {
             for item in &session.preparing {
                 data = data
@@ -689,17 +712,107 @@ impl Genie {
                     .push(hairline());
             }
         }
-        // While a session opens, its other tracks can still come.
-        if !repack && self.restoring.is_none() {
-            for (at, track) in session.not_open() {
-                let name = track.name.clone();
-                let name = name.unwrap_or_else(|| track.location.name());
-                data = data
-                    .push(missing_lane(at, name, session.drawing.labels, self.width))
-                    .push(hairline());
+        data.into()
+    }
+
+    /// The lanes of the tracks of the session that are not open, with a place before an open
+    /// track. While the session opens, they can still come, and their lanes have the height that
+    /// they get.
+    fn not_open_lanes<'a>(&'a self, session: &'a Session, before: usize) -> Column<'a, Message> {
+        let labels = session.drawing.labels;
+        let mut lanes = column![];
+        for (at, track) in session.not_open_before(before) {
+            let lane = match self.opening_height(session, track) {
+                None => missing_lane(at, saved_name(track), labels, self.width),
+                Some(0.0) => continue,
+                Some(height) => self.opening_lane(track, height, labels),
+            };
+            lanes = lanes.push(lane).push(hairline());
+        }
+        lanes
+    }
+
+    /// The height of the lanes of [`Genie::not_open_lanes`] with their lines.
+    pub(super) fn not_open_height(&self, session: &Session, before: usize) -> f32 {
+        let padding = 2.0 * self.settings.density.padding();
+        let tracks = session.not_open_before(before).into_iter();
+        tracks
+            .map(|(_, track)| match self.opening_height(session, track) {
+                None => EMPTY_HEIGHT + 1.0,
+                Some(0.0) => 0.0,
+                Some(height) => height + padding + 1.0,
+            })
+            .sum()
+    }
+
+    /// The height of the data of a track of a session that still opens. A track without a lane of
+    /// its own has no height. None when the session is open and the track is not.
+    fn opening_height(&self, session: &Session, track: &SavedTrack) -> Option<f32> {
+        self.restoring.as_ref()?;
+        if track.over.is_some() || track.hidden {
+            return Some(0.0);
+        }
+        let bases = session.shown(session.view(0)).widest;
+        let screen = self.window.height;
+        Some(heights::expected(track, bases, session.drawing, screen))
+    }
+
+    /// The lane of a track of a session while its file opens.
+    fn opening_lane(
+        &self,
+        track: &SavedTrack,
+        height: f32,
+        labels: Labels,
+    ) -> Element<'_, Message> {
+        let name = [text(saved_name(track)).style(style::muted)];
+        self.empty_lane(name, height, labels)
+    }
+
+    /// A lane with gray bars in the place of its data.
+    fn empty_lane<'a>(
+        &self,
+        name: [Text<'a>; 1],
+        height: f32,
+        labels: Labels,
+    ) -> Element<'a, Message> {
+        let padding = self.settings.density.padding();
+        let spot = Spot {
+            labels,
+            height,
+            padding,
+        };
+        let bars = container(skeleton::view(height)).padding([padding, 0.0]);
+        spot.lane(spot.names(name), bars)
+    }
+
+    /// The browser before its reference is open. Its rows have the places that they get.
+    fn opening_body(&self) -> Element<'_, Message> {
+        let drawing = Drawing::of(&self.settings);
+        let labels = drawing.labels;
+        let overview = drawing.show.band.then_some(OVERVIEW_HEIGHT);
+        let ruler = drawing.show.ruler.then(|| labels.ruler_height());
+        let strips = overview.unwrap_or_default() + ruler.unwrap_or_default();
+        let sequence = [text("Sequence").style(style::muted)];
+        let mut lanes = column![
+            space().height(strips),
+            hairline(),
+            self.empty_lane(sequence, BASE_HEIGHT, labels),
+            hairline(),
+        ];
+        if let Some(saved) = &self.restoring {
+            let bases = saved.bases();
+            let shown = saved.tracks.iter();
+            for track in shown.filter(|track| track.over.is_none() && !track.hidden) {
+                let height = heights::expected(track, bases, drawing, self.window.height);
+                let lane = self.opening_lane(track, height, labels);
+                lanes = lanes.push(lane).push(hairline());
             }
         }
-        data.into()
+        container(lanes)
+            .id("opening")
+            .height(Length::Fill)
+            .clip(true)
+            .into()
     }
 
     /// The bases of the reference and their reading frames.
@@ -722,6 +835,9 @@ impl Genie {
             let width = viewport.width() as f32;
             if let Some(hint) = sequence::moved_hint(&bases, width, taken, svg::width) {
                 bases = vec![hint];
+            }
+            if bases.is_empty() && self.tiles.is_waiting(contig, visible) {
+                return skeleton::view(BASE_HEIGHT + codon_height).into();
             }
             let mut strands = column![scene::view(bases, BASE_HEIGHT)];
             if !frames.is_empty() {
@@ -1006,6 +1122,8 @@ fn header(session: &Session, panel: usize) -> Element<'_, Message> {
 
 pub(super) enum Body {
     Hint(String),
+    /// The data is on its way.
+    Loading,
     Space(f32),
     Scene(Vec<Primitive>, f32),
     /// The coverage of reads and the reads under it, each with its height.
@@ -1019,7 +1137,7 @@ fn track_body<'a>(
     session: &Session,
     track: &'a Track,
     panel: usize,
-    shape: Shape,
+    (shape, height): (Shape, f32),
     repack: bool,
 ) -> Element<'a, Message> {
     let id = track.id;
@@ -1042,6 +1160,7 @@ fn track_body<'a>(
             let width = session.view(panel).1.width() as f32;
             hint(words, width, chip_taken(session, track, panel))
         }
+        Body::Loading => skeleton::view(height).into(),
         Body::Space(height) => space().width(Length::Fill).height(height).into(),
         Body::Scene(mut primitives, height) => {
             if session.genome {
@@ -1305,6 +1424,9 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
     if is_too_wide(session, track, panel) {
         return Body::Hint(zoom_hint(track).to_owned());
     }
+    if !repack && is_waiting(session, track, panel) {
+        return Body::Loading;
+    }
     let baf = slot.data(contig).filter(|data| data.options.baf.is_some());
     match slot.data(contig).map(|data| &data.content) {
         Some(Content::Signal(_)) if track.plot.math.is_some_and(is_methylation) => {
@@ -1381,6 +1503,16 @@ fn drawing(session: &Session, track: &Track, panel: usize, shape: Shape, repack:
         }
         None => Body::Space(EMPTY_HEIGHT),
     }
+}
+
+/// Whether a panel waits for data of its view. Data of another part of the contig does not count,
+/// because none of it is in the view.
+pub(super) fn is_waiting(session: &Session, track: &Track, panel: usize) -> bool {
+    let (contig, viewport) = session.view(panel);
+    let slot = track.slot(panel);
+    let is_wanted = slot.wanted.is_some_and(|(wanted, _)| wanted == contig);
+    let mut data = slot.data(contig).into_iter();
+    is_wanted && !data.any(|data| data.region.overlaps(viewport.visible()))
 }
 
 /// The features of a track in their rows, with names of a size. With `repack` on, the rows are
@@ -1595,7 +1727,7 @@ fn density_body(
     let (density, total) = density_heights(track, fraction_height(data));
     let mut primitives = match signal_body(session, track, panel, summaries, density) {
         Body::Scene(primitives, _) => primitives,
-        Body::Hint(_) | Body::Space(_) | Body::Reads { .. } => Vec::new(),
+        Body::Hint(_) | Body::Loading | Body::Space(_) | Body::Reads { .. } => Vec::new(),
     };
     let shown = fraction_lane(session, track, panel, data);
     primitives.extend(
@@ -1830,10 +1962,16 @@ fn all_isoforms(pile: &Pile, transcripts: &[&Feature]) -> Arc<Vec<Isoform<GroupK
 
 /// The height of the isoforms of a pile under its coverage, with a row for each isoform and the
 /// line of the other reads.
-fn isoforms_height(session: &Session, panel: usize, pile: &Pile) -> f32 {
+fn isoforms_shape(session: &Session, panel: usize, pile: &Pile, top: f32) -> Shape {
     let rows = isoforms(session, panel, pile).features.len();
-    let row = features::Mode::Expanded.row_height(session.drawing.labels.size);
-    rows as f32 * row + OTHERS_HEIGHT
+    let row_height = features::Mode::Expanded.row_height(session.drawing.labels.size);
+    let fixed = top + OTHERS_HEIGHT;
+    Shape {
+        height: fixed + rows as f32 * row_height,
+        rows,
+        fixed,
+        row_height,
+    }
 }
 
 /// An isoform in view of a read track, with its place in the isoforms of the pile and its
@@ -2226,7 +2364,11 @@ fn track_view<'a>(
     let id = track.id;
     let mut labels = session.drawing.labels;
     let (shapes, tallest) = shapes(session, track, repack);
-    let height = track.height.unwrap_or(tallest.height);
+    let height = if repack {
+        track.height.unwrap_or(tallest.height)
+    } else {
+        body_height(session, track)
+    };
     let body = match genome_hint(session, track, &shapes, repack) {
         Some(words) => {
             let panels = 0..session.count();
@@ -2239,7 +2381,7 @@ fn track_view<'a>(
             )
         }
         None => across(&session.portions(), height, |panel| {
-            let body = track_body(session, track, panel, shapes[panel], repack);
+            let body = track_body(session, track, panel, (shapes[panel], height), repack);
             if session.genome {
                 return body;
             }
@@ -2277,10 +2419,10 @@ fn track_view<'a>(
             .height(Length::Fill)
             .align_bottom(Length::Fill),
     ];
-    let hidden = tallest.hidden(height);
+    let hidden = hidden_rows(track, tallest, height);
     if hidden > 0 {
         layers = layers.push(
-            container(note(hidden, labels.size))
+            container(note(hidden, labels.size, (!repack).then_some(id)))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_right(Length::Fill)
@@ -2381,7 +2523,7 @@ fn genome_hint(session: &Session, track: &Track, shapes: &[Shape], repack: bool)
             Body::Hint(text) => {
                 words.get_or_insert(text);
             }
-            Body::Space(_) => {}
+            Body::Space(_) | Body::Loading => {}
             Body::Scene(..) | Body::Reads { .. } => return None,
         }
     }
@@ -2460,7 +2602,7 @@ fn read_shape(
         return Shape::plain(sashimi::HEIGHT);
     }
     if track.plot.isoforms {
-        return below(isoforms_height(session, panel, pile));
+        return isoforms_shape(session, panel, pile, top + 1.0);
     }
     if let Some(cells) = pile.cells.as_ref().filter(|_| track.plot.cells) {
         return below(genie_render::cells::height(cells.lanes.len()));
@@ -2489,6 +2631,19 @@ fn read_shape(
     Shape {
         height: fixed + count as f32 * row_height,
         rows: count,
+        fixed,
+        row_height,
+    }
+}
+
+/// A row for each sample of a track of copy number segments.
+pub(super) fn segment_shape(track: &Track, mode: features::Mode, samples: usize) -> Shape {
+    let rows = track.rows.len().max(1);
+    let row_height = segments::row_height(mode, samples);
+    let fixed = segments::top(&track.rows) + track.rows.groups.len() as f32 * samples::GROUP_GAP;
+    Shape {
+        height: fixed + rows as f32 * row_height,
+        rows,
         fixed,
         row_height,
     }
@@ -2538,18 +2693,7 @@ fn shape(session: &Session, track: &Track, panel: usize, repack: bool) -> Shape 
             variants::shape(above, mode, &track.rows)
         }
         Some(Content::Reads(pile)) => read_shape(session, track, (panel, mode, repack), pile),
-        Some(Content::Segments(copies)) => {
-            let rows = track.rows.len().max(1);
-            let row_height = segments::row_height(mode, copies.samples);
-            let fixed =
-                segments::top(&track.rows) + track.rows.groups.len() as f32 * samples::GROUP_GAP;
-            Shape {
-                height: fixed + rows as f32 * row_height,
-                rows,
-                fixed,
-                row_height,
-            }
-        }
+        Some(Content::Segments(copies)) => segment_shape(track, mode, copies.samples),
         Some(Content::Signal(_)) if lane > 0.0 => Shape::plain(density_heights(track, lane).1),
         Some(Content::Signal(_)) => Shape::plain(signal::HEIGHT),
         Some(Content::Links(_)) => Shape::plain(links::HEIGHT),
@@ -3122,14 +3266,6 @@ fn kind_links(session: &Session, track: &Track) -> Vec<Section> {
     ]
 }
 
-pub(super) fn body_height(session: &Session, track: &Track) -> f32 {
-    track.height.unwrap_or_else(|| {
-        (0..session.count())
-            .map(|panel| shape(session, track, panel, false).height)
-            .fold(0.0, f32::max)
-    })
-}
-
 fn drop_line<'a>() -> Element<'a, Message> {
     container(space())
         .id("drop")
@@ -3148,13 +3284,34 @@ const fn edge_padding() -> Padding {
     }
 }
 
-fn note<'a>(hidden: usize, size: f32) -> Element<'a, Message> {
+/// The number of the rows that a lane has no room for. The parts of a read, variant or fragment
+/// track above its rows count as one row when the lane cuts them.
+fn hidden_rows(track: &Track, all: Shape, height: f32) -> usize {
+    let format = &track.source.format;
+    let has_parts = matches!(
+        format,
+        track::Format::Reads(_) | track::Format::Variants(_) | track::Format::Fragments(_)
+    );
+    let is_cut = has_parts && all.height > EMPTY_HEIGHT && all.height > height + 0.5;
+    all.hidden(height).max(usize::from(is_cut))
+}
+
+/// A button with the number of the rows that a lane cuts. A click on it shows them all. Images
+/// have only the words.
+fn note<'a>(hidden: usize, size: f32, track: Option<u64>) -> Element<'a, Message> {
     let words = if hidden == 1 {
         "+1 row".to_owned()
     } else {
         format!("+{hidden} rows")
     };
-    label(words, size)
+    let Some(id) = track else {
+        return label(words, size);
+    };
+    let more = button(text(words).size(size))
+        .padding([0, 4])
+        .style(style::chip_button)
+        .on_press(Message::Lane(id, Lane::Fit));
+    container(more).id(format!("rows-{id}")).into()
 }
 
 /// The ruler of a panel of an image. For the whole genome, the name of the chromosome.
@@ -3223,6 +3380,12 @@ fn preparing_lane(item: &Preparing, labels: Labels, width: f32) -> Element<'_, M
     let stop = Message::Preparing(item.id, Preparation::Stop);
     let stop = lane_close(stop, "Stop and remove the track");
     waiting_lane((item.name.clone(), words), stop, labels, width)
+}
+
+/// The name of a saved track, or the name of its file.
+fn saved_name(track: &SavedTrack) -> String {
+    let name = track.name.clone();
+    name.unwrap_or_else(|| track.location.name())
 }
 
 /// A lane of a width for a track of the session that did not open.

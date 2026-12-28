@@ -473,7 +473,8 @@ The circular view shows the main chromosomes around a circle, or one contig that
 - A copy number track shows the segments of each sample in a row. A loss is blue, a gain vermillion, and a value near 0 light gray. A log2 value of -1.5 or less is full blue, and +1.5 or more full vermillion. To use a different range, right-click the track, type the minimum and the maximum, then push Enter. **Default range (±1.5)** goes back. genie finds the columns by the header line of the file. The columns are the sample, chromosome, start, end, number of markers and value. Examples of value columns are `seg.mean`, `log2` and `MEAN_LOG2_COPY_RATIO`. If the header names no value column, genie uses the last column. A CNVkit file gets its sample name from the file name, and a GATK file from its `@RG` line. Up to 20 samples show expanded, with their names on the right. With more samples, the rows get thinner to fit, down to 1 px. Put the pointer on a segment to see its sample, length, markers and value.
 - Right-click the sequence to show the reverse strand and 3 or 6 reading frames.
 - Drag a track name to move the track.
-- Drag the bottom edge of a track to set its height. Double-click the edge to show all rows again.
+- A track keeps its height while its data loads, and gray bars show in the place of the data. A feature track has room for 3 rows, and a read track has 40% of the height of the window. A number at the right, for example **+4 rows**, counts the rows that do not show. Click it to show them all.
+- Drag the bottom edge of a track to set its height. Double-click the edge to show all rows, and double-click it again to go back.
 - If a track has more than 200,000 shapes to draw in the view, it shows "There is too much to draw here. Zoom in." in place of the data. A read track then keeps its coverage.
 
 ### Tracks panel
@@ -1510,6 +1511,12 @@ The tests give 3 cut and damaged copies of each test file to the readers. Each r
 
 ```bash
 cargo test -p genie --bin genie sweep -- --ignored
+```
+
+Another ignored test draws the main screens in the light and the dark theme, before and after their data loads. `GENIE_SCREENS` is the folder for its PNG files:
+
+```bash
+GENIE_SCREENS=screens cargo test -p genie --bin genie pictures_of -- --ignored
 ```
 
 The tests of the web viewer open each page of `crates/genie-web/js/test` in Chrome or Edge, without a window. Run them with PowerShell (`pwsh` on macOS and Linux):

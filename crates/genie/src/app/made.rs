@@ -16,7 +16,7 @@ use crate::track::{self, Change, Made};
 use crate::{font, style};
 
 use super::tracks::NO_REFERENCE;
-use super::{Genie, Message, Popup, Status};
+use super::{Genie, Message, Popup};
 
 const FIELD: &str = "enzyme-site";
 /// The name of a depth ratio track of a session until the session gives its own.
@@ -112,7 +112,7 @@ impl Genie {
     pub(super) fn add_made(&mut self, made: Made) -> Task<Message> {
         self.close_menus();
         let Some(session) = &self.session else {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         };
         let squished = made == Made::Repeats && self.restoring.is_none();

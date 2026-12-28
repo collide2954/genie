@@ -279,6 +279,7 @@ mod tests {
     use iced_test::simulator;
 
     use super::{Assembling, read_list};
+    use crate::app::tests::is_opening;
     use crate::app::{Genie, Message};
     use crate::hub::{self, Wanted};
     use crate::location::Location;
@@ -482,7 +483,7 @@ mod tests {
         let loaded = hub::load(&location, Wanted::default()).map(Arc::new);
         let message = crate::app::hubs::Hubbing::Loaded(location.clone(), true, loaded);
         let _ = genie.update(Message::Hub(message));
-        assert!(shows(&genie, "Opening GCF_016699485.2.2bit…"));
+        assert!(is_opening(&genie, "GCF_016699485.2.2bit"));
         assert_eq!(genie.hubs_next, [(location, true)]);
         assert_eq!(genie.assemblies.wanted, None);
     }

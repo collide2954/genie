@@ -48,10 +48,15 @@ impl Drawing {
         }
     }
 
+    /// The widest view that loads reads, in bp.
+    pub fn read_span(self) -> u64 {
+        self.widest
+    }
+
     /// The widest view that shows the data of a track, in bp.
     pub fn span(self, track: &Track) -> u64 {
         if track.source.has_reads() {
-            self.widest
+            self.read_span()
         } else {
             track.source.span()
         }

@@ -93,7 +93,7 @@ pub use species::{Species, SpeciesFile};
 pub use variants::VariantFile;
 use variants::rule_names;
 
-const FEATURE_SPAN: u64 = 10_000_000;
+pub const FEATURE_SPAN: u64 = 10_000_000;
 pub const WINDOW: u64 = 50;
 const DEPTH: usize = 100;
 /// The most reads that genie keeps of a region when it down-samples. This limits the memory of
@@ -3336,7 +3336,7 @@ pub fn is_bedgraph(name: &str) -> bool {
     inner_extension(name, &["bedgraph", "bdg"])
 }
 
-fn is_signal(name: &str) -> bool {
+pub fn is_signal(name: &str) -> bool {
     is_bigwig(name) || is_bedgraph(name)
 }
 

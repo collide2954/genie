@@ -112,6 +112,26 @@ impl Session {
         })
     }
 
+    /// The tracks of [`Session::not_open`] with a place before an open track. After the last open
+    /// track, `before` is the number of the open tracks.
+    pub(super) fn not_open_before(&self, before: usize) -> Vec<(usize, &SavedTrack)> {
+        let Some(missing) = &self.missing else {
+            return Vec::new();
+        };
+        let places: Vec<usize> = (self.tracks.iter())
+            .map(|track| {
+                missing
+                    .saved
+                    .at(&track.source.location)
+                    .unwrap_or(usize::MAX)
+            })
+            .collect();
+        let next = |at: usize| places.iter().position(|&place| place > at);
+        self.not_open()
+            .filter(|&(at, _)| next(at).unwrap_or(places.len()) == before)
+            .collect()
+    }
+
     /// The files of the tracks that a save keeps. First are the open tracks, then the tracks that
     /// genie prepares and then the tracks that did not open.
     fn kept_files(&self) -> Vec<&Location> {

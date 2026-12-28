@@ -39,10 +39,9 @@ use crate::track::{
     self, Calls, Change, Content, Failed, Grouping, Job, Loaded, Pile, Source, Track,
 };
 
+use super::heights::{body_height, fit};
 use super::orders::Answer;
-use super::view::{
-    VIEWPOINT_GAP, body_height, contact_heights, segment_range, shown_columns, signal_scale,
-};
+use super::view::{VIEWPOINT_GAP, contact_heights, segment_range, shown_columns, signal_scale};
 use super::{
     Filtering, Genie, Lane, Lifting, Message, Opening, Popup, Preparation, Preparing, Ranging,
     Renaming, Session, Status,
@@ -250,7 +249,10 @@ impl Genie {
                 session.tracks[position].height = Some((from + delta).max(MIN_HEIGHT));
             }
             Lane::Released => self.resize = None,
-            Lane::Fit => session.tracks[position].height = None,
+            Lane::Fit => {
+                let height = fit(session, &session.tracks[position]);
+                session.tracks[position].height = height;
+            }
             Lane::Moved(delta) => self.moving = Some((id, delta)),
             Lane::Dropped | Lane::Entered | Lane::Left => {}
         }
@@ -260,27 +262,26 @@ impl Genie {
         let (id, delta) = self.moving?;
         let session = self.session.as_ref()?;
         let padding = self.settings.density.padding();
-        let heights: Vec<f32> = session
-            .tracks
-            .iter()
-            .map(|track| {
-                if track.over.is_some() || track.hidden {
-                    0.0
-                } else {
-                    body_height(session, track) + 2.0 * padding + 1.0
-                }
-            })
-            .collect();
-        let from = session.tracks.iter().position(|track| track.id == id)?;
-        let pointer = heights[..from].iter().sum::<f32>() + GRAB + delta;
+        // The top and the height of each lane. The lanes of files that are not open are between
+        // them.
+        let mut lanes = Vec::new();
         let mut top = 0.0;
-        for (gap, height) in heights.iter().enumerate() {
-            if pointer < top + height / 2.0 {
-                return Some((from, gap));
-            }
+        for (index, track) in session.tracks.iter().enumerate() {
+            top += self.not_open_height(session, index);
+            let height = if track.over.is_some() || track.hidden {
+                0.0
+            } else {
+                body_height(session, track) + 2.0 * padding + 1.0
+            };
+            lanes.push((top, height));
             top += height;
         }
-        Some((from, heights.len()))
+        let from = session.tracks.iter().position(|track| track.id == id)?;
+        let pointer = lanes[from].0 + GRAB + delta;
+        let gap = lanes
+            .iter()
+            .position(|(top, height)| pointer < top + height / 2.0);
+        Some((from, gap.unwrap_or(lanes.len())))
     }
 
     pub(super) fn filter(&mut self, id: u64, filtering: Filtering) -> Task<Message> {
@@ -795,7 +796,7 @@ impl Genie {
     /// Opens a track file in the background.
     pub(super) fn open_track(&mut self, location: Location) -> Task<Message> {
         if self.session.is_none() {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         }
         self.busy += 1;
@@ -1056,7 +1057,7 @@ impl Genie {
     ) -> Task<Message> {
         let name = self.track_name(source);
         let Some(session) = &mut self.session else {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         };
         if session.tracks.iter().any(|track| track.source == *source) {

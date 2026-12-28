@@ -19,7 +19,7 @@ use crate::track::{self, motifs::P};
 use crate::{font, style};
 
 use super::tracks::NO_REFERENCE;
-use super::{Genie, Message, Popup, Status};
+use super::{Genie, Message, Popup};
 
 const FIELD: &str = "motif-search";
 const WIDTH: f32 = 640.0;
@@ -80,7 +80,7 @@ impl Genie {
     /// Reads a motif file in the background.
     pub(super) fn open_motifs(&mut self, location: Location) -> Task<Message> {
         if self.session.is_none() {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         }
         self.busy += 1;
@@ -215,7 +215,7 @@ impl Genie {
     ) -> Task<Message> {
         self.close_menus();
         let Some(session) = &self.session else {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         };
         let reference = Arc::clone(&session.reference);

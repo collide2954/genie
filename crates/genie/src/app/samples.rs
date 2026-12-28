@@ -12,7 +12,7 @@ use genie_formats::gzip;
 use iced::Task;
 
 use super::tracks::NO_REFERENCE;
-use super::{Genie, Message, Status};
+use super::{Genie, Message};
 use crate::location::Location;
 use crate::track::{self, Track};
 
@@ -167,7 +167,7 @@ fn opened_words(name: &str, table: &Table, tracks: &[Track]) -> String {
 impl Genie {
     pub(super) fn open_samples(&mut self, location: Location) -> Task<Message> {
         if self.session.is_none() {
-            self.status = Status::Failed(NO_REFERENCE.to_owned());
+            self.fail(NO_REFERENCE.to_owned());
             return Task::none();
         }
         self.busy += 1;
