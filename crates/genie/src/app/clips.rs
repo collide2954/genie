@@ -292,9 +292,16 @@ impl Recorder {
             })
     }
 
-    /// Waits, without frames, until the work for the view is done. Motion goes on with the clock,
-    /// so that a glide ends.
+    /// Waits, without frames, until the work for the view is done. The tracks then take the width
+    /// of the window, which a genome does not have when it opens.
     fn wait(&mut self) {
+        self.settle();
+        self.measure();
+        self.settle();
+    }
+
+    /// Lets the work for the view end. Motion goes on with the clock, so that a glide ends.
+    fn settle(&mut self) {
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             self.pump();
@@ -690,7 +697,7 @@ fn open_url() {
 #[ignore = "fetches real data from the web"]
 fn cards() {
     record("cards", with_reads, |recorder| {
-        let (variant, read) = (Point::new(420.0, 117.0), Point::new(560.0, 330.0));
+        let (variant, read) = (Point::new(420.0, 157.0), Point::new(560.0, 330.0));
         recorder.hold(0.4);
         recorder.glide(variant, 0.8);
         recorder.hover(variant);
@@ -714,14 +721,14 @@ fn track_menu() {
         recorder.glide(reads, 0.8);
         recorder.right_click_at(reads);
         recorder.hold(0.8);
-        recorder.click("Squished", 0.6);
+        recorder.click("Expanded", 0.6);
         recorder.hold(0.4);
         recorder.wait();
         recorder.hold(1.0);
         recorder.glide(reads, 0.6);
         recorder.right_click_at(reads);
         recorder.hold(0.8);
-        recorder.click("Group by strand", 0.6);
+        recorder.click("View as pairs", 0.6);
         recorder.hold(0.4);
         recorder.wait();
         recorder.hold(0.6);

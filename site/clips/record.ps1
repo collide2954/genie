@@ -122,7 +122,7 @@ foreach ($clip in $Clips) {
         if ($clip -eq 'brca1') {
             $picture = Join-Path $images "brca1-$look.webp"
             Invoke-Program 'ffmpeg' {
-                ffmpeg -hide_banner -loglevel error -y -i $last.FullName -vf 'crop=2048:500:0:0' -c:v libwebp -quality 88 $picture
+                ffmpeg -hide_banner -loglevel error -y -i $last.FullName -vf 'crop=2048:540:0:0' -c:v libwebp -quality 88 $picture
             }
             '{0,-20} {1,6:N0} KB picture' -f "brca1-$look", ((Get-Item $picture).Length / 1KB)
             continue

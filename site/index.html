@@ -7,7 +7,7 @@
   <figure class="shot">
     <picture>
       <source srcset="images/brca1-dark.webp" media="(prefers-color-scheme: dark)">
-      <img src="images/brca1-light.webp" width="2048" height="500" alt="genie at BRCA1 on human chromosome 17, with the RefSeq Select genes, ClinVar variants in the colors of the file, and phyloP 100-way conservation.">
+      <img src="images/brca1-light.webp" width="2048" height="540" alt="genie at BRCA1 on human chromosome 17, with the RefSeq Select genes, ClinVar variants in the colors of the file, and phyloP 100-way conservation.">
     </picture>
   </figure>
   <p class="caption">BRCA1 on hg38, with RefSeq Select genes, ClinVar variants and phyloP 100-way conservation. The <a href="tutorial.html">tutorial</a> shows how to get there.</p>
@@ -25,7 +25,7 @@
       </tbody>
     </table>
   </div>
-  <p>The packages are not signed yet, so the system asks before genie opens the first time. On Windows, click <b>More info</b>, then <b>Run anyway</b>. On macOS, open <b>System Settings &gt; Privacy &amp; Security</b> and click <b>Open Anyway</b>. On Linux, make the AppImage executable before you run it. The <a href="faq.html">help</a> page tells more.</p>
+  <p>The packages are not signed yet, so the system asks before genie opens the first time. On Windows, click <b>More info</b>, then <b>Run anyway</b>. On macOS, open <b>System Settings &gt; Privacy &amp; Security</b> and click <b>Open Anyway</b>. On Linux, make the AppImage executable before you run it. The <a href="faq.html">help</a> page has more.</p>
   <p>To build genie from source, install <a href="https://rustup.rs">rustup</a>, then get the source and start genie:</p>
 <pre><code>git clone https://github.com/collide2954/genie
 cd genie
@@ -120,7 +120,7 @@ cargo run -p genie</code></pre>
   <h2 id="web-viewer">Web viewer</h2>
   <p>The web viewer shows the page of genie in a web page, with the ruler, the sequence, and tracks of features, variants, reads, signals and Hi-C maps. The export dialog saves a view as one web page with its data in it, so the page works without a server. It can also write the view in one file, which the genie extension for Quarto shows with one shortcode:</p>
 <pre><code>{{&lt; genie brca1.json &gt;}}</code></pre>
-  <p>The <a href="manual/web.html">manual</a> tells how to put the viewer in other web pages.</p>
+  <p>The <a href="manual/web.html">manual</a> describes how to put the viewer in other web pages.</p>
 
   <h2 id="automation">Automation</h2>
   <p>This command makes one image for each region in a BED file, without a window:</p>
