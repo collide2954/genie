@@ -129,7 +129,7 @@ impl Genie {
         })
     }
 
-    /// Tells the size of the copies, with a button that downloads them.
+    /// Shows the size of the copies, with a button that downloads them.
     fn offer(&mut self, result: Result<Vec<Wanted>, String>) {
         let wanted = match result {
             Ok(wanted) => wanted,

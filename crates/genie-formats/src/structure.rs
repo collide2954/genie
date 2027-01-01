@@ -406,7 +406,7 @@ ATOM 7 CA GLY A 4.5 5.5 6.5 40.25 5 X 1
         }
     }
 
-    /// The files of related proteins can have the same numbers. A letter after a number then tells
+    /// The files of related proteins can have the same numbers. A letter after a number then shows
     /// apart the amino acids that the first protein does not have.
     #[test]
     fn numbers_can_have_a_letter() {

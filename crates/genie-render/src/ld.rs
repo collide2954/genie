@@ -48,7 +48,7 @@ fn slots(viewport: Viewport, starts: &[u64]) -> Vec<(usize, f32, f32)> {
 
 /// The lane of the LD of the variants in view, with its label, such as "LD r² · EUR", and the size
 /// of its labels. `starts` gives the start of each variant of the matrix. Without a matrix or with
-/// more than `MOST` variants in view, the lane tells to zoom in.
+/// more than `MOST` variants in view, the lane asks to zoom in.
 pub fn lane(
     viewport: Viewport,
     starts: &[u64],

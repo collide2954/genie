@@ -1,6 +1,6 @@
 //! The files of tracks that a page reads from web servers. A BAM, CRAM or bigWig file comes in
 //! parts, for the view of the page and the bases beside it, as in the app. A text file comes
-//! whole. This module tells which requests to send, and it reads their answers. The script sends
+//! whole. This module decides which requests to send, and it reads their answers. The script sends
 //! the requests of a page, and genie-cli sends those of an image.
 
 use std::sync::Arc;

@@ -213,7 +213,7 @@ mod tests {
         assert_eq!((mobile.kind, mobile.length), (Sv::Insertion, Some(281)));
     }
 
-    /// The end of an insertion tells of the bases that it is in place of, and not of its length.
+    /// The end of an insertion is about the bases that it is in place of, and not about its length.
     #[test]
     fn insertions_have_the_length_that_their_caller_writes() {
         let length = |info: &str| {

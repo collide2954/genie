@@ -101,8 +101,8 @@ pub(crate) fn twin(genome: &Reference<'_>, places: &Places) -> Option<Vec<Option
 }
 
 /// The copies of the gene in some reads. `bases` are the bases of the genome from `start`, with all
-/// of the places. More bases on both sides help to tell another gene of the family. Nothing for too
-/// few reads.
+/// of the places. More bases on both sides help to recognize another gene of the family. Nothing
+/// for too few reads.
 pub fn copies(
     reads: &[&Alignment],
     (bases, start): (&[u8], u64),

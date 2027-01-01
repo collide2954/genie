@@ -112,7 +112,7 @@ pub fn bigwig_signal(bytes: &[u8], contig: &str, part: Region) -> Result<Vec<Sum
 /// A Hi-C map and the normalization of its values, from a cut of a map that genie-cli or the app
 /// makes. The viewer cannot read the file of a map.
 pub fn contact_map(bytes: &[u8]) -> Result<(ContactMap, String), String> {
-    // The file of a map is no text, so a fault of its bytes also tells how to make a cut.
+    // The file of a map is no text, so a fault of its bytes also explains how to make a cut.
     let text = text(bytes).map_err(|_| contacts::NOT_A_CUT.to_owned())?;
     contacts::read(&text).ok_or_else(|| contacts::NOT_A_CUT.to_owned())
 }

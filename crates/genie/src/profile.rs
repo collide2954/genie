@@ -551,7 +551,7 @@ pub struct Profiles {
     pub name: String,
     /// The tracks that open now.
     pub opening: Vec<Location>,
-    /// True after a genome opened, until genie tells which tracks the profile has for it.
+    /// True after a genome opened, until genie reports which tracks the profile has for it.
     pub offers: bool,
 }
 

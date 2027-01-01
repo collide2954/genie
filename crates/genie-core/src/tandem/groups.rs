@@ -87,7 +87,7 @@ pub(super) fn clean(copies: &mut [Copy]) {
 /// The places where copies differ, and how likely an error is at each of them.
 pub(super) struct Model<'a> {
     copies: &'a [Copy],
-    /// The bases of the gene and of the block after it. The two sites after them tell the blocks
+    /// The bases of the gene and of the block after it. The two sites after them show the blocks
     /// beside a copy.
     unit: usize,
     least: usize,

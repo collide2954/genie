@@ -155,7 +155,7 @@ genie shows isoforms, epialleles, LD, motif sites and the genomes of other speci
 - **Ask gnomAD** in the open card of a variant on hg38 or hg19 shows its allele frequency in gnomAD (v4.1 or v2.1.1). It also shows the frequency of each genetic ancestry group, from the gnomAD API. The questions go to the gnomAD API only after you turn on **gnomAD** (also in Settings). Only the cards that you keep open ask, at most 8 times a minute.
 - **Ask gnomAD** and **Ask GTEx** in the open card of a gene on a human genome show its constraint and its expression. gnomAD gives LOEUF, pLI, the missense Z score and the loss-of-function variants. GTEx v10 gives the median expression of 54 tissues in transcripts per million (TPM), with bars for the 8 highest. The name of the gene goes to a service only after you turn the service on, also in Settings. Only the cards that you keep open ask.
 - **Synteny view** in the bar of the dot plot shows the targets in the top row and the queries in the bottom row. A band joins the two parts of each alignment. An inversion shows as a band that crosses over itself. Drag along a row to zoom in, and the other row shows the parts that align.
-- A family variant track checks the calls of each child against its parents. The father and the mother come from the sample table, for example a PLINK `.ped` file. The field Inheritance tells the Mendelian errors and the de novo variants, and a frame shows around the call of the child. The track menu has **Only de novo variants** and **Only Mendelian errors**. genie checks X only for daughters.
+- A family variant track checks the calls of each child against its parents. The father and the mother come from the sample table, for example a PLINK `.ped` file. The field Inheritance shows the Mendelian errors and the de novo variants, and a frame shows around the call of the child. The track menu has **Only de novo variants** and **Only Mendelian errors**. genie checks X only for daughters.
 
 ### Tracks panel
 
@@ -424,7 +424,7 @@ genie shows methylation, structural variants, Hi-C maps, Sashimi plots and GWAS 
 ### Cloud addresses
 
 - genie opens files in public buckets of Amazon S3 and Google Cloud Storage from their `s3://` and `gs://` addresses. Examples are the 1000 Genomes data on AWS and the gnomAD data on Google Cloud. The addresses work in Open URL, in track hubs, in sessions and on the command line.
-- If a bucket is not public, the message tells you that genie reads only public buckets.
+- If a bucket is not public, the message explains that genie reads only public buckets.
 
 ### Packages
 
@@ -505,4 +505,4 @@ The first release of genie, a genome browser for Windows, macOS and Linux.
 ### Packages
 
 - A Windows installer, a macOS disk image for Apple silicon and Intel, and a Linux AppImage and .deb package.
-- The packages are not signed. The README tells how to open genie the first time.
+- The packages are not signed. The README explains how to open genie the first time.

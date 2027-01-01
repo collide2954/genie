@@ -172,7 +172,7 @@ pub fn modes(mode: Mode) -> Vec<Item> {
 }
 
 /// The styles of a signal track, the shared scale and the range, and a separator. The fields of the
-/// range start with two texts, and `fixed` tells if somebody set the range.
+/// range start with two texts, and `fixed` is true for a range that the user set.
 pub fn signal(
     style: Style,
     linked: bool,
@@ -195,7 +195,7 @@ pub fn signal(
     items
 }
 
-/// The groups and the consensus of a read track, and a separator. `phase` tells if the reads are in
+/// The groups and the consensus of a read track, and a separator. `phase` shows if the reads are in
 /// groups by haplotype. Reads without haplotypes have no item for groups.
 pub fn reads(phase: Option<bool>, consensus: bool) -> Vec<Item> {
     let choice = |words: &str, act, chosen| Item::Choice {
@@ -231,7 +231,7 @@ pub fn arranged(choice: &Choice) -> Vec<Item> {
 }
 
 /// The colors of a track, and a separator. A track whose file has colors can show them, and
-/// `file` tells if it does.
+/// `file` shows if it does.
 pub fn colors(file: Option<bool>, hue: Hue) -> Vec<Item> {
     let mut items = Vec::new();
     if let Some(chosen) = file {

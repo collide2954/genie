@@ -43,7 +43,7 @@ pub fn question(name: &str) -> String {
 }
 
 /// The places in an answer with its status. Each place comes one time, in the order of the
-/// answer. Ensembl tells why it does not know a name, and that text is the error.
+/// answer. Ensembl explains why it does not know a name, and that text is the error.
 pub fn answer(status: u16, text: &str) -> Result<Vec<Site>, String> {
     let parsed = json::parse(text);
     if status != 200 {

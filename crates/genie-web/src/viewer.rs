@@ -471,8 +471,8 @@ impl Viewer {
     }
 
     /// Sets the sample table of the viewer from its options in JSON and the bytes of its file,
-    /// plain or gzip. The name of the file tells a PLINK file from a table with a header, as in the
-    /// app.
+    /// plain or gzip. The name of the file separates a PLINK file from a table with a header, as in
+    /// the app.
     pub fn samples(&mut self, options: &str, bytes: &[u8]) -> Result<(), String> {
         let options = json::parse(options)
             .map_err(|error| format!("The options of the sample table are not JSON. {error}"))?;
@@ -1500,7 +1500,7 @@ fn info_value<'a>(info: &'a str, key: &str) -> Option<&'a str> {
 pub(crate) fn not_a_color(name: &str) -> String {
     format!("\"{name}\" is not a color. The colors are blue, green, orange, vermillion and purple.")
 }
-/// Tells if a region is in view or at an edge of the view.
+/// Checks if a region is in view or at an edge of the view.
 fn overlaps(span: Region, visible: Region) -> bool {
     span.start() <= visible.end() && span.end() >= visible.start()
 }
@@ -2056,7 +2056,7 @@ mod tests {
         chr17\t1009\tv2\tA\tT\t.\tPASS\t.\tGT\t./.\t0/1\t0/1\n";
 
     /// A VCF track with samples has a row for the calls of each sample, as in the app. The mode
-    /// sets the height of the rows, and the card of a row tells the call of its sample.
+    /// sets the height of the rows, and the card of a row shows the call of its sample.
     #[test]
     fn variant_tracks_show_a_row_for_the_calls_of_each_sample() {
         let mut calls = viewer();
@@ -2192,7 +2192,7 @@ mod tests {
     const PARENTS: &str = "sample\tFather\tMother\nNA1\tNA2\tNA3\nNA2\t\t\nNA3\t\t\n";
 
     /// The parents in a sample table give the trios of a VCF track, as in the app. A frame shows
-    /// around a call that the parents cannot give, the cards tell the inheritance, and a filter
+    /// around a call that the parents cannot give, the cards show the inheritance, and a filter
     /// can keep the de novo variants.
     #[test]
     fn sample_tables_with_parents_check_the_calls_of_children() {
@@ -3187,7 +3187,7 @@ mod tests {
         chr17\t1010\tv2\tA\tG\t.\tPASS\tAF=0.01;IMPACT=LOW\n\
         chr17\t1020\tv3\tA\tG\t.\tPASS\tAF=0.2;IMPACT=HIGH\n";
 
-    /// Two BED12 features with a 13th column that tells whether they code.
+    /// Two BED12 features with a 13th column that shows whether they code.
     const CODING: &str = "chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n\
         chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n";
 

@@ -9,7 +9,7 @@ use crate::Error;
 use crate::bgzf::Bgzf;
 use crate::tabix::Index;
 
-/// The rows that tell which columns hold numbers.
+/// The rows that show which columns hold numbers.
 const SAMPLE: usize = 100;
 
 /// The columns of a table.

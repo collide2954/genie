@@ -194,7 +194,7 @@ const MOVE: i32 = 5;
 
 /// The place of each amino acid in its chain. The numbers of a file can have letters, as in 60A,
 /// and can jump, because they follow the numbers of a related protein. So the next amino acid is
-/// the neighbor in space. In a gap, the numbers tell how many amino acids are missing.
+/// the neighbor in space. In a gap, the numbers show how many amino acids are missing.
 fn steps(residues: &[Residue]) -> Vec<i64> {
     let mut found: Vec<i64> = vec![0; residues.len()];
     for (index, pair) in residues.windows(2).enumerate() {
@@ -712,13 +712,13 @@ mod tests {
         let found: Vec<i64> = (0..40).collect();
         assert_eq!(steps(&own.residues), found);
         assert_eq!(runs(own, PROTEIN), [(0, 11, 40)]);
-        // In a gap, the numbers tell what is missing. There is one step or more.
+        // In a gap, the numbers show what is missing. There is one step or more.
         let gaps = chain(&[(5, "AA"), (10, "AA"), (3, "A"), (3, "A")]);
         assert_eq!(steps(&gaps.residues), [0, 1, 5, 6, 7, 8]);
         assert_eq!(steps(&[]), []);
     }
 
-    /// The numbers can also tell too many or too few amino acids for a gap.
+    /// The numbers can also show too many or too few amino acids for a gap.
     #[test]
     fn each_side_of_a_gap_finds_its_place() {
         for second in [28, 31, 34] {
@@ -796,7 +796,7 @@ mod tests {
         assert!(start.elapsed().as_secs() < 5);
     }
 
-    /// A protein can have a domain two times. The numbers of the file tell which one it is. Else it
+    /// A protein can have a domain two times. The numbers of the file show which one it is. Else it
     /// is the first one.
     #[test]
     fn repeated_domains_keep_their_numbers() {
@@ -807,7 +807,7 @@ mod tests {
         assert_eq!(own(100), [(0, 2, 13)]);
     }
 
-    /// A repeat of one amino acid has no seed, so only the numbers of the file tell its place.
+    /// A repeat of one amino acid has no seed, so only the numbers of the file show its place.
     #[test]
     fn seeds_are_at_few_places() {
         let place = |count: usize, first: i32| {

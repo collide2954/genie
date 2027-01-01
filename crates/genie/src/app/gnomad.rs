@@ -14,7 +14,7 @@ use crate::reference::Reference;
 
 /// The most alleles of a variant that genie asks gnomAD about.
 pub(super) const ALLELES: usize = 3;
-/// The lengths of chromosome 1 in hg38, hg19 and hs1, which tell a human reference that has no
+/// The lengths of chromosome 1 in hg38, hg19 and hs1, which identify a human reference that has no
 /// genome name.
 const GRCH38: u64 = 248_956_422;
 const GRCH37: u64 = 249_250_621;

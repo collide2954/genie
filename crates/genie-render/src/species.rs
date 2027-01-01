@@ -29,7 +29,7 @@ const LIGHTEST: f32 = 10.0;
 const UNLIKE: f32 = 0.4;
 /// Grays go in steps of this size, so that neighbor columns can be one bar.
 const STEP: f32 = 5.0;
-/// The fewest bases that tell how like the reference a species is. A column with fewer bases also
+/// The fewest bases that show how like the reference a species is. A column with fewer bases also
 /// counts the bases near it.
 const NEAR: u64 = 20;
 

@@ -1,5 +1,5 @@
 //! The table of the expression of the two alleles of each gene, under the tracks. The reads of an
-//! RNA track over the heterozygous SNVs of a sample tell which allele they come from.
+//! RNA track over the heterozygous SNVs of a sample show which allele they come from.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -891,7 +891,7 @@ pub(super) mod tests {
         assert!(text.contains("\tref and alt at 5101\t6\t6\t"), "{text}");
     }
 
-    /// Another sample, the names of genes or another filter count the reads again. The words tell
+    /// Another sample, the names of genes or another filter count the reads again. The words show
     /// what is missing.
     #[test]
     fn the_sample_and_the_names_change_the_rows() {

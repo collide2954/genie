@@ -279,7 +279,7 @@ pub fn group_lines(arrangement: &Arrangement, variant: &Variant) -> Vec<String> 
     lines
 }
 
-/// The lines of the card of a child in a trio. Each tells what the calls of its parents say about
+/// The lines of the card of a child in a trio. Each shows what the calls of its parents say about
 /// its call, as "De novo: father homozygous reference, mother homozygous reference". A row of more
 /// than one sample has no lines.
 pub fn trio_lines(trios: &[Trio], members: &[usize], variant: &Variant) -> Vec<String> {
@@ -977,7 +977,7 @@ mod tests {
         );
     }
 
-    /// The card of a child tells what the calls of its parents say about its call. A row of more
+    /// The card of a child shows what the calls of its parents say about its call. A row of more
     /// than one sample has no such lines.
     #[test]
     fn trio_lines_tell_the_calls_of_the_parents() {

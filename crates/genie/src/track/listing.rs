@@ -36,7 +36,7 @@ pub fn within(
 }
 
 /// Gives each variant with its contig to `take`, in the order of the assembly. The work ends when
-/// `take` wants no more variants. The answer tells whether that was so.
+/// `take` wants no more variants. The answer shows whether that was so.
 pub fn each(
     (variants, keep): (&Input, &Keep),
     reference: &Reference,

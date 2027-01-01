@@ -241,7 +241,7 @@ fn record(
 }
 
 /// The calls of the samples, from their GT field. The numbers of the alleles come too when the
-/// calls do not tell how often a sample has each of the `several` alternate alleles.
+/// calls do not show how often a sample has each of the `several` alternate alleles.
 fn genotypes(
     bytes: &[u8],
     (formats, samples): (u32, u32),

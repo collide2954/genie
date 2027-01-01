@@ -526,7 +526,7 @@ mod tests {
             ("L N S 3 R", 10),
         ]);
         assert_eq!(odd[0].0, [vec![0, 0, 2, 3], vec![3]], "{odd:?}");
-        // Nothing tells which of the two chromosomes has the copy.
+        // Nothing shows which of the two chromosomes has the copy.
         let open = pairs(&[("L N", 10), ("N 0 A", 20), ("N 1 A", 10), ("N S 3 R", 20)]);
         assert!(open[0].1 < 0.9, "{open:?}");
         // No copy stands at the place of the pseudogene.

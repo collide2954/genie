@@ -73,7 +73,7 @@ fn escaped(text: &str) -> String {
     out
 }
 
-/// The words for an answer with a fault. Servers tell the fault in JSON.
+/// The words for an answer with a fault. Servers describe the fault in JSON.
 fn fault(url: &Url, status: u16, body: &[u8]) -> Error {
     let place = url.shown();
     if matches!(status, 401 | 403) {

@@ -258,7 +258,7 @@ fn species_rows(dialog: &SpeciesDialog, track: &Track) -> Column<'static, Messag
     rows
 }
 
-/// The card of a species at a point of its track. It tells what the species has there, and how
+/// The card of a species at a point of its track. It shows what the species has there, and how
 /// much of the view aligns.
 pub(super) fn detail(
     track: &Track,

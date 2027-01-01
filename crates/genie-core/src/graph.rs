@@ -89,7 +89,7 @@ pub struct Bubbles {
     /// The contig of each walk of the reference, with the first and the last site of it.
     contigs: Vec<(String, [usize; 2])>,
     sites: Vec<Site>,
-    /// The longest span of a site, which tells how far to look back.
+    /// The longest span of a site, which sets how far to look back.
     longest: u64,
     /// For each haplotype and each walk of the reference, the alleles and the parts it covers.
     takes: HashMap<(usize, usize), (Vec<Take>, Vec<Cover>)>,
@@ -176,9 +176,9 @@ impl Graph {
         }
     }
 
-    /// Finds the bubbles on the walks of a haplotype that is the reference. `same` tells whether two
-    /// ways have the same bases. Such ways are one allele, and a way with the bases of the reference
-    /// is the reference.
+    /// Finds the bubbles on the walks of a haplotype that is the reference. `same` checks whether
+    /// two ways have the same bases. Such ways are one allele, and a way with the bases of the
+    /// reference is the reference.
     pub fn bubbles(&self, reference: usize, same: impl Fn(&[Step], &[Step]) -> bool) -> Bubbles {
         let walks = self.walks.iter().enumerate();
         let own: Vec<(usize, &Walk)> = walks

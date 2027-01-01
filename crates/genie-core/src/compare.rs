@@ -73,7 +73,7 @@ impl Copies {
         Self { least, most }
     }
 
-    /// Tells if two genotypes can have the same number of copies.
+    /// Checks if two genotypes can have the same number of copies.
     fn fits(self, other: Self) -> bool {
         self.least <= other.most && other.least <= self.most
     }
@@ -90,7 +90,7 @@ pub struct Difference {
     pub there: Copies,
 }
 
-/// What the comparison tells of a variant.
+/// The result of the comparison for a variant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub outcome: Outcome,
@@ -185,7 +185,7 @@ fn edits(variant: &Variant) -> Vec<(u8, Edit)> {
 /// Reads the bases of a region of the reference, or nothing when that fails.
 pub type Bases<'a> = &'a mut dyn FnMut(Region) -> Option<Vec<u8>>;
 
-/// Tells if two insertions or two deletions of the same length give the same sequence. The first
+/// Checks if two insertions or two deletions of the same length give the same sequence. The first
 /// one is not after the second one. They do so when the reference bases between them repeat the
 /// bases of the first one. The bases of the second one then continue the repeat.
 fn same(first: &Edit, second: &Edit, bases: Bases<'_>) -> bool {
@@ -263,7 +263,7 @@ impl<'a> Large<'a> {
         })
     }
 
-    /// Tells if two structural variants with near starts are the same one. They have the same
+    /// Checks if two structural variants with near starts are the same one. They have the same
     /// type, and the shorter one has 70 % or more of the length of the longer one. The other ends
     /// of two breakends are near too.
     fn fits(&self, other: &Self) -> bool {
@@ -296,8 +296,8 @@ struct Files<'a> {
 }
 
 impl Files<'_> {
-    /// What the changes of a record tell. Nothing for a record that the other file does not have
-    /// when no sample has its alleles.
+    /// The result for the changes of a record. Nothing for a record that the other file does not
+    /// have when no sample has its alleles.
     fn judge(&self, pairs: &[Pair<'_>]) -> Option<Found> {
         let shared = pairs.iter().any(|(_, _, theirs)| !theirs.is_empty());
         let mut differences = self.samples.iter().filter_map(|&(own, other)| {
@@ -369,7 +369,7 @@ pub fn mark(
     }
 }
 
-/// What the comparison tells of each variant of the first file.
+/// The result of the comparison for each variant of the first file.
 fn compare(files: &Files<'_>, bases: Bases<'_>) -> Vec<Option<Found>> {
     let own: Vec<Vec<(u8, Edit)>> = files.mine.iter().map(edits).collect();
     let other: Vec<Vec<(u8, Edit)>> = files.theirs.iter().map(edits).collect();
@@ -428,7 +428,7 @@ fn compare(files: &Files<'_>, bases: Bases<'_>) -> Vec<Option<Found>> {
         .collect()
 }
 
-/// What the structural variants of the other file near a structural variant tell. The nearest one
+/// The result for a structural variant from those near it in the other file. The nearest one
 /// with the same genotypes comes first, then the nearest one.
 fn nearest(
     files: &Files<'_>,

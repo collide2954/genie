@@ -721,7 +721,7 @@ impl Index {
     }
 
     /// Takes the fields from the autoSql of the file. Old files can give 0 as the number of BED
-    /// fields, and the autoSql then tells it.
+    /// fields, and the autoSql then has it.
     fn declare(&mut self, auto_sql: &str) {
         let declared = declared(auto_sql);
         let counted = bed_fields(&declared);
@@ -1413,7 +1413,7 @@ mod tests {
         );
     }
 
-    /// Old bigBed files can give 0 as the number of BED fields. The autoSql then tells it.
+    /// Old bigBed files can give 0 as the number of BED fields. The autoSql then has it.
     #[test]
     fn files_without_the_number_of_bed_fields_count_them_in_the_auto_sql() {
         use genie_core::Region;

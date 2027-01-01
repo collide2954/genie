@@ -96,7 +96,7 @@
     check.equal('keys in the fields do not zoom the view', viewer.locus(), 'chr17:1,001-1,200');
     range('4', 'many');
     check.truthy('wrong numbers keep the menu open', menu(), 'no menu');
-    check.equal('the menu tells what the fields need', menu().querySelector('.wrong').textContent,
+    check.equal('the menu shows what the fields need', menu().querySelector('.wrong').textContent,
       'Type two numbers, with the maximum larger than the minimum.');
     check.equal('wrong numbers leave the range', ranges(), '0-4, 0-12.5');
     range('0.5', '1,000');

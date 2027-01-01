@@ -1511,7 +1511,7 @@ pub(super) fn is_waiting(session: &Session, track: &Track, panel: usize) -> bool
 }
 
 /// The features of a track in their rows, with names of a size. With `repack` on, the rows are
-/// packed again for the view. A note tells when some rows do not show.
+/// packed again for the view. A note shows when some rows do not show.
 fn features_body(
     viewport: Viewport,
     track: &Track,

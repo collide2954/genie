@@ -1,12 +1,12 @@
 //! Trios of a family, which are a child and its two parents among the samples of a file. Their
-//! calls tell if the child can have its alleles from its parents.
+//! calls show if the child can have its alleles from its parents.
 
 use std::collections::HashMap;
 
 use crate::samples::Table;
 use crate::variant::Call;
 
-/// The sex of a child, which tells what parent gives the X chromosome.
+/// The sex of a child, which decides what parent gives the X chromosome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sex {
     Unknown,

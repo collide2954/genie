@@ -59,7 +59,7 @@
     return new Promise((done) => setTimeout(done, 200));
   }).then(() => {
     const words = root('first').querySelector('.hint').textContent;
-    check.truthy('a hint tells how the copy went', /^Link copied$|did not copy/.test(words), words);
+    check.truthy('a hint shows how the copy went', /^Link copied$|did not copy/.test(words), words);
   }).catch((error) => {
     check.fail('links show their place', error);
   }).then(check.done);

@@ -547,7 +547,7 @@ mod tests {
         );
     }
 
-    /// The images without a track are saved, but the exit code tells that something is missing.
+    /// The images without a track are saved, but the exit code shows that something is missing.
     #[test]
     fn snapshots_without_a_track_count_it() {
         let scratch = Scratch::new("snapshot-missing");

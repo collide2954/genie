@@ -43,7 +43,7 @@ fn middle(viewport: Viewport, position: u64) -> f32 {
 }
 
 /// The lane of the fractions of a sample, with its label, such as "B-allele frequency ·
-/// NA12878", and the size of its labels. Without fractions, the lane tells to zoom in.
+/// NA12878", and the size of its labels. Without fractions, the lane asks to zoom in.
 pub fn lane(
     viewport: Viewport,
     fractions: Option<&[Fraction]>,
@@ -244,7 +244,7 @@ mod tests {
         assert!((found[2].1 - top(0.0)).abs() < 1e-4);
     }
 
-    /// A crowded view tells how many sites are at each height. The first column has 600 sites, of
+    /// A crowded view shows how many sites are at each height. The first column has 600 sites, of
     /// which 30 are at 0.5 and 6 at 0. The other column has 10 sites at 0.5.
     #[test]
     fn crowded_views_show_the_share_of_the_sites_at_each_height() {

@@ -1105,7 +1105,7 @@ ORIGIN
         );
     }
 
-    /// The first line tells the name and the length of a record without a sequence.
+    /// The first line has the name and the length of a record without a sequence.
     #[test]
     fn records_can_come_without_a_sequence() {
         let text = "LOCUS       NC_000001    120 bp    DNA     linear   VRL 01-JAN-2020\n//\n\

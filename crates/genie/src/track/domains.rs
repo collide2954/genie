@@ -49,7 +49,7 @@ pub const NO_GENES: &str =
 pub const NO_MATCH: &str = "No transcript in view has a protein of this file. genie compares protein IDs and transcript IDs without their versions.";
 
 /// True for the names that only the output of `pfam_scan.pl` has, which are `.pfam`, `.pfamscan`
-/// and `.out`, also compressed. For `.tsv` and `.txt` files, their first lines tell whether they
+/// and `.out`, also compressed. For `.tsv` and `.txt` files, their first lines show whether they
 /// are domain files.
 pub fn is_name(name: &str) -> bool {
     inner_extension(name, &["pfam", "pfamscan", "out"])

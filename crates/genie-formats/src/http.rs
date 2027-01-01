@@ -197,7 +197,7 @@ pub fn post(url: &Url, kind: &str, body: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 /// Posts a question to a server that can take up to `wait` for its answer. The question has a
-/// connection of its own. The status comes with the body, because a server can tell in the body
+/// connection of its own. The status comes with the body, because a server can explain in the body
 /// why it does not answer.
 pub fn question(
     url: &Url,
@@ -216,8 +216,9 @@ pub fn question(
 }
 
 /// Asks a server for all of an answer, with some headers, and gives the status and the body. The
-/// answer can have `most` bytes. The status comes with the body, because a server can tell in the
-/// body why it does not answer. The headers do not go to another server that the first one names.
+/// answer can have `most` bytes. The status comes with the body, because a server can explain in
+/// the body why it does not answer. The headers do not go to another server that the first one
+/// names.
 pub fn ask(url: &Url, headers: &[(String, String)], most: u64) -> Result<(u16, Vec<u8>), Error> {
     let mut current = url.clone();
     let mut headers = headers.to_vec();

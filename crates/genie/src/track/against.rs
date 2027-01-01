@@ -110,10 +110,10 @@ impl Rival {
         })
     }
 
-    /// The variants of a region in the file of the track, with what the comparison tells of each
-    /// one. The same change can have another place in the other file, so genie reads both files
-    /// `REACH` bases farther on each side. A long INFO keeps the fields with the `names`. `read`
-    /// returns bases of the contig.
+    /// The variants of a region in the file of the track, with the result of the comparison for
+    /// each one. The same change can have another place in the other file, so genie reads both
+    /// files `REACH` bases farther on each side. A long INFO keeps the fields with the `names`.
+    /// `read` returns bases of the contig.
     pub fn variants(
         &self,
         source: &Source,

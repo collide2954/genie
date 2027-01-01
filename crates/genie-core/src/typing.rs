@@ -613,7 +613,7 @@ fn doubt(typed: &Typed, is_noisy: bool) -> Option<Doubt> {
         .then(|| Doubt::Filter(strand.to_owned()))
 }
 
-/// The region whose reads tell the alleles of a gene, with room for the bases around the changes.
+/// The region whose reads show the alleles of a gene, with room for the bases around the changes.
 pub fn region(gene: &Gene, transcript: Option<&Feature>) -> Region {
     let own = crate::shown::region(gene);
     transcript.map_or(own, |transcript| own.hull(transcript.span()))
@@ -684,7 +684,7 @@ fn noise(reads: &[&Alignment]) -> f64 {
     gaps as f64 / bases.max(1) as f64
 }
 
-/// What the reads of a sample tell of a gene.
+/// The genotypes of a gene in the reads of a sample.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Genotypes {
     /// The changes of the gene, and the other variants of the reads.
@@ -1559,7 +1559,7 @@ mod tests {
         }));
     }
 
-    /// Reads with many wrong gaps tell of the known changes only.
+    /// Reads with many wrong gaps show the known changes only.
     #[test]
     fn noisy_reads_show_known_changes_only() {
         // An error at eight places of 500 bases, outside of the exon.
@@ -1692,7 +1692,7 @@ mod tests {
         assert_eq!(found, [0]);
         let many: Vec<Seen> = (0..20).map(|number| seen(number % 2)).collect();
         assert_eq!(genotype(&many, &alleles, 3.0, 1).0, [0, 1]);
-        // Reads without one of the alleles tell nothing, however many they are.
+        // Reads without one of the alleles show nothing, however many they are.
         let nothing = Seen {
             allele: None,
             ..seen(0)

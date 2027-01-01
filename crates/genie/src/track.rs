@@ -1201,7 +1201,7 @@ fn groups_of(
 }
 
 /// The rows of some reads of a pile, and the first row and the name of each group. The names of
-/// epialleles tell about these reads and the CpGs of a region.
+/// epialleles describe these reads and the CpGs of a region.
 fn pack(
     reads: &[Read],
     members: &[usize],
@@ -1575,7 +1575,7 @@ impl Pile {
     }
 
     /// The first row and the name of each group of the loaded reads, for a view of them. The name
-    /// of an epiallele tells about the reads and the CpGs in the view, so it follows the view.
+    /// of an epiallele describes the reads and the CpGs in the view, so it follows the view.
     pub fn groups_in(&self, visible: Region) -> Cow<'_, [(usize, String)]> {
         if !matches!(self.grouping, Grouping::Epiallele(_)) {
             return self.groups.as_slice().into();
@@ -3662,7 +3662,7 @@ pub fn with_ld(loaded: Loaded, samples: Option<&[usize]>) -> Loaded {
 pub const REVIEW: &str = "Review";
 /// The name of the field of the review note of a variant.
 pub const REVIEW_NOTE: &str = "Review note";
-/// The name of the field that tells whether the other file of a comparison has a variant.
+/// The name of the field that shows whether the other file of a comparison has a variant.
 pub const COMPARISON: &str = "Comparison";
 
 /// The rules of a filter with the labels of the fields of a track. A rule that names an INFO key
@@ -4020,8 +4020,8 @@ impl Keep {
         self.rival.as_ref().map(|(rival, _)| rival)
     }
 
-    /// The variants of a region of a file, with what the comparison tells of them when the filter
-    /// has a rule on it.
+    /// The variants of a region of a file, with the result of the comparison for them when the
+    /// filter has a rule on it.
     pub(super) fn variants(
         &self,
         source: &Source,
@@ -4043,7 +4043,7 @@ impl Keep {
         })
     }
 
-    /// Tells whether a variant stays. The contig has its name in the file.
+    /// Checks whether a variant stays. The contig has its name in the file.
     pub fn judge(&self, source: &Source, contig: &str) -> impl Fn(&Variant) -> bool {
         let trios = trio::on(contig, &self.trios);
         move |variant| {
@@ -6892,7 +6892,8 @@ ORIGIN
             .collect()
     }
 
-    /// Juicer and `HiCCUPS` write their loops to `.txt` files, so their header line tells them.
+    /// Juicer and `HiCCUPS` write their loops to `.txt` files, so their header line identifies
+    /// them.
     #[test]
     fn loop_lists_in_text_files_open_as_links() {
         let scratch = Scratch::new("loop-lists");

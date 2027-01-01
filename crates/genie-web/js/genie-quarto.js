@@ -88,7 +88,7 @@
     }
     const elements = Array.from(scripts.keys());
     const viewers = new Map();
-    // Opens the viewer of an element once, and gives the viewer. The element of the viewer tells
+    // Opens the viewer of an element once, and gives the viewer. The element of the viewer informs
     // the page about a new locus with a genie-locus event.
     const open = (element) => {
       if (!viewers.has(element)) {

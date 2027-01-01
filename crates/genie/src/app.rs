@@ -8615,7 +8615,7 @@ ORIGIN
     }
 
     /// The consensus of each haplotype has a lane between the coverage and the reads. The card of
-    /// a lane tells what most reads of the haplotype have.
+    /// a lane shows what most reads of the haplotype have.
     #[test]
     fn each_haplotype_shows_its_consensus_in_a_lane() {
         let mut genie = with_consensus();
@@ -8737,7 +8737,7 @@ ORIGIN
         let mut genie = Genie::default();
         let _ = genie.update(Message::Opened(Ok(Arc::new(reference))));
         add_consensus(&mut genie);
-        // The chr1 of the read file is shorter, and genie tells so.
+        // The chr1 of the read file is shorter, and genie reports it.
         genie.notice = None;
         go(&mut genie, "chr1:1-30,000");
         let _ = genie.update(Message::Consensus(Agreeing::Save(0)));
@@ -9016,7 +9016,7 @@ ORIGIN
         }
     }
 
-    /// The names of epialleles tell about the reads and the CpGs in view. Four reads have
+    /// The names of epialleles describe the reads and the CpGs in view. Four reads have
     /// methylated calls at the CpGs 1 and 5 only. One of the four ends before the CpG 13.
     #[test]
     fn names_of_epialleles_follow_the_view() {
@@ -9529,7 +9529,7 @@ ORIGIN
             "reads.bam can be for another genome, with its data at wrong places here. Its chr1 \
              has 1,200 bases, and chr1 of the open genome has 1,000."
         );
-        // Without a length in the file, genie cannot tell.
+        // Without a length in the file, genie cannot compare it.
         let mut genie = opened();
         let _ = genie.update(Message::TrackOpened(Ok(reads(0))));
         assert!(genie.notice.is_none());
@@ -10047,7 +10047,7 @@ ORIGIN
     }
 
     /// A domain track puts the domains of its file on the transcripts of the gene tracks in
-    /// view. It tells when no gene track is open, and when no transcript in view has a protein
+    /// view. It reports when no gene track is open, and when no transcript in view has a protein
     /// of its file.
     #[test]
     fn domain_tracks_follow_the_transcripts_of_the_gene_tracks() {

@@ -326,7 +326,7 @@ impl Genie {
 }
 
 /// The rows of the motifs that the search finds, with picked ones in the color of a choice. It
-/// also tells whether the search finds more motifs than the list shows.
+/// also shows whether the search finds more motifs than the list shows.
 fn motif_rows(dialog: &MotifDialog) -> (Column<'static, Message>, bool) {
     let query = dialog.query.trim().to_lowercase();
     let found: Vec<usize> = (0..dialog.set.motifs.len())

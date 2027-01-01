@@ -45,7 +45,7 @@ pub fn is_plink(name: &str) -> bool {
     })
 }
 
-/// Reads a sample table. The name of the file tells a PLINK file from a table with a header.
+/// Reads a sample table. The name of the file separates a PLINK file from a table with a header.
 pub fn read(reader: impl BufRead, name: &str) -> Result<Table, Error> {
     if is_plink(name) {
         plink(reader)
@@ -139,7 +139,7 @@ fn delimited(reader: impl BufRead) -> Result<Table, Error> {
     Ok(table(parsed, sample))
 }
 
-/// The most rows that tell if a column has barcodes.
+/// The most rows that show if a column has barcodes.
 const BARCODE_ROWS: usize = 100;
 
 /// Reads a table of the cells of a single-cell data set, as the meta.data of Seurat or the obs

@@ -41,7 +41,7 @@
   });
   until(() => host('genie-1') && told !== '').then(() => {
     check.equal('the viewer far below waits', host('genie-2'), null);
-    check.equal('the element tells the page its locus', told, 'chr17:1,001-1,040');
+    check.equal('the element reports its locus to the page', told, 'chr17:1,001-1,040');
     check.equal('the viewer has the light theme', host('genie-1').classList.contains('genie-dark'), false);
     document.body.classList.replace('quarto-light', 'quarto-dark');
     return until(() => host('genie-1').classList.contains('genie-dark'));

@@ -932,7 +932,7 @@ mod tests {
         check(&own.model().origins(), &[7.0, -7.0, 0.0, 0.0, 0.0]);
         let model = own.model();
         check(&[model.tells(0, 0), model.tells(0, 1)], &[3.5, -3.5]);
-        // A text that neither of the two genes has tells nothing.
+        // A text that neither of the two genes has shows nothing.
         check(
             &[model.tells(2, 0), model.tells(2, 1), model.tells(2, 2)],
             &[3.5, -3.5, 0.0],
@@ -954,7 +954,7 @@ mod tests {
         for (found, expected) in counts.iter().zip([first, second, third, fourth, [0.0; 3]]) {
             check(found, &expected);
         }
-        // A telling column does not tell the origin of its own sights.
+        // A telling column does not show the origin of its own sights.
         let origins = model.origins();
         check(
             &model.counts(&origins, 0, 1),

@@ -103,7 +103,7 @@ fn variants_come_from_an_htsget_server() {
     assert_eq!(ids, ["rs1"]);
     track.options.baf = Some(0);
     assert!(load(&track, 0, 1_000).fractions.is_some());
-    // The server gives no counts, so a view wider than 1 Mb tells to zoom in.
+    // The server gives no counts, so a view wider than 1 Mb asks to zoom in.
     let Format::Variants(file) = &source.format else {
         panic!("expected variants");
     };

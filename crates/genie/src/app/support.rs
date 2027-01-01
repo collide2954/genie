@@ -1,5 +1,5 @@
 //! The table of the reads that have each variant of a variant track, under the tracks. Each read
-//! track has a column. With a track of a normal sample, the table tells which variants are only in
+//! track has a column. With a track of a normal sample, the table shows which variants are only in
 //! the other samples, as in a tumor.
 
 use std::fmt::Write as _;
@@ -33,7 +33,7 @@ use crate::{font, style};
 const NO_READS: &str = "Open a BAM or CRAM file to see its reads at the variants.";
 const NO_VARIANTS: &str = "The file has no variant with bases that passes the filter.";
 const NONE_ONLY: &str = "No variant is only in the other samples.";
-/// The words in the name of a track that tell the normal sample.
+/// The words in the name of a track that mark the normal sample.
 const NORMAL_WORDS: [&str; 4] = ["normal", "germline", "control", "blood"];
 /// The most tracks that the bar has a button for.
 const CHOICES: usize = 4;
@@ -94,7 +94,7 @@ impl Drop for SupportTable {
     }
 }
 
-/// The read track whose name tells that it is of a normal sample.
+/// The read track whose name shows that it is of a normal sample.
 fn guess(session: &Session) -> Option<u64> {
     let normal = |track: &&Track| {
         let name = track.name.to_lowercase();

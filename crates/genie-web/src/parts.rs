@@ -1,5 +1,5 @@
 //! The parts of a file on a web server that a page has. A reader of the file stops at a part that
-//! the page does not have. The parts then tell which bytes to ask the server for. They come in
+//! the page does not have. The parts then show which bytes to ask the server for. They come in
 //! whole blocks, as in the app.
 
 use std::cell::Cell;
@@ -24,7 +24,7 @@ pub type Part = (u64, u64);
 pub struct Parts {
     /// The blocks that the page has, by their numbers in the file.
     blocks: BTreeMap<u64, Vec<u8>>,
-    /// The size of the file, when an answer told it.
+    /// The size of the file, when an answer had it.
     size: Option<u64>,
     /// The numbers of the blocks that the current read asked for.
     needed: BTreeSet<u64>,
@@ -120,7 +120,7 @@ impl Parts {
             .collect()
     }
 
-    /// Keeps the answer to the request for a part. An answer that is shorter than the part tells
+    /// Keeps the answer to the request for a part. An answer that is shorter than the part shows
     /// that the file ends there.
     pub fn give(&mut self, (start, end): Part, bytes: &[u8]) {
         self.close((start, end));
@@ -265,7 +265,7 @@ mod tests {
     }
 
     /// A reader that goes on gets twice as many blocks each time. A request asks for at most 16 of
-    /// them. An answer that is too short tells where the file ends.
+    /// them. An answer that is too short shows where the file ends.
     #[test]
     fn a_reader_that_goes_on_gets_more_blocks_at_once() {
         let file = file(40, 100);
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(settle(&mut parts, &file, all), (file, Vec::new()));
     }
 
-    /// A file that ends at the end of a block tells its end with an empty answer.
+    /// A file that ends at the end of a block shows its end with an empty answer.
     #[test]
     fn a_file_can_end_with_a_block() {
         let file = file(1, 0);

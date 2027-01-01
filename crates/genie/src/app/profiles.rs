@@ -484,7 +484,7 @@ impl Genie {
         self.store_setups()
     }
 
-    /// Keeps an own profile in its file. Returns false, and tells why, when this fails.
+    /// Keeps an own profile in its file. Returns false, and shows why, when this fails.
     fn keep_profile(&mut self, profile: Profile) -> bool {
         let name = profile.name.clone();
         let kept = self.setups.keep(profile, paths::config_dir().as_deref());
@@ -516,7 +516,7 @@ impl Genie {
             return;
         };
         let (name, file) = (profile.name.clone(), file_name(path));
-        // Others can read the names and the addresses of the tracks, so the line tells of them.
+        // Others can read the names and the addresses of the tracks, so the line names them.
         let with = match profile.count() {
             0 => String::new(),
             1 => " with the name and the address of 1 track".to_owned(),
@@ -726,7 +726,7 @@ mod tests {
         assert!(names(&genie).is_empty(), "they are of another genome");
     }
 
-    /// The profile in use tells which tracks it has for a new genome, and a click adds them.
+    /// The profile in use shows which tracks it has for a new genome, and a click adds them.
     #[test]
     fn nothing_comes_from_the_web_before_a_click() {
         let mut genie = Genie::default();

@@ -13,7 +13,7 @@ use crate::tandem::Places;
 const SIDES: [u64; 2] = [120_000, 150_000];
 /// The bases of a part of a side. The median of all parts does not depend on a few of them.
 const PART: u64 = 1_000;
-/// The least depth of a chromosome that tells the number of copies.
+/// The least depth of a chromosome that shows the number of copies.
 const LEAST_DEPTH: f64 = 4.0;
 /// The most copies of both genes together.
 const MOST: usize = 10;
@@ -368,7 +368,7 @@ mod tests {
                 vec![Some(1), Some(1), None, Some(1)],
                 // The two places of the first stretch do not agree.
                 vec![Some(0), Some(1), Some(1), Some(1)],
-                // The text of a change tells no gene.
+                // The text of a change names no gene.
                 vec![Some(2), Some(2), Some(2), Some(1)],
                 vec![None, None, Some(0), Some(1)],
             ],

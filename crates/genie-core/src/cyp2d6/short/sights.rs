@@ -425,7 +425,7 @@ mod tests {
         let text = |column: usize, bases: &[u8]| columns.all[column].text(bases);
         assert_eq!(text(0, b"acct"), Some(0));
         assert_eq!(text(0, b"ACT"), Some(1));
-        // The number of bases tells the text when only one has that many.
+        // The number of bases shows the text when only one has that many.
         assert_eq!(text(0, b"GCCT"), Some(0));
         assert_eq!(text(0, b"ACG"), Some(1));
         assert_eq!(text(0, b"AC"), None);

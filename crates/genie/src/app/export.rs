@@ -208,7 +208,7 @@ impl Genie {
     }
 
     /// Saves a scene of the width of the tracks as an image, with a title and a locus over it. The
-    /// name of the file tells the type of the image.
+    /// name of the file sets the type of the image.
     pub(super) fn save_scene(
         &mut self,
         path: PathBuf,

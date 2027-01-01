@@ -410,7 +410,7 @@ fn read_to<R: BufRead>(
         segments.found.graph = Graph {
             lengths,
             references: references(&graph.haplotypes, &segments.references),
-            // The walks tell all that the links do.
+            // The walks show all that the links do.
             links: Vec::new(),
             ..graph
         };
@@ -800,7 +800,7 @@ mod tests {
         assert!(line.contains(">19>20\tGT"), "{line}");
     }
 
-    /// The header names the samples of the references. Else their names tell it.
+    /// The header names the samples of the references. Else their names show it.
     #[test]
     fn headers_name_the_references() {
         let walks = WALKS.replace("RS:Z:GRCh38 CHM13", "RS:Z:HG002");

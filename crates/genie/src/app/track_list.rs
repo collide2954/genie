@@ -95,7 +95,7 @@ pub(super) struct TrackList {
 }
 
 /// A track row of the panel, with a track, its name and color, and the track that it overlays.
-/// It also tells whether the track is in a folder.
+/// It also shows whether the track is in a folder.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Row {
     pub(super) id: u64,
@@ -109,7 +109,7 @@ pub(super) struct Row {
 /// A row of the panel.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Item {
-    /// A folder, with its name and the number of its tracks. It also tells whether all its tracks
+    /// A folder, with its name and the number of its tracks. It also shows whether all its tracks
     /// are hidden, and whether its rows are folded.
     Folder {
         name: String,

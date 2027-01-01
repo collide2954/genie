@@ -58,7 +58,7 @@
     });
     return other.ready.then(() => 'shown', (fault) => fault.message);
   }).then((words) => {
-    check.truthy('the file of a map tells how to make a cut', /Make the cut with genie page/.test(words), words);
+    check.truthy('the file of a map explains how to make a cut', /Make the cut with genie page/.test(words), words);
   }).catch((error) => {
     check.fail('the page shows a map and links', error);
   }).then(check.done);

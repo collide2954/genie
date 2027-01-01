@@ -176,7 +176,7 @@ impl Gene {
         (!allele.function.is_empty()).then_some(allele.function.as_str())
     }
 
-    /// Tells if an allele has a change, or can have it.
+    /// Checks if an allele has a change, or can have it.
     pub(crate) fn can_have(&self, allele: usize, change: usize) -> bool {
         let forms = self.subvariants(allele);
         let mut all = std::iter::once(allele).chain(forms);
@@ -265,7 +265,7 @@ pub enum Side {
     First,
     Second,
     Both,
-    /// One of the two copies, and the data cannot tell which one.
+    /// One of the two copies, and the data does not show which one.
     Either,
 }
 
@@ -462,7 +462,7 @@ impl<'a> Evidence<'a> {
         alleles.iter().filter(fits).copied().collect()
     }
 
-    /// Tells if an allele has a change from the usual allele, and if it has or can have it.
+    /// Checks if an allele has a change from the usual allele, and if it has or can have it.
     fn holds(&self, allele: usize, place: usize) -> (bool, bool) {
         let changes = self.gene.alleles[allele].changes();
         changes.map_or((false, false), |(has, may)| {
@@ -647,12 +647,12 @@ impl<'a> Evidence<'a> {
 struct Turns {
     /// True for a set with the first allele on haplotype 2.
     sets: BTreeMap<u64, bool>,
-    /// True for two copies of the same allele, as long as nothing tells them apart.
+    /// True for two copies of the same allele, as long as nothing separates them.
     is_even: bool,
 }
 
 impl Turns {
-    /// Tells if two copies of the same allele get their order now.
+    /// Checks if two copies of the same allele get their order now.
     fn start(&mut self) -> bool {
         std::mem::take(&mut self.is_even)
     }

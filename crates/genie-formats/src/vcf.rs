@@ -152,7 +152,7 @@ pub fn info_fields(variant: &Variant, infos: &[(String, String)]) -> Vec<Field> 
     found
 }
 
-/// The label of the field that tells the inheritance of a variant in the trios of its samples.
+/// The label of the field with the inheritance of a variant in the trios of its samples.
 pub const INHERITANCE: &str = "Inheritance";
 
 /// The fields of a variant for its card and its filter. They are the fields of its site, its
@@ -731,7 +731,7 @@ fn field<'a>(fields: &mut Split<'a, char>) -> Result<&'a str, Reason> {
 
 /// The INFO text that a view keeps of a variant. It is the start of a long text, up to 400
 /// characters, and the fields of some keys. A filter can need these fields. A mark at the end
-/// tells that the text had more.
+/// shows that the text had more.
 pub fn shortened(info: &str, keys: &[String]) -> String {
     if info.len() <= INFO_LIMIT {
         return info.to_owned();
@@ -1358,7 +1358,7 @@ mod tests {
         );
     }
 
-    /// The lengths of the contigs tell whether a file is for the genome in view.
+    /// The lengths of the contigs show whether a file is for the genome in view.
     #[test]
     fn headers_have_the_lengths_of_their_contigs() {
         let text = "##fileformat=VCFv4.2\n\

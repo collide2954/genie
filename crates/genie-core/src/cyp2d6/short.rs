@@ -1,6 +1,6 @@
 //! The names of the copies of `CYP2D6` from short reads. Such a read is too short to show which
 //! copies stand on one chromosome, and it can come from the pseudogene `CYP2D7` too. So the depth
-//! tells the number of copies, and all fragments together tell the alleles that explain them.
+//! shows the number of copies, and all fragments together show the alleles that explain them.
 
 mod counts;
 mod fit;
@@ -612,7 +612,7 @@ mod tests {
 
     /// The reads of a sample, as an aligner puts them. Each copy of the gene gives fragments at the
     /// place of the gene, and each copy that stands at the place of the pseudogene gives them there.
-    /// Reads on both sides give the depth of the chromosomes, and reads between the copies tell how
+    /// Reads on both sides give the depth of the chromosomes, and reads between the copies show how
     /// many of them a chromosome has.
     fn sample(made: &Made, copies: &[(Vec<u8>, bool)]) -> Vec<Alignment> {
         let places = &made.places;

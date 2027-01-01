@@ -1,5 +1,5 @@
 //! The expression of the two alleles of a gene. The reads of RNA over the heterozygous SNVs of a
-//! sample tell from which allele they come.
+//! sample show from which allele they come.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
@@ -8,7 +8,7 @@ use crate::alignment::{Alignment, Op};
 use crate::depth::ln_gamma;
 use crate::haplotag::LEAST_QUALITY;
 
-/// The fewest reads that tell about the balance of two alleles.
+/// The fewest reads that show the balance of two alleles.
 pub const LEAST_READS: u32 = 10;
 /// The largest p after the correction, and the least share of the larger allele, of a gene whose
 /// alleles are out of balance.

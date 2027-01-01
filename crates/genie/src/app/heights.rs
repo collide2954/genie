@@ -154,7 +154,7 @@ fn species_height(track: &Track) -> f32 {
 }
 
 /// The height of the lane of a saved track before its file is open, as far as the name of the
-/// file tells. The view has a width in bases.
+/// file shows it. The view has a width in bases.
 pub(super) fn expected(saved: &SavedTrack, bases: u64, drawing: Drawing, screen: f32) -> f32 {
     if let Some(height) = saved.height {
         return height;

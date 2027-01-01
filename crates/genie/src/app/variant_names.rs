@@ -173,7 +173,7 @@ impl Genie {
     }
 
     /// Goes to the place of a variant on the open transcripts. Without one place, a message under
-    /// the box tells why.
+    /// the box shows why.
     pub(super) fn variant_placed(&mut self, text: String, places: &[Place]) -> Task<Message> {
         // An answer for a text that is not in the box any more is too late.
         if self.looking.is_none() && self.draft.as_ref() != Some(&text) {

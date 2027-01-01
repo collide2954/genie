@@ -80,12 +80,12 @@
   check.equal('the third click gives the order of the file', places(), 'chr1:120,chr1:220,chr2:120,chr2:320');
   head(1);
   check.equal('text sorts as text', places(), 'chr1:120,chr2:320,chr1:220,chr2:120');
-  check.equal('the column tells its order', document.querySelectorAll('th')[1].getAttribute('aria-sort'), 'descending');
+  check.equal('the column shows its order', document.querySelectorAll('th')[1].getAttribute('aria-sort'), 'descending');
   head(0);
   check.equal('the places sort in the order of the file', places(), 'chr2:320,chr2:120,chr1:220,chr1:120');
   find('ALPHA');
   check.equal('words hide the other rows in any letter case', places(), 'chr2:320,chr1:220');
-  check.equal('the count tells how many rows show', document.querySelector('.count').textContent, '2 of 4 variants');
+  check.equal('the count has the number of rows in view', document.querySelector('.count').textContent, '2 of 4 variants');
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
   check.equal('Enter chooses the first row that shows', chosen(), 'chr2:320');
   find('');

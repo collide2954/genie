@@ -33,7 +33,7 @@ const UNLIKE: f64 = 0.01;
 /// How many chromosomes have one allele, about.
 const SHARE: f64 = 0.1;
 
-/// How often a chromosome has a row of copies, against a usual one. `is_like` tells whether a copy
+/// How often a chromosome has a row of copies, against a usual one. `is_like` checks whether a copy
 /// with a part of the pseudogene has the same changes as another copy.
 fn weight(row: &[usize], parts: &[Own], is_like: &dyn Fn(usize, usize) -> bool) -> f64 {
     let is_usual = |copy: &&usize| parts[**copy].0 == Part::Usual;

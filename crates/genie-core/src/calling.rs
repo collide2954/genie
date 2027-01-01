@@ -243,7 +243,7 @@ fn earlier(partners: Partners<'_>, number: usize) -> Option<usize> {
 }
 
 /// Adds the base of a read to a pile. If the other read of the pair has the same base, the better
-/// one of the two stays. If it has another base, the pair does not tell which one is right, and
+/// one of the two stays. If it has another base, the pair does not show which one is right, and
 /// both go away.
 fn put(pile: &mut Pile, (number, partner): (usize, Option<usize>), base: u8, seen: Seen) {
     let other = partner.and_then(|other| pile.binary_search_by_key(&other, |one| one.0).ok());
@@ -667,7 +667,7 @@ fn gap(
     let shown = |&number: &usize| {
         let read = reads[number];
         let error = gap_error(repeat.0) + chance(read.mapq);
-        // A pair whose two reads differ does not tell which allele is right.
+        // A pair whose two reads differ does not show which allele is right.
         let own = allele(number);
         let agrees = partner(number).is_none_or(|other| allele(other) == own);
         seen(read, own.filter(|_| agrees), error.min(MOST_GAP_ERROR))
@@ -896,7 +896,7 @@ mod tests {
         let few = changed(12, |number| number < 4);
         assert_eq!(words(&called(&few)), ["7 G>A 0/1"]);
         assert_eq!(words(&called(&paired(few))), [""; 0]);
-        // The two reads of each pair differ, so no pair tells about the place.
+        // The two reads of each pair differ, so no pair shows the allele of the place.
         let unlike = changed(20, |number| number % 2 == 0);
         assert_eq!(words(&called(&unlike)), ["7 G>A 0/1"]);
         assert_eq!(words(&called(&paired(unlike))), [""; 0]);
@@ -1319,7 +1319,7 @@ mod tests {
         }
     }
 
-    /// Reads that stop in the repeat do not tell how long it is.
+    /// Reads that stop in the repeat do not show how long it is.
     #[test]
     fn reads_must_go_over_the_repeat() {
         let mut all = reads(12, |_| {
@@ -1343,7 +1343,7 @@ mod tests {
         let found = called(&all);
         assert_eq!(words(&found), ["10 CA>C 1/1"]);
         assert_eq!(found[0].depth, 12);
-        // A read with an intron over the place tells nothing either.
+        // A read with an intron over the place shows nothing either.
         let spliced = read(
             0,
             &[(Op::Match, 5), (Op::Skip, 30), (Op::Match, 10)],
@@ -1354,7 +1354,7 @@ mod tests {
         assert_eq!(called(&all)[0].depth, 12);
     }
 
-    /// A read tells the length of a repeat at 20 to 30 when it has the base before it and the base
+    /// A read shows the length of a repeat at 20 to 30 when it has the base before it and the base
     /// after it. An intron right next to the repeat takes one of them away.
     #[test]
     fn a_read_has_a_base_on_each_side_of_a_repeat() {
@@ -1511,7 +1511,7 @@ mod tests {
     }
 
     /// A change of a made-up genome at a place. The kind is 0 for a deletion of three bases, 1 for
-    /// an insertion of four, and more for a substitution. The last value tells the copies with it.
+    /// an insertion of four, and more for a substitution. The last value marks the copies with it.
     type Change = (usize, u64, [bool; 2]);
 
     /// The bases of a copy of a genome, each with its place on the reference. An inserted base has

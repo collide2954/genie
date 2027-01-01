@@ -1,5 +1,5 @@
 //! Primer design, with the dialog of a target and the pairs that genie designs around it. The
-//! check of a pair tells whether it makes only its own product in the genome.
+//! check of a pair shows whether it makes only its own product in the genome.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,7 +71,7 @@ pub enum Priming {
 }
 
 /// A pair and its check. The check gives the number of products that the pair makes in the
-/// checked part of the genome. It also tells whether a primer binds too often to count.
+/// checked part of the genome. It also shows whether a primer binds too often to count.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
     pub pair: Pair,

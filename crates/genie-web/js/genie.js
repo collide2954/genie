@@ -379,7 +379,7 @@
   }
 
   // Makes the element of a menu from its items, in the look of the menus of the app. A click on
-  // an item gives its act. The module tells which texts are numbers.
+  // an item gives its act. The module decides which texts are numbers.
   function menuOf(words, act, number) {
     const menu = part('div', words.clip ? 'menu clip' : 'menu');
     menu.style.width = words.width + 'px';
@@ -425,7 +425,7 @@
     return menu;
   }
 
-  // Tells a screen reader that a button is the chosen one.
+  // Informs a screen reader that a button is the chosen one.
   function press(element, chosen) {
     if (chosen) {
       element.setAttribute('aria-pressed', 'true');
@@ -607,13 +607,13 @@
     }
 
     // Goes on with the files on servers for the view of a viewer. Gives the requests that they
-    // need now, and tells if the page has something new to draw.
+    // need now, and shows if the page has something new to draw.
     load(viewer) {
       this.step('genie_load', viewer);
       return JSON.parse(this.message());
     }
 
-    // Tells if a viewer still needs the answer to a request.
+    // Checks if a viewer still needs the answer to a request.
     wanted(viewer, request) {
       return Boolean(this.calls.genie_wanted(viewer, request));
     }
@@ -689,7 +689,7 @@
       this.step('genie_act', viewer, track);
     }
 
-    // Tells if a text is a number, as genie reads the numbers of fields.
+    // Checks if a text is a number, as genie reads the numbers of fields.
     number(text) {
       this.send(encoder.encode(String(text)));
       return Boolean(this.calls.genie_number());
@@ -766,7 +766,7 @@
     try {
       name = new URL(address, document.baseURI).origin;
     } catch (_) {
-      // The browser cannot read the address. The fetch then fails and tells the same.
+      // The browser cannot read the address. The fetch then fails and reports the same.
     }
     const server = servers.get(name) || { busy: 0, queue: [] };
     servers.set(name, server);
@@ -840,7 +840,7 @@
     }
   }
 
-  // Tells the page about a fault of its own code, and goes on.
+  // Reports a fault of its own code to the page, and goes on.
   function report(fault) {
     if (typeof window.reportError === 'function') {
       window.reportError(fault);
@@ -851,7 +851,7 @@
     }
   }
 
-  // Tells if a theme is dark. A theme is light or dark.
+  // Checks if a theme is dark. A theme is light or dark.
   function darkTheme(theme) {
     if (theme !== 'light' && theme !== 'dark') {
       throw new Error('The theme must be light or dark.');
@@ -1114,7 +1114,7 @@
       return locus && location.href.replace(/#.*$/, '') + fragment(this.place, locus);
     }
 
-    // Puts the link to the view on the clipboard and tells how it went.
+    // Puts the link to the view on the clipboard and shows how it went.
     copyLink() {
       copy(this.link()).then(() => this.tip('Link copied'), (fault) => this.tip(fault.message));
     }
@@ -1447,7 +1447,7 @@
 
     // Does the act of an item of a menu on a track. An act that changes the filter, the labels or
     // the samples of the track closes the kept card, as in the app. After a range with a wrong
-    // number, the menu stays open and tells what its fields need.
+    // number, the menu stays open and shows what its fields need.
     act(track, act) {
       if (act.copyLink) {
         this.unmenu();
@@ -1592,7 +1592,7 @@
     }
 
     // Goes on with the files on servers for the view, and sends the requests that they need now.
-    // Tells if the page has something new to draw.
+    // Checks if the page has something new to draw.
     load() {
       const found = this.module.load(this.number);
       for (const request of found.requests) {
@@ -1711,7 +1711,7 @@
       }
       const locus = this.locus();
       if (locus !== this.told) {
-        // The first page needs no voice, and a view that moves tells its last locus.
+        // The first page needs no voice, and a view that moves reports its last locus.
         clearTimeout(this.saying);
         if (this.told) {
           this.saying = setTimeout(() => this.say(locus), SAY_TIME);

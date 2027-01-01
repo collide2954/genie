@@ -54,7 +54,8 @@ fn invalid() -> String {
     "The answer of PharmVar is not valid.".to_owned()
 }
 
-/// A change as its HGVS name tells it: the bases that go, and the bases that come in their place.
+/// A change as its HGVS name describes it: the bases that go, and the bases that come in their
+/// place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Named {
     region: Region,
@@ -619,7 +620,7 @@ mod tests {
         let own = [on("1001A>G")];
         let (empty, two) = (allele("*13", "", &[]), allele("*2", "", &own));
         let sub = allele("*1.001", "", &[]);
-        // The genome has the usual allele, so nothing tells what `*13` is.
+        // The genome has the usual allele, so nothing shows what `*13` is.
         assert_eq!(
             missing(&[allele("*1", "", &[]), sub.clone(), empty.clone(), two]),
             "*13"

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::Region;
 use crate::alignment::{Alignment, Op, partners};
 
-/// The least reads of the normal sample that can tell that an allele is not in it.
+/// The least reads of the normal sample that can show that an allele is not in it.
 pub const LEAST_DEPTH: u32 = 8;
 /// The least reads with an allele, and their least share, that show the allele in a sample.
 pub const LEAST_READS: u32 = 3;
@@ -197,7 +197,7 @@ pub enum Origin {
     Somatic,
     /// The normal sample has the variant.
     Germline,
-    /// Another sample has the variant, and the normal sample cannot tell. It has fewer than
+    /// Another sample has the variant, and the normal sample leaves it open. It has fewer than
     /// [`LEAST_DEPTH`] reads, a small share of its reads has the variant, or its reads show another
     /// insertion or deletion near it.
     Unsure,
@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(at(&with, 12, "G", &["C"]), Some(Allele::Reference));
         assert_eq!(at(&with, 13, "T", &["C"]), Some(Allele::Reference));
         assert_eq!(at(&with, 13, "T", &["TA"]), Some(Allele::Reference));
-        // A read that ends at the base cannot tell, also when it has a clip there.
+        // A read that ends at the base cannot show it, also when it has a clip there.
         let short = read(10, &[(Op::Match, 3), (Op::SoftClip, 2)], "ACGTT");
         assert_eq!(at(&short, 12, "G", &["GTT"]), None);
         assert_eq!(at(&short, 12, "G", &["C"]), Some(Allele::Reference));
@@ -349,7 +349,7 @@ mod tests {
         let (with, without) = (whole("ACTTAC"), whole("ACGTAC"));
         assert_eq!(of(&pair([with.clone(), with.clone()])), support(1, 1));
         assert_eq!(of(&pair([without.clone(), without.clone()])), support(0, 1));
-        // Two reads that differ do not tell which allele is right.
+        // Two reads that differ do not show which allele is right.
         assert_eq!(of(&pair([with.clone(), without.clone()])), support(0, 0));
         assert_eq!(of(&pair([without, with.clone()])), support(0, 0));
         // One read of the pair does not have the place.

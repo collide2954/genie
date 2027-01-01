@@ -243,7 +243,7 @@ impl Order {
         &self.names
     }
 
-    /// Adds the species of loaded data, with what its blocks tell of the order.
+    /// Adds the species of loaded data, with the order that its blocks show.
     pub fn learn(&mut self, comparison: &Comparison) {
         let lanes = comparison.lanes.iter();
         self.add(lanes.map(|lane| lane.species.as_str()), &comparison.pairs);

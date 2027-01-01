@@ -9,7 +9,7 @@ const NONE: u8 = 255;
 /// The byte of an r² of 1.
 const SCALE: f32 = 250.0;
 
-/// The calls of a variant as bits, one for each sample. They tell which samples have a call, which
+/// The calls of a variant as bits, one for each sample. They show which samples have a call, which
 /// have an alternate allele, and which have two. PLINK counts bits in the same way, and it takes
 /// a small part of the time of a look at each call.
 struct Bits {

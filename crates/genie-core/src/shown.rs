@@ -44,7 +44,7 @@ pub enum Doubt {
     /// Only this many of all the reads at the place show an allele of the genotype. Two alleles of
     /// two copies have about half of the reads each.
     Share(u32, u32),
-    /// Another variant lies over the place, and the file does not tell its bases there.
+    /// Another variant lies over the place, and the file does not have its bases there.
     Covered,
     /// The gene has one copy, and the genotype has two different alleles.
     Mixed,
@@ -190,7 +190,7 @@ enum Spelled {
     Parts(Vec<Change>),
     /// Another record takes the bases away (`*`).
     Gone,
-    /// The record does not tell the bases, as for `<DEL>`.
+    /// The record does not have the bases, as for `<DEL>`.
     Open,
 }
 
@@ -201,7 +201,7 @@ enum Sight {
     Lacks,
     /// The copy lacks the change, because it has another one there.
     Other,
-    /// The record is about the change, and does not tell if the copy has it.
+    /// The record is about the change, and does not show if the copy has it.
     Unknown,
     /// The record is not about the change.
     Nothing,
@@ -212,7 +212,7 @@ struct Checked<'a> {
     record: &'a Record,
     stretch: Stretch,
     alternates: Vec<Spelled>,
-    /// True for a record that tells of each allele at its place, as a block of a gVCF file.
+    /// True for a record that describes each allele at its place, as a block of a gVCF file.
     is_whole: bool,
     doubt: Option<Doubt>,
 }
@@ -251,7 +251,7 @@ impl<'a> Checked<'a> {
         }
     }
 
-    /// True for a record that tells if an allele without a change has this one. A block does so for
+    /// True for a record that shows if an allele without a change has this one. A block does so for
     /// all changes in it. Another record does so for the change of a base when it has another
     /// change of the same base, and for a gap when it has another gap at the same place.
     fn tells(&self, change: &Change, half: u64) -> bool {
@@ -436,7 +436,7 @@ pub fn region(gene: &Gene) -> Region {
 }
 
 /// What the records show of a gene in a sample. `bases` are the bases of the genome from `start`,
-/// over the [`region`] of the gene and over the transcript. The transcript tells which other
+/// over the [`region`] of the gene and over the transcript. The transcript shows which other
 /// changes alter the protein. Without one, the answer has no strays.
 pub fn shown(
     gene: &Gene,

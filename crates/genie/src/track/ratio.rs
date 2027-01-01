@@ -276,7 +276,7 @@ fn counted(
             .map(|chunk| (chunk.end >> 16).saturating_sub(chunk.start >> 16) + (1 << 16))
             .sum(),
         Reads::Cram(_, index) => i32::try_from(reference).map_or(0, |id| index.bytes(id, region)),
-        // A server does not tell the depth of a region, so it has no ratio.
+        // A server does not report the depth of a region, so it has no ratio.
         Reads::Htsget(_) => return Ok(None),
     };
     if bytes > budget {

@@ -87,14 +87,14 @@ impl<'a, Message> Scene<'a, Message> {
         self
     }
 
-    /// Tells how far the pointer moved to the right and down with its button held. A pull starts in
-    /// the scene and can go out of it.
+    /// Reports how far the pointer moved to the right and down with its button held. A pull starts
+    /// in the scene and can go out of it.
     pub fn on_pull(mut self, on_pull: impl Fn(f32, f32) -> Message + 'a) -> Self {
         self.on_pull = Some(Box::new(on_pull));
         self
     }
 
-    /// Tells how many lines the wheel turned over the scene. A turn away from the reader is more
+    /// Reports how many lines the wheel turned over the scene. A turn away from the reader is more
     /// than zero.
     pub fn on_wheel(mut self, on_wheel: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_wheel = Some(Box::new(on_wheel));

@@ -43,15 +43,15 @@ const DELETION: &str = "*5";
 /// The name of all copies that start as `CYP2D7` and end as `CYP2D6`.
 const STARTS_AS_OTHER: &str = "*13";
 /// The names of the copies that start as `CYP2D6` and change to `CYP2D7` in the first intron, in
-/// the seventh intron, and in the eighth exon. No base tells a change at the end of that exon from
-/// a change in the intron beside it.
+/// the seventh intron, and in the eighth exon. No base separates a change at the end of that exon
+/// from a change in the intron beside it.
 const FIRST_INTRON: &str = "*68";
 const SEVENTH_INTRON: &str = "*61";
 const EIGHTH_EXON: &str = "*63";
 
 /// The places where some copies of `CYP2D6` have the base of `CYP2D7`, from the left end of the
 /// transcript. One copy in 50 or more has it in the genomes of 231 people, which the Human
-/// Pangenome Reference Consortium assembled. Such a base does not tell where a copy comes from.
+/// Pangenome Reference Consortium assembled. Such a base does not show where a copy comes from.
 const OF_GENE: [u64; 22] = [
     112, 502, 708, 710, 908, 1442, 1631, 1717, 2195, 2631, 3297, 3310, 3320, 3983, 4023, 4048,
     4060, 4061, 4066, 4070, 4072, 4079,
@@ -146,7 +146,7 @@ pub struct Diplotype {
 }
 
 /// The place where a copy changes from one gene to the other: the number of marks on its left, and
-/// the marks that do not fit. `is_other` tells whether the left marks are those of the pseudogene.
+/// the marks that do not fit. `is_other` is true when the left marks are those of the pseudogene.
 fn change(marks: &[Mark], is_other: bool) -> (usize, usize) {
     let wrong = |count: usize| {
         let marks = marks.iter().enumerate();
@@ -160,7 +160,7 @@ fn change(marks: &[Mark], is_other: bool) -> (usize, usize) {
         .unwrap_or_default()
 }
 
-/// The marks of the transcript that tell which of the two genes a copy comes from there.
+/// The marks of the transcript that show which of the two genes a copy comes from there.
 fn telling(marks: &[Mark], transcript: Region) -> Vec<Mark> {
     let tells = |mark: &&Mark| {
         let place = mark.position.checked_sub(transcript.start());
@@ -227,8 +227,8 @@ fn joined(names: &[String]) -> String {
 
 impl Diplotype {
     /// The names of the copies in some reads. `bases` are the bases of the genome from `start`, with
-    /// all of the places. More bases on both sides help to tell `CYP2D8P`. The transcript gives the
-    /// nine exons. Nothing for too few reads.
+    /// all of the places. More bases on both sides help to recognize `CYP2D8P`. The transcript
+    /// gives the nine exons. Nothing for too few reads.
     pub fn new(
         gene: &Gene,
         reads: &[&Alignment],
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(of(42_126_600), "*13");
         assert_eq!(of(42_127_300), "*13");
         assert_eq!(of(42_130_700), "*13");
-        // No mark tells that the copy ends as the gene.
+        // No mark shows that the copy ends as the gene.
         assert_eq!(of(42_126_400), "Pseudogene");
         assert_eq!(of(42_131_000), "Unknown");
         // The spacer stands before the pseudogene, which can have some bases of the gene.

@@ -22,7 +22,7 @@ pub enum Gene {
 }
 
 impl Gene {
-    /// The gene of a feature, or None when nothing tells that the feature is a gene or a
+    /// The gene of a feature, or None when nothing shows that the feature is a gene or a
     /// transcript. An Ensembl gene ID in the names and the fields of the feature comes first,
     /// and a symbol in its fields second. Then the name counts when the feature has the ID of a
     /// transcript, or exons with a coding part that is shorter.

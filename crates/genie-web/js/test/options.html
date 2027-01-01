@@ -14,7 +14,7 @@
 <script src="../genie.js"></script>
 <script>
   const reference = { name: 'chr17', start: 1001, sequence: 'ACGT'.repeat(50) };
-  // Two features with a 13th column that tells whether they code.
+  // Two features with a 13th column that shows whether they code.
   const coding = 'chr17\t1010\t1100\tA\t0\t+\t1010\t1100\t0\t1\t90,\t0,\tcoding\n' +
     'chr17\t1020\t1110\tB\t0\t+\t1020\t1110\t0\t1\t90,\t0,\tnoncoding\n';
   const viewer = genie.mount(document.getElementById('view'), {

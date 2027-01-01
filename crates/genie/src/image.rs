@@ -111,7 +111,7 @@ pub fn command(arguments: &[OsString]) -> ExitCode {
     }
 }
 
-/// Makes the image of a request. It gives the lines that tell what genie made.
+/// Makes the image of a request. It gives the lines that show what genie made.
 fn run(request: &Request) -> Result<Vec<String>, String> {
     let mut viewer = viewer(request)?;
     let path = request.image.clone();

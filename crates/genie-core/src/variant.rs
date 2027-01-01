@@ -54,7 +54,7 @@ fn allele_numbers(genotype: &str) -> Genotype {
 }
 
 /// The calls of the genotypes of a record. The numbers of the alleles come too when the calls do
-/// not tell how often a sample has each allele. This is so when the record has several alternate
+/// not show how often a sample has each allele. This is so when the record has several alternate
 /// alleles, and when only one of the two alleles of a sample is missing.
 pub fn genotypes<T: AsRef<str>>(
     texts: impl Iterator<Item = T> + Clone,
@@ -77,7 +77,7 @@ pub fn genotypes<T: AsRef<str>>(
 /// The fewest reads of a site that give a B-allele frequency.
 pub const LEAST_DEPTH: u32 = 10;
 
-/// What the FORMAT fields of a sample tell about the reads of a site. These are AD, DP, and a
+/// The reads of a site, from the FORMAT fields of a sample. These are AD, DP, and a
 /// field of fractions such as VAF.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reads {
@@ -237,10 +237,10 @@ pub struct Variant {
     pub annotations: Annotations,
     pub structure: Option<Structure>,
     pub calls: Vec<Call>,
-    /// The genotypes of the samples, when the calls do not tell how often a sample has each
+    /// The genotypes of the samples, when the calls do not show how often a sample has each
     /// allele. Else there are none.
     pub genotypes: Vec<Genotype>,
-    /// What a comparison with another file tells of the variant.
+    /// The result of a comparison of the variant with another file.
     pub compared: Option<Box<Found>>,
 }
 

@@ -1142,7 +1142,7 @@ impl Genie {
 
 /// The card of a variant, from its site or from a row of its genotypes. The site of a track
 /// with groups of samples counts the alleles of each group. A track that compares with another one
-/// also tells which samples have another genotype there.
+/// also shows which samples have another genotype there.
 fn variant_detail(
     session: &Session,
     (track, contig): (&Track, usize),
