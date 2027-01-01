@@ -384,4 +384,17 @@ mod tests {
             assert_eq!(tally.counts, [0.5, 2.0, 1.5, 0.5], "{start}");
         }
     }
+
+    /// A summary in a file can count no value, and its mean would not be a number.
+    #[test]
+    fn summaries_without_values_have_no_bin() {
+        let none = Summary {
+            count: 0,
+            sum: 0.0,
+            ..value(0, 10, 1.0)
+        };
+        let found = bins(&[none, value(10, 20, 3.0)], Region::between(0, 20), 2);
+        assert_eq!(found[0], None);
+        assert_eq!(found[1].map(Bin::mean), Some(3.0));
+    }
 }

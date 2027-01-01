@@ -343,5 +343,6 @@ mod tests {
             "the first of two"
         );
         assert_eq!(core("x-ACGTACG-1"), None, "seven bases are too few");
+        assert_eq!(core("x-ACGTACGTA-1"), Some("ACGTACGTA"));
     }
 }

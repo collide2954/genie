@@ -198,6 +198,16 @@ mod tests {
         let plain = Feature::new("peak", region(5, 9), Strand::Unknown);
         assert_eq!(Model::of(&plain), Model::new(""));
         assert_eq!(Model::of(&plain).feature("peak", region(5, 9)), plain);
+        // A coding part of the same size counts only beside other parts.
+        let coding = |feature: &Feature, coding| {
+            let model = Model::of(&feature.clone().with_coding(Some(coding)));
+            (model.kind, model.coding)
+        };
+        let (part, whole) = (region(6, 8), region(5, 9));
+        assert_eq!(coding(&plain, part), ("mRNA".to_owned(), Some(part)));
+        assert_eq!(coding(&plain, whole), (String::new(), None));
+        let whole = region(100, 900);
+        assert_eq!(coding(&silent, whole), ("mRNA".to_owned(), Some(whole)));
     }
 
     #[test]

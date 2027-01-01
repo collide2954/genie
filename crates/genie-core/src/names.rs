@@ -160,4 +160,11 @@ mod tests {
         );
         assert_eq!(names.len(), 2);
     }
+
+    #[test]
+    fn a_list_without_names_is_empty() {
+        let none = Names::new([]);
+        assert_eq!((none.len(), none.is_empty()), (0, true));
+        assert_eq!((names().len(), names().is_empty()), (3, false));
+    }
 }

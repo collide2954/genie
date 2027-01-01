@@ -54,7 +54,7 @@ exclude_re = [
     # A site without a difference has a p of 1, so no DMR has it.
     'src/methylation\.rs:\d+:62: replace > with >= in dmrs',
     # The steps after the last one have no base of the span.
-    'src/signal\.rs:\d+:(34|38): replace - with \+ in Tally::spread',
+    'src/signal\.rs:\d+:(34: replace - with [+/]|38: replace - with \+) in Tally::spread',
     # A window has one base or more, so the second check leaves out a window without known bases.
     'src/composition\.rs.* replace > with >= in gc',
     # A contig with the name chr alone has no number with its name and without it.
