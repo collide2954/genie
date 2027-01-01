@@ -36,4 +36,37 @@ exclude_re = [
     'src/cyp2d6/short/fit\.rs:\d+:38: replace - with / in Model.*::place',
     # More rounds follow after the last one with a gain, and they change nothing.
     'src/cyp2d6/short/fit\.rs:\d+:64: replace < with == in Model.*::improve',
+    # The bits of two bases, and of a number moved by two bits, have none in common.
+    'src/search\.rs.* replace \| with \^ in (code|complement)',
+    'src/binding\.rs.* replace \| with \^ in (key|Binder::scan)',
+    # The longest 50 of 50 contigs are all of them.
+    'src/assembly\.rs.* replace > with >= in Assembly::chromosomes',
+    # A way without segments between two neighbors is the reference, and no bubble has it.
+    'src/graph\.rs:\d+:(28: replace > with >=|38: replace \+ with \*) in Finder::follow',
+    # A primer that starts there ends after the longest product, and the next check leaves it out.
+    'src/pcr\.rs:\d+:52: replace < with <= in pairs',
+    # The line before leaves out the equal counts.
+    'src/epiallele\.rs:\d+:46: replace > with >= in epialleles',
+    # The place itself is then the one before the list parts, and it is as near.
+    'src/isoform\.rs.* replace < with <= in nearest',
+    # A variant that ends at the first base of an exon is not in an intron, and has another arm.
+    'src/effect\.rs:\d+:37: replace > with >= in intronic',
+    # A site without a difference has a p of 1, so no DMR has it.
+    'src/methylation\.rs:\d+:62: replace > with >= in dmrs',
+    # The steps after the last one have no base of the span.
+    'src/signal\.rs:\d+:(34|38): replace - with \+ in Tally::spread',
+    # A window has one base or more, so the second check leaves out a window without known bases.
+    'src/composition\.rs.* replace > with >= in gc',
+    # A contig with the name chr alone has no number with its name and without it.
+    'src/order\.rs.* replace > with >= in bare',
+    # The same amounts add the root of zero.
+    'src/primer\.rs:\d+:28: replace > with >= in tm',
+    # The first and the last place then have no bases side by side.
+    'src/primer\.rs:\d+:27: replace - with \+ in complementarity',
+    # With too little room, each contig gets the least width, for both widths.
+    'src/layout\.rs:\d+:61: replace \* with / in widths',
+    # A summary that starts at the end of the range shares no base with it.
+    'src/signal\.rs.* replace < with <= in slice',
+    # A contig whose share is the least width has that width either way.
+    'src/layout\.rs:\d+:49: replace < with <= in widths',
 ]

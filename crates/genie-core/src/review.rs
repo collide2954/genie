@@ -332,9 +332,14 @@ mod tests {
         assert_eq!(reviews.of("chr1", &variant(99, "A", &["T"])), None);
         assert_eq!(reviews.of("chr3", &snv), None);
         assert_eq!((reviews.len(), reviews.count(Verdict::True)), (3, 1));
+        let other = variant(199, "A", &["G"]);
+        assert_eq!(Reviews::default().count(Verdict::True), 0);
+        reviews.set(Key::of("chr1", &other), Some(review(Verdict::True, "", "")));
+        assert_eq!((reviews.len(), reviews.count(Verdict::True)), (4, 2));
+        reviews.set(Key::of("chr1", &other), None);
         reviews.set(Key::of("chr2", &snv), None);
         assert_eq!(reviews.len(), 2);
-        assert!(Reviews::default().is_empty());
+        assert!(Reviews::default().is_empty() && !reviews.is_empty());
     }
 
     #[test]

@@ -214,4 +214,15 @@ mod tests {
         assert_eq!((model.parts.len(), model.coding), (0, None));
         assert_eq!(model.set_parts(Vec::new()), None);
     }
+
+    /// A text can have 10,000 ranges. They are joined after the count.
+    #[test]
+    fn texts_have_a_limit_of_ranges() {
+        let text = |count: usize| {
+            let numbers: Vec<String> = (1..=count).map(|number| number.to_string()).collect();
+            read_ranges(&numbers.join(" "), Counting::One, 20_000)
+        };
+        assert_eq!(text(super::MOST), Some(vec![Region::between(0, 10_000)]));
+        assert_eq!(text(super::MOST + 1), None);
+    }
 }

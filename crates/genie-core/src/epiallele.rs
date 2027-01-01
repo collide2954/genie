@@ -423,4 +423,68 @@ mod tests {
         assert_eq!(epialleles(&same, 2).reads, [4]);
         assert_eq!(epialleles(&[], 2).reads, [] as [usize; 0]);
     }
+
+    /// There are never more epialleles than the count, also when more patterns are far apart.
+    #[test]
+    fn patterns_share_epialleles_when_the_count_is_small() {
+        let patterns = [
+            pattern(&[true; 4]),
+            pattern(&[true; 4]),
+            pattern(&[false; 4]),
+            pattern(&[true, false, false, false]),
+        ];
+        assert_eq!(epialleles(&patterns, 2).reads, [2, 2]);
+        assert_eq!(epialleles(&patterns, 3).reads, [2, 1, 1]);
+        assert_eq!(epialleles(&patterns, 1).reads, [4]);
+    }
+
+    /// A read that shares no CpG with the others cannot show that it has another pattern.
+    #[test]
+    fn reads_without_shared_cpgs_start_no_epiallele() {
+        let near = vec![(10, true), (20, true), (30, true)];
+        let far = vec![(110, false), (120, false), (130, false)];
+        let found = epialleles(&[near, far], 2);
+        assert_eq!((found.of, found.reads), (vec![Some(0), None], vec![1]));
+    }
+
+    /// An epiallele takes the value that most of its reads have at a CpG. So the last read leaves
+    /// the group of the first one, when that group has the second read too.
+    #[test]
+    fn epialleles_take_the_calls_of_most_of_their_reads() {
+        let patterns = [
+            vec![(10, true), (20, false), (30, true)],
+            vec![(20, true), (30, false), (40, false)],
+            vec![(10, true), (20, false), (30, false)],
+        ];
+        let found = epialleles(&patterns, 2);
+        assert_eq!(found.of, [Some(0), Some(1), Some(1)]);
+        assert_eq!(found.reads, [1, 2]);
+    }
+
+    /// Each group goes on until no read changes its group, and a read that shares fewer CpGs with
+    /// a center counts by its share of them. The groups are those of a separate calculation.
+    #[test]
+    fn epialleles_settle_by_the_share_of_their_calls() {
+        let calls = |text: &str| -> Vec<(u64, bool)> {
+            let calls = text.bytes().zip(1..).filter(|(call, _)| *call != b'.');
+            calls
+                .map(|(call, site)| (10 * site, call == b'+'))
+                .collect()
+        };
+        let of = |reads: &[&str]| {
+            let patterns: Vec<_> = reads.iter().map(|read| calls(read)).collect();
+            let found = epialleles(&patterns, 2);
+            let of: Vec<usize> = found.of.into_iter().flatten().collect();
+            (of, found.reads)
+        };
+        assert_eq!(of(&["++.-", "++.+", ".--+"]), (vec![0, 1, 1], vec![1, 2]));
+        assert_eq!(
+            of(&["-++-", "+-.+", "-+-+", "++-+"]),
+            (vec![1, 0, 1, 0], vec![2, 2])
+        );
+        assert_eq!(
+            of(&["+--.", "-+-+", "++--", "+-+-", "+.--"]),
+            (vec![1, 0, 1, 1, 1], vec![1, 4])
+        );
+    }
 }

@@ -249,7 +249,7 @@ impl Marks {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, Item, Mark, Marks, Place};
+    use super::{Form, Item, Mark, Marks, Model, Place};
     use crate::{Hue, Region};
 
     fn names(marks: &Marks) -> Vec<&str> {
@@ -411,5 +411,30 @@ mod tests {
         marks.remove_track(1);
         assert_eq!(names(&marks), ["range", "on two"]);
         assert_eq!(of(&marks, 2), ["on two"]);
+    }
+
+    #[test]
+    fn notes_have_the_name_of_a_read_or_the_alleles_of_a_variant() {
+        assert_eq!(Item::Read("r1/2".to_owned()).words(), "r1/2");
+        let variant = Item::Variant("A".to_owned(), "G,T".to_owned());
+        assert_eq!(variant.words(), "A>G,T");
+    }
+
+    #[test]
+    fn a_track_has_its_own_features() {
+        let feature = |kind: &str| Place::Feature {
+            track: 0,
+            model: Model::new(kind),
+        };
+        let mut marks = Marks::default();
+        marks.insert(on_track(3, 10, "exon", feature("exon")));
+        marks.insert(on_track(4, 20, "other", feature("gene")));
+        marks.insert(on_track(3, 30, "label", text()));
+        let names = |track| -> Vec<&str> {
+            let features = marks.features(track);
+            features.map(|mark| mark.name.as_str()).collect()
+        };
+        assert_eq!((names(3), names(4)), (vec!["exon"], vec!["other"]));
+        assert_eq!(names(5), Vec::<&str>::new());
     }
 }

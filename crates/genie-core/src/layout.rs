@@ -70,4 +70,10 @@ mod tests {
         assert!(near(&found, &[4.0, 4.0, 4.0]), "{found:?}");
         assert_eq!(widths(&[], 100.0, 1.0, 4.0), [] as [f32; 0]);
     }
+
+    #[test]
+    fn one_contig_has_the_least_width_when_the_view_is_narrower() {
+        assert!(near(&widths(&[7], 5.0, 1.0, 10.0), &[10.0]));
+        assert!(near(&widths(&[7], 50.0, 1.0, 10.0), &[50.0]));
+    }
 }

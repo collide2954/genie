@@ -676,4 +676,51 @@ mod tests {
         assert!(!methylation.is_empty());
         assert!(Tally::<u8>::default().finish(base, &aligned()).is_empty());
     }
+
+    /// A site without reads in one group has no share to compare.
+    #[test]
+    fn sites_without_reads_in_a_group_have_no_difference() {
+        let site = |position, modified, total| Site {
+            position,
+            modified,
+            total,
+        };
+        let a = [site(1, 1, 2), site(2, 0, 0), site(3, 2, 2), site(4, 1, 1)];
+        let b = [site(1, 0, 4), site(2, 3, 3), site(3, 0, 0)];
+        let found = difference(&a, &b);
+        let places: Vec<(u64, f32)> = found.iter().map(|at| (at.position, at.points)).collect();
+        assert_eq!(places, [(1, 50.0)]);
+    }
+
+    /// A small difference does not count, also when many reads make it certain.
+    #[test]
+    fn dmrs_leave_out_certain_but_small_differences() {
+        let rule = DmrRule {
+            points: 10.0,
+            ..DmrRule::default()
+        };
+        let run = |points: f32| {
+            let sites: Vec<Difference> = (0..4)
+                .map(|at| changed(100 + 10 * at, points, 0.000_1))
+                .collect();
+            dmrs(&sites, rule).len()
+        };
+        assert_eq!((run(9.5), run(-9.5)), (0, 0));
+        assert_eq!((run(10.0), run(-10.0)), (1, 1));
+    }
+
+    /// Two sites with as many bases between them as the gap of the rule are in one DMR.
+    #[test]
+    fn dmrs_go_on_over_the_gap_of_the_rule() {
+        let rule = DmrRule::default();
+        let spans = |gap: u64| {
+            let sites: Vec<Difference> = (0..4)
+                .map(|at| changed(100 + gap * at, 50.0, 0.001))
+                .collect();
+            let spans = dmrs(&sites, rule).into_iter().map(|dmr| dmr.span);
+            spans.collect::<Vec<_>>()
+        };
+        assert_eq!(spans(rule.gap), [Region::between(100, 101 + 3 * rule.gap)]);
+        assert_eq!(spans(rule.gap + 1), []);
+    }
 }

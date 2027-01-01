@@ -212,12 +212,15 @@ mod tests {
     #[test]
     fn the_consensus_is_the_base_with_the_most_chance() {
         assert_eq!(strong("GATTACA").consensus(), "GATTACA");
+        let mut even = strong("GA");
+        even.probabilities[1] = EVEN;
+        assert_eq!(even.consensus(), "GA", "the first of equal bases");
     }
 
     #[test]
     fn p_values_are_exact_for_the_background() {
         let scorer = Scorer::new(&strong("ACG"), EVEN);
-        assert_eq!(scorer.len(), 3);
+        assert_eq!((scorer.len(), scorer.is_empty()), (3, false));
         assert!(scorer.least(1.0).is_some());
         let all = scorer.p_value(i32::MIN);
         assert!((all - 1.0).abs() < 1e-9, "{all}");
@@ -262,5 +265,11 @@ mod tests {
         let found = scorer.scan(b"AAAACAAA", 0, 1.01);
         assert_eq!(found.len(), 10);
         assert!(found.iter().all(|site| site.score.is_finite()));
+    }
+
+    #[test]
+    fn motifs_without_places_are_empty() {
+        let scorer = Scorer::new(&strong(""), EVEN);
+        assert_eq!((scorer.len(), scorer.is_empty()), (0, true));
     }
 }

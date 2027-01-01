@@ -669,4 +669,24 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn tables_know_how_many_samples_they_have() {
+        let empty = Table::new(vec!["pop".to_owned()], Vec::new());
+        assert_eq!((empty.len(), empty.is_empty()), (0, true));
+        let one = Table::new(vec!["pop".to_owned()], vec![row("HG1", &["GBR"])]);
+        assert_eq!((one.len(), one.is_empty()), (1, false));
+    }
+
+    /// Samples that all have the same number have the color of the largest one.
+    #[test]
+    fn equal_numbers_have_one_color() {
+        let rows = vec![row("a", &["7"]), row("b", &["7"])];
+        let table = Table::new(vec!["age".to_owned()], rows);
+        let samples = ["a", "b", "c"].map(str::to_owned);
+        assert_eq!(
+            super::tints(&samples, &table, 0),
+            [Tint::Level(100), Tint::Level(100), Tint::Other]
+        );
+    }
 }

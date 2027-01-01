@@ -1198,4 +1198,17 @@ mod tests {
         assert_eq!(histogram(&[20, 20, 21, 23], 20, 23), "█▄·▄");
         assert_eq!(histogram(&[5], 5, 5), "█");
     }
+
+    /// Each repeat has four copies, also when three copies have 12 bases or more.
+    #[test]
+    fn three_copies_are_no_repeat() {
+        assert_eq!(tandem(b"CCGATAGATAGATACC", 0), []);
+        assert_eq!(tandem(b"CCAGATTAGATTAGATTCC", 0), []);
+        let spans = |bases: &[u8]| -> Vec<(u64, u64)> {
+            let found = tandem(bases, 0);
+            let spans = found.iter().map(|one| (one.span.start(), one.span.end()));
+            spans.collect()
+        };
+        assert_eq!(spans(b"CCGATAGATAGATAGATACC"), [(2, 18)]);
+    }
 }

@@ -370,4 +370,18 @@ mod tests {
             .collect();
         assert_eq!(found, [1, 1, 4, 4, 16, 256]);
     }
+
+    /// An amount spreads evenly over the bases of its span, and the part outside of the region is
+    /// lost. The region can start at the first base of a contig.
+    #[test]
+    fn amounts_spread_over_the_steps_of_their_span() {
+        for start in [0, 1, 100] {
+            let mut tally = Tally::new(Region::between(start, start + 40), 10);
+            tally.spread(Region::between(start + 5, start + 25), 2.0);
+            tally.spread(Region::between(start + 30, start + 50), 1.0);
+            assert_eq!(tally.counts, [0.5, 1.0, 0.5, 0.5], "{start}");
+            tally.spread(Region::between(start + 19, start + 21), 2.0);
+            assert_eq!(tally.counts, [0.5, 2.0, 1.5, 0.5], "{start}");
+        }
+    }
 }

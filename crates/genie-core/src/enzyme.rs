@@ -360,4 +360,12 @@ mod tests {
         );
         assert_eq!(fragments(&[]), []);
     }
+
+    #[test]
+    fn typed_sites_have_a_longest_length() {
+        let site = "G".repeat(LONGEST);
+        assert_eq!(Enzyme::parse(&site), Ok(enzyme(&site, &site, None)));
+        let longer = Enzyme::parse(&"G".repeat(LONGEST + 1));
+        assert_eq!(longer, Err(SiteError::Long));
+    }
 }

@@ -274,4 +274,25 @@ mod tests {
         assert_eq!(name("76792"), "ChEBI 76792");
         assert_eq!(name("q"), "q");
     }
+
+    /// The codes of the SAM format for the changes of C, T, A and G bases.
+    #[test]
+    fn known_codes_have_the_short_names_of_their_bases() {
+        let names = [
+            ("m", "5mC"),
+            ("h", "5hmC"),
+            ("f", "5fC"),
+            ("c", "5caC"),
+            ("g", "5hmU"),
+            ("e", "5fU"),
+            ("b", "5caU"),
+            ("a", "6mA"),
+            ("o", "8oxoG"),
+            ("n", "Xao"),
+            ("", ""),
+        ];
+        for (code, known) in names {
+            assert_eq!(name(code), known, "{code}");
+        }
+    }
 }

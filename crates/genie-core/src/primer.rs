@@ -158,7 +158,7 @@ fn complementarity(one: &[u8], other: &[u8]) -> (i32, i32) {
     let (length, others) = (one.len().cast_signed(), reversed.len().cast_signed());
     let (mut any, mut end) = (0, 0);
     for shift in -(length - 1)..others {
-        let mut run = i32::MIN / 2;
+        let mut run = 0;
         for at in 0..length {
             let place = at + shift;
             if place < 0 || place >= others {
@@ -344,7 +344,10 @@ pub fn reverse_complement(bases: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Conditions, Settings, complementarity, design, reverse_complement, tm};
+    use super::{
+        Conditions, Pair, Primer, Settings, candidates, check, complementarity, design, nearest,
+        reverse_complement, tm,
+    };
     use crate::Region;
 
     /// Bases that look random, with half G and C.
@@ -439,5 +442,294 @@ mod tests {
             design(&bases, 10_000, target, &[], &Settings::default(), 5),
             []
         );
+    }
+
+    /// The temperatures of a separate calculation with the published values, for primers that pair
+    /// with themselves and primers that do not, and for three mixes of salt.
+    #[test]
+    fn melting_has_the_published_values() {
+        let conditions = |monovalent, divalent, dna| Conditions {
+            monovalent,
+            divalent,
+            dntp: 0.6,
+            dna,
+        };
+        let mixes = [
+            conditions(50.0, 1.5, 50.0),
+            conditions(50.0, 0.0, 50.0),
+            conditions(10.0, 0.6, 250.0),
+        ];
+        let known = [
+            ("ACGTCGATCG", [33.635, 28.964, 26.489]),
+            ("GAATTCGAATTCGAATTC", [47.794, 42.392, 37.553]),
+            ("TATATACGCGTATATA", [38.548, 33.119, 28.558]),
+            ("TTATAACCGGTTATAA", [39.635, 34.093, 29.439]),
+            ("AGCTGACTGACGTAGCTAGC", [59.264, 53.538, 48.166]),
+        ];
+        for (primer, wanted) in known {
+            for (mix, wanted) in mixes.iter().zip(wanted) {
+                let found = tm(primer.as_bytes(), *mix).unwrap();
+                assert!((found - wanted).abs() < 0.001, "{primer} {found} {wanted}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_bases_are_the_shortest_primer_that_melts() {
+        let melts = |bases: &[u8]| tm(bases, Conditions::default()).is_some();
+        assert_eq!(
+            [&b""[..], b"A", b"AC", b"ACG"].map(melts),
+            [false, false, true, true]
+        );
+    }
+
+    /// A pair of bases has the same energy from both strands, and each pair gives off heat.
+    #[test]
+    fn neighbors_have_the_same_energy_on_both_strands() {
+        for first in *b"ACGT" {
+            for second in *b"ACGT" {
+                let pair = [first, second];
+                let found = nearest(pair).unwrap();
+                let other = reverse_complement(&pair);
+                assert_eq!(nearest([other[0], other[1]]), Some(found), "{pair:?}");
+                assert!(found.0 < 0.0 && found.1 < 0.0, "{pair:?}");
+            }
+        }
+    }
+
+    /// A primer of 20 bases with 8 strong ones, a run of 3 C and 2 strong bases at its end.
+    const PRIMER: &[u8] = b"ATTGAACCCATGACTTAGCA";
+
+    /// Settings that take almost each primer.
+    fn open() -> Settings {
+        Settings {
+            tms: [0.0, 60.0, 100.0],
+            gc: [0.0, 100.0],
+            run: 20,
+            complementarity: [20, 20],
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn primers_at_the_limits_of_the_settings_are_good() {
+        let (melting, gc) = check(PRIMER, &open()).unwrap();
+        assert_eq!(gc.to_bits(), 40.0_f64.to_bits());
+        let (any, end) = complementarity(PRIMER, PRIMER);
+        assert!(any > 0 && end > 0, "{any} {end}");
+        let good = |settings: Settings| check(PRIMER, &settings).is_some();
+        let gcs = |lowest, highest| {
+            good(Settings {
+                gc: [lowest, highest],
+                ..open()
+            })
+        };
+        assert!(gcs(40.0, 40.0) && !gcs(40.1, 100.0) && !gcs(0.0, 39.9));
+        let runs = |run| good(Settings { run, ..open() });
+        assert!(runs(3) && !runs(2));
+        let tms = |lowest, highest| {
+            good(Settings {
+                tms: [lowest, 60.0, highest],
+                ..open()
+            })
+        };
+        assert!(tms(melting, melting));
+        assert!(!tms(melting + 0.1, 100.0) && !tms(0.0, melting - 0.1));
+        let scores = |any, end| {
+            good(Settings {
+                complementarity: [any, end],
+                ..open()
+            })
+        };
+        assert!(scores(any, end) && !scores(any - 1, 20) && !scores(20, end - 1));
+    }
+
+    #[test]
+    fn primers_end_with_one_to_three_strong_bases_of_five() {
+        let good = |end: &str| check(format!("ATTGAACCCATGACT{end}").as_bytes(), &open()).is_some();
+        let ends = ["TTATA", "TTATC", "TGATC", "TGAGC", "GGAGC", "GCGGC"];
+        assert_eq!(ends.map(good), [false, true, true, true, false, false]);
+        assert!(check(b"ATTGAACCCATGACTTNGCA", &open()).is_none());
+    }
+
+    /// A masked place at the first or the last base of a primer is in the primer. The penalty is
+    /// the distance from the best temperature and from the best length.
+    #[test]
+    fn candidates_have_a_penalty_and_no_masked_place() {
+        let (melting, _) = check(PRIMER, &open()).unwrap();
+        let found = |masked: &[u64], tm: f64, length: usize| {
+            let settings = Settings {
+                lengths: [18, length, 25],
+                tms: [0.0, tm, 100.0],
+                ..open()
+            };
+            let spans = std::iter::once((Region::between(100, 120), PRIMER.to_vec()));
+            candidates(spans, masked, &settings)
+        };
+        for (masked, count) in [
+            (&[][..], 1),
+            (&[99], 1),
+            (&[100], 0),
+            (&[119], 0),
+            (&[120], 1),
+            (&[99, 120], 1),
+            (&[99, 110], 0),
+        ] {
+            assert_eq!(found(masked, 60.0, 20).len(), count, "{masked:?}");
+        }
+        let penalty = |tm, length| found(&[], tm, length)[0].penalty;
+        assert!((penalty(melting - 2.0, 18) - 4.0).abs() < 1e-9);
+        assert!((penalty(melting + 2.0, 23) - 5.0).abs() < 1e-9);
+        assert!(penalty(melting, 20) < 1e-9);
+    }
+
+    /// The pairs of primers from a look at each stretch of bases, without the shortcuts of
+    /// `design`.
+    fn each_pair(bases: &[u8], target: Region, settings: &Settings) -> Vec<Pair> {
+        let primer = |from: usize, length: usize, forward: bool| {
+            let stretch = bases.get(from..from + length)?;
+            let stretch = if forward {
+                stretch.to_vec()
+            } else {
+                reverse_complement(stretch)
+            };
+            let (melting, gc) = check(&stretch, settings)?;
+            let [_, length, _] = settings.lengths;
+            Some(Primer {
+                span: Region::between(from as u64, (from + stretch.len()) as u64),
+                tm: melting,
+                gc,
+                penalty: (melting - settings.tms[1]).abs() + stretch.len().abs_diff(length) as f64,
+                bases: String::from_utf8(stretch).unwrap(),
+            })
+        };
+        let all = |forward: bool| -> Vec<Primer> {
+            let [fewest, _, most] = settings.lengths;
+            let places =
+                (0..bases.len()).flat_map(|from| (fewest..=most).map(move |of| (from, of)));
+            places
+                .filter_map(|(from, length)| primer(from, length, forward))
+                .collect()
+        };
+        let (lefts, rights) = (all(true), all(false));
+        let mut pairs = Vec::new();
+        for left in lefts.iter().filter(|one| one.span.end() <= target.start()) {
+            for right in rights.iter().filter(|one| one.span.start() >= target.end()) {
+                let product = Region::between(left.span.start(), right.span.end());
+                let (shortest, longest) = settings.product;
+                if !(shortest..=longest).contains(&product.len()) {
+                    continue;
+                }
+                let score = |one: &Primer, other: &Primer| {
+                    complementarity(one.bases.as_bytes(), other.bases.as_bytes())
+                };
+                let (any, end) = score(left, right);
+                let (_, back) = score(right, left);
+                if (left.tm - right.tm).abs() <= settings.tm_difference
+                    && any <= settings.complementarity[0]
+                    && end.max(back) <= settings.complementarity[1]
+                {
+                    pairs.push(Pair {
+                        left: left.clone(),
+                        right: right.clone(),
+                        product,
+                        penalty: left.penalty + right.penalty,
+                    });
+                }
+            }
+        }
+        pairs
+    }
+
+    /// The pairs are all pairs that keep to the settings. A size, a difference or a score at its
+    /// limit is good.
+    #[test]
+    fn pairs_keep_to_each_limit_of_the_settings() {
+        let bases = template(400, 7);
+        let target = Region::between(180, 220);
+        let wide = Settings {
+            product: (80, 100),
+            tm_difference: 20.0,
+            complementarity: [20, 20],
+            ..Settings::default()
+        };
+        let place = |pair: &Pair| (pair.left.span, pair.right.span);
+        let in_order = |mut pairs: Vec<Pair>| {
+            pairs.sort_by_key(|pair| {
+                let (left, right) = place(pair);
+                (left.start(), left.end(), right.start(), right.end())
+            });
+            pairs
+        };
+        let all = each_pair(&bases, target, &wide);
+        let middle = &all[all.len() / 2];
+        let limits = [
+            wide,
+            Settings {
+                product: (middle.product.len(), 100),
+                ..wide
+            },
+            Settings {
+                product: (80, middle.product.len()),
+                ..wide
+            },
+            Settings {
+                tm_difference: (middle.left.tm - middle.right.tm).abs(),
+                ..wide
+            },
+            Settings {
+                complementarity: [4, 20],
+                ..wide
+            },
+            Settings {
+                complementarity: [20, 2],
+                ..wide
+            },
+        ];
+        for settings in limits {
+            let found = design(&bases, 0, target, &[], &settings, usize::MAX);
+            assert!(found.windows(2).all(|two| two[0].penalty <= two[1].penalty));
+            let wanted = in_order(each_pair(&bases, target, &settings));
+            assert!(!wanted.is_empty(), "{settings:?}");
+            assert!(wanted.len() < all.len() || settings == wide, "{settings:?}");
+            let found = in_order(found);
+            let places = |pairs: &[Pair]| pairs.iter().map(place).collect::<Vec<_>>();
+            assert_eq!(places(&found), places(&wanted), "{settings:?}");
+            for (found, wanted) in found.iter().zip(&wanted) {
+                assert!((found.penalty - wanted.penalty).abs() < 1e-9, "{found:?}");
+                assert_eq!(
+                    (&found.left.bases, &found.right.bases),
+                    (&wanted.left.bases, &wanted.right.bases)
+                );
+            }
+        }
+    }
+
+    /// Bases that no product can reach do not change the pairs.
+    #[test]
+    fn pairs_come_from_the_bases_near_the_target() {
+        let bases = template(20_000, 7);
+        let target = Region::between(10_000, 10_100);
+        let settings = Settings::default();
+        let whole = design(&bases, 0, target, &[], &settings, 500);
+        let near = design(&bases[9_600..10_500], 9_600, target, &[], &settings, 500);
+        assert_eq!(whole.len(), 500);
+        assert_eq!(whole, near);
+    }
+
+    #[test]
+    fn targets_outside_of_the_template_have_no_pairs() {
+        let bases = template(2_000, 7);
+        let settings = Settings::default();
+        for target in [
+            (9_000, 9_100),
+            (9_900, 10_050),
+            (11_950, 12_050),
+            (12_100, 12_150),
+        ] {
+            let target = Region::between(target.0, target.1);
+            let found = design(&bases, 10_000, target, &[], &settings, 5);
+            assert_eq!(found, [], "{target:?}");
+        }
     }
 }

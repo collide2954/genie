@@ -367,6 +367,7 @@ mod tests {
                 chunk: 1_000,
             };
             let fetch = |region: Region| {
+                assert!(region.len() <= 1_000 + LONGEST, "{region:?}");
                 Ok::<_, String>(bases[region.start() as usize..region.end() as usize].to_vec())
             };
             scan(&primers(), 0, reach, fetch).unwrap().hit
@@ -379,5 +380,62 @@ mod tests {
         assert_eq!(run(10_000, false), Some(second));
         assert_eq!(run(7_000, false), Some(first));
         assert_eq!(run(2_950, false), None);
+    }
+
+    #[test]
+    fn a_product_has_the_length_of_each_primer_at_its_end() {
+        let primers = Primers::parse(FORWARD, "TTGACCGATGCAGG", 0).unwrap();
+        assert_eq!(primers.ends(Strand::Forward), (12, 14));
+        assert_eq!(primers.ends(Strand::Reverse), (14, 12));
+    }
+
+    /// The last five bases of a primer must match, and the base before them need not. A primer on
+    /// the reverse strand has its last bases at the left.
+    #[test]
+    fn mismatches_stay_off_the_last_five_bases() {
+        let found = |at: usize| {
+            let mut bases = sequence();
+            bases[at] = if bases[at] == b'A' { b'C' } else { b'A' };
+            let hits = products(&primers(), &bases, 0, 1, 10).hits;
+            hits.iter().any(|hit| hit.strand == Strand::Forward)
+        };
+        // The forward primer is at 10-22, and the reverse one at 90-102 on the other strand.
+        assert_eq!([10, 16, 17, 21].map(found), [true, true, false, false]);
+        assert_eq!([90, 94, 95, 101].map(found), [false, false, true, true]);
+    }
+
+    /// A product starts with its forward primer and ends with its reverse primer, and one of them
+    /// can cover the other.
+    #[test]
+    fn primers_that_cover_each_other_keep_to_the_ends_of_the_product() {
+        let found = |forward: &str, around: &str| {
+            let back: String = around
+                .chars()
+                .rev()
+                .map(|base| match base {
+                    'A' => 'T',
+                    'C' => 'G',
+                    'G' => 'C',
+                    _ => 'A',
+                })
+                .collect();
+            let primers = Primers::parse(forward, &back, 0).unwrap();
+            let mut bases = vec![b'A'; 100];
+            let longer = if forward.len() > around.len() {
+                forward
+            } else {
+                around
+            };
+            put(&mut bases, 40, longer);
+            products(&primers, &bases, 0, 0, 10).hits
+        };
+        let whole = product(40, 54, Strand::Forward, &[]);
+        assert_eq!(found(FORWARD, &format!("CC{FORWARD}TT")), []);
+        assert_eq!(
+            found(FORWARD, &format!("{FORWARD}TT")),
+            std::slice::from_ref(&whole)
+        );
+        assert_eq!(found(&format!("CC{FORWARD}"), FORWARD), [whole]);
+        assert_eq!(found(&format!("CC{FORWARD}TT"), FORWARD), []);
     }
 }

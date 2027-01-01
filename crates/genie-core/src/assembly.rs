@@ -385,4 +385,17 @@ mod tests {
         assert_eq!(assembly.find("1"), Some(1));
         assert_eq!(assembly.find("CHR1"), None);
     }
+
+    /// A name with a colon is the whole contig, as while somebody types a place.
+    #[test]
+    fn names_with_an_open_place_are_whole_contigs() {
+        let assembly = assembly(&["chr1", "chr2"]);
+        for text in ["chr2", " chr2 ", "chr2:", "2: "] {
+            let whole = Target {
+                contig: 1,
+                span: Span::Whole,
+            };
+            assert_eq!(assembly.resolve(text), Ok(whole), "{text}");
+        }
+    }
 }

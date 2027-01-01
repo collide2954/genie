@@ -120,4 +120,11 @@ mod tests {
         assert_eq!(masked(b"ACgt", 0), [Region::between(2, 4)]);
         assert_eq!(masked(b"ACGT", 0), []);
     }
+
+    #[test]
+    fn windows_need_as_many_known_bases_as_n() {
+        assert_eq!(values(&gc(b"GNN", 0, 3, 1)), []);
+        assert_eq!(values(&gc(b"GCNN", 0, 4, 1)), [(0, 4, 100.0)]);
+        assert_eq!(values(&gc(b"GNNN", 0, 4, 1)), []);
+    }
 }

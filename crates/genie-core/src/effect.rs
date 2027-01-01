@@ -2290,4 +2290,59 @@ mod tests {
         assert_eq!(letters(b"ATTAAATGATAA", Code::Standard), b"IKU*");
         assert_eq!(letters(b"CTGAGAATAAGA", Code::Vertebrate), b"LXM*");
     }
+
+    /// A variant at the end of a transcript has no bases after it to move over.
+    #[test]
+    fn edits_at_the_ends_of_a_transcript_read_no_empty_region() {
+        let span = Region::between(100, 200);
+        let shifted = |start: u64, forward: bool| {
+            let edit = super::Edit::new(start, b"AC", b"A");
+            let mut asked = Vec::new();
+            let edit = edit.shifted(forward, span, &mut |region| {
+                asked.push((region.start(), region.end()));
+                Some(vec![b'C'; region.len() as usize])
+            });
+            (edit.start, asked)
+        };
+        assert_eq!(shifted(198, true), (199, vec![]));
+        assert_eq!(shifted(196, true), (199, vec![(198, 200)]));
+        assert_eq!(shifted(99, false), (100, vec![]));
+        assert_eq!(shifted(101, false), (100, vec![(100, 102)]));
+    }
+
+    /// A splice site has the two bases of an intron next to an exon. Places outside of the
+    /// transcript are in no intron.
+    #[test]
+    fn introns_have_splice_sites_at_their_ends() {
+        let transcript = Feature::new("T", Region::between(100, 300), Strand::Forward)
+            .with_blocks(vec![Region::between(100, 150), Region::between(200, 300)]);
+        let place = |first, last| super::intronic(&transcript, (first, last));
+        let (splice, intron) = (Some("splice site"), Some("intron"));
+        assert_eq!(
+            [150, 151, 152].map(|at| place(at, at)),
+            [splice, splice, intron]
+        );
+        assert_eq!(
+            [197, 198, 199].map(|at| place(at, at)),
+            [intron, splice, splice]
+        );
+        assert_eq!((place(160, 197), place(160, 198)), (intron, splice));
+        assert_eq!([50, 99, 300, 400].map(|at| place(at, at)), [None; 4]);
+    }
+
+    /// A deletion from one exon into the next one takes the intron between them too.
+    #[test]
+    fn deletions_over_a_whole_intron_are_at_a_splice_site() {
+        let genome = genome(Strand::Forward);
+        let (first, second) = (EXONS[0], EXONS[1]);
+        let (from, to) = (first.1 - 3, second.0 + 3);
+        let reference = &genome[from as usize..to as usize];
+        let mut bases =
+            |region: Region| Some(genome[region.start() as usize..region.end() as usize].to_vec());
+        let whole = transcript(Strand::Forward);
+        let variant = (from, reference, &reference[..1]);
+        let found = effect(&whole, variant, Code::Standard, &mut bases).unwrap();
+        assert_eq!(found.place, Some("splice site"));
+        assert_eq!(found.protein.as_deref(), Some("p.?"));
+    }
 }

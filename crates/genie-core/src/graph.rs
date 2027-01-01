@@ -767,4 +767,20 @@ mod tests {
         assert_eq!(bubbles, Bubbles::default());
         assert_eq!(sites(&graph(&[""]).bubbles(0, equal)), []);
     }
+
+    /// A link to the next segment of the reference is no way, so it takes none of the places of
+    /// the ways.
+    #[test]
+    fn links_along_the_reference_do_not_count_to_the_limit_of_ways() {
+        let mut graph = graph(&[]);
+        graph.lengths.extend([1; super::WAYS]);
+        let segment = |number| Step::new(number, false);
+        graph.links.push((segment(0), segment(1)));
+        for way in 0..super::WAYS as u32 {
+            graph.links.push((segment(0), segment(8 + way)));
+            graph.links.push((segment(8 + way), segment(1)));
+        }
+        let bubbles = graph.bubbles(0, equal);
+        assert_eq!(sites(&bubbles)[0].2.len(), super::WAYS);
+    }
 }

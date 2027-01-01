@@ -206,4 +206,45 @@ mod tests {
             [Region::between(100, 338), Region::between(2_340, 2_578)]
         );
     }
+
+    /// Two segments stay apart when the longer one has the score of one of them, and no more.
+    #[test]
+    fn segments_stay_apart_when_joining_scores_the_same() {
+        assert_eq!(maximal([3, -1, 1]), [(0, 0), (2, 2)]);
+        assert_eq!(maximal([3, -1, 2]), [(0, 2)]);
+        assert_eq!(maximal([2, -2, 3]), [(0, 0), (2, 2)]);
+        assert_eq!(maximal([2, -1, 3]), [(0, 2)]);
+    }
+
+    /// An island of 400 bases with 24 CpGs, 80 C and `strong` G bases, and A in the other places. No
+    /// two CpGs are more than 16 bases apart, so the bases are one segment.
+    fn spaced(strong: usize) -> Vec<u8> {
+        let fillers = (0..23).map(|at| {
+            let c = 2 + usize::from(at < 10);
+            let a = 5 + usize::from((10..15).contains(&at));
+            let g = 7 + usize::from((3..10).contains(&at) || at >= 15);
+            ["CG", &"G".repeat(g), &"A".repeat(a), &"C".repeat(c)].concat()
+        });
+        let mut bases = (fillers.collect::<String>() + "CG").into_bytes();
+        for _ in strong..200 {
+            let at = bases.windows(2).position(|two| two == b"GA").unwrap();
+            bases[at] = b'A';
+        }
+        bases
+    }
+
+    /// An island has more than 0.6 of the CpGs that its C and G bases lead to expect, and a segment
+    /// with exactly that share is none.
+    #[test]
+    fn islands_have_more_than_the_least_ratio() {
+        assert_eq!(islands(&spaced(200), 0), []);
+        let found = islands(&spaced(199), 0);
+        let island = Island {
+            span: Region::between(0, 400),
+            cpgs: 24,
+            c: 80,
+            g: 199,
+        };
+        assert_eq!(found, [island]);
+    }
 }

@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn depths_add_reads_and_fragments_to_lanes_in_bins() {
         let mut depths = Depths::new(Region::between(100, 200), 2);
-        assert_eq!(depths.bin(), 1);
+        assert_eq!((depths.bin(), depths.lanes()), (1, 2));
         depths.add_span(0, Region::between(90, 110));
         depths.add_span(0, Region::between(105, 106));
         let read = Alignment {
@@ -314,5 +314,34 @@ mod tests {
             [("a".to_owned(), 1), ("b".to_owned(), 1)],
             "no Other lane"
         );
+    }
+
+    /// The last bin of a region can have fewer bases than the others.
+    #[test]
+    fn the_mean_of_a_whole_region_has_each_bin_one_time() {
+        for end in [301_000, 300_999, 300_998] {
+            let region = Region::between(1_000, end);
+            let mut depths = Depths::new(region, 1);
+            assert_eq!(depths.bin(), 3);
+            depths.add_span(0, Region::between(151_000, end));
+            let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+            let half = (end - 151_000) as f64 / region.len() as f64;
+            assert!(close(depths.mean(0, region), half));
+            assert!(close(depths.mean(0, Region::between(0, 400_000)), half));
+            assert!(close(depths.mean(0, Region::between(end - 1, end)), 1.0));
+        }
+    }
+
+    #[test]
+    fn the_core_of_a_barcode_is_its_longest_run_of_bases() {
+        assert_eq!(core("ACGTACGTAC_ACGTACGT"), Some("ACGTACGTAC"));
+        assert_eq!(core("ACGTACGT_ACGTACGTAC"), Some("ACGTACGTAC"));
+        assert_eq!(core("x-ACGTACGT-1"), Some("ACGTACGT"));
+        assert_eq!(
+            core("ACGTACGT_TTTTCCCC"),
+            Some("ACGTACGT"),
+            "the first of two"
+        );
+        assert_eq!(core("x-ACGTACG-1"), None, "seven bases are too few");
     }
 }

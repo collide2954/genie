@@ -927,4 +927,65 @@ mod tests {
             assert!(filter.keeps(&alignment(flags, Vec::new())), "{flags:#x}");
         }
     }
+
+    /// The tag ts is relative to the read, so a read on the reverse strand turns it around.
+    #[test]
+    fn the_strand_of_a_transcript_comes_from_xs_or_from_ts_and_the_read() {
+        let strand = |flags: u16, xs: Option<Strand>, ts: Option<Strand>| {
+            let mut read = alignment(flags, vec![(Op::Match, 50)]);
+            (read.tags.xs, read.tags.ts) = (xs, ts);
+            read.splice_strand()
+        };
+        let (forward, reverse) = (Some(Strand::Forward), Some(Strand::Reverse));
+        assert_eq!(
+            strand(0, reverse, forward),
+            Strand::Reverse,
+            "xs comes first"
+        );
+        assert_eq!(strand(0, Some(Strand::Unknown), forward), Strand::Forward);
+        assert_eq!(strand(0, None, forward), Strand::Forward);
+        assert_eq!(strand(REVERSE, None, forward), Strand::Reverse);
+        assert_eq!(strand(0, None, reverse), Strand::Reverse);
+        assert_eq!(strand(REVERSE, None, reverse), Strand::Forward);
+        assert_eq!(strand(0, None, None), Strand::Unknown);
+    }
+
+    #[test]
+    fn filters_hide_more_flags_and_keep_the_ones_that_they_hide() {
+        let duplicate = alignment(DUPLICATE, Vec::new());
+        let second = alignment(SECONDARY, Vec::new());
+        let open = Filter::default().showing(DUPLICATE | SECONDARY);
+        assert!(open.keeps(&duplicate) && open.keeps(&second));
+        let one = open.hiding(DUPLICATE);
+        assert!(!one.keeps(&duplicate) && one.keeps(&second));
+        let both = one.hiding(SECONDARY);
+        assert!(!both.keeps(&duplicate) && !both.keeps(&second));
+        assert_eq!(both.hiding(DUPLICATE), both, "a flag that is hidden before");
+    }
+
+    /// A mate without an insert size is not small, and the ends of the range are normal sizes.
+    #[test]
+    fn insert_sizes_at_the_ends_of_the_range_are_normal() {
+        let class = |insert| pair(MATE_REVERSE, 100, 0, 400, insert).pairing(0, Some((200, 600)));
+        assert_eq!(class(0), Pairing::Normal);
+        assert_eq!(class(1), Pairing::Small);
+        assert_eq!((class(199), class(200)), (Pairing::Small, Pairing::Normal));
+        assert_eq!((class(600), class(601)), (Pairing::Normal, Pairing::Large));
+    }
+
+    /// Mates without an insert size and mates on another contig do not count.
+    #[test]
+    fn a_hundred_pairs_are_enough_for_the_expected_inserts() {
+        let expected = |count: i64| {
+            let mut inserts = Inserts::new(0);
+            for size in 1..=count {
+                inserts.add(&pair(MATE_REVERSE, 100, 0, 400, 300 + size));
+                inserts.add(&pair(MATE_REVERSE, 100, 0, 400, 0));
+                inserts.add(&pair(MATE_REVERSE, 100, 1, 400, 20));
+            }
+            inserts.expected()
+        };
+        assert_eq!(expected(99), None);
+        assert_eq!(expected(100), Some((301, 400)));
+    }
 }

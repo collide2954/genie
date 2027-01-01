@@ -999,4 +999,91 @@ mod tests {
         assert_eq!(learned(&["AC", "CA"]), "AC");
         assert_eq!(learned(&["ABC", "CA", "BD"]), "ABCD");
     }
+
+    /// An insertion is between the base before it and the base after it, so a region that starts
+    /// after it does not show it.
+    #[test]
+    fn insertions_before_the_region_do_not_show() {
+        let mut short = block();
+        short.others[2] = other("mm39", 900, "-cGTTTA-GTAC");
+        let insertions = |start| {
+            built((start, 112), 1, &[short.clone()]).lanes[2]
+                .insertions
+                .clone()
+        };
+        assert_eq!(insertions(102), [(103, 2)]);
+        assert_eq!(insertions(103), []);
+        let found = built((102, 112), 1, &[short.clone()]);
+        assert_eq!((found.cell(0, 20), found.same(0, 20)), (NONE, false));
+    }
+
+    /// Blocks that follow each other on the reference are one piece only when they follow each
+    /// other in the other species too. The bases of an insertion between them are in the piece.
+    #[test]
+    fn pieces_join_when_both_species_go_on() {
+        let first = Block {
+            reference: human(10, "ACGT"),
+            others: vec![other("mm39", 100, "ACGT")],
+        };
+        let pieces = |next: Sequence<'static>| {
+            let second = Block {
+                reference: human(14, "-AAA"),
+                others: vec![next],
+            };
+            let found = built((0, 20), 1, &[first.clone(), second]);
+            let pieces = found.lanes[0].pieces.iter();
+            pieces
+                .map(|piece| (piece.start, piece.size))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pieces(other("mm39", 104, "GAAA")), [(100, 8)]);
+        let apart = Block {
+            reference: human(14, "-AAA"),
+            others: vec![other("mm39", 200, "GAAA")],
+        };
+        let found = built((0, 20), 1, &[first.clone(), apart]);
+        let place = |position| found.place(0, position).and_then(|(_, base)| base);
+        assert_eq!([13, 14, 15].map(place), [103, 201, 202].map(Some));
+        assert_eq!(pieces(other("mm39", 200, "GAAA")), [(100, 4), (201, 3)]);
+        let contig = sequence(("mm39", "chr9"), 104, (Strand::Forward, 5_000), "GAAA");
+        assert_eq!(pieces(contig), [(100, 4), (105, 3)]);
+        let strand = sequence(("mm39", "chr1"), 104, (Strand::Reverse, 5_000), "GAAA");
+        assert_eq!(pieces(strand), [(100, 4), (105, 3)]);
+    }
+
+    /// A species without bases in a block has gaps in the bins, as many as the block has bases.
+    #[test]
+    fn wide_views_count_the_gaps_of_a_block_without_bases() {
+        let mut deleted = other("panTro6", 50, "");
+        deleted.bases = Bases::Gap;
+        let text = "ACGTACGTACGTACGTACGTACGT";
+        let block = Block {
+            reference: human(113, text),
+            others: vec![deleted, other("mm39", 0, text)],
+        };
+        let found = built((100, 150), 10, &[block]);
+        let gaps: Vec<u32> = found.lanes[0].bins.iter().map(|bin| bin.gaps).collect();
+        assert_eq!(gaps, [0, 7, 10, 7, 0]);
+        let aligned = |start, end| found.share(1, Region::between(start, end)).aligned;
+        assert_eq!((aligned(100, 110), aligned(110, 120)), (0, 7));
+        assert_eq!((aligned(125, 126), aligned(131, 150)), (10, 7));
+    }
+
+    /// A block can end with an insertion and the next one can start with one. They are at the same
+    /// place of the reference, so they are one insertion.
+    #[test]
+    fn insertions_at_one_place_are_one() {
+        let blocks = [
+            Block {
+                reference: human(10, "ACGT--"),
+                others: vec![other("mm39", 100, "ACGTGG")],
+            },
+            Block {
+                reference: human(14, "-AAA-"),
+                others: vec![other("mm39", 106, "CAAAG")],
+            },
+        ];
+        let found = built((0, 20), 1, &blocks);
+        assert_eq!(found.lanes[0].insertions, [(14, 3), (17, 1)]);
+    }
 }

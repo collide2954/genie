@@ -209,6 +209,7 @@ mod tests {
     #[test]
     fn starts_with_whole_contig() {
         let viewport = Viewport::new(1_000, 100.0);
+        assert_close(viewport.width(), 100.0);
         assert_close(viewport.start(), 0.0);
         assert_close(viewport.scale(), 10.0);
         assert_eq!(viewport.visible(), region(0, 1_000));

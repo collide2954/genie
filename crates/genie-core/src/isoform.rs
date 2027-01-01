@@ -672,4 +672,93 @@ mod tests {
              isoform of its own, and it keeps the read that fits both"
         );
     }
+
+    #[test]
+    fn the_shared_junctions_of_a_read_can_be_none_or_all() {
+        let introns = [region(100, 200), region(300, 400)];
+        assert_eq!(
+            shared(&introns, &[region(102, 199), region(300, 400)], 5),
+            2
+        );
+        assert_eq!(
+            shared(&introns, &[region(106, 200), region(100, 400)], 5),
+            0
+        );
+        assert_eq!(shared(&introns, &[], 5), 0);
+    }
+
+    /// An isoform that starts or ends with a junction has no exon there, and neither has the place
+    /// where two junctions touch.
+    #[test]
+    fn isoforms_have_no_empty_exons() {
+        let exons = |junctions: &[Region]| {
+            let isoform: Isoform = Isoform {
+                junctions: junctions.to_vec(),
+                reads: Vec::new(),
+                span: region(50, 450),
+                strand: Strand::Unknown,
+            };
+            isoform.exons()
+        };
+        assert_eq!(exons(&[]), [region(50, 450)]);
+        let inside = [region(100, 200), region(200, 300)];
+        assert_eq!(exons(&inside), [region(50, 100), region(300, 450)]);
+        let ends = [region(50, 100), region(400, 450)];
+        assert_eq!(exons(&ends), [region(100, 400)]);
+    }
+
+    /// A read fits a run of junctions when it does not reach past the introns next to the run.
+    #[test]
+    fn reads_fit_between_the_introns_next_to_their_junctions() {
+        let junctions = [100, 300, 500, 700].map(|start| region(start, start + 100));
+        let fits =
+            |at, count, start, end| super::fits(&junctions, (at, count), region(start, end), 5);
+        assert!(fits(1, 2, 200, 700) && fits(1, 2, 195, 705));
+        assert!(!fits(1, 2, 194, 700) && !fits(1, 2, 200, 706));
+        assert!(fits(0, 2, 0, 505) && !fits(0, 2, 0, 506));
+        assert!(fits(2, 2, 395, 9_000) && !fits(2, 2, 394, 9_000));
+    }
+
+    /// Chains that join keep a known strand, also when it comes from the chain with fewer reads.
+    #[test]
+    fn joined_chains_keep_a_known_strand() {
+        let strand = |more: Strand, fewer: Strand| {
+            let of = |count, strand| Chain {
+                strand,
+                ..chain(vec![region(100, 200)], vec![region(50, 350); count])
+            };
+            let (found, _) = isoforms(&[of(3, more), of(2, fewer)], 5, 1);
+            assert_eq!(found.len(), 1);
+            found[0].strand
+        };
+        let (forward, reverse) = (Strand::Forward, Strand::Reverse);
+        assert_eq!(strand(Strand::Unknown, reverse), reverse);
+        assert_eq!(strand(forward, Strand::Unknown), forward);
+        assert_eq!(strand(forward, reverse), forward);
+    }
+
+    /// The start and the end of a new combination are both known. They can come from two introns.
+    #[test]
+    fn junctions_with_one_known_end_are_new() {
+        let transcripts = [vec![region(100, 200), region(300, 400)]];
+        let of = |start, end| kind(&[region(start, end)], &transcripts, 5);
+        assert_eq!(of(100, 400), Kind::Combination);
+        assert_eq!(of(95, 405), Kind::Combination);
+        assert_eq!(
+            (of(100, 250), of(150, 400)),
+            (Kind::Junction, Kind::Junction)
+        );
+    }
+
+    /// A junction whose ends would move to one place keeps its ends.
+    #[test]
+    fn short_junctions_do_not_become_empty() {
+        let moved = |end: u64| {
+            let chains = [chain(vec![region(100, 110)], vec![region(50, 350)])];
+            let introns = [region(50, end), region(105, 400)];
+            snap(&chains, &introns, 5)[0].junctions[0]
+        };
+        assert_eq!(moved(105), region(100, 110));
+        assert_eq!(moved(106), region(105, 106));
+    }
 }

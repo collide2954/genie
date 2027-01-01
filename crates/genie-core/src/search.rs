@@ -342,6 +342,12 @@ mod tests {
         assert_eq!(Pattern::parse(&"A".repeat(201)), Err(PatternError::Long));
         assert!(Pattern::parse(&"ACGT".repeat(50)).is_ok());
         assert!(Pattern::parse("RYSWKMBDHVN").is_ok());
+        let empty = Pattern {
+            text: String::new(),
+            forward: Vec::new(),
+            reverse: Vec::new(),
+        };
+        assert_eq!((empty.len(), empty.is_empty()), (0, true));
     }
 
     #[test]
@@ -560,5 +566,39 @@ mod tests {
                 complete: true
             }
         );
+    }
+
+    /// Each IUPAC code stands for these bases, and its complement for their complements.
+    #[test]
+    fn iupac_codes_stand_for_their_bases_on_both_strands() {
+        let codes = [
+            ("A", "A"),
+            ("C", "C"),
+            ("G", "G"),
+            ("T", "T"),
+            ("U", "T"),
+            ("R", "AG"),
+            ("Y", "CT"),
+            ("S", "CG"),
+            ("W", "AT"),
+            ("K", "GT"),
+            ("M", "AC"),
+            ("B", "CGT"),
+            ("D", "AGT"),
+            ("H", "ACT"),
+            ("V", "ACG"),
+            ("N", "ACGT"),
+        ];
+        for (code, bases) in codes {
+            let pattern = Pattern::parse(&format!("{code}{code}")).unwrap();
+            assert!(!pattern.is_empty());
+            for (base, other) in [('A', 'T'), ('C', 'G'), ('G', 'C'), ('T', 'A')] {
+                let known = super::base(base as u8);
+                let back = super::base(other as u8);
+                let stands = bases.contains(base);
+                assert_eq!(pattern.forward[0] & known != 0, stands, "{code} {base}");
+                assert_eq!(pattern.reverse[0] & back != 0, stands, "{code} {other}");
+            }
+        }
     }
 }

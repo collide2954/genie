@@ -451,4 +451,18 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn impacts_have_the_words_of_vep_and_come_in_their_order() {
+        use super::Impact;
+        let ranked = [
+            Impact::Modifier,
+            Impact::Low,
+            Impact::Moderate,
+            Impact::High,
+        ];
+        let words = ranked.map(Impact::word);
+        assert_eq!(words, ["MODIFIER", "LOW", "MODERATE", "HIGH"]);
+        assert!(ranked.is_sorted());
+    }
 }

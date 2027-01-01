@@ -162,4 +162,15 @@ mod tests {
         let names = ["scaffold_10", "scaffold_2", "contig_a", "chr", "IIII"];
         assert_eq!(sorted(&names), names);
     }
+
+    /// A chromosome above ten in Roman numerals shows that X is the tenth one and no sex
+    /// chromosome, also in a file without the smaller numbers.
+    #[test]
+    fn x_is_ten_next_to_larger_roman_numerals() {
+        assert_eq!(sorted(&["chrXI", "chrX"]), ["chrX", "chrXI"]);
+        assert_eq!(
+            sorted(&["chrX", "chr12", "chrI"]),
+            ["chrI", "chr12", "chrX"]
+        );
+    }
 }

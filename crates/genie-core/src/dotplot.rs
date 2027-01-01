@@ -382,4 +382,34 @@ mod tests {
         assert_eq!(plot.targets[0].length, 100);
         assert_eq!(plot.queries.len(), 2);
     }
+
+    /// The place of a query is the middle of its alignments on one target. An alignment of 400
+    /// bases has four times the weight of one of 100 bases.
+    #[test]
+    fn the_place_of_a_query_has_the_weight_of_its_long_alignments() {
+        let hits = [
+            hit(0, 0, (100, 200), false),
+            hit(0, 0, (300, 700), true),
+            hit(0, 1, (0, 499), false),
+            hit(2, 1, (10, 21), false),
+        ];
+        let found = super::anchors(&hits, 3);
+        assert_eq!(found, [(0, 430), (usize::MAX, 0), (1, 15)]);
+    }
+
+    /// An alignment without a length has no identity.
+    #[test]
+    fn identities_leave_out_alignments_without_a_length() {
+        let mut builder = Builder::default();
+        let (target, query) = (builder.target("chr1", 1_000), builder.query("q", 1_000));
+        let mut empty = hit(query, target, (0, 100), false);
+        (empty.matches, empty.block) = (0, 0);
+        builder.push(empty);
+        assert_eq!(builder.finish(|_| None).identities(), None);
+        let mut builder = Builder::default();
+        let (target, query) = (builder.target("chr1", 1_000), builder.query("q", 1_000));
+        builder.push(empty);
+        builder.push(hit(query, target, (200, 300), false));
+        assert_eq!(builder.finish(|_| None).identities(), Some((0.9, 0.9)));
+    }
 }

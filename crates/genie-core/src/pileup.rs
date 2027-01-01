@@ -548,4 +548,31 @@ mod tests {
         }
         assert_eq!(sampler.finish().len(), 200);
     }
+
+    /// A window of a track shows the same reads each time, and the next window has other places.
+    /// The picks are those of the generator xorshift64 with the shifts 13, 7 and 17, from a
+    /// separate calculation.
+    #[test]
+    fn the_picks_of_a_window_are_the_same_each_time() {
+        let picks = |start: u64| {
+            let mut sampler = Sampler::new(10, 6);
+            for item in 0..40 {
+                sampler.push_at(start, item);
+            }
+            sampler.finish()
+        };
+        assert_eq!(picks(5), [2, 4, 12, 22, 33, 35]);
+        assert_eq!(picks(15), [12, 18, 30, 31, 32, 37]);
+        assert_eq!(picks(25), [4, 7, 12, 15, 27, 38]);
+    }
+
+    #[test]
+    fn samplers_hold_the_items_of_all_windows() {
+        let mut sampler = Sampler::new(10, 2);
+        assert_eq!(sampler.held(), 0);
+        for (start, held) in [(0, 1), (1, 2), (2, 2), (10, 3), (11, 4), (12, 4), (25, 5)] {
+            sampler.push_at(start, start);
+            assert_eq!(sampler.held(), held, "{start}");
+        }
+    }
 }
