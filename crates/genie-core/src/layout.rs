@@ -76,4 +76,9 @@ mod tests {
         assert!(near(&widths(&[7], 5.0, 1.0, 10.0), &[10.0]));
         assert!(near(&widths(&[7], 50.0, 1.0, 10.0), &[50.0]));
     }
+
+    #[test]
+    fn contigs_without_bases_have_the_least_width() {
+        assert_eq!(widths(&[0, 0], 100.0, 1.0, 4.0), [4.0, 4.0]);
+    }
 }

@@ -1584,7 +1584,9 @@ pub fn coding_position(transcript: &Feature, base: Exonic, offset: i64) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use super::{Effect, Places, coding_length, effect, protein_blocks, readable};
+    use super::{
+        Edit, Effect, Places, SHIFT, coding_length, effect, intronic, protein_blocks, readable,
+    };
     use crate::codon::{Code, complement};
     use crate::hgvs::Hgvs;
     use crate::{Feature, Region, Strand};
@@ -2344,5 +2346,45 @@ mod tests {
         let found = effect(&whole, variant, Code::Standard, &mut bases).unwrap();
         assert_eq!(found.place, Some("splice site"));
         assert_eq!(found.protein.as_deref(), Some("p.?"));
+    }
+
+    /// In a long run of one base, a deletion moves at most `SHIFT` bases to the 3′ end.
+    #[test]
+    fn deletions_move_to_a_limit() {
+        let shifted = |forward, span| {
+            let edit = Edit {
+                start: 1_500,
+                deleted: b"C".to_vec(),
+                inserted: Vec::new(),
+                duplicate: false,
+            };
+            let mut bases = |region: Region| Some(vec![b'C'; region.len() as usize]);
+            edit.shifted(forward, span, &mut bases).start
+        };
+        let long = Region::between(0, 3_000);
+        assert_eq!(shifted(true, long), 1_500 + SHIFT);
+        assert_eq!(shifted(false, long), 1_500 - SHIFT);
+        let short = Region::between(1_400, 1_600);
+        assert_eq!(
+            (shifted(true, short), shifted(false, short)),
+            (1_599, 1_400)
+        );
+    }
+
+    /// A file can have a transcript that is longer than its exons. Each variant in it has a place.
+    #[test]
+    fn variants_outside_a_transcript_have_no_place() {
+        let long = Feature::new("T", Region::between(100, 300), Strand::Forward)
+            .with_blocks(vec![Region::between(120, 200), Region::between(240, 280)]);
+        let place = |first, last| intronic(&long, (first, last));
+        assert_eq!((place(90, 99), place(300, 301)), (None, None));
+        assert_eq!(
+            (place(90, 100), place(299, 300)),
+            (Some("intron"), Some("intron"))
+        );
+        assert_eq!(
+            (place(201, 201), place(202, 237)),
+            (Some("splice site"), Some("intron"))
+        );
     }
 }

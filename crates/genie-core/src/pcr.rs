@@ -224,8 +224,8 @@ pub fn scan<E>(
 
 #[cfg(test)]
 mod tests {
-    use super::{LONGEST, PrimerError, Primers, products, scan};
-    use crate::search::{Hit, PatternError, Reach};
+    use super::{LONGEST, PrimerError, Primers, extending, products, scan};
+    use crate::search::{Found, Hit, PatternError, Reach};
     use crate::{Region, Strand};
 
     const FORWARD: &str = "ACGTTGCAGGTC";
@@ -437,5 +437,31 @@ mod tests {
         );
         assert_eq!(found(&format!("CC{FORWARD}"), FORWARD), [whole]);
         assert_eq!(found(&format!("CC{FORWARD}TT"), FORWARD), []);
+    }
+
+    /// A palindrome matches on both strands, so each of its ends is a 3′ end.
+    #[test]
+    fn palindromes_need_both_ends() {
+        let keeps = |strand, at| {
+            let found = Found {
+                hits: vec![product(0, 12, strand, &[at])],
+                complete: true,
+            };
+            !extending(found, 12).0.is_empty()
+        };
+        for (at, forward, reverse) in [(0, true, false), (6, true, true), (11, false, true)] {
+            assert_eq!(keeps(Strand::Forward, at), forward, "{at}");
+            assert_eq!(keeps(Strand::Reverse, at), reverse, "{at}");
+            assert_eq!(keeps(Strand::Unknown, at), forward && reverse, "{at}");
+        }
+    }
+
+    #[test]
+    fn products_can_start_at_the_first_base() {
+        let mut bases = vec![b'A'; 100];
+        put(&mut bases, 0, FORWARD);
+        put(&mut bases, 50, REVERSE_BACK);
+        let found = products(&primers(), &bases, 0, 0, 10);
+        assert_eq!(found.hits, [product(0, 62, Strand::Forward, &[])]);
     }
 }

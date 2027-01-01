@@ -268,4 +268,31 @@ mod tests {
         assert_eq!(products(&binds, (0, 1), 4_000), [Region::between(0, 100)]);
         assert_eq!(products(&binds, (1, 1), 4_000), []);
     }
+
+    /// The sequence starts with the seed of a primer on the reverse strand, and ends with the
+    /// seed of one on the forward strand.
+    #[test]
+    fn primers_bind_at_the_ends_of_a_sequence() {
+        let binder = Binder::new(&[LEFT, RIGHT]);
+        let bases = text(&[&reversed(RIGHT), LEFT]);
+        let binds = binder.scan(&bases, 0, Region::between(0, 40));
+        let places: Vec<_> = binds.iter().map(|bind| (bind.primer, bind.span)).collect();
+        assert_eq!(
+            places,
+            [(1, Region::between(0, 20)), (0, Region::between(20, 40))]
+        );
+    }
+
+    #[test]
+    fn products_are_at_most_as_long_as_the_limit() {
+        let bind = |primer, start: u64, forward| Bind {
+            primer,
+            span: Region::between(start, start + 20),
+            forward,
+        };
+        let binds = [bind(0, 1_000, true), bind(1, 1_280, false)];
+        let whole = Region::between(1_000, 1_300);
+        assert_eq!(products(&binds, (0, 1), 300), [whole]);
+        assert_eq!(products(&binds, (0, 1), 299), []);
+    }
 }

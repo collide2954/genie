@@ -689,4 +689,15 @@ mod tests {
             [Tint::Level(100), Tint::Level(100), Tint::Other]
         );
     }
+
+    /// The value of the most samples comes first. Values of as many samples are in their order.
+    #[test]
+    fn values_count_their_samples() {
+        let rows = [("a", "x"), ("b", "z"), ("c", "z"), ("d", "y")];
+        let rows = rows.map(|(name, value)| row(name, &[value])).to_vec();
+        let table = Table::new(vec!["pop".to_owned()], rows);
+        let samples = ["a", "b", "c", "d", "e"].map(str::to_owned);
+        let found = super::counts(&table, &samples, 0);
+        assert_eq!(found, [("z", 2), ("x", 1), ("y", 1)]);
+    }
 }

@@ -46,7 +46,7 @@ fn rank(name: &str, roman_ten: bool) -> Rank {
 }
 
 fn roman(text: &str) -> Option<u32> {
-    if text.is_empty() || !text.bytes().all(|byte| matches!(byte, b'I' | b'V' | b'X')) {
+    if !text.bytes().all(|byte| matches!(byte, b'I' | b'V' | b'X')) {
         return None;
     }
     (1..40).find(|&value| numeral(value) == text)

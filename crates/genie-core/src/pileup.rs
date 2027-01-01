@@ -407,6 +407,7 @@ mod tests {
         let rows = [0, 1, 2, 3, 4, 3];
         assert_eq!(sort_rows(&reads, &rows, &[], 15), [3, 1, 2, 4, 0, 4]);
         assert_eq!(sort_rows(&reads, &rows, &[], 90), rows);
+        assert_eq!(sort_rows(&reads, &rows, &[], 11), rows, "no deletion here");
         assert_eq!(sort_rows(&reads, &rows, &[0, 2], 15), [1, 0, 3, 4, 2, 4]);
     }
 

@@ -252,6 +252,8 @@ mod tests {
 
     #[test]
     fn pan_moves_content_with_the_pointer() {
+        let close = Viewport::new(1_000, 100.0).show(region(400, 450));
+        assert_close(close.pan(10.0).start(), 395.0);
         assert_close(zoomed_in().pan(10.0).start(), 390.0);
         assert_close(zoomed_in().pan(-10.0).start(), 410.0);
     }

@@ -51,8 +51,10 @@ exclude_re = [
     'src/isoform\.rs.* replace < with <= in nearest',
     # A variant that ends at the first base of an exon is not in an intron, and has another arm.
     'src/effect\.rs:\d+:37: replace > with >= in intronic',
+    # A variant that ends at the first coding base is in the coding sequence, and has another arm.
+    'src/effect\.rs:\d+:38: replace < with <= in effect',
     # A site without a difference has a p of 1, so no DMR has it.
-    'src/methylation\.rs:\d+:62: replace > with >= in dmrs',
+    'src/methylation\.rs:\d+:(39|62): replace > with >= in dmrs',
     # The steps after the last one have no base of the span.
     'src/signal\.rs:\d+:(34: replace - with [+/]|38: replace - with \+) in Tally::spread',
     # A window has one base or more, so the second check leaves out a window without known bases.
@@ -62,7 +64,7 @@ exclude_re = [
     # The same amounts add the root of zero.
     'src/primer\.rs:\d+:28: replace > with >= in tm',
     # The first and the last place then have no bases side by side.
-    'src/primer\.rs:\d+:27: replace - with \+ in complementarity',
+    'src/primer\.rs:\d+:27: replace - with [+/] in complementarity',
     # With too little room, each contig gets the least width, for both widths.
     'src/layout\.rs:\d+:61: replace \* with / in widths',
     # A summary that starts at the end of the range shares no base with it.

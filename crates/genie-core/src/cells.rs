@@ -345,4 +345,17 @@ mod tests {
         assert_eq!(core("x-ACGTACG-1"), None, "seven bases are too few");
         assert_eq!(core("x-ACGTACGTA-1"), Some("ACGTACGTA"));
     }
+
+    #[test]
+    fn a_lane_for_each_type_leaves_no_lane_for_others() {
+        let kinds: Vec<String> = (0..LANES).map(|kind| format!("type {kind}")).collect();
+        let map = CellMap::new(kinds.iter().map(|kind| (kind.as_str(), kind.as_str())));
+        let lanes = map.lanes();
+        assert_eq!(lanes.len(), LANES);
+        assert!(
+            lanes
+                .iter()
+                .all(|(name, cells)| name != "Other" && *cells == 1)
+        );
+    }
 }

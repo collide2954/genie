@@ -386,6 +386,8 @@ mod tests {
         assert_eq!(complementarity(b"GAATTC", b"GAATTC"), (6, 6));
         assert_eq!(complementarity(b"AAAAAA", b"AAAAAA"), (0, 0));
         assert_eq!(complementarity(b"AAAAAA", b"TTTTTT"), (6, 6));
+        assert_eq!(complementarity(b"CCC", b"GGGAAAAAAA"), (3, 3));
+        assert_eq!(complementarity(b"GGGAAAAAAA", b"CCC"), (3, 0));
         let (any, end) = complementarity(b"GGGGGGAAAA", b"CCCCCCAAAA");
         assert_eq!(any, 6);
         assert!(end < 3, "{end}");
