@@ -42,7 +42,17 @@
 </div>
 <div class="wrap prose release">
 
-<h2 id="unreleased">Unreleased</h2>
+<h2 id="v0.5.0">0.5.0 <a href="https://github.com/collide2954/genie/releases/tag/v0.5.0">Release page</a></h2>
+<p>genie calls the small variants of your reads, compares variant files and opens pangenome graphs. It shows genes as proteins, genomes as a circle, and a view as one web page that opens without a network. The tracks keep their places while their data loads, and the window has less text. Most of the fixes come from a comparison of genie with public data and with the usual tool for each task.</p>
+<h3 id="new-views">New views</h3>
+<ul>
+<li><b>Circular view</b> shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.</li>
+<li><b>Exon view</b> shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.</li>
+<li><b>Protein view</b> shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. <b>Structure…</b> adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.</li>
+<li><b>Dot plot with itself</b> compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.</li>
+<li>A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.</li>
+<li><b>Signal around features</b> lines up the signal tracks around the features of a track, as <code>deepTools</code> does. Each signal has a profile of the means and a heatmap with a row for each feature.</li>
+</ul>
 <h3 id="the-window">The window</h3>
 <ul>
 <li>A track has its full height before its data loads, so nothing moves when the data arrives. A feature track has room for 3 rows, and a read track has 40% of the height of the window. Click <b>+4 rows</b> at the right of a track to show all its rows.</li>
@@ -54,21 +64,7 @@
 <li>All of a row in the lists of the start view is a button, and the lists fit a narrow window. In the tracks panel, a click on a row shows or hides its track, and a click on a folder opens or closes it.</li>
 <li>An error on the start view shows in the corner, as other messages do.</li>
 <li>The window has less text. The bar of labels, the address field, the empty list of annotations and the settings no longer explain what they show. The tips of the track names are gone too. The tip of each label tool says how to use it, and F1 has the mouse actions.</li>
-<li>The web viewer shows the gray bars while it loads, and its page keeps its height. The lane of a file on a server has a fixed height, and a click on <b>+2 rows</b> shows the other rows.</li>
-<li>The names of the columns of a report keep their width when you sort by them.</li>
 <li>The line of tips under the ruler and its setting are gone. F1 has the same keys.</li>
-<li>The name of a row that does not fit in its track no longer shows through the track below.</li>
-</ul>
-<h2 id="v0.5.0">0.5.0 <a href="https://github.com/collide2954/genie/releases/tag/v0.5.0">Release page</a></h2>
-<p>genie calls the small variants of your reads, compares variant files and opens pangenome graphs. It shows genes as proteins, genomes as a circle, and a view as one web page that opens without a network. Most of the fixes come from a comparison of genie with public data and with the usual tool for each task.</p>
-<h3 id="new-views">New views</h3>
-<ul>
-<li><b>Circular view</b> shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.</li>
-<li><b>Exon view</b> shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.</li>
-<li><b>Protein view</b> shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. <b>Structure…</b> adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.</li>
-<li><b>Dot plot with itself</b> compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.</li>
-<li>A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.</li>
-<li><b>Signal around features</b> lines up the signal tracks around the features of a track, as <code>deepTools</code> does. Each signal has a profile of the means and a heatmap with a row for each feature.</li>
 </ul>
 <h3 id="profiles">Profiles</h3>
 <ul>
@@ -79,7 +75,7 @@
 </ul>
 <h3 id="reads">Reads</h3>
 <ul>
-<li><b>Call variants</b> in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual tells how many variants of the HG002 benchmark of Genome in a Bottle it finds.</li>
+<li><b>Call variants</b> in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual shows how many variants of the HG002 benchmark of Genome in a Bottle it finds.</li>
 <li><b>Consensus</b> shows what most of the reads have, in a lane for each haplotype or each other group. It can be saved as FASTA, or as a table of what differs from the reference.</li>
 <li><b>Read quality</b> shows histograms of the insert sizes, the lengths, the mapping qualities and the base qualities of the reads in view.</li>
 <li><b>Exon depth</b> lists the exons of genes or of a panel that have a low depth in the read tracks.</li>
@@ -108,6 +104,8 @@
 <li>Read tracks of the web viewer have the groups by haplotype and the consensus.</li>
 <li>Pages step through a list of views with <b>Back</b> and <b>Next</b>. Links in the text of a Quarto document show a locus or a view in the viewer.</li>
 <li>A page has a link to its view, and the locus box of genie takes such a link.</li>
+<li>The web viewer shows the gray bars while it loads, and its page keeps its height. The lane of a file on a server has a fixed height, and a click on <b>+2 rows</b> shows the other rows.</li>
+<li>The names of the columns of a report keep their width when you sort by them.</li>
 </ul>
 <h3 id="keyboard">Keyboard</h3>
 <ul>
@@ -126,7 +124,7 @@
 <li>Filters read the whole INFO column of a variant. Before, they saw its first 400 characters.</li>
 <li>In GWAS files, chromosome 23 is X, 24 is Y and 25 is MT. Files of the GWAS Catalog show the variants at the places on hg38 that the catalog adds.</li>
 <li>The weights KR, VC and VC_SQRT of a cooler file divide the counts. Before, genie multiplied by them.</li>
-<li>The card of a lifted feature has the number of its exons that did not move. The card of a variant tells if the genome in view has other bases than its file.</li>
+<li>The card of a lifted feature has the number of its exons that did not move. The card of a variant shows if the genome in view has other bases than its file.</li>
 <li>Reads without data about modifications keep their colors in the view of modifications.</li>
 <li>The p-value of a methylation difference is right for all counts. A bedMethyl line with more modified reads than reads is an error.</li>
 <li><code>genie snapshot</code> ends with the exit code 1 if a track is missing.</li>
@@ -155,6 +153,7 @@
 <li>A narrow title bar hides only the buttons without room. A narrow figure leaves out a scale bar without room beside the title.</li>
 <li>The hints of narrow panels start after the name of the lane, so the name does not cover them.</li>
 <li>An open menu takes the pointer from what is under it, so the tooltip of its button does not cover its first item. The genie menu is wide enough for its keys.</li>
+<li>The name of a row that does not fit in its track no longer shows through the track below.</li>
 </ul>
 <h2 id="v0.4.0">0.4.0 <a href="https://github.com/collide2954/genie/releases/tag/v0.4.0">Release page</a></h2>
 <p>genie shows isoforms, epialleles, LD, motif sites and the genomes of other species, and it designs primers. You can annotate the tracks, change the look and the keys in a settings window, and show genie in a web page.</p>

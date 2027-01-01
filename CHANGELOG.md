@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+genie calls the small variants of your reads, compares variant files and opens pangenome graphs. It shows genes as proteins, genomes as a circle, and a view as one web page that opens without a network. The tracks keep their places while their data loads, and the window has less text. Most of the fixes come from a comparison of genie with public data and with the usual tool for each task.
+
+### New views
+
+- **Circular view** shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.
+- **Exon view** shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.
+- **Protein view** shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. **Structure…** adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.
+- **Dot plot with itself** compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.
+- A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.
+- **Signal around features** lines up the signal tracks around the features of a track, as `deepTools` does. Each signal has a profile of the means and a heatmap with a row for each feature.
 
 ### The window
 
@@ -13,23 +24,7 @@
 - All of a row in the lists of the start view is a button, and the lists fit a narrow window. In the tracks panel, a click on a row shows or hides its track, and a click on a folder opens or closes it.
 - An error on the start view shows in the corner, as other messages do.
 - The window has less text. The bar of labels, the address field, the empty list of annotations and the settings no longer explain what they show. The tips of the track names are gone too. The tip of each label tool says how to use it, and F1 has the mouse actions.
-- The web viewer shows the gray bars while it loads, and its page keeps its height. The lane of a file on a server has a fixed height, and a click on **+2 rows** shows the other rows.
-- The names of the columns of a report keep their width when you sort by them.
 - The line of tips under the ruler and its setting are gone. F1 has the same keys.
-- The name of a row that does not fit in its track no longer shows through the track below.
-
-## 0.5.0
-
-genie calls the small variants of your reads, compares variant files and opens pangenome graphs. It shows genes as proteins, genomes as a circle, and a view as one web page that opens without a network. Most of the fixes come from a comparison of genie with public data and with the usual tool for each task.
-
-### New views
-
-- **Circular view** shows the main chromosomes, or one contig such as a plasmid, around a circle. The open tracks are rings, and the structural variants and the links are curves in the middle. A PNG or SVG image keeps the circle.
-- **Exon view** shows the transcripts of a gene and its RNA-seq reads with short introns, in place of the tracks.
-- **Protein view** shows the protein of a gene under the tracks, with its variants as pins in the color of their effect and its domains under it. **Structure…** adds a structure from a file of the Protein Data Bank (PDB) or an mmCIF file, with the variants at their amino acids.
-- **Dot plot with itself** compares a region with itself, up to 500,000 bases. It shows tandem repeats, copies and inverted copies.
-- A panel shows the copies of a tandem repeat in each read that spans it. The reads are in order of their allele, and each allele starts with the consensus of its reads.
-- **Signal around features** lines up the signal tracks around the features of a track, as `deepTools` does. Each signal has a profile of the means and a heatmap with a row for each feature.
 
 ### Profiles
 
@@ -40,7 +35,7 @@ genie calls the small variants of your reads, compares variant files and opens p
 
 ### Reads
 
-- **Call variants** in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual tells how many variants of the HG002 benchmark of Genome in a Bottle it finds.
+- **Call variants** in the menu of a read track calls the substitutions, insertions and deletions of the reads in view, in up to 100,000 bases. The calls open as a variant track. The manual shows how many variants of the HG002 benchmark of Genome in a Bottle it finds.
 - **Consensus** shows what most of the reads have, in a lane for each haplotype or each other group. It can be saved as FASTA, or as a table of what differs from the reference.
 - **Read quality** shows histograms of the insert sizes, the lengths, the mapping qualities and the base qualities of the reads in view.
 - **Exon depth** lists the exons of genes or of a panel that have a low depth in the read tracks.
@@ -69,6 +64,8 @@ genie calls the small variants of your reads, compares variant files and opens p
 - Read tracks of the web viewer have the groups by haplotype and the consensus.
 - Pages step through a list of views with **Back** and **Next**. Links in the text of a Quarto document show a locus or a view in the viewer.
 - A page has a link to its view, and the locus box of genie takes such a link.
+- The web viewer shows the gray bars while it loads, and its page keeps its height. The lane of a file on a server has a fixed height, and a click on **+2 rows** shows the other rows.
+- The names of the columns of a report keep their width when you sort by them.
 
 ### Keyboard
 
@@ -87,7 +84,7 @@ genie calls the small variants of your reads, compares variant files and opens p
 - Filters read the whole INFO column of a variant. Before, they saw its first 400 characters.
 - In GWAS files, chromosome 23 is X, 24 is Y and 25 is MT. Files of the GWAS Catalog show the variants at the places on hg38 that the catalog adds.
 - The weights KR, VC and VC_SQRT of a cooler file divide the counts. Before, genie multiplied by them.
-- The card of a lifted feature has the number of its exons that did not move. The card of a variant tells if the genome in view has other bases than its file.
+- The card of a lifted feature has the number of its exons that did not move. The card of a variant shows if the genome in view has other bases than its file.
 - Reads without data about modifications keep their colors in the view of modifications.
 - The p-value of a methylation difference is right for all counts. A bedMethyl line with more modified reads than reads is an error.
 - `genie snapshot` ends with the exit code 1 if a track is missing.
@@ -116,6 +113,7 @@ genie calls the small variants of your reads, compares variant files and opens p
 - A narrow title bar hides only the buttons without room. A narrow figure leaves out a scale bar without room beside the title.
 - The hints of narrow panels start after the name of the lane, so the name does not cover them.
 - An open menu takes the pointer from what is under it, so the tooltip of its button does not cover its first item. The genie menu is wide enough for its keys.
+- The name of a row that does not fit in its track no longer shows through the track below.
 
 ## 0.4.0
 

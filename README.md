@@ -57,7 +57,7 @@ The start view lists ten genomes. Click a genome to open it with its gene track 
 - The label left of the locus box shows the open genome. Click the label to open a different genome or a reference file.
 - genie keeps the small genome files (contig names, bands and genes) in its cache folder. It gets them again after 30 days.
 - To use a genome without a network connection, click the genome label, then click **Use offline**. genie downloads the full sequence into its cache folder (human: about 835 MB). If the download stops, genie continues it the next time. Click **Remove offline copy** to delete the sequence. If the open genome reads from the offline copy, genie first changes it to the sequence on UCSC.
-- To use the open tracks from the web without a network connection, click the genome label, then click the item **Use … tracks offline**. genie tells the size of the files, and **Download** starts the copy. For one track, use **Use offline** in the menu of the track. A copy that stopped goes on the next time. The tracks open from their copies until you click **Remove offline copy** in the menu of a track. **Remove copies** in the genome menu removes the copies of tracks that are not open.
+- To use the open tracks from the web without a network connection, click the genome label, then click the item **Use … tracks offline**. genie shows the size of the files, and **Download** starts the copy. For one track, use **Use offline** in the menu of the track. A copy that stopped goes on the next time. The tracks open from their copies until you click **Remove offline copy** in the menu of a track. **Remove copies** in the genome menu removes the copies of tracks that are not open.
 - You can bring a genome and its tracks to a computer without a network. Copy the folders `genomes` and `kept` from your cache folder to the cache folder of genie on that computer. **Cache folder** in the [settings](#settings) shows the place. The folder `genomes` has the sequence, the genes and the names of each genome, and the folder `kept` has the copies of the tracks. Then open the genome there. The tracks open from a session, from the UCSC tracks or by their addresses.
 - Sessions and the recent list keep the genome.
 
@@ -258,7 +258,7 @@ cargo run -p genie -- https://example.org/data/genome.2bit https://example.org/d
 - genie reads plain BED, GFF3, GTF, VCF, bedGraph and bedMethyl files up to 50 MB completely.
 - For files that genie reads from the web in parts, the locus box finds names only in bigBed files that have a name index.
 - genie keeps up to 64 MB of data from the web in memory. It writes a file from the web to disk only when it must make an index for the file.
-- genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. **Requests at one time** in the [settings](#settings) changes this number, from 1 to 8. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and tells you.
+- genie sends at most 4 requests at one time to one server, and reads near parts of a file in one request. **Requests at one time** in the [settings](#settings) changes this number, from 1 to 8. When a server is busy (HTTP 429 or 503), genie waits as the server asks and tries again, three times at most. If the server asks for a wait of more than 30 seconds, genie stops and shows a message.
 - genie opens files in public buckets of Amazon S3 and Google Cloud Storage, for example `s3://1000genomes/phase3/data/HG00096/alignment/HG00096.chrom20.ILLUMINA.bwa.GBR.low_coverage.20120522.bam` or `gs://gcp-public-data--gnomad/release/4.1/vcf/genomes/gnomad.genomes.v4.1.sites.chr21.vcf.bgz`. genie reads them through the HTTPS addresses of the buckets. It does not sign requests, so it cannot open private buckets or Requester Pays buckets.
 - genie uses the certificates of the operating system for HTTPS. A connection to an `http://` address is not secure. genie does not send user names, passwords or cookies.
 - Sessions and the recent list keep the addresses of files from the web. genie cannot open a session file from the web.
@@ -269,7 +269,7 @@ An `htsget` server gives the reads or the variants of a region in place of a fil
 
 - Open the address of a sample as a file from the web, with `htsget://` in place of `https://`. Examples are `htsget://example.org/reads/NA12878` for reads and `htsget://example.org/variants/NA12878` for variants. The part before the ID must be `reads` or `variants`.
 - The track is like the track of a BAM or VCF file. The server finds the reads, so there is no index and no file in the cache. A view shows them when it is as narrow as for a BAM file without an index of the coverage.
-- The data of a view can be 64 MB. Else the track tells you to zoom in.
+- The data of a view can be 64 MB. Else the track asks you to zoom in.
 - genie cannot log in to a server. A server with controlled access answers that it asks for a login.
 - `htsget+http://` is for a server without encryption, for example one on your computer.
 
@@ -292,7 +292,7 @@ You can use genie without a mouse.
 - Tab goes from button to button and to the names of the tracks, and Shift+Tab goes back. A line shows where you are. Enter or the space bar pushes a button. On the name of a track, Enter opens the track menu.
 - While a menu or a dialog is open, Tab stays in it. The Up and Down keys also go through its items, and Escape closes it.
 - Push Ctrl+F or Ctrl+B to go to the next or the previous feature. Push Ctrl+Enter to open the card of the feature in the center of the view. These keys use the last track that the pointer or a menu was on, and the first track with features at the start.
-- [Your own keys](#your-own-keys) tells how to change the keys.
+- [Your own keys](#your-own-keys) describes how to change the keys.
 
 A screen reader cannot read the window of the app, because the toolkit of the app does not support screen readers yet. The [web viewer](#web-viewer) works with them. It has a button with the name of each track, and it says the locus and the cards. **Web page** in the [export dialog](#web-pages) saves your view as such a page.
 
@@ -364,7 +364,7 @@ The circular view shows the main chromosomes around a circle, or one contig that
 - Right-click the ruler and click **Circular view**, or use **Show the circular view** in the palette. The view is in place of the tracks. A contig of 20 Mb or less opens alone. **Genome** and the name of the contig in the bar change between the two.
 - The open tracks are rings, in their order from the outside. Signals, coverage and variants show as bars from 0 to the highest value. The highest hundredth of the values is cut, so that one peak does not make the others flat.
 - Features show as arrows when a track has 3,000 of them or less. Else the ring shows how many there are. Around a single contig, each feature has its name.
-- Deletions, duplications, inversions and breakends of VCF files are curves in the middle, and so are the links of BEDPE files. The legend tells their colors and how many there are. A track shows up to 2,000 of them. In a genome, a link within 0.1 % of the circle does not show, which is about 3 Mb in human.
+- Deletions, duplications, inversions and breakends of VCF files are curves in the middle, and so are the links of BEDPE files. The legend shows their colors and how many there are. A track shows up to 2,000 of them. In a genome, a link within 0.1 % of the circle does not show, which is about 3 Mb in human.
 - Put the pointer on a part of the circle to see what it is. Click a feature or a place to go there. A click on a curve shows its two ends side by side, or in one view when they are 100 kb apart or less.
 - genie does not read the structural variants of a file on a server that is larger than 8 MB.
 - **Export…** saves the circle as a PNG or SVG image.
@@ -416,7 +416,7 @@ The circular view shows the main chromosomes around a circle, or one contig that
 - A transcript in a gene file can lack its start and begin in the middle of a codon. genie then takes the reading frame from the file. It is the phase of the CDS lines of GFF3 and GTF, `exonFrames` in the gene tables of UCSC, and `codon_start` in GenBank files. The amino acid of the cut codon is unknown, so a change there shows "p.?". genie does not use a transcript whose coding part ends in the middle of a codon.
 - A VCF file can have annotations from Ensembl VEP (`CSQ`), SnpEff (`ANN`) or `bcftools csq` (`BCSQ`). Then the variant card shows the 3 most severe annotations, one line for each, and the number of the other annotations. An example line is `BRCA1 · missense_variant · MODERATE · ENST00000357654.9:c.5095C>T · p.Arg1699Trp`. For the same impact, the transcripts that VEP marks as canonical, MANE Select or picked come first. `bcftools csq` does not give the impact, so genie gets it from the consequence, as VEP does.
 - An open card of a variant on hg38 or hg19 can show its allele frequency in gnomAD. genie uses gnomAD v4.1 for hg38 and v2.1.1 for hg19, with the exomes and the genomes together. genie knows a human reference by its genome or by the length of chromosome 1. To start, click **Ask gnomAD** in the open card, or turn on **gnomAD** in Settings. genie then sends the place and the alleles of each variant whose card you keep open to the gnomAD API (gnomad.broadinstitute.org). It sends no other variants. The card shows the frequency, the alleles and the homozygous samples, for example "gnomAD v4.1: 1.23 % · 12 of 974 alleles · 1 homozygote". It also shows the frequency of each genetic ancestry group. A site with more than one alternate allele shows a line for each of its first 3 alleles, without the groups. genie writes an allele as gnomAD does, without the bases at its ends that the two alleles share. So an allele that genie cannot find can have a different form in gnomAD. gnomAD answers at most about 10 questions a minute. So genie asks at most 8 a minute and keeps each answer until it closes. Turn off **gnomAD** in Settings to stop.
-- An open card of a variant on hg38 or hg19 can show its AlphaMissense score. The score goes from 0 to 1, and it tells how likely a change of an amino acid causes disease. A score under 0.34 is likely benign, and a score over 0.564 is likely pathogenic. The scores between them are ambiguous. To start, click **Ask AlphaMissense** in the open card, or turn on **AlphaMissense** in Settings. genie then reads the score of the variant from the files at UCSC, so the server sees the place of the variant. Only changes of one base have a score. The scores are predictions for research, and nobody approved them for use in the clinic. They come from Google DeepMind ([the paper in Science](https://doi.org/10.1126/science.adg7492)) with the license CC BY 4.0.
+- An open card of a variant on hg38 or hg19 can show its AlphaMissense score. The score goes from 0 to 1, and it shows how likely a change of an amino acid causes disease. A score under 0.34 is likely benign, and a score over 0.564 is likely pathogenic. The scores between them are ambiguous. To start, click **Ask AlphaMissense** in the open card, or turn on **AlphaMissense** in Settings. genie then reads the score of the variant from the files at UCSC, so the server sees the place of the variant. Only changes of one base have a score. The scores are predictions for research, and nobody approved them for use in the clinic. They come from Google DeepMind ([the paper in Science](https://doi.org/10.1126/science.adg7492)) with the license CC BY 4.0.
 - An open card of a gene or a transcript on hg38, hg19 or hs1 can show data of gnomAD and GTEx about the gene. Click **Ask gnomAD** or **Ask GTEx** in the open card, or turn them on in Settings. genie then sends the Ensembl ID or the symbol of the gene to the API of that service. The addresses are gnomad.broadinstitute.org and gtexportal.org. Only the cards that you keep open ask, and genie keeps each answer until it closes.
   - gnomAD gives the constraint of the gene. The card shows the probability of loss-of-function intolerance (pLI) and the Z score of the missense variants. It shows the loss-of-function observed/expected upper bound fraction (LOEUF) too. It also shows the observed and the expected loss-of-function variants. The values are from v4.1 for hg38 and hs1, and from v2.1.1 for hg19. The card says "Intolerant to loss of function" when LOEUF is under the limit that gnomAD recommends. This limit is 0.45 for v4.1 and 0.35 for v2.1.1. If gnomAD flags the gene, the card shows the flag instead. An example is an unusual number of synonymous variants.
   - GTEx gives the median expression of the gene in 54 tissues, in transcripts per million (TPM), from GTEx v10. The card shows the 8 highest tissues with bars. Click **Show all 54 tissues** to see the others.
@@ -506,7 +506,7 @@ The B-allele frequency of a sample at a site is the fraction of its reads with a
 - Right-click a variant track and click **B-allele frequency**. A lane between the sites and the rows of the samples shows a dot for each site of the first sample of the file. The dots go from 0 at the bottom to 1 at the top, with a line at 0.5. The lane shows the sites where the sample has a call and 10 reads or more.
 - To show a different sample, click its name under **B-allele frequency** in the track menu. The menu lists up to 8 samples around the sample that shows. The palette has **Show the B-allele frequency of** each sample, for example **Show the B-allele frequency of NA12878**. To remove the lane, click **B-allele frequency** again, or use **Remove the B-allele frequency lane** in the palette.
 - genie gets the fraction from the AD field of the sample. The fraction is the reads of the other alleles, divided by all its reads. If the sample has no AD values, genie uses its `VAF`, `AF` or `BAF` field, as DeepVariant, Mutect2 or a genotyping array writes it. It then uses the DP field for the reads. A site without reads in the file shows too.
-- In a wide view, up to a whole chromosome, the lane is under the density of the track. The data of the view must be 32 MB or less (8 MB for a file on the web). With more data, the lane tells you to zoom in. genie reads all of a file without an index one time for each sample.
+- In a wide view, up to a whole chromosome, the lane is under the density of the track. The data of the view must be 32 MB or less (8 MB for a file on the web). With more data, the lane asks you to zoom in. genie reads all of a file without an index one time for each sample.
 - When you zoom out, the sites in one pixel at the same height show as one dot. A view with more than 5 sites for each pixel has small cells in place of dots. The color of a cell shows how many of the sites near it are at its height. It is full when they are one in 10 or more.
 - In such a view, the heterozygous sites of a chromosome with two copies are a band at 0.5. A part of a tumor that lost one copy has only pale cells there. With one copy more, there are two bands, near 0.33 and 0.67.
 - Put the pointer on a dot to see the sample, fraction, reads and call.
@@ -603,11 +603,11 @@ A pangenome graph has the genomes of more than one person. Its segments are piec
 
 ## LD
 
-LD (linkage disequilibrium) tells how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.
+LD (linkage disequilibrium) measures how often the alleles of two variants go together in the samples of a file. genie shows the r² of each pair of variants in view, as Haploview does. It also colors the dots of GWAS tracks by their r² with a lead variant, as LocusZoom does.
 
 - Right-click a variant track with two samples or more, for example a VCF file of the 1000 Genomes Project. Then click **LD**. A lane under the sites shows a cell for each pair of variants in view. A cell is under the middle between its two variants, and lower for variants farther apart. The color goes from light gray for an r² of 0 to vermillion for 1. Put the pointer on a cell to see the two variants and their r².
 - genie gets the r² from the genotypes, without phase. The r² is the squared correlation of the counts of the alternate allele (0, 1 or 2) over the samples. A sample without a call at one of the two variants does not count for the pair. A variant with the same count in all samples has no r².
-- The lane shows when the view has 200 variants or less. genie finds the r² of the loaded variants when they are 1,000 or less. Zoom in when the lane tells you to.
+- The lane shows when the view has 200 variants or less. genie finds the r² of the loaded variants when they are 1,000 or less. Zoom in when the lane asks for it.
 - LD differs between populations. To use a group of the samples, open a sample table and group the samples by a field. An example is the `super_pop` field of the 1000 Genomes Project (see [Sample groups](#sample-groups)). Then right-click the track and click a group under **LD**, for example **EUR**. **All samples** goes back. The palette has **Show the LD of** each group.
 - While a variant track shows its LD, the dots of the GWAS tracks take the LocusZoom colors of their r² with the lead variant. The colors are red from 0.8, orange from 0.6, green from 0.4 and light blue from 0.2. Dark blue is under 0.2. A dot is gray when its variant is not in the variant track. genie finds the variant of a dot by its position. The lead is the top dot in view, as a purple diamond. To pick another lead, click a dot to keep its card open, then click **Lead**.
 - The LD lane does not use the filter of the track. Sessions and undo keep the LD, its group and the lead.
@@ -690,11 +690,11 @@ A splicing difference compares how two sets of reads use each splice junction. T
 
 ## Allele expression
 
-A person has two alleles of most genes. The reads of RNA over the heterozygous SNVs of the person tell how many reads come from each allele. Imprinting and variants that change the expression of one allele put the two out of balance.
+A person has two alleles of most genes. The reads of RNA over the heterozygous SNVs of the person show how many reads come from each allele. Imprinting and variants that change the expression of one allele put the two out of balance.
 
 - Open the RNA reads, a VCF file with the genotypes of the same person, and a gene track such as GENCODE. Right-click the read track and click **Allele expression**. The palette also has **Show the expression of the alleles**.
 - A table under the tracks has a row for each gene with 10 reads or more over a heterozygous SNV in an exon. **Reads** has the reads of the two alleles, for example "24 : 4". The gene with the smallest p comes first.
-- With phased genotypes, as `0|1`, genie counts the reads of the two haplotypes over all SNVs of a phase set. Each read or read pair counts one time. Without phased genotypes, the counts are of the SNV with the most reads. The column **Reads of** tells which one it is.
+- With phased genotypes, as `0|1`, genie counts the reads of the two haplotypes over all SNVs of a phase set. Each read or read pair counts one time. Without phased genotypes, the counts are of the SNV with the most reads. The column **Reads of** names it.
 - p comes from the binomial test of the reads against an equal share. **Corrected p** is p after a correction for the number of genes, which keeps the false discovery rate under it. **Out of balance** shows the genes with a corrected p under 0.05 where the larger allele has 65 % of the reads or more.
 - **SNVs** shows each SNV with the reads of the reference allele and of the other allele.
 - The bar has the share of the reference allele in all these reads. It is near 50 % when the aligner treats the two alleles the same. A larger share is a bias of the aligner to the reference, for example 54 %. Small differences of the genes can then come from the aligner.
@@ -719,7 +719,7 @@ The reads of a sample can have an HP tag with their haplotype, for example from 
 
 An epiallele is a group of reads with the same pattern of methylation at the CpGs that they cover. Examples are the methylated and the unmethylated copies of an imprinted region in long reads with 5mC calls.
 
-- Right-click a read track with methylation calls (MM and ML tags) and click **Group by epiallele**. The palette also has **Group by epiallele**. genie puts the reads in rows by epiallele, the most methylated epiallele first, as "Epiallele 1 · 85 % methylated · 40 reads". Reads with fewer than 3 calls at CpGs are in "No epiallele". The name tells about the CpGs and the reads in the view, so its numbers change when you move the view.
+- Right-click a read track with methylation calls (MM and ML tags) and click **Group by epiallele**. The palette also has **Group by epiallele**. genie puts the reads in rows by epiallele, the most methylated epiallele first, as "Epiallele 1 · 85 % methylated · 40 reads". Reads with fewer than 3 calls at CpGs are in "No epiallele". The name describes the CpGs and the reads in the view, so its numbers change when you move the view.
 - **Epialleles** in the track menu sets the number of epialleles that genie finds, which is 2, 3 or 4. The palette has **Show 2 epialleles**, **Show 3 epialleles** and **Show 4 epialleles**.
 - genie uses the calls of the modification with the most calls, and 5mC when two have the same number. A call of 50 % or more (ML 128 or more) is methylated. A call of the reverse strand on the G of a CpG counts for its C, and calls off CpGs do not count. genie finds the epialleles by k-modes. The distance of a read to an epiallele is the share of its calls that differ from the pattern. Only the CpGs that the read and the pattern share count. The pattern of an epiallele has the call of most of its reads at each CpG. The first patterns are reads. The first pattern is the read with the most calls. Each next pattern is the read that differs most from the patterns that it shares 3 CpGs or more with. So the same reads give the same epialleles each time.
 - The reads can have HP tags, or haplotypes from **Phase by**. Then the name of each epiallele gives its reads of each haplotype, as "HP1 38, HP2 2". With 2 epialleles, p comes from Fisher's exact test of the epialleles against the two haplotypes. A small p shows an epiallele of one allele. With a cell table, the name gives the 3 cell types with the most reads of the epiallele.
@@ -813,7 +813,7 @@ A domain file gives the domains of proteins in amino acids. An example is the ou
 - InterProScan gives the length of each protein. A domain goes on a transcript only when the coding part of the transcript has that number of codons. One more codon for the stop codon is also correct. So the domains of another isoform or of another version of the protein do not go on the wrong bases.
 - Each domain shows as a feature on the coding bases of its amino acids, with a thin line over the introns, as "Pkinase (PF00069)". When the domains come from more than one database, each database has its own color. When two transcripts have the same coding exons, a domain shows one time.
 - The card of a domain gives the protein, amino acids, database, accession, description, InterPro entry and transcripts. Filters work on these fields, for example to keep the domains of Pfam.
-- The track shows domains when the view is 10 Mb or less, on the transcripts that the gene tracks show. When no gene track is open, or when no transcript in view has a protein of the file, the track tells you.
+- The track shows domains when the view is 10 Mb or less, on the transcripts that the gene tracks show. When no gene track is open, or when no transcript in view has a protein of the file, the track shows a message.
 - When a variant changes a codon in a domain, the card of the variant names the domain after the change. An example is "TP53 p.Arg248Trp · c.742C>T · in P53 (PF00870, aa 95-289)". A domain of Pfam, SMART, CDD or PROSITE comes first, and else the shortest domain. The UniProt domain track of UCSC (`unipDomain.bb`) names its domains in the same way.
 - Sessions, images and undo keep domain tracks.
 
@@ -822,7 +822,7 @@ A domain file gives the domains of proteins in amino acids. An example is the ou
 The protein view shows the protein of a gene under the tracks. The variants of the open variant tracks stand on it as pins, and the domains are under it.
 
 - Go to a gene. Right-click its track and click **Protein view**. The palette also has **Show the protein of the gene in view**. The features of the track must be transcripts with a coding part, as in GENCODE or RefSeq. When more than one gene is in view, genie takes the one nearest to the middle.
-- Each pin is a variant that changes the protein or a splice site. Its color tells the effect. A truncating variant makes a stop codon or shifts the frame. The other effects are a changed start or stop codon, a splice site, an in-frame change, missense and synonymous. The names on the pins have one letter for each amino acid, for example `R248W`. Deletions of whole exons have no pin.
+- Each pin is a variant that changes the protein or a splice site. Its color shows the effect. A truncating variant makes a stop codon or shifts the frame. The other effects are a changed start or stop codon, a splice site, an in-frame change, missense and synonymous. The names on the pins have one letter for each amino acid, for example `R248W`. Deletions of whole exons have no pin.
 - The bar counts the variants of each effect. Click an effect to hide its variants, and click it again to show them. The filter of a variant track works here too.
 - The marks across the protein are the splices of the exons. The tracks show the amino acids in the gray area.
 - The domains come from the open [domain files](#protein-domains) and from the UniProt domain track of UCSC (`unipDomain.bb`).
@@ -909,7 +909,7 @@ A sample table gives facts about the samples of variant and copy number tracks, 
 - In a clinical file from cBioPortal (for example `data_clinical_sample.txt`), the `SAMPLE_ID` column has the sample names, and the fields have the names of the first line. Values such as `[Not Available]` count as missing.
 - genie reads the first lines of a `.txt` file to know what it is, also for a file on the web. A file that starts with a `hub` line opens as a track hub, and a loop list (`chr1 x1 x2 chr2 y1 y2 …`) opens as an interaction track. Other `.txt` files open as sample tables.
 - For a PLINK file, the fields are the family, the father, the mother, the sex (male or female) and the phenotype. The phenotype is affected or unaffected, or the number of a quantitative phenotype.
-- One table applies to all tracks of the session that have its samples. A notice tells the number of samples of the open tracks that are in the table. Open a different table to replace it. **Close the sample table** in the palette removes it.
+- One table applies to all tracks of the session that have its samples. A notice shows the number of samples of the open tracks that are in the table. Open a different table to replace it. **Close the sample table** in the palette removes it.
 - Put the pointer on a genotype row or a copy number row to see the fields of its sample in the card. Click the row to keep the card open. Then click a field value, and click **Group by this field**, **Sort by this field** or **Color by this field**.
 - A group shows the rows of one value together, under a band with the value and the number of samples, for example "EUR · 503 samples". Numbers come in order, then text values. A track shows at most 30 groups. The samples of the other values go together as "Other ... values". After them come the samples without a value ("No ...") and the samples that are not in the table ("Not in the sample table").
 - Sort puts the rows of each group in order: numbers from the smallest, text from A to Z, and samples without a value last.
@@ -922,11 +922,11 @@ A sample table gives facts about the samples of variant and copy number tracks, 
 
 The sample table can give the father and the mother of a sample. When the variant track has the three samples, genie checks each variant of the child. The columns of the father and the mother can be the fields of a PLINK file. Other names are `Father` and `Mother`, `Paternal ID` and `Maternal ID`, and `paternal_id` and `maternal_id`.
 
-- The card of a variant has the field **Inheritance**. **Mendelian error** tells that the child cannot have its call from its parents. **De novo** tells that the child is heterozygous and both parents are homozygous reference. So the child can have a new mutation. A de novo variant is also a Mendelian error. **Consistent** tells that the calls agree. A variant with a missing call in a trio has no field for that trio.
+- The card of a variant has the field **Inheritance**. **Mendelian error** means that the child cannot have its call from its parents. **De novo** means that the child is heterozygous and both parents are homozygous reference. So the child can have a new mutation. A de novo variant is also a Mendelian error. **Consistent** means that the calls agree. A variant with a missing call in a trio has no field for that trio.
 - A frame shows around the call of a child with a Mendelian error.
-- The card of the child's call tells the calls of the parents, for example "De novo: father homozygous reference, mother homozygous reference".
+- The card of the child's call shows the calls of the parents, for example "De novo: father homozygous reference, mother homozygous reference".
 - The track menu has **Only de novo variants** and **Only Mendelian errors**. They add a filter on Inheritance. Then Ctrl+F and Ctrl+B go to the next and the previous variant that the filter keeps. The variant table also shows only these variants. The menu shows the filter, and you can remove it there.
-- At a site with more than one alternate allele, a heterozygous call can have two alternate alleles. There, genie tells only the errors that no alleles can explain.
+- At a site with more than one alternate allele, a heterozygous call can have two alternate alleles. There, genie reports only the errors that no alleles can explain.
 - A son has one X chromosome, from his mother. So genie checks X only for daughters, and it does not check Y and the mitochondria. The sex of a child comes from the PLINK sex or from a field with the name `Sex` or `Gender` (male, female, M, F, 1 or 2).
 
 ## Undo
@@ -959,7 +959,7 @@ Push Enter or click Export…, then select the file. The session keeps the title
 The image shows the locus, the ruler and all tracks, also the tracks that are not on the screen. If the view has more than one locus, the image shows each panel with its locus and its ruler. In the whole-genome view, the image shows the name of each chromosome. The image uses the current theme.
 
 - If the file name ends with `.svg`, genie saves an SVG image. The SVG has shapes and text that you can edit, for example in Inkscape or Illustrator. The text uses the fonts Inter and JetBrains Mono. If a computer does not have these fonts, it uses similar fonts.
-- Other names give a PNG image. The scale of a PNG image is 2. Its maximum height is 16,384 px. If the view is taller, the image shows only the top part, and genie tells you.
+- Other names give a PNG image. The scale of a PNG image is 2. Its maximum height is 16,384 px. If the view is taller, the image shows only the top part, and genie shows a message.
 
 ### Files for the web viewer
 
@@ -972,7 +972,7 @@ With **Web viewer**, genie writes a JSON file with the options of the [web viewe
 - The reads have the look of a new track, with the lanes of the [consensus](#consensus). Groups by haplotype show when the haplotypes come from HP tags. Other groups, soft clips, modified bases, junction arcs and pairs in one row do not show.
 - A signal track, such as a bigWig, bedGraph or bedMethyl file, is in the file with each value in view, up to 100,000 values. With more values, the file has the lowest, the highest and the mean value of longer spans.
 - Tracks that overlay a signal track have lanes of their own in the file. A signal track with a comparison shows its own values.
-- The web viewer shows only features, variants, reads and signals. If the view has other tracks, such as Hi-C tracks, genie tells you that they are not in the file.
+- The web viewer shows only features, variants, reads and signals. If the view has other tracks, such as Hi-C tracks, genie reports that they are not in the file.
 - If the view has more than one locus, the file has the first.
 
 ### Web pages
@@ -980,7 +980,7 @@ With **Web viewer**, genie writes a JSON file with the options of the [web viewe
 With **Web page**, genie saves one HTML file with the view, its data and the [web viewer](#web-viewer). Open it in a web browser from a folder or an e-mail. It needs no other files and no network. The view in the page is the same as in the file of the web viewer (see [Files for the web viewer](#files-for-the-web-viewer)). The page shows the light or the dark theme, as the system of the reader sets it.
 
 - The web viewer makes each page about 2.4 MB larger.
-- Only the release builds of genie have the web viewer inside. A build from the source code without it tells you that it cannot save web pages. To build genie with it, make the module with `tools/web.ps1`, and give the path of `target/web/genie.wasm` in the environment variable `GENIE_WASM`.
+- Only the release builds of genie have the web viewer inside. A build from the source code without it reports that it cannot save web pages. To build genie with it, make the module with `tools/web.ps1`, and give the path of `target/web/genie.wasm` in the environment variable `GENIE_WASM`.
 
 ## Variant reports
 
@@ -1140,9 +1140,9 @@ tracks: [
 - BED, GFF3, GTF, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.
 - The page finds the index of a BAM or CRAM file as the app does, for example `hg002.bam.bai` beside `hg002.bam`. For an index at another address, use `index`.
 - An address without a server, such as `signals/depth.bw`, is relative to the page. If the file is on another server than the page, that server must let the page read it, with the header `Access-Control-Allow-Origin` (CORS). A page that opens from your computer can read files only from servers.
-- The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view tells you to zoom in.
-- The bases of the reads of a CRAM file come from the reference of the page. The reference must be a piece of the genome of the file. If it is not, the lane tells you. The page can check this only where the reference covers a full slice of the file.
-- If the page cannot read a file, the lane of the track tells you why. The page sends at most 4 requests at one time to one server, and it asks a busy server again, as the app does.
+- The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view asks you to zoom in.
+- The bases of the reads of a CRAM file come from the reference of the page. The reference must be a piece of the genome of the file. If it is not, the lane shows a message. The page can check this only where the reference covers a full slice of the file.
+- If the page cannot read a file, the lane of the track shows the reason. The page sends at most 4 requests at one time to one server, and it asks a busy server again, as the app does.
 
 ### Images of a web page
 
@@ -1294,7 +1294,7 @@ To keep a setup of your own, type a name under **Your own** and click **Save the
 
 To replace a profile of your own, save it with the same name. It then keeps its tracks for other genomes. **Delete** shows after you stop using a profile.
 
-A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom tells how many tracks genie left out. The names, the folders and the addresses of the other tracks go into the file, so look at them before you share it.
+A profile leaves out the files of your computer, the keys of commands and the settings of web services. It also leaves out a web address that can have a password in it. The line at the bottom shows how many tracks genie left out. The names, the folders and the addresses of the other tracks go into the file, so look at them before you share it.
 
 ### New tracks
 
@@ -1551,7 +1551,7 @@ GitHub runs all of these checks too. Push a change to a branch such as `check/re
 
 ## Proofs
 
-Verus proves parts of genie for all inputs, for example the regions of a contig. [VERIFICATION.md](VERIFICATION.md) tells what each proof shows, how to run the proofs, and which parts have no proof yet. With Verus 0.2026.11.02.8bf68ee in `~/tools/verus`:
+Verus proves parts of genie for all inputs, for example the regions of a contig. [VERIFICATION.md](VERIFICATION.md) explains what each proof shows, how to run the proofs, and which parts have no proof yet. With Verus 0.2026.11.02.8bf68ee in `~/tools/verus`:
 
 ```bash
 powershell -File tools/proofs.ps1

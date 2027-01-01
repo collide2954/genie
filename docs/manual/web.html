@@ -152,9 +152,9 @@
 <li>BED, GFF3, GTF, VCF and bedGraph files can be plain or gzip. The page reads them completely, up to 32 MB.</li>
 <li>The page finds the index of a BAM or CRAM file as the app does, for example <code>hg002.bam.bai</code> beside <code>hg002.bam</code>. For an index at another address, use <code>index</code>.</li>
 <li>An address without a server, such as <code>signals/depth.bw</code>, is relative to the page. If the file is on another server than the page, that server must let the page read it, with the header <code>Access-Control-Allow-Origin</code> (CORS). A page that opens from your computer can read files only from servers.</li>
-<li>The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view tells you to zoom in.</li>
-<li>The bases of the reads of a CRAM file come from the reference of the page. The reference must be a piece of the genome of the file. If it is not, the lane tells you. The page can check this only where the reference covers a full slice of the file.</li>
-<li>If the page cannot read a file, the lane of the track tells you why. The page sends at most 4 requests at one time to one server, and it asks a busy server again, as the app does.</li>
+<li>The reads show in views of 30,000 bases or less, with the limits of a new track in the app. A wider view asks you to zoom in.</li>
+<li>The bases of the reads of a CRAM file come from the reference of the page. The reference must be a piece of the genome of the file. If it is not, the lane shows a message. The page can check this only where the reference covers a full slice of the file.</li>
+<li>If the page cannot read a file, the lane of the track shows the reason. The page sends at most 4 requests at one time to one server, and it asks a busy server again, as the app does.</li>
 </ul>
 <h3 id="images-of-a-web-page">Images of a web page</h3>
 <p><code>genie image</code> draws the page of a viewer in an SVG or PNG file, without a window. Use it for the PDF of a book, so that the print image and the web page look the same.</p>

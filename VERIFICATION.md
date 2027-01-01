@@ -1,6 +1,6 @@
 # Verification
 
-This document tells which parts of genie have a formal proof, and which parts have none.
+This document lists which parts of genie have a formal proof, and which parts have none.
 
 ## Proofs with Verus
 

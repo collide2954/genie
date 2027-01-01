@@ -275,7 +275,10 @@ pub(super) fn run(
         words.push_str(" The file has more variants. Filter them, or give more rows.");
     }
     if faults > 0 {
-        let _ = write!(words, " {faults} have no view, and the page tells why.");
+        let _ = write!(
+            words,
+            " Rows without a view: {faults}. The page shows the reason."
+        );
     }
     Ok(words)
 }
