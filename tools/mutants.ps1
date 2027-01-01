@@ -123,6 +123,12 @@ try {
     }
     $results = Join-Path $out 'mutants.out'
     $options = @('--output', $out, '--no-shuffle', '--cargo-arg=--locked')
+    if ($All) {
+        # All tests of genie-core are unit tests, so each fault needs only one build of the crate.
+        # Without debug data, this build takes less time.
+        $options += '--cargo-arg=--lib'
+        $env:CARGO_PROFILE_TEST_DEBUG = '0'
+    }
     if ($Shard) {
         $options += @('--shard', $Shard, '--sharding', 'round-robin', '--in-place')
     } else {
